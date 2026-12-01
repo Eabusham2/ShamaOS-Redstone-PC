@@ -11,6 +11,23 @@ from copy import deepcopy
 from typing import Iterable
 
 
+def _directions(cell: dict) -> dict:
+    directions = cell.get("port_directions")
+    if cell["type"] == "DFF":
+        # The production technology map emits this primitive directly. Yosys
+        # can omit directions even when its Q drives a different cut.
+        expected = {"C": "input", "D": "input", "Q": "output"}
+        if (cell["connections"].keys() != expected.keys()
+                or any(len(bits) != 1 for bits in cell["connections"].values())
+                or (directions is not None and directions != expected)):
+            raise ValueError("routing cut contains an ambiguous mapped DFF pin")
+        return expected
+    if not isinstance(directions, dict) or any(
+            directions.get(pin) not in ("input", "output") for pin in cell["connections"]):
+        raise ValueError("routing cuts require unambiguous input/output pin directions")
+    return directions
+
+
 def mapped_cell_cut(module: dict, selected: Iterable[str], *, name: str) -> dict:
     """Keep selected cells unchanged and expose their complete cut boundary.
 
@@ -27,10 +44,9 @@ def mapped_cell_cut(module: dict, selected: Iterable[str], *, name: str) -> dict
     produced: dict[int, dict] = {}
     consumed = defaultdict(list)
     for cell_name, cell in chosen.items():
+        directions = _directions(cell)
         for pin, bits in cell["connections"].items():
-            direction = cell["port_directions"].get(pin)
-            if direction not in ("input", "output"):
-                raise ValueError("routing cuts require explicit input/output pin directions")
+            direction = directions[pin]
             for index, bit in enumerate(bits):
                 if not isinstance(bit, int):
                     if bit not in ("0", "1"):
@@ -48,8 +64,9 @@ def mapped_cell_cut(module: dict, selected: Iterable[str], *, name: str) -> dict
     for cell_name, cell in cells.items():
         if cell_name in selected:
             continue
+        directions = _directions(cell)
         for pin, bits in cell["connections"].items():
-            if cell["port_directions"].get(pin) == "input":
+            if directions[pin] == "input":
                 for index, bit in enumerate(bits):
                     if bit in produced:
                         outside[bit].append({"cell": cell_name, "pin": pin, "index": index})

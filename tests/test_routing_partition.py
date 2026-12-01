@@ -263,3 +263,29 @@ def test_actual_mapped_three_tier_register_transfers_and_timing_negative_control
         # Even stable local D and matching clocks cannot prove that this
         # cycle's intended input data has completed the longer boundary route.
         assert report["failed_register_transfers"], report
+
+
+def test_cut_recognizes_directionless_production_dff_on_either_side_of_boundary():
+    register = {"type": "DFF", "connections": {"C": [3], "D": [4], "Q": [5]}}
+    module = {"ports": {"result": {"direction": "output", "bits": [5]}},
+              "cells": {"gate": scalar_cell("$_NOT_", A=2, Y=4), "register": register}}
+    gate = mapped_cell_cut(module, ["gate"], name="cut")["cut_boundary"]
+    assert gate["outgoing"]["4"]["outside_consumers"] == [{"cell": "register", "pin": "D", "index": 0}]
+    cut = mapped_cell_cut(module, ["register"], name="cut")
+    assert cut["modules"]["cut"]["cells"]["register"] == register
+    assert cut["cut_boundary"]["incoming"]["3"]["selected_consumers"][0]["pin"] == "C"
+    assert cut["cut_boundary"]["incoming"]["4"]["selected_consumers"][0]["pin"] == "D"
+    assert cut["cut_boundary"]["outgoing"]["5"]["selected_driver"]["pin"] == "Q"
+
+
+@pytest.mark.parametrize("bad", [
+    {"type": "DFF", "connections": {"C": [3], "D": [4]}},
+    {"type": "DFF", "connections": {"C": [3, 8], "D": [4], "Q": [5]}},
+    {"type": "DFF", "connections": {"C": [3], "D": [4], "Q": [5]},
+     "port_directions": {"C": "input", "D": "output", "Q": "input"}},
+    {"type": "opaque", "connections": {"A": [3]}},
+])
+def test_cut_fails_closed_on_ambiguous_outside_cell(bad):
+    module = {"cells": {"gate": scalar_cell("$_NOT_", A=2, Y=4), "outside": bad}}
+    with pytest.raises(ValueError, match="pin"):
+        mapped_cell_cut(module, ["gate"], name="cut")

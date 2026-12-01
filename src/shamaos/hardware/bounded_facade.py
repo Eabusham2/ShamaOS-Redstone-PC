@@ -271,12 +271,20 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron):
         contacts, packing, facade_modules, exposed, all_facade_contacts)
 
 
-def place_with_egress(graph: Graph, plan: dict, *, surface_y=-61, maximum_y=319,
-                      balance_clocks=True, progress=None, front_io_row=False, local_data_tracks=False) -> EgressCluster:
+def place_egress_subtree(graph: Graph, plan: dict, cluster_id: int, *, surface_y=-61,
+                         maximum_y=319, progress=None, front_io_row=False,
+                         local_data_tracks=False) -> EgressCluster:
+    """Emit one complete planned subtree in its own frame with all ancestor headroom.
+
+    The returned geometry precedes enclosing delivery and whole-partition clock
+    matching. Complete system generation uses place_with_egress below.
+    """
     audit_plan(graph, plan)
     if not -64 <= surface_y < maximum_y <= 319:
         raise base.PlacementError("invalid above-grass facade height limits")
     context = _Context(plan, surface_y, maximum_y)
+    if type(cluster_id) is not int or cluster_id not in context.clusters:
+        raise base.PlacementError("requested subtree is absent from the complete graph")
     context.front_io_row = front_io_row
     if local_data_tracks:
         clocks = [net for net in plan["signals"] if any(s["pin"] == "C" for s in net["sinks"])]
@@ -299,7 +307,17 @@ def place_with_egress(graph: Graph, plan: dict, *, surface_y=-61, maximum_y=319,
             progress(result)
         return result
 
-    placed = visit(plan["root_cluster"], maximum_y)
+    ancestor = context.clusters[cluster_id]["parent"]
+    while ancestor is not None:
+        maximum_y -= context.route_height(ancestor)
+        ancestor = context.clusters[ancestor]["parent"]
+    return visit(cluster_id, maximum_y)
+
+
+def place_with_egress(graph: Graph, plan: dict, *, surface_y=-61, maximum_y=319,
+                      balance_clocks=True, progress=None, front_io_row=False, local_data_tracks=False) -> EgressCluster:
+    placed = place_egress_subtree(graph, plan, plan["root_cluster"], surface_y=surface_y, maximum_y=maximum_y,
+        progress=progress, front_io_row=front_io_row, local_data_tracks=local_data_tracks)
     base.audit_placement(graph, plan, placed)
     audit_egress(graph, placed)
     if balance_clocks:

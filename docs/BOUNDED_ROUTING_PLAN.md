@@ -321,3 +321,31 @@ bounds and inventory counts. Peak process RSS through this parent fell from
 774,496 to 590,664 KiB. These measurements cover host memory and emitted
 geometry. Complete services routing and clock timing still require a full run.
 [Measurement and test results](evidence/services-parent-union.json)
+
+### Replaying a real services boundary
+
+Parent 46 of the `1c0626f` services graph contains 232 combinational gates.
+Its four children and enclosing wires occupy 860,222 circuit blocks in 5,924
+Anvil chunks. The standalone placer reserves the same ancestor routing height
+that complete placement uses. The replay reconstructs every incoming and
+outgoing pin from the original mapped cells, including connections to
+registers outside the subtree. Mapped DFFs with scalar C, D and Q pins can
+omit the optional Yosys pin-direction dictionary.
+
+The saved-world check compares each reopened circuit block against the emitted
+state. The pinned native redstone engine drives all 89 cut inputs and observes
+all 47 outputs. Twenty-two input vectors include satisfying assignments from
+Yosys SAT for outputs that random inputs did not toggle. Both logic levels
+appear at every output across 1,034 passing observations in 276,000 redstone
+ticks. Outputs are sampled after a 12,000-tick settling interval. This
+subtree contains no registers; complete services still requires sequential,
+clock and original-I/O validation.
+
+Run from the repository with the matching services mapping and pinned terrain
+runner in the environment:
+
+```sh
+PYTHONPATH=src python experiments/partition_placement/services_replay.py services.json build/services-parent-46
+```
+
+[Input vectors, original pin identities and native report](evidence/services-subtree-native.json)

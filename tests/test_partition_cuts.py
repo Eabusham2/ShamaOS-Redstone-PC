@@ -78,3 +78,19 @@ def test_cut_mixed_io_and_cell_leaves_drive_saved_pipeline(graph, tmp_path, half
     plan = make_plan(graph, 18)
     placed = place_with_egress(graph, plan, local_data_tracks=True)
     check_saved_facade((graph, plan, placed), tmp_path, half_period, success)
+
+
+def test_selected_subtree_matches_complete_placement_before_parent_translation(graph):
+    from shamaos.hardware.bounded_facade import place_egress_subtree
+    from shamaos.hardware.partition_placement import PlacementError
+    from shamaos.model import Vec3
+
+    plan = make_plan(graph, 18)
+    placed = place_with_egress(graph, plan, maximum_y=112, balance_clocks=False, local_data_tracks=True)
+    for child in placed.children:
+        local = place_egress_subtree(graph, plan, child.cluster_id, maximum_y=112, local_data_tracks=True)
+        delta = Vec3(child.bounds.min.x - local.bounds.min.x, child.bounds.min.y - local.bounds.min.y,
+                     child.bounds.min.z - local.bounds.min.z)
+        assert local.translated(delta) == child
+    with pytest.raises(PlacementError, match="absent"):
+        place_egress_subtree(graph, plan, -1)
