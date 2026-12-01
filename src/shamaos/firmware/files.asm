@@ -22,8 +22,8 @@ define TYPE_ASM 2
 define TYPE_BIN 3
 
 define FILE_NAME_PTR 0x00002400
-define RENAME_PTR 0x00002480
-define DIR_PATH 0x00002540
+define RENAME_PTR 0x00002430
+define DIR_PATH 0x00002460
 define EDIT_CTX 0x00002600
 define EDIT_MAGIC 0x5348414d
 
@@ -342,71 +342,61 @@ JMPS .redraw
 .viewer_up
 CMP r7 r0
 BRS.EQ .redraw
-MOV r13 r7
-DEC r13
 LDIS r14 EDIT_CTX
-LDW r14 r14 48
-ADD r14 r14 r13
-LDB r1 r14 0
-LEA r2 r0 10
-CMP r1 r2
-BRS.NE .viewer_up_scan_start
+LDW r4 r14 48
+LEA r13 r7 -1
+; Find the preceding logical line, then its last displayed row. A wrapped
+; line can end with fewer than 48 visible characters or a separate newline.
+.viewer_previous_line
 CMP r13 r0
-BRS.EQ .viewer_up_done
-DEC r13
-LDIS r14 EDIT_CTX
-LDW r14 r14 48
-ADD r14 r14 r13
-LDB r1 r14 0
-CMP r1 r2
-BRS.NE .viewer_up_scan_start
-INC r13
-JMPS .viewer_up_done
-.viewer_up_scan_start
-LEA r3 r0 1
-.viewer_up_scan
-CMP r13 r0
-BRS.EQ .viewer_up_done
-LEA r14 r0 48
-CMP r3 r14
-BRS.GE .viewer_up_done
-LDIS r14 EDIT_CTX
-LDW r14 r14 48
-ADD r14 r14 r13
+BRS.EQ .viewer_previous_row
+ADD r14 r4 r13
 LDB r1 r14 -1
 LEA r2 r0 10
 CMP r1 r2
-BRS.EQ .viewer_up_done
+BRS.EQ .viewer_previous_row
 DEC r13
-INC r3
-JMPS .viewer_up_scan
-.viewer_up_done
-MOV r7 r13
+JMPS .viewer_previous_line
+.viewer_previous_row
+MOV r6 r13
+CALLS .next_text_row
+CMP r13 r7
+BRS.LT .viewer_previous_row
+MOV r7 r6
 JMPS .redraw
 
 .viewer_down
-MOV r13 r7
-MOV r3 r0
-.viewer_down_scan
-CMP r13 r11
-BRS.GE .redraw
 LDIS r14 EDIT_CTX
-LDW r14 r14 48
-ADD r14 r14 r13
-LDB r1 r14 0
-INC r13
-INC r3
-LEA r2 r0 10
-CMP r1 r2
-BRS.EQ .viewer_down_done
-LEA r2 r0 48
-CMP r3 r2
-BRS.LT .viewer_down_scan
-.viewer_down_done
+LDW r4 r14 48
+MOV r13 r7
+CALLS .next_text_row
 CMP r13 r11
 BRS.GE .redraw
 MOV r7 r13
 JMPS .redraw
+
+.next_text_row
+; Match drawing: LF ends a row, CR is invisible, and other bytes occupy one
+; column. r4 is the selected flash extent; r13 advances to the next row.
+MOV r3 r0
+.viewer_row_scan
+CMP r13 r11
+BRS.GE .viewer_row_done
+ADD r14 r4 r13
+LDB r1 r14 0
+INC r13
+LEA r2 r0 10
+CMP r1 r2
+BRS.EQ .viewer_row_done
+LEA r2 r0 13
+CMP r1 r2
+BRS.EQ .viewer_row_scan
+INC r3
+LEA r2 r0 48
+CMP r3 r2
+BRS.LT .viewer_row_scan
+.viewer_row_done
+RET
 
 .viewer_edit
 CALLS .prepare_editor_context

@@ -2,8 +2,8 @@
 
 Original mapped cells, leaf ports and graph boundary routes keep their existing
 audit identities. Additional, separately audited wire-only facade domains carry
-each original pin to a real outer South contact. This experimental builder does
-not change production placement or assert runtime acceptance.
+each original pin to a real outer South contact. Placement retains the graph
+and physical audits; native execution remains a separate acceptance gate.
 """
 from __future__ import annotations
 
@@ -56,6 +56,7 @@ class _Context(base._Context):
     def __init__(self, plan, surface_y, maximum_y):
         super().__init__(plan, surface_y, maximum_y)
         self.front_io_row = False
+        self.compact_routes = False
         self.finalize_tracks = None
         self.port_ancestors = set()
         for entity in plan["entities"]:
@@ -139,9 +140,24 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing):
         # The I/O leaves and exterior contacts occupy distinct rows. Their
         # opposing stairs are checked by the shared escape allocator below.
         apron = max(96, apron)
+    conservative_apron = apron
+    if context.compact_routes:
+        # Exterior pins span X. Reserve their actual stair height first;
+        # the shared escape and literal-volume guards decide if it suffices.
+        apron = min(apron, max(192, max(child.bounds.max.y for child in children)
+                               - context.minimum_y + 64))
     attempts = []
-    for _ in range(8):
-        placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron)
+    remaining = 8
+    while remaining:
+        try:
+            placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron)
+        except base.PlacementError as error:
+            if apron >= conservative_apron:
+                raise
+            attempts.append({"apron": apron, "error": str(error)})
+            apron = min(conservative_apron, 2 * apron)
+            continue
+        remaining -= 1
         own = [point for tile in (*placed.modules.values(), *placed.facade_modules.values())
                for ports in (tile.physical.input_ports, tile.physical.output_ports)
                for points in ports.values() for point in points]
@@ -153,7 +169,10 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing):
         if any(point.z != front for point in own):
             raise base.PlacementError("original-I/O and graph exports lost their common South face")
         attempts.append({"apron": apron, "export_z": front, "actual_maximum_z": placed.bounds.max.z})
-        apron += placed.bounds.max.z - front + 4
+        if apron < conservative_apron:
+            apron, remaining = conservative_apron, 8
+        else:
+            apron += placed.bounds.max.z - front + 4
     raise base.PlacementError(f"original-I/O facade remained buried after eight measured attempts: {attempts}")
 
 
@@ -273,7 +292,7 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron):
 
 def place_egress_subtree(graph: Graph, plan: dict, cluster_id: int, *, surface_y=-61,
                          maximum_y=319, progress=None, front_io_row=False,
-                         local_data_tracks=False) -> EgressCluster:
+                         local_data_tracks=False, compact_routes=False) -> EgressCluster:
     """Emit one complete planned subtree in its own frame with all ancestor headroom.
 
     The returned geometry precedes enclosing delivery and whole-partition clock
@@ -286,6 +305,7 @@ def place_egress_subtree(graph: Graph, plan: dict, cluster_id: int, *, surface_y
     if type(cluster_id) is not int or cluster_id not in context.clusters:
         raise base.PlacementError("requested subtree is absent from the complete graph")
     context.front_io_row = front_io_row
+    context.compact_routes = compact_routes
     if local_data_tracks:
         clocks = [net for net in plan["signals"] if any(s["pin"] == "C" for s in net["sinks"])]
         pins = {end["entity"] for net in clocks for end in (net["source"], *net["sinks"])
@@ -315,13 +335,36 @@ def place_egress_subtree(graph: Graph, plan: dict, cluster_id: int, *, surface_y
 
 
 def place_with_egress(graph: Graph, plan: dict, *, surface_y=-61, maximum_y=319,
-                      balance_clocks=True, progress=None, front_io_row=False, local_data_tracks=False) -> EgressCluster:
-    placed = place_egress_subtree(graph, plan, plan["root_cluster"], surface_y=surface_y, maximum_y=maximum_y,
-        progress=progress, front_io_row=front_io_row, local_data_tracks=local_data_tracks)
-    base.audit_placement(graph, plan, placed)
-    audit_egress(graph, placed)
-    if balance_clocks:
-        base.balance_partition_clocks(plan, placed)
+                      balance_clocks=True, progress=None, front_io_row=False,
+                      local_data_tracks=False, compact_routes=False) -> EgressCluster:
+    rejection = None
+    try:
+        placed = place_egress_subtree(graph, plan, plan["root_cluster"], surface_y=surface_y, maximum_y=maximum_y,
+            progress=progress, front_io_row=front_io_row, local_data_tracks=local_data_tracks,
+            compact_routes=compact_routes)
+    except base.PlacementError as error:
+        if not compact_routes:
+            raise
+        rejection = str(error)
+    if rejection is None:
+        # Invalid graph, pin and facade audits must never select a fallback.
+        base.audit_placement(graph, plan, placed)
+        audit_egress(graph, placed)
+        if balance_clocks:
+            try:
+                base.balance_partition_clocks(plan, placed)
+            except ValueError as error:
+                if not compact_routes or "private branch capacity" not in str(error):
+                    raise
+                rejection = str(error)
+        if rejection is None:
+            return placed
+    # Drop the first geometry before rebuilding, including its clock overrides.
+    placed = None
+    placed = place_with_egress(graph, plan, surface_y=surface_y, maximum_y=maximum_y,
+        balance_clocks=balance_clocks, progress=progress, front_io_row=front_io_row,
+        local_data_tracks=local_data_tracks)
+    placed.packing["compact_route_rejection"] = rejection
     return placed
 
 

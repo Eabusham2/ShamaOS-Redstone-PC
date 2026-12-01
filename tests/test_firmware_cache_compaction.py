@@ -8,7 +8,7 @@ from shamaos.memory_map import EDIT_BUF, EDIT_CTX
 
 
 A, B, UP, DOWN, LEFT, RIGHT = 0x14, 0x15, 0x10, 0x11, 0x12, 0x13
-NAME_EDIT = 0x2480
+NAME_EDIT = 0x2430
 
 
 class DeferredTextMachine(FirmwareMachine):

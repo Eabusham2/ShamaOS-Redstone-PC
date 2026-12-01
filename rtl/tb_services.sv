@@ -396,7 +396,7 @@ module tb_services;
         // and future workspaces. Each complete available heap is cleared when
         // replacing its owner, even where the next app uses the same addresses.
         check_foreground_heap(1,1,STAGE,4,EDIT_BUF,65536,0,0);
-        check_foreground_heap(2,21,0,0,`SHAMA_EDIT_NAME,512,EDIT_CTX,68);
+        check_foreground_heap(2,21,0,0,`SHAMA_EDIT_NAME,`SHAMA_EDIT_NAME_BYTES,EDIT_CTX,68);
         check_foreground_heap(3,1,32'h5000,19,`SHAMA_MINER_BASE,`SHAMA_MINER_WORKSPACE_BYTES,0,0);
         check_foreground_heap(4,21,0,0,0,0,0,0);
         check_foreground_heap(5,2,32'h6000,18,`SHAMA_TERMINAL_BUF,1024,0,0);
@@ -428,7 +428,7 @@ module tb_services;
         // A Files flash launch can use the very last word. Its RAM alias is
         // ordinary heap space and remains unowned when no allocation exists.
         call2(12'h006,2,0);
-        if(ram_used_bytes!=580+8) $fatal(1,"Files charges a code staging buffer");
+        if(ram_used_bytes!=`SHAMA_EDIT_NAME_BYTES+68+8) $fatal(1,"Files charges a code staging buffer");
         ram[EDIT_BUF>>2]=32'h12345678;
         call2(12'h061,32'h01000000+`SHAMA_FLASH_BYTES-4,4);
         if(!last_jump || foreground_app!=15 || cache_mem[0]!=32'h66666666 ||

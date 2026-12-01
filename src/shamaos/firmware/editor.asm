@@ -7,8 +7,8 @@
 ; length,+48 assembled size,+52 cursor x,+56 cursor y,+64 assembly output pointer.
 define CTX 0x00002600
 define NAME 0x00002400
-define NAME_EDIT 0x00002480
-define BIN_NAME 0x00002500
+define NAME_EDIT 0x00002430
+define BIN_NAME 0x00002460
 define TEXT 0x00004000
 define CAPACITY 65535
 define GPU 0x02000000

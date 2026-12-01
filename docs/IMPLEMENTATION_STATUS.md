@@ -7,13 +7,45 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
-The November 25 continuation recovered and integrated `eea3220`, repaired
-adjacent-record modal acknowledgments, and retained the complete 96 KiB RAM,
-4 KiB cache, 16 KiB VRAM and 200 KiB flash capacities. Editor's peak is 69,748
-bytes and Files' peak is 4,140 bytes; Files now loads an executable directly
-from its validated flash extent. Its old RAM-source loader ABI remains available.
-The current [software ledger](evidence/software-usage-2026-11-25.json) and
-[memory geometry](evidence/four-block-memory-preflight.json) record those scopes.
+The December 1 compaction retains 96 KiB RAM, 4 KiB cache, 16 KiB VRAM,
+200 KiB flash and all nine apps. Editor's peak is now 69,380 bytes and Files'
+peak is 3,712 bytes. Three 48-byte name buffers replace the 512-byte staging
+area without moving the public name/context addresses or reducing source,
+assembly or pathname limits. Files' corrected wrapped-line/CRLF scrolling
+also saves 60 executable bytes. `python -m shamaos software-usage` reports
+the current image; the [November 25 ledger](evidence/software-usage-2026-11-25.json)
+and [regular memory geometry](evidence/four-block-memory-preflight.json) remain
+dated comparison evidence.
+
+The raw timer and divider now share one counter. Yosys 0.33 maps the shell to
+6,761 cells instead of 6,912, including 18 fewer registers and 6,514 fewer
+cell-template blocks before routing. Formal checks preserve the visible counts
+and reset behavior. The complete builder no longer adds the coarse plan's
+400,000-block north offset to its already separated logic district.
+
+CPU reset now empties the two 256-word stacks through their pointers, as app
+replacement already did, instead of clearing all 512 backing words. Guarded
+push/pop and call/return preserve capacity and overflow/underflow faults. The
+existing CPU cases and an induction proof of every live stack entry pass.
+The complete current CPU and Services modules also synthesize with CI's Yosys
+0.33, mapping to 379,112 and 55,568 cells respectively.
+
+General bounded partitions try a shorter exterior wiring apron with the same
+collision, complete-pin and clock checks. A placement or private clock-capacity
+failure retries the conservative geometry; the measured startup, STEP and cache
+layouts retain their existing policies. A 225-cell Services parent shrinks from
+494,446 to 460,142 unique blocks and from 735 to 479 blocks in depth. Its saved
+world was independently reopened and replayed through 720 native output checks.
+These are component results, not a complete-machine footprint or boot result.
+A larger placement-only diagnostic on the preceding 55,039-cell Services map
+reached a complete 13,974-cell subtree with 145,003,842 literal blocks. That
+checkpoint does not establish whole-Services clock matching or operation.
+
+The integrated RTL flow with the shared counter and compact filename buffers
+passes Desktop boot, Editor creation/save/cleanup, erased-cache reboot and
+persistent Files-to-Editor handoff. It uses behavioral memory adapters; the
+subsequent stack-reset change is checked separately above. Complete saved-world
+operation remains an open gate.
 
 The [exact chunk-loading functions](WORLD_LOADING.md) now use the saved
 occupied set and regenerate all coordinates on installation. They preserve
@@ -26,8 +58,9 @@ services placement and timing remain unfinished.
 
 The older complete-cache workflow has now been collected and confirmed passed;
 [CACHE_VALIDATION.md](CACHE_VALIDATION.md) separates that source-bound result
-from the new compact cache run. New raw STEP/reset candidates remain under
-native testing and have not silently replaced the production clock.
+from the new compact cache run. The latest STEP integration retains its
+accepted local startup/STEP timing; complete counter, console and core-clock
+distribution remain separate physical integration work.
 
 The [held counter source](../experiments/completion_candidates/README.md) is
 retained for recovery without applying it to the production tree. Joined
@@ -39,8 +72,10 @@ three saved worlds and matched the recorded per-tick results. A separate
 [reset-receipt component](../experiments/raw_counter_timing/reset_receipt/README.md)
 passes all 70 tested relative clock phases. Root repeated its positive and
 old failing world and independently checked all 4,022 receiving register
-edges. The actual connected return and new STEP ownership implementation
-remain under repair. These component results do not certify the full machine.
+edges. The later STEP implementation acknowledges the actual delivered core
+edge; the local joined startup/STEP proof is recorded in the same STEP study.
+Complete console/counter connections remain open. These component results do
+not certify the full machine.
 
 Required CI now assigns the four expensive lifecycle cases and the remaining
 SoC cases to separate jobs. The retained baseline took 2,078.401 and 2,108.013
@@ -121,8 +156,12 @@ Independent saved-world tests pass cold power, manual reset, shutdown, reopen,
 standing acknowledgment and immediate power at load. All four register apertures
 pass, with a deliberately insufficient delay retained as a failing case.
 The external oscillator/hold loop, raw counters and downstream clock/reset
-distribution still need complete physical timing. In particular, two fast
-counter feedback paths in the default shell exceed the 70-tick period.
+distribution still need complete physical timing. A new diagnostic placement of
+all 573 mapped cells in the shared raw counter has a shortest structural
+bit-0-Q to bit-1-D path of 1,137 redstone ticks before output/setup allowances,
+against the required 70-tick period. Clock matching also lacks 517 ticks of
+private branch capacity in that layout. These are routing/timing diagnostics,
+not a native execution result; the diagnostic padding was not promoted.
 
 The full input path also needs physical closure at that raw period. The complete
 registered storage bank below passes independently; sparse event admission,
@@ -187,8 +226,8 @@ for that non-RTL revision. Neither result is evidence for the new cache changes.
 On November 13, 2026 (America/Chicago), the owner reopened app/cache optimization
 and requested much smaller cache construction. The implementation now uses **4 KiB cache** with the
 original **8 KiB executable RAM window**, and reduces all nine shipped binaries.
-Editor is 3,620 bytes, Files 3,548 and Miner 5,004; Miner uses a 908-byte RAM tail.
-The current installed image uses 144.75 KiB / 72.375% of the unchanged 200 KiB
+Editor is 3,620 bytes, Files 3,488 and Miner 5,004; Miner uses a 908-byte RAM tail.
+The current installed image uses 144.5 KiB / 72.25% of the unchanged 200 KiB
 flash. [CACHE_REDUCTION.md](CACHE_REDUCTION.md) records the measured savings,
 source identities, instruction semantics, tests and remaining physical proof.
 The current CI scopes are recorded above. Completing physical routing,
@@ -221,7 +260,7 @@ These are remaining engineering tasks, not merely pending test executions:
    mapped partitions, their exterior contacts, the original mapped shell,
    resource finalization and global routing to the production world writer.
    Its small complete test top passes native save/reopen and actual global-input
-   execution. All thirteen real production partitions still need accepted
+   execution. All fourteen real production partitions still need accepted
    placement, interconnection and runtime; the default backend remains `flat`.
 2. The rebuilt 4 KiB cache controller has a registered write commit and a
    physical gate that starts unpowered. A saved two-row fixture retained its

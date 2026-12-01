@@ -225,8 +225,8 @@ module shama_services #(
 
     function automatic [31:0] workspace_bytes(input logic [3:0] app_id);
         case(app_id)
-            1:workspace_bytes=32'd66116;
-            2:workspace_bytes=32'd580;
+            1:workspace_bytes=`SHAMA_EDIT_NAME_BYTES+68+65536;
+            2:workspace_bytes=`SHAMA_EDIT_NAME_BYTES+68;
             3:workspace_bytes=`SHAMA_MINER_WORKSPACE_BYTES;
             5:workspace_bytes=1024;
             7,8:workspace_bytes=272; // config record plus filename staging at +0x100
@@ -251,7 +251,7 @@ module shama_services #(
             handoff=(foreground_app==2 && target_app==1 && !close_shutdown);
             workspace_size=0;
             case(idx)
-                0:if((foreground_app==1 || foreground_app==2) && !handoff) workspace_size=512;
+                0:if((foreground_app==1 || foreground_app==2) && !handoff) workspace_size=`SHAMA_EDIT_NAME_BYTES;
                 1:if((foreground_app==1 || foreground_app==2) && !handoff) workspace_size=68;
                 2:if(!(run_staged && staged_from_text)) begin
                     if(foreground_app==1) workspace_size=65536;

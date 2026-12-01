@@ -336,6 +336,7 @@ module shama_cpu (
             pc <= 0;
             ir <= 0;
             ext_word <= 0;
+            // Empty pointers hide old stack words until a push overwrites them.
             call_sp <= 0;
             data_sp <= 0;
             flag_z <= 0; flag_c <= 0; flag_n <= 0; flag_v <= 0; flag_valid <= 0;
@@ -352,7 +353,6 @@ module shama_cpu (
             sha_word_index <= 0; sha_src_ptr <= 0; sha_dst_ptr <= 0;
             hash_buf <= 0; target_buf <= 0; hash_word_index <= 0; nonce_word <= 0;
             for (i=0;i<16;i=i+1) regs[i] <= 0;
-            for (i=0;i<256;i=i+1) begin call_stack[i] <= 0; data_stack[i] <= 0; end
         end else if(external_jump_valid) begin
             pc <= external_jump_pc;
             state <= S_FETCH;

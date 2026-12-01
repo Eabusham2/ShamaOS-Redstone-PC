@@ -387,7 +387,11 @@ def prepare_system(
     logic = _prepare_partitioned_logic(
         root=root,
         build=build,
-        base_origin=origins.control,
+        # The plan's control zone is an unsynthesized reservation 400,000
+        # blocks north. Both backends already reserve their own complete
+        # logic district; applying that placeholder again needlessly extends
+        # every control, memory and display connection across an empty gap.
+        base_origin=g.origin,
         yosys=yosys,
         minimum_build_y=g.minimum_build_y,
         logic_backend=config.get("generator", {}).get("logic_backend", "flat"),

@@ -72,8 +72,8 @@ adds 4.1667 percentage points to RAM use.
 
 | Foreground app | Assigned workspace bytes | RAM ranges |
 | --- | ---: | --- |
-| Editor | 66,116 | `0x2400..0x25FF`, `0x2600..0x2643`, `0x4000..0x13FFF` |
-| File Explorer | 580 | `0x2400..0x25FF`, `0x2600..0x2643` |
+| Editor | 65,748 | `0x2400..0x248F`, `0x2600..0x2643`, `0x4000..0x13FFF` |
+| File Explorer | 212 | `0x2400..0x248F`, `0x2600..0x2643` |
 | Miner | 1,376 | `0x4000..0x455F` |
 | Terminal | 1,024 | `0x5000..0x53FF` |
 | Settings | 272 | `0x4000..0x410F` |

@@ -105,6 +105,8 @@ The CPU has independent **256-entry hardware call and data stacks**. `PUSH ra`
 and `POP rd` access the data stack. There is no implicit RAM stack pointer in
 r13. The 256th entry is usable; the next push faults instead of silently wrapping.
 A return/pop from an empty stack also faults.
+Reset and service-directed app replacement empty both stacks by resetting their
+pointers; each entry is overwritten by a push/call before it can be read again.
 
 ## Loads and stores
 

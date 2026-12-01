@@ -1,7 +1,7 @@
 # Opt-in bounded physical backend
 
 The complete-machine generator now has an explicit bounded logic backend. It
-uses the same thirteen synthesized modules, mapping choices, and mapped top shell
+uses the same fourteen synthesized modules, mapping choices, and mapped top shell
 as the existing backend. Each complete child graph is partitioned and placed
 with real exterior contacts, and its original bus vectors are connected through
 the existing shell and global routers.
@@ -17,7 +17,7 @@ python -m shamaos generate --world build/bounded-world \
 This command attempts the complete machine and can fail on placement, clock
 matching, routing, height, resources, or native-world validation. It does not
 publish a release, assert a playable machine, or bypass an acceptance gate.
-The full set of thirteen bounded partitions has not yet been generated and run
+The full set of fourteen bounded partitions has not yet been generated and run
 as one saved Minecraft computer.
 
 ## Production integration
@@ -49,6 +49,12 @@ overrides, and the accepted object must contain exactly that matching. The
 check does not mutate the accepted object. Its scope is the original input or
 generated clock source through the graph routes to registers; facade input
 delivery adds a common prefix, and engine timing remains a separate check.
+
+General partitions first try a shorter exterior wiring apron derived from the
+children's actual height. Placement and clock matching retain their existing
+guards; a placement or private clock-capacity failure retries the conservative
+geometry once. Graph, pin and facade audit failures still stop generation. The
+named startup, STEP and cache layouts keep their separately qualified policies.
 
 All components remain above the protected grass surface and inside Minecraft
 coordinates and height. Children are positioned using their actual envelopes;

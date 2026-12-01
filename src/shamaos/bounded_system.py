@@ -602,7 +602,8 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
                               domain_budget=settings["domain_budget"], arity=settings["arity"],
                               shared_prefix_budget=DEFAULT_SHARED_TERMINALS, facade=True)
             placed = place_with_egress(graph, plan, surface_y=minimum_build_y-1,
-                maximum_y=settings["maximum_partition_y"], local_data_tracks=bool(settings["local_data_tracks"]))
+                maximum_y=settings["maximum_partition_y"], local_data_tracks=bool(settings["local_data_tracks"]),
+                compact_routes=True)
         offset = Vec3(right-placed.bounds.max.x, minimum_build_y-placed.bounds.min.y, front-placed.bounds.max.z)
         part = implementation(graph, plan, placed.translated(offset), minimum_build_y-1,
                               settings["maximum_partition_y"])

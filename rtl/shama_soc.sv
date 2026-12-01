@@ -74,7 +74,12 @@ module shama_soc #(
         INPUT_END  = 32'h02001fff;
 
     logic rst, core_clk;
-    logic [CORE_DIV_BIT:0] core_div_counter = '0;
+    // Both counters count the same raw edges and reset together. Share the
+    // timer's low bits instead of building a second divider register/adder.
+    localparam integer RAW_COUNTER_BITS = CORE_DIV_BIT < 64 ? 64 : CORE_DIV_BIT + 1;
+    logic [RAW_COUNTER_BITS-1:0] raw_cycle_counter = '0;
+    wire [63:0] time_counter = raw_cycle_counter[63:0];
+    (* keep *) wire [CORE_DIV_BIT:0] core_div_counter = raw_cycle_counter[CORE_DIV_BIT:0];
     wire core_gate;
 
     shama_startup_control u_startup(
@@ -84,19 +89,13 @@ module shama_soc #(
     );
 
     always_ff @(posedge clk)
-        if (rst) core_div_counter <= '0;
-        else core_div_counter <= core_div_counter + 1'b1;
+        if (rst) raw_cycle_counter <= '0;
+        else raw_cycle_counter <= raw_cycle_counter + 1'b1;
 
     shama_step_control u_step(
         .step_button, .divider_high(core_div_counter[CORE_DIV_BIT]),
         .core_clk, .pause_switch, .power_switch, .rst, .core_gate
     );
-
-    logic [63:0] time_counter;
-    always_ff @(posedge clk) begin
-        if(rst) time_counter <= 0;
-        else time_counter <= time_counter + 1'b1;
-    end
 
     // ---------------- CPU ----------------
     logic cpu_mem_valid,cpu_mem_we,cpu_mem_ready;

@@ -294,18 +294,20 @@ def test_explorer_creates_and_renames_relative_names_inside_folder():
 
 
 def test_explorer_text_view_respects_lines_and_scrolls_without_skipping_short_lines():
-    fs=ShamaFS();fs.create_file('readme.txt',b'first\nsecond\n\nthird\nfourth\nfifth\nsixth\nseventh\neighth\n',FileType.TXT)
+    fs=ShamaFS();fs.create_file('readme.txt',b'x'*46+b'\r'+b'x'*14+b'\nsecond\n\nthird\nfourth\nfifth\nsixth\nseventh\neighth\n',FileType.TXT)
     m=FirmwareMachine('files',fs);m.settle();m.draws.clear();m.event(A)
     rows=[data for op,args,data in m.draws if op==12 and args[3]>=60]
-    assert rows[:3]==[b'first',b'second',b'third']
+    assert rows[:3]==[b'x'*48,b'x'*12,b'second']
+    m.event(DOWN);assert m.regs[7]==49
     m.draws.clear();m.event(DOWN)
-    assert m.regs[7]==6
+    assert m.regs[7]==62
     rows=[data for op,args,data in m.draws if op==12 and args[3]>=60]
     assert rows[0]==b'second' and b'eighth' in rows
-    m.event(DOWN);assert m.regs[7]==13
-    m.event(DOWN);assert m.regs[7]==14
-    m.event(UP);assert m.regs[7]==13
-    m.event(UP);assert m.regs[7]==6
+    m.event(DOWN);assert m.regs[7]==69
+    m.event(DOWN);assert m.regs[7]==70
+    m.event(UP);assert m.regs[7]==69
+    m.event(UP);assert m.regs[7]==62
+    m.event(UP);assert m.regs[7]==49
     m.event(UP);assert m.regs[7]==0
 
 
