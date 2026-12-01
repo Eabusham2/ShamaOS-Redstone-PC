@@ -53,9 +53,9 @@ def test_cut_fits_exact_graph_and_facade_prefix_demand(graph, limit, expected):
 def test_cut_still_rejects_impossible_budget_and_missing_native_dependency(graph, monkeypatch):
     with pytest.raises(PlanningError, match="no candidate hierarchy"):
         make_plan(graph, 15)
-    monkeypatch.setitem(sys.modules, "pymetis", None)
+    monkeypatch.setitem(sys.modules, "kahip", None)
     assert make_plan(graph, 20) == make_plan(graph)
-    with pytest.raises(PlanningError, match="install pymetis"):
+    with pytest.raises(PlanningError, match="install kahip"):
         make_plan(graph, 18)
 
 

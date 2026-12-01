@@ -292,8 +292,10 @@ def test_actual_sparse_upright_screen_preserves_all_lamps_every_tick(tmp_path):
 def test_actual_terrain_sparse_world_preserves_stacked_memory_and_native_entities(saved_memory, tmp_path):
     _, stream, scenario, manifest = saved_memory
     result = _run_sparse(_runner("SHAMA_MCHPRS_TERRAIN_RUNNER"), stream, scenario, tmp_path)
-    assert result["loaded_chunks"] == manifest["chunks"] == 50
-    assert result["decoded_nonair_blocks"] == manifest["nonair"] == 72047
+    # Four-block bit columns retain the same six full words and comparator
+    # entities in a smaller saved footprint, including the superflat terrain.
+    assert result["loaded_chunks"] == manifest["chunks"] == 44
+    assert result["decoded_nonair_blocks"] == manifest["nonair"] == 65159
     assert result["comparator_entities"] == 192
     assert result["steps"] == 25 and result["ticks"] == 6656
     assert result["engine_registry_patch_sha256"] == "8ebd0e097d07e93a6b2b158e08ad19c2660b0b7e2521c6b6d34a4583a10bfbdc"

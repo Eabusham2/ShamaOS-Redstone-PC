@@ -29,7 +29,9 @@ def test_installed_flash_indices_match_production_bank_origins():
     tiles[1]["origin"] = tiles[0]["origin"]
     with pytest.raises(WorldWriteError, match="distinct"):
         probe._flash_banks(bad)
-    tiles[1]["origin"] = dict(tiles[0]["origin"], x=tiles[0]["origin"]["x"] + 5)
+    # Shift by one actual bit column so the saved storage cells alias even
+    # when the production memory pitch changes.
+    tiles[1]["origin"] = dict(tiles[0]["origin"], x=tiles[0]["origin"]["x"] + MemoryBankSpec().bit_pitch)
     with pytest.raises(WorldWriteError, match="alias"):
         probe._flash_banks(bad)
 

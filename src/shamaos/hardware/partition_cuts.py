@@ -49,9 +49,9 @@ def _connections(graph):
 
 def _cut_tree(graph, connections, *, arity, cell_budget, boundary_budget):
     try:
-        import pymetis
+        import kahip
     except ImportError as error:
-        raise PlanningError("the default hierarchy exceeds the physical prefix budget; install pymetis==2025.2.2 to plan a bounded graph cut") from error
+        raise PlanningError("the default hierarchy exceeds the physical prefix budget; install kahip==3.30 to plan a bounded graph cut") from error
 
     adjacent, signal_bits, populations = connections
     clusters, entity_leaf = [], [-1] * len(graph.entities)
@@ -81,12 +81,14 @@ def _cut_tree(graph, connections, *, arity, cell_budget, boundary_budget):
         parts = min(arity, len(members))
         groups = [[] for _ in range(parts)]
         if neighbors:
-            split = pymetis.part_graph(parts, adjacency=pymetis.CSRAdjacency(offsets, neighbors),
-                eweights=weights, recursive=True, options=pymetis.Options(seed=1))
-            for entity, group in zip(members, split.vertex_part, strict=True):
+            # KaFFPa uses unit vertex weights and the symmetric edge weights
+            # above. The fixed seed and sequential FAST mode keep cuts repeatable.
+            _, labels = kahip.kaffpa([1] * len(members), offsets, weights, neighbors,
+                                      parts, 0.03, True, 1, kahip.FAST)
+            for entity, group in zip(members, labels, strict=True):
                 groups[group].append(entity)
         if sum(bool(group) for group in groups) < 2:
-            # When METIS cannot divide a subgraph, a balanced split still makes progress.
+            # An edgeless or undivided subgraph still needs to make progress.
             groups = [members[index * len(members) // parts:(index + 1) * len(members) // parts]
                       for index in range(parts)]
         children = [partition(group) for group in groups if group]

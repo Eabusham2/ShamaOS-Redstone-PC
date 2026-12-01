@@ -283,3 +283,21 @@ services geometry and clock arrival times require their own measurements.
 
 To reproduce the services plan from its exact mapped JSON, run
 `python -m shamaos.hardware.partition_planner services.json --top shama_services --output services-plan.json --domain-budget 128 --shared-prefix-budget 4096 --facade`.
+
+The current cutter uses KaHIP 3.30, with unit vertex weights, weighted signal
+edges, a fixed seed of 1 and the sequential FAST mode. The previous PyMetis
+measurements above refer to their original mapped file. The KaHIP release
+provides CPython 3.11/3.12 wheels for Windows x86-64, Linux x86-64 and macOS
+ARM64. Intel macOS has a source distribution. Windows can install the graph
+cutter without compiling a Unix-specific dependency.
+[KaHIP release files](https://pypi.org/project/kahip/3.30/#files)
+
+A fresh Yosys 0.33/ABC mapping of services at `1c0626f` retains 55,553 cells, 1,043 I/O bits,
+106,201 sink uses and 1,259 clock sinks. Every parent fits the existing
+4,096-prefix allocator, with a maximum of 3,786. Two processes reconstructed
+the same topology and original-endpoint hashes. On a separate three-cell
+pipeline, the saved-world circuit comprises 8,452 blocks in 83 chunks and
+passes all 16 transfers at a 512-redstone-tick half-period. The 8-tick test
+gets ten transfers wrong despite zero clock skew. Complete services placement
+and timing require their own measurements.
+[Exact mapping, plan and pipeline replay](evidence/services-kahip-cut.json)

@@ -1,0 +1,74 @@
+{
+  "scope": "Complete mapped services graph and independent endpoint audit; saved world runtime applies only to the separate pipeline fixture.",
+  "mapped_json_sha256": "9259bc76733a333d5b88577111569cedb60c791c54fa04a90450a8020be671b6",
+  "toolchain": "Yosys 0.33, ABC; KaHIP 3.30 KaFFPa FAST, seed 1, imbalance 0.03",
+  "budgets": {
+    "native_cells_per_leaf": 64,
+    "boundary_terminals_per_leaf": 128,
+    "routing_terminals_per_domain": 128,
+    "children_per_cluster": 4
+  },
+  "maximum_parent_prefixes": 3786,
+  "summary": {
+    "native_cells": 55553,
+    "original_port_bits": 1043,
+    "signals": 56044,
+    "original_sink_uses": 106201,
+    "clock_leaf_uses": 1259,
+    "constant_terminals": 36,
+    "leaf_clusters": 1024,
+    "internal_clusters": 341,
+    "hierarchy_depth": 5,
+    "bounded_router_domains": 973,
+    "signal_tree_links": 70452,
+    "explicit_fanout_branches": 13548,
+    "maximum_router_fanout": 4,
+    "maximum_leaf_boundary": 61,
+    "maximum_domain_terminals": 128,
+    "maximum_domains_at_one_cluster": 16,
+    "topology_sha256": "ad72343a007aa03a4910ccdf51ed644e5a74b784cf6ed0629bf965581cb66a08",
+    "original_signal_endpoints_sha256": "3897c08f4223cbfd31692034400229143e0bfd343a64ed2638a2cc85358f4da2",
+    "all_signal_records_retained": true
+  },
+  "audit": {
+    "status": "passed",
+    "signals": 56044,
+    "native_cells": 55553,
+    "scope": "complete structural graph reconstruction; no physical routing or timing claim"
+  },
+  "repeated_in_separate_process": true,
+  "native_pipeline": {
+    "512": {
+      "clock_edges": 16,
+      "clock_skew_ticks": 0,
+      "exact_saved_circuit_blocks": 8452,
+      "imported_chunks": 83,
+      "compared_trace_samples": 745472,
+      "status": "saved-facade-native-and-dense-traces-match",
+      "imported_stream_sha256": "55c861afe4f046897affdc7dc70ea2393d55b611d0fc4a0a05ef7b8913b86aeb",
+      "complete_machine_runtime_verified": false,
+      "incorrect_transfers": 0
+    },
+    "8": {
+      "clock_edges": 16,
+      "clock_skew_ticks": 0,
+      "exact_saved_circuit_blocks": 8452,
+      "imported_chunks": 83,
+      "compared_trace_samples": 293888,
+      "status": "saved-facade-native-and-dense-traces-match",
+      "imported_stream_sha256": "b6d11e8ac15e2773563dadbb561746e11094e455cb9d50d18738e262747083bf",
+      "complete_machine_runtime_verified": false,
+      "incorrect_transfers": 10
+    }
+  },
+  "rtl_source": {
+    "git_commit": "1c0626ffc950ba4975ef16884008df0bb58445e5",
+    "frozen_mapping_sha256": "481c8be664a7f752e6a40639e574e58428f396d29ccfacdefc73ac68da638294",
+    "full_mapped_bytes_equal_after_replacing_absolute_checkout_prefix": true,
+    "source_sha256": {
+      "rtl/shama_services.sv": "ce6d7e05ceafbb89d42491ca79cd217d36282693e1f6f91026805ff62cdf8418",
+      "rtl/shama_boot_params.svh": "0c42c8d608dc2cd9881c40f50ae6dcd2832098fd3a85d5b9410ca2a384c3ba8b",
+      "synth/redstone.ys": "47e9b12996019e8d08b34fb0ecb3561528bf4e74e73a3146e328ed99caf8df42"
+    }
+  }
+}
