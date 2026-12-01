@@ -112,30 +112,36 @@ class _WireColumns:
 
 
 class _VolumeIndex:
-    """Compact X/Z index for component envelopes, never literal storage bits."""
+    """Index keepouts with at most four X/Z bucket entries per physical envelope."""
 
     def __init__(self, boxes: Iterable[Box]):
-        self.buckets: dict[tuple[int,int], list[Box]] = {}
+        self.levels = {}
         for box in boxes:
-            for x in range((box.min.x-1)//128, (box.max.x+1)//128+1):
-                for z in range((box.min.z-1)//128, (box.max.z+1)//128+1):
-                    self.buckets.setdefault((x,z),[]).append(box)
+            # Include the electrical halo. Even the longest component covers
+            # at most two buckets along either axis at its chosen scale.
+            span = max(box.max.x - box.min.x, box.max.z - box.min.z) + 3
+            shift = max(7, (span - 1).bit_length())
+            buckets = self.levels.setdefault(shift, {})
+            for x in range((box.min.x - 1) >> shift, ((box.max.x + 1) >> shift) + 1):
+                for z in range((box.min.z - 1) >> shift, ((box.max.z + 1) >> shift) + 1):
+                    buckets.setdefault((x, z), []).append(box)
 
     def blocking(self, point: Vec3, *, own: Box | None, endpoint: Vec3,
                  flat_leg_z: int | None = None) -> bool:
-        for box in self.buckets.get((point.x//128,point.z//128), ()):
-            if not (box.min.x-1 <= point.x <= box.max.x+1
-                    and box.min.z-1 <= point.z <= box.max.z+1
-                    and box.min.y-1 <= point.y <= box.max.y+2):
-                continue
-            # Only the declared terminal's flat access leg may enter its
-            # native component envelope. Its stair must rise outside it.
-            if box == own and point.y == endpoint.y and (
-                (point.x == endpoint.x) or (point.z == endpoint.z)
-                or (flat_leg_z is not None and point.z == flat_leg_z)
-            ):
-                continue
-            return True
+        for shift, buckets in self.levels.items():
+            for box in buckets.get((point.x >> shift, point.z >> shift), ()):
+                if not (box.min.x-1 <= point.x <= box.max.x+1
+                        and box.min.z-1 <= point.z <= box.max.z+1
+                        and box.min.y-1 <= point.y <= box.max.y+2):
+                    continue
+                # Only the declared terminal's flat access leg may enter its
+                # native component envelope. Its stair must rise outside it.
+                if box == own and point.y == endpoint.y and (
+                    (point.x == endpoint.x) or (point.z == endpoint.z)
+                    or (flat_leg_z is not None and point.z == flat_leg_z)
+                ):
+                    continue
+                return True
         return False
 
 

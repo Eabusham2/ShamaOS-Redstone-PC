@@ -1,0 +1,74 @@
+{
+  "scope": "Emitted and isolation-checked services subtree geometry. Does not verify sequential clock timing or complete-machine operation.",
+  "services_source_commit": "1c0626ffc950ba4975ef16884008df0bb58445e5",
+  "mapped_sha256": "9259bc76733a333d5b88577111569cedb60c791c54fa04a90450a8020be671b6",
+  "topology_sha256": "ad72343a007aa03a4910ccdf51ed644e5a74b784cf6ed0629bf965581cb66a08",
+  "source_sha256": {
+    "src/shamaos/hardware/packed_parent_union.py": "7a7b3b7fa6bcddc6045f27d3e20d60c1e73f6994d82a16d9063cdb1c60b34c90",
+    "src/shamaos/hardware/external_router.py": "15f08c923b293ae7e744476c86e8fe29ca682f9186a82dfc0645e843d5e078d2"
+  },
+  "baseline_collector_sha256": "a9982d5e230fb7fa4e8b4e666a42323fd59b55066564b1fbf1567d0d15281a50",
+  "parent": {
+    "cluster": 20,
+    "children": [
+      4,
+      14,
+      9,
+      19
+    ],
+    "cells": 915,
+    "bounds": {
+      "min": {
+        "x": 0,
+        "y": -60,
+        "z": 0
+      },
+      "max": {
+        "x": 4226,
+        "y": 181,
+        "z": 2938
+      }
+    },
+    "original_ports": 3,
+    "unique_blocks": 7202952,
+    "external_contacts": 3,
+    "handoffs": 1260,
+    "facade_handoffs": 6
+  },
+  "matching_subtree_records": 21,
+  "matched_fields": [
+    "cluster",
+    "children",
+    "cells",
+    "bounds",
+    "original_ports",
+    "unique_blocks",
+    "external_contacts",
+    "handoffs",
+    "facade_handoffs"
+  ],
+  "geometry_comparison_scope": "Exact per-node inventory counts, child list and physical bounds. Small-fixture tests separately compare every literal coordinate and block state.",
+  "process_peak_rss_kib": {
+    "old": 774496,
+    "paged": 590664
+  },
+  "elapsed_seconds": {
+    "old": 171.37,
+    "paged": 160.33,
+    "scope": "Separate runs sharing a host with other jobs. Includes graph reading and planning. The paged run preceded the independent keepout index change."
+  },
+  "tests": {
+    "new-collector-tests": {
+      "tests": 33,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "envelope-tests": {
+      "tests": 89,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  }
+}

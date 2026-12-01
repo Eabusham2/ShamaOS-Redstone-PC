@@ -39,3 +39,28 @@ def test_wire_column_sections_include_exact_electrical_neighbors(height):
                 assert columns.nearby(other) == (other in allowed)
     columns.discard(point)
     assert not any(columns.nearby(q) for q in allowed)
+
+
+def test_large_envelopes_use_bounded_space_and_match_physical_clearance(reference):
+    from shamaos.model import Box
+
+    # At fixed 128-block spacing the first envelope would allocate over 54
+    # billion buckets, before the router checked even one physical terminal.
+    edge = 15_000_000
+    large = Box(Vec3(-edge, -60, -edge), Vec3(edge, 280, edge))
+    local = Box(Vec3(126, -10, -129), Vec3(131, 30, -127))
+    index = external_router._VolumeIndex([large, local])
+    assert sum(len(group) for buckets in index.levels.values() for group in buckets.values()) <= 8
+    assert index.blocking(Vec3(edge + 1, 282, 0), own=None, endpoint=large.max)
+    assert not index.blocking(Vec3(edge + 2, 282, 0), own=None, endpoint=large.max)
+
+    moderate = Box(Vec3(-513, -60, -1025), Vec3(640, 280, 514))
+    before, after = reference._VolumeIndex([moderate, local]), external_router._VolumeIndex([moderate, local])
+    endpoint = Vec3(126, 30, -129)
+    for x in (-515, -514, -513, 126, 128, 131, 641, 642):
+        for z in (-1027, -1026, -129, -128, -127, 515, 516):
+            for y in (-62, -61, -10, 30, 32, 282, 283):
+                point = Vec3(x, y, z)
+                for own in (None, local, moderate):
+                    kwargs = dict(own=own, endpoint=endpoint, flat_leg_z=-127)
+                    assert before.blocking(point, **kwargs) == after.blocking(point, **kwargs)

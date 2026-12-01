@@ -301,3 +301,23 @@ passes all 16 transfers at a 512-redstone-tick half-period. The 8-tick test
 gets ten transfers wrong despite zero clock skew. Complete services placement
 and timing require their own measurements.
 [Exact mapping, plan and pipeline replay](evidence/services-kahip-cut.json)
+
+### Services subtree geometry
+
+The production facade placer checks literal states in 32×32 horizontal pages,
+one power-of-two bit per coordinate at a single height. It compares a whole
+routing domain against prior domains before merging it. Cross-page wire
+adjacency, climbing clearance, conflicting states, and the exact child
+contact exceptions retain their physical meaning. The keepout index stores
+an envelope in at most four X/Z buckets at a scale chosen for its span. A
+large sparse component can therefore reserve its complete bounds without
+allocating a bucket for every 128×128 patch of its footprint.
+
+In the `1c0626f` services graph, parent 20 places 915 native cells in 16
+leaves with three exterior I/O bits, 1,260 graph handoffs and six I/O
+handoffs. Both literal inventories counted 7,202,952 blocks inside
+`(0,-60,0)..(4226,181,2938)`. All 21 subtree records matched in child order,
+bounds and inventory counts. Peak process RSS through this parent fell from
+774,496 to 590,664 KiB. These measurements cover host memory and emitted
+geometry. Complete services routing and clock timing still require a full run.
+[Measurement and test results](evidence/services-parent-union.json)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from experiments.partition_placement.packed_parent_union import (
+from shamaos.hardware.packed_parent_union import (
     PackedParentUnion, coordinate_from_key, coordinate_key,
 )
 from shamaos.hardware import partition_placement as reference
@@ -171,3 +171,33 @@ def test_complete_generation_matches_retained_original_guard_builder(domain_budg
         assert original.packing == packing
         assert len(original.children) == len(candidate.children)
         pending.extend(zip(original.children, candidate.children, strict=True))
+
+
+@pytest.mark.parametrize("x,z", [(-33,-32), (-1,0), (0,31), (31,31), (32,-1), (2**60,-2**60)])
+def test_page_edges_preserve_exact_active_neighborhood(x, z):
+    point = Vec3(x, 8, z)
+    for dx, dy, dz in product(range(-2, 3), repeat=3):
+        other = point.offset(dx, dy, dz)
+        union = PackedParentUnion()
+        union.add_domain(_blocks((point, DUST)))
+        if abs(dx) + abs(dz) <= 1 and abs(dy) <= 1:
+            with pytest.raises(reference.PlacementError, match="adjacent active"):
+                union.add_domain(_blocks((other, DUST)))
+        else:
+            union.add_domain(_blocks((other, DUST)))
+            assert dict(union.iter_states()) == {point: DUST, other: DUST}
+
+
+def test_page_envelope_checks_state_and_exact_clipped_rectangle():
+    box = Box(Vec3(-34, -60, 31), Vec3(32, -58, 33))
+    ports = [Vec3(-34, -59, 33), Vec3(32, -59, 31)]
+    outside = [Vec3(-35, -59, 31), Vec3(33, -58, 31), Vec3(0, -59, 30), Vec3(0, -57, 32)]
+    shared = dict.fromkeys(ports, DUST)
+    domain = _blocks(*shared.items(), *((p, SUPPORT) for p in outside))
+    union = PackedParentUnion([box], shared)
+    union.add_domain(domain)
+    assert union.finish(minimum_y=-60, maximum_y=319).child_duplicates == 2
+    for intruder in [Vec3(-34,-60,31), Vec3(32,-58,33), ports[0]]:
+        union = PackedParentUnion([box], shared)
+        with pytest.raises(reference.PlacementError, match="child envelope"):
+            union.add_domain(_blocks((intruder, SUPPORT)))
