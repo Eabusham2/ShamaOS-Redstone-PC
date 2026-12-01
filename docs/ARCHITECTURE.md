@@ -26,6 +26,10 @@ for CPU/GPU/services/filesystem/assembler/memory controllers. The named startup
 controller retains complete raw reset pulses until a generated-clock receipt
 and a physical held-inhibit acknowledgment permit the divided clock. Its four
 registers stay in one measured local routing domain in both build backends.
+The separate STEP controller holds one request ticket until the actual generated
+core edge reaches its delivery register. Its grant remains stable through the
+divider's high phase. Both builders preserve the measured local STEP layout;
+the complete console, counter and downstream clock routes still need validation.
 
 The physical raw clock has a 70-redstone-tick period. Bit 17 divides by
 262,144, so the current default core period is 18,350,080 redstone ticks
@@ -39,8 +43,9 @@ The local startup domain has passed native timing and save/reopen tests. The
 default shell's raw counter feedback paths still exceed the 70-tick period;
 counter placement, the oscillator/hold loop and downstream reset/clock skew
 remain open production checks. The input sampler, event storage and clock
-crossing similarly require a connected proof. The thirteen-partition synthesis
-check records connectivity, not complete-machine electrical timing.
+crossing similarly require a connected proof. Synthesis now includes fourteen
+named partitions. Their connectivity check is separate from complete-machine
+electrical timing.
 
 ## Memory
 

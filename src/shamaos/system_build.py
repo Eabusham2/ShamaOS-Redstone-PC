@@ -64,6 +64,7 @@ PARTITION_SPECS: tuple[tuple[str, str], ...] = (
     ("u_ram", "shama_ram_adapter"),
     ("u_flash", "shama_flash_adapter"),
     ("u_startup", "shama_startup_control"),
+    ("u_step", "shama_step_control"),
 ) 
 
 # The two memory-heavy accelerators intentionally bypass ABC. Their inferred
@@ -79,6 +80,8 @@ AIG_PARTITION_MODULES = frozenset({
 def partition_rtl_files(root: Path, module_type: str):
     if module_type == "shama_startup_control":
         return [root / "rtl/shama_startup_control.sv"]
+    if module_type == "shama_step_control":
+        return [root / "rtl/shama_soc.sv"]
     return [root / name for name in SOC_RTL_FILES]
 
 
@@ -252,17 +255,17 @@ def place_flat_partition(mapped: Path, *, top: str, origin: Vec3,
     The flat top-level shell can still contain a bounded local clock domain.
     Its startup child must retain the measured private-clock adjustment.
     """
-    if top != "shama_startup_control":
+    if top not in ("shama_startup_control", "shama_step_control"):
         return build_physical_netlist(
             mapped, top=top, origin=origin, minimum_build_y=minimum_build_y,
         )
-    from .bounded_system import place_startup_control
+    from .bounded_system import place_startup_control, place_step_control
 
-    startup = place_startup_control(mapped, surface_y=minimum_build_y - 1,
-                                    maximum_y=285)
-    offset = Vec3(origin.x - startup.bounds.min.x, origin.y - startup.bounds.min.y,
-                  origin.z - startup.bounds.min.z)
-    physical = replace(startup, placed=startup.placed.translated(offset))
+    factory = place_startup_control if top == "shama_startup_control" else place_step_control
+    control = factory(mapped, surface_y=minimum_build_y - 1, maximum_y=285)
+    offset = Vec3(origin.x - control.bounds.min.x, origin.y - control.bounds.min.y,
+                  origin.z - control.bounds.min.z)
+    physical = replace(control, placed=control.placed.translated(offset))
     physical.audit()
     return physical
 

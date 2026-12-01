@@ -45,7 +45,9 @@ def test_production_shell_has_one_startup_driver_for_each_safety_output(startup)
                    if item.get("port_directions", {}).get(pin, "output" if pin in ("Q","Y") else "input") == "output" and bit in wires]
         assert drivers == [("u_startup", name)]
         assert cell["connections"][name] == [bit]
-    for instance in children.keys() - {"u_startup"}:
+    # This recorded shell predates the separate STEP domain. Its remaining
+    # children all receive their appropriate CPU or raw input clock.
+    for instance in children.keys() - {"u_startup", "u_step"}:
         connections = module["cells"][instance]["connections"]
         assert connections["rst"] == names["rst"]["bits"]
         assert connections["clk"] == names["clk" if instance == "u_input" else "core_clk"]["bits"]

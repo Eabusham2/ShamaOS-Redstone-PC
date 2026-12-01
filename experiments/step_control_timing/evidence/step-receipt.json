@@ -1,0 +1,69 @@
+{
+  "native_geometry": {
+    "status": "passed",
+    "method": "independent-anvil-block-state-readback",
+    "data_version": 3700,
+    "chunks": 728,
+    "assigned_blocks": 91250,
+    "regions": 6,
+    "region_bytes": 3031040,
+    "grass_surface_y": -61,
+    "minimum_build_y": -60,
+    "terrain_preserved": true
+  },
+  "step_cells": 19,
+  "startup_cells": 29,
+  "world_sha256": "c866dc421bed3437233750b697904836fd164ef1dbb3cba8df374064424a3f47",
+  "step_geometry_sha256": "c876f6fa18d1967a334b9c7afe7e0bfe744ac8988aee2438b812980b1006878d",
+  "startup_geometry_sha256": "2d81c1c1723f8357dcc77ebdab58f0374a1255eb69ca1e05c958c62b8fd9c997",
+  "step_mapping_sha256": "d3be837b63a060a3f672d7291059a0c7ba7d315793ef54da56d6cd303d7abd89",
+  "startup_mapping_sha256": "dde177dd384b75d9fe79a05f25bcc79f3fbee13bbdfc09d6f8a461b34bfd7f33",
+  "normal_pulses": [
+    [
+      25378,
+      27478
+    ],
+    [
+      36478,
+      38578
+    ],
+    [
+      40978,
+      43078
+    ],
+    [
+      46278,
+      48378
+    ],
+    [
+      70278,
+      72378
+    ],
+    [
+      75478,
+      77578
+    ],
+    [
+      85478,
+      87578
+    ]
+  ],
+  "raw_reset_pulses": 69,
+  "apertures": {
+    "request_ticket": {
+      "edges": 7,
+      "minimum_setup_rt": 320,
+      "minimum_hold_rt": 2080
+    },
+    "delivered_ticket": {
+      "edges": 76,
+      "minimum_setup_rt": 1897,
+      "minimum_hold_rt": 227
+    }
+  },
+  "pending_ticks_at_end": 0,
+  "complete_machine_runtime_verified": false,
+  "scenario_sha256": "e2e345b28fba84ebfb346c3f1158f2aa693befb8b44bd91603198a15e7655a20",
+  "runner_sha256": "c8032089622501cb57f9edbb0ea7e3be24e3a23fd0b2b80653b0ed4f07045610",
+  "core_output_to_receipt_clock_rt": 218
+}

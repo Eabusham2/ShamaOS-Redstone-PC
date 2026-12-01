@@ -474,29 +474,71 @@ class StartupPartition(BoundedPartition):
 STARTUP_NATIVE_GEOMETRY_SHA256 = "2d81c1c1723f8357dcc77ebdab58f0374a1255eb69ca1e05c958c62b8fd9c997"
 
 
-def startup_geometry_fingerprint(states, points):
+def startup_geometry_fingerprint(states, points, *, schema="shama-startup-native-geometry-v1"):
     origin = Vec3(min(p.x for p in states), min(p.y for p in states), min(p.z for p in states))
     relative = lambda p: (p.x-origin.x, p.y-origin.y, p.z-origin.z)
     palette = sorted({(state.name, state.properties) for state in states.values()})
     indices = {value: i for i, value in enumerate(palette)}
     blocks = sorted((*relative(p), indices[(state.name, state.properties)]) for p, state in states.items())
-    body = {"schema": "shama-startup-native-geometry-v1", "palette": palette, "blocks": blocks,
+    body = {"schema": schema, "palette": palette, "blocks": blocks,
             "points": {name: relative(point) for name, point in points.items()}}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def place_startup_control(mapped, *, surface_y, maximum_y):
-    """Put every causal startup path inside one native routing domain."""
+@dataclass(frozen=True)
+class StepPartition(BoundedPartition):
+    """Preserve the measured ticket storage, clock selector and receiver."""
+
+    def native_geometry_fingerprint(self):
+        module, _ = load_mapped_module(self.graph.source["path"], self.top)
+        points = {name: p for name, (p,) in (self.input_ports | self.output_ports).items()}
+        for role in ("request_ticket", "delivered_ticket"):
+            bits = module["netnames"][role]["bits"]
+            name, = (n for n, c in module["cells"].items()
+                     if c["type"] == "DFF" and c["connections"]["Q"] == bits)
+            for pin, offset in template_for("DFF").pins.items():
+                points[f"{role}/{pin}"] = self.cell_origins[name].offset(offset.x, offset.y, offset.z)
+        states = {}
+        for block in self.placed.iter_placements():
+            if states.setdefault(block.pos, block.block) != block.block:
+                raise ValueError("conflicting STEP block states")
+        return startup_geometry_fingerprint(states, points, schema="shama-step-native-geometry-v1")
+
+    def audit(self):
+        super().audit()
+        if self.native_geometry_fingerprint() != STEP_NATIVE_GEOMETRY_SHA256:
+            raise ValueError("STEP routing differs from the measured native geometry; requalification is required")
+
+    def manifest(self):
+        return {**super().manifest(), "native_geometry_sha256": self.native_geometry_fingerprint(),
+                "external_clock_return_verified": False}
+
+
+STEP_NATIVE_GEOMETRY_SHA256 = "c876f6fa18d1967a334b9c7afe7e0bfe744ac8988aee2438b812980b1006878d"
+
+
+def _place_control(mapped, kind, *, surface_y, maximum_y):
     from .hardware.bounded_facade import place_with_egress
 
-    graph = Graph.read(mapped, "shama_startup_control")
+    top, partition_type = kind
+    graph = Graph.read(mapped, top)
     plan = build_plan(graph, cell_budget=64, boundary_budget=128, domain_budget=128, arity=4)
     placed = place_with_egress(graph, plan, surface_y=surface_y, maximum_y=maximum_y)
     if sum(bool(tile.physical.cell_types) for tile in placed.all_modules().values()) != 1:
-        raise ValueError("the startup controller must fit one complete physical domain")
-    implementation = StartupPartition(graph, plan, placed, surface_y, maximum_y)
+        raise ValueError(f"{top} must fit one complete physical domain")
+    implementation = partition_type(graph, plan, placed, surface_y, maximum_y)
     implementation.audit()
     return implementation
+
+
+def place_startup_control(mapped, *, surface_y, maximum_y):
+    return _place_control(mapped, ("shama_startup_control", StartupPartition),
+                          surface_y=surface_y, maximum_y=maximum_y)
+
+
+def place_step_control(mapped, *, surface_y, maximum_y):
+    return _place_control(mapped, ("shama_step_control", StepPartition),
+                          surface_y=surface_y, maximum_y=maximum_y)
 
 
 def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="shama_soc",
@@ -542,10 +584,14 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
         graph = Graph.read(path, top)
         from .hardware.cache_layout import cache_policy, place_compact_cache
         policy = cache_policy(graph) if name == "u_cache" and settings["cache_compaction"] else None
-        if name == "u_startup" and top == "shama_startup_control":
-            startup = place_startup_control(path, surface_y=minimum_build_y-1,
-                                           maximum_y=settings["maximum_partition_y"])
-            graph, plan, placed = startup.graph, startup.plan, startup.placed
+        implementation = BoundedPartition
+        control_factory = {("u_startup", "shama_startup_control"): place_startup_control,
+                           ("u_step", "shama_step_control"): place_step_control}.get((name, top))
+        if control_factory is not None:
+            control = control_factory(path, surface_y=minimum_build_y-1,
+                                      maximum_y=settings["maximum_partition_y"])
+            graph, plan, placed = control.graph, control.plan, control.placed
+            implementation = type(control)
         elif policy is not None:
             if (settings["cell_budget"], settings["boundary_budget"], settings["arity"]) != (64, 128, 4):
                 raise ValueError("compact cache policy requires cell/boundary/arity 64/128/4; use cache_compaction=0 for a different unverified layout")
@@ -558,7 +604,6 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
             placed = place_with_egress(graph, plan, surface_y=minimum_build_y-1,
                 maximum_y=settings["maximum_partition_y"], local_data_tracks=bool(settings["local_data_tracks"]))
         offset = Vec3(right-placed.bounds.max.x, minimum_build_y-placed.bounds.min.y, front-placed.bounds.max.z)
-        implementation = StartupPartition if name == "u_startup" and top == "shama_startup_control" else BoundedPartition
         part = implementation(graph, plan, placed.translated(offset), minimum_build_y-1,
                               settings["maximum_partition_y"])
         part.audit()

@@ -75,7 +75,7 @@ module shama_soc #(
 
     logic rst, core_clk;
     logic [CORE_DIV_BIT:0] core_div_counter = '0;
-    logic core_gate,step_pending,step_previous;
+    wire core_gate;
 
     shama_startup_control u_startup(
         .clk, .power_switch, .reset_button, .shutdown_ready,
@@ -83,23 +83,14 @@ module shama_soc #(
         .clock_hold, .core_clk, .rst
     );
 
-    always_ff @(posedge clk) begin
-        if(rst) begin core_div_counter<='0;step_pending<=0;step_previous<=0;end
-        else begin
-            core_div_counter <= core_div_counter + 1'b1;
-            step_previous<=step_button;
-            if(step_button && !step_previous) step_pending<=1;
-            else if(core_div_counter==((1<<CORE_DIV_BIT)-1) && core_gate) step_pending<=0;
-        end
-    end
+    always_ff @(posedge clk)
+        if (rst) core_div_counter <= '0;
+        else core_div_counter <= core_div_counter + 1'b1;
 
-    // Gate changes only during a low divider phase. A step therefore emits a
-    // complete normal-length core pulse; it never shortens the settling time.
-    always_ff @(negedge clk) begin
-        if(rst) core_gate<=1;
-        else if(!core_div_counter[CORE_DIV_BIT])
-            core_gate<=!pause_switch || step_pending || !power_switch;
-    end
+    shama_step_control u_step(
+        .step_button, .divider_high(core_div_counter[CORE_DIV_BIT]),
+        .core_clk, .pause_switch, .power_switch, .rst, .core_gate
+    );
 
     logic [63:0] time_counter;
     always_ff @(posedge clk) begin
@@ -532,4 +523,36 @@ module shama_soc #(
                          cpu_flash_address?(raw_flash_write_blocked?32'd0:flash_req_rdata):cpu_gpu_address?gpu_mmio_rdata:
                          cpu_input_address?input_read_data:0;
 
+endmodule
+
+`include "shama_native_cells.svh"
+
+module shama_step_control(
+    input wire step_button, divider_high, core_clk, pause_switch, power_switch, rst,
+    output wire core_gate
+);
+    reg request_ticket = 1'b0, delivered_ticket = 1'b0;
+    wire press_clock, granted_ticket;
+    CLOCK_GUARD press(.A(step_button), .B(rst || !pause_switch || !power_switch),
+        .Y(press_clock));
+
+    // A held button creates one edge. Repeated presses before delivery keep
+    // the same pending ticket, as in the original single-request control.
+    always @(posedge press_clock)
+        request_ticket <= !delivered_ticket;
+
+    // The grant follows the request while the divider is low, then holds its
+    // identity for the entire high phase. Keep the native cell's unused pulse
+    // pin on a local net. Only its physically isolated latch tap is routed.
+    (* keep *) wire unused_divided_pulse;
+    CLOCK_GUARD_ACK grant(.A(divider_high), .B(request_ticket),
+        .Q(granted_ticket), .Y(unused_divided_pulse));
+
+    // Only an edge that actually reached the core can acknowledge a grant.
+    // The startup domain sends real reset clocks to cancel a pending request.
+    always @(posedge core_clk)
+        delivered_ticket <= rst ? request_ticket : granted_ticket;
+
+    assign core_gate = rst || !power_switch || !pause_switch ||
+        (granted_ticket != delivered_ticket);
 endmodule

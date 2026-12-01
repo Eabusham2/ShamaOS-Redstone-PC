@@ -10,6 +10,12 @@
 | Pause lever | Stop the divided core clock while preserving CPU state |
 | Step button while paused | Permit one complete core clock pulse per press |
 
+STEP has one pending slot. A held button requests one pulse. Presses before
+that pulse reaches the STEP receiver share the pending slot. After delivery,
+a new press can request the next pulse even while the previous one is high.
+Reset clocks cancel a pending step. The [saved circuit check](../experiments/step_control_timing/README.md)
+measures the button, grant and return path in a joined STEP/startup fixture.
+
 Shutdown overrides pause so a paused machine can finish a save. If persistence
 fails, the machine retains its live app/buffer and does not grant shutdown
 completion. Fix the error or save successfully, then retry normal close/power-off.

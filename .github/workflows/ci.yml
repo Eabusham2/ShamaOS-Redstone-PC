@@ -408,6 +408,9 @@ jobs:
           - instance: u_startup
             module: shama_startup_control
             index: 12
+          - instance: u_step
+            module: shama_step_control
+            index: 13
     steps:
       - uses: actions/checkout@v4
       - name: Install Yosys and package

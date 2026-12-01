@@ -338,8 +338,9 @@ def test_ci_same_job_count_cannot_hide_missing_matrix_entry(kind, fault):
     elif fault == "invented":
         rows[-1]["name"] = prefix + "unbuilt)"
     else:
-        rows[-1]["name"] = rows[-1]["name"].replace(
-            "shama_startup_control" if kind == "partition" else "3.12", "wrong-source")
+        name = rows[-1]["name"]
+        rows[-1]["name"] = name.replace(name.split(", ")[1] if kind == "partition" else "3.12",
+                                         "wrong-source")
     with pytest.raises(WorldWriteError, match="distinct|exact production"):
         validate_ci(report, COMMIT)
 
@@ -354,6 +355,7 @@ def test_ci_matrix_covers_the_actual_direct_production_children():
     assert entries == [(instance, module, str(index))
                        for index, (instance, module) in enumerate(PARTITION_SPECS)]
     assert ("u_startup", "shama_startup_control") in PARTITION_SPECS
+    assert ("u_step", "shama_step_control") in PARTITION_SPECS
 
 
 def labeled_candidate(tmp_path):
