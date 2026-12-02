@@ -139,6 +139,12 @@ class BoundedPartition:
     def cell_types(self):
         return {name: kind for tile in self.placed.all_modules().values() for name, kind in tile.physical.cell_types.items()}
 
+    def translated(self, offset: Vec3):
+        return replace(self, placed=self.placed.translated(offset))
+
+    def routing_interfaces(self):
+        return facade_routing_interfaces(self.graph, self.placed)
+
     def manifest(self):
         modules = (*self.placed.all_modules().values(), *self.placed.all_facade_modules().values())
         return {"top": self.top, "cell_count": self.graph.cell_count,
@@ -184,6 +190,8 @@ def _strict_shell(path, top, partitions):
         if part is not None:
             if key in claimed or cell["type"].lstrip("\\") != part.top:
                 raise ValueError("shell macro identity or module type differs from its bounded partition")
+            if hasattr(part, "mapped_parameters") and cell.get("parameters", {}) != part.mapped_parameters:
+                raise ValueError("shell macro parameters differ from its complete physical implementation")
             claimed.add(key)
             expected = {**{pin: ("input", len(bits)) for pin, bits in part.input_ports.items()},
                         **{pin: ("output", len(bits)) for pin, bits in part.output_ports.items()}}
@@ -329,7 +337,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         raise ValueError("shell native placement intrudes into a complete bounded partition")
     native_access = {p: ("north",) for ports in (physical.input_ports, physical.output_ports) for pins in ports.values() for p in pins}
     local_contract = RoutingInterfaces(native_access, local, {}, (), minimum)
-    routing = merge_interfaces(*(facade_routing_interfaces(p.graph, p.placed) for p in partitions.values()), local_contract)
+    routing = merge_interfaces(*(p.routing_interfaces() for p in partitions.values()), local_contract)
     if _sha(shell_mapped) != source["sha256"]:
         raise ValueError("mapped shell changed while binding complete partitions")
     return BoundedSystemLogic(BoundedShell(physical, routing, source, maximum_y, track_base_z), tuple(partitions.items()))
@@ -380,9 +388,13 @@ def measure_logic(logic: BoundedSystemLogic, *, temporary_parent=None) -> Measur
 class StartupPartition(BoundedPartition):
     """Keep the generated reset-request receiver inside its measured aperture."""
 
+    @property
+    def expected_native_geometry_sha256(self):
+        return STARTUP_NATIVE_GEOMETRY_SHA256
+
     def audit(self):
         super().audit()
-        if self.native_geometry_fingerprint() != STARTUP_NATIVE_GEOMETRY_SHA256:
+        if self.native_geometry_fingerprint() != self.expected_native_geometry_sha256:
             raise ValueError("startup routing differs from the measured native geometry; requalification is required")
 
     def native_geometry_fingerprint(self):
@@ -404,20 +416,31 @@ class StartupPartition(BoundedPartition):
             anchor = self.cell_origins[name]
             for pin, offset in template_for(self.cell_types[name]).pins.items():
                 points[f"register/{role}/{pin}"] = anchor.offset(offset.x, offset.y, offset.z)
-        position, before, after = self.request_clock_repeater()
-        states, changed = {}, 0
-        for block in self.placed.iter_placements():
-            state = block.block
-            if block.pos == position:
-                if state != before:
-                    raise ValueError("unexpected startup private clock state")
-                state = after
-                changed += 1
-            if states.setdefault(block.pos, state) != state:
+        states = {}
+        for block in self._apply_timing_overrides(self.placed.iter_placements()):
+            if states.setdefault(block.pos, block.block) != block.block:
                 raise ValueError("conflicting startup native block states")
-        if changed != 1:
-            raise ValueError("startup private delay must occur exactly once")
         return startup_geometry_fingerprint(states, points)
+
+    def timing_overrides(self):
+        return (self.request_clock_repeater(),)
+
+    def _apply_timing_overrides(self, blocks):
+        changes = self.timing_overrides()
+        by_position = {pos: (old, new) for pos, old, new in changes}
+        if len(by_position) != len(changes):
+            raise ValueError("startup private delays overlap")
+        seen = set()
+        for block in blocks:
+            if block.pos in by_position:
+                old, new = by_position[block.pos]
+                if block.block != old or block.pos in seen:
+                    raise ValueError("unexpected or repeated startup private delay state")
+                seen.add(block.pos)
+                block = replace(block, block=new)
+            yield block
+        if seen != set(by_position):
+            raise ValueError("startup private delays must each modify exactly one existing repeater")
 
     def request_clock_repeater(self):
         module, _ = load_mapped_module(self.graph.source["path"], self.top)
@@ -427,9 +450,12 @@ class StartupPartition(BoundedPartition):
                  and item["connections"]["Q"] == request)
         if module["cells"][cell]["connections"]["C"] != module["ports"]["clk"]["bits"]:
             raise ValueError("the reset request no longer samples the raw clock")
+        return self.exclusive_receiver_delay(cell, "C")
+
+    def exclusive_receiver_delay(self, cell, pin):
         tile, = (t for t in self.placed.all_modules().values() if cell in t.physical.cell_types)
         net, sink = next((net, sink) for net in tile.physical.nets for sink in net.sinks
-                         if (sink.name, sink.pin) == (cell, "C"))
+                         if (sink.name, sink.pin) == (cell, pin))
         lo, hi = sorted((tile.track_base_z + 4 * tile.tracks[net.bit] + 4,
                          tile.escapes[sink.pos].escape_z - 6))
         for segment in tile.endpoint_route(net, sink)[1]:
@@ -441,23 +467,13 @@ class StartupPartition(BoundedPartition):
                 owners = [(path.bit, end) for path in tile.physical.nets for end in (path.source, *path.sinks)
                           if any(p.pos == pos for p in tile.endpoint_route(path, end)[1])]
                 if owners != [(net.bit, sink)]:
-                    raise ValueError("reset-request skew requires an exclusive existing receiver branch")
+                    raise ValueError("startup skew requires an exclusive existing receiver branch")
                 from .model import BlockState
                 return pos, old, BlockState.of(old.name, **(dict(old.properties) | {"delay": "4"}))
-        raise ValueError("the raw-clock reset-request branch lacks its measured delay capacity")
+        raise ValueError("the startup receiver branch lacks its measured delay capacity")
 
     def iter_placements(self, *, component=None):
-        pos, old, new = self.request_clock_repeater()
-        seen = 0
-        for block in super().iter_placements(component=component):
-            if block.pos == pos:
-                if block.block != old:
-                    raise ValueError("unexpected physical state on the reset-request clock route")
-                block = replace(block, block=new)
-                seen += 1
-            yield block
-        if seen != 1:
-            raise ValueError("reset-request clock skew did not modify exactly one existing repeater")
+        yield from self._apply_timing_overrides(super().iter_placements(component=component))
 
     def manifest(self):
         pos, old, new = self.request_clock_repeater()
@@ -581,6 +597,24 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
     right = base_origin.x - 1024
     front = base_origin.z - 1024
     for name, top, path in artifacts:
+        if top in ("shama_clock_control", "shama_raw_counter", "shama_counter_release"):
+            from .hardware.clock_control import place_clock_control
+            from .hardware.raw_counter import place_raw_counter, place_counter_release
+            from .system_build import clock_control_artifacts
+
+            kwargs = dict(surface_y=minimum_build_y-1, maximum_y=settings["maximum_partition_y"])
+            if top == "shama_clock_control":
+                part = place_clock_control(path, clock_control_artifacts(path), **kwargs)
+            else:
+                factory = place_raw_counter if top == "shama_raw_counter" else place_counter_release
+                part = factory(path, **kwargs)
+            offset = Vec3(right-part.bounds.max.x, minimum_build_y-part.bounds.min.y,
+                          front-part.bounds.max.z)
+            part = part.translated(offset)
+            part.audit()
+            partitions[name] = part
+            right = part.bounds.min.x - settings["component_gap"]
+            continue
         graph = Graph.read(path, top)
         from .hardware.cache_layout import cache_policy, place_compact_cache
         policy = cache_policy(graph) if name == "u_cache" and settings["cache_compaction"] else None
@@ -600,7 +634,8 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
         else:
             plan = build_plan(graph, cell_budget=settings["cell_budget"], boundary_budget=settings["boundary_budget"],
                               domain_budget=settings["domain_budget"], arity=settings["arity"],
-                              shared_prefix_budget=DEFAULT_SHARED_TERMINALS, facade=True)
+                              shared_prefix_budget=DEFAULT_SHARED_TERMINALS, prefix_banks=2,
+                              ports_at_root=True, facade=True)
             placed = place_with_egress(graph, plan, surface_y=minimum_build_y-1,
                 maximum_y=settings["maximum_partition_y"], local_data_tracks=bool(settings["local_data_tracks"]),
                 compact_routes=True)

@@ -7,6 +7,132 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
+The clock, startup and STEP path is now one source-bound physical island in
+both generator backends and CI. It contains four separately mapped children
+and four native wrapper cells: **644 mapped cells, 728 physical native cells
+and 346 registers**. The original 74 contacts are retained, including the
+return from the real receiving core clock. Shell binding requires the mapped
+`CORE_DIV_BIT=17` parameter and each child's real access/keepout contract.
+The generated blackbox interface prevents Yosys from deriving a second clock
+implementation while reconnecting the parent. All nested maps/logs, physical
+layout assets and relevant generation sources are packaged or fingerprinted.
+The island contains **2,359,064 unique circuit blocks** in a
+**23,901×6,133×135-block** envelope (width × depth × height), before the external
+receiving-clock return route. This is a component footprint, not the PC's size.
+
+The counter's delayed reset receipt was reconstructed after an interrupted
+workspace session. Its new 40,096-block route has a fresh geometry fingerprint;
+the earlier receipt's timing evidence is not reused for changed wiring.
+Independent saved-world readback and a 38,240-RT native run checked 32 physical
+captures, complete returned ticket/valid waveforms, setup/hold, the seven-tick
+Q delay and an empty event scheduler. This is receipt-component evidence;
+the separate joined result is recorded below.
+
+The first complete joined capture exposed an 11-RT core-clock low phase and
+a coincident startup feedback/data capture. An exact replay of all 21 startup
+contact/register/output waveforms reproduced both faults. The joined island
+now adds 3 RT on one exclusive, existing raw-to-core repeater; block count,
+coordinates, contacts and the standalone startup geometry remain unchanged.
+Independent native replay checks all four registers and 1,726 captures over
+81,000 RT: minimum setup is 14 RT, hold 3 RT and clock phase 14 RT. Local reset
+covers every raw-core high tick and remains asserted for 119 RT after the final
+fall. A fresh native RUN snapshot matches this corrected geometry. The original
+failed capture and the focused repair evidence are retained separately.
+
+The corrected joined fixture now passes both complete timing reviews across
+**three actual native executions of 81,000 RT each**. The runs use the same
+saved world and inputs, with different trace selections: all **153 shared
+waveforms** agree for every tick. The combined coverage checks all **346
+registers and 114,726 physical captures**, every Q waveform at its actual
+clock edge plus 7 RT, and all 64 published counter-bit waveforms. Minimum
+setup is **14 RT**, hold **3 RT**, high phase **35 RT** and low phase **14 RT**;
+the required 8/2/12-RT setup/hold/phase gates remain unchanged. Both Reset
+requests coalesce into one reset epoch, and reset covers every source and
+receiving-clock high tick. Global reset releases **838 RT** after the final
+received high phase; the local startup margin remains **119 RT**. STEP receives
+one actual delivered-edge acknowledgment and retains the late unacknowledged
+request. Every run exits successfully with an empty event scheduler.
+
+Including the external receiving-clock return, this saved fixture contains
+**2,366,978 unique circuit blocks in 29,515 occupied chunks**. These results
+qualify a warm fixture initialized from a native RUN snapshot. They do not
+establish a cold PC boot, the complete machine's footprint or its global
+clock/data timing.
+
+Both real CPU/Services timer-ABI runs pass for divider bits 2 and 17, including
+32-bit and 64-bit rollover. Each retires nine actual instructions; the larger
+divider run compresses only idle low-phase intervals. The CPU and Services see
+the same admitted divider-midpoint timestamp while native publication routes
+settle. Existing startup/STEP, packaging/release and bounded resource/provenance
+checks pass. The source-bound cache proofs pass again after restoring the
+original synthesis error text; this changes no synthesis or acceptance logic.
+
+The current RTL passes the complete Desktop → Editor save/cleanup → shutdown
+→ erased-cache reboot → Files-to-Editor handoff at **7,465,933 raw cycles**.
+Its first run hit the host's 600-second wall limit; an exact compiled-image
+replay, with progress output enabled, completed in 665.002 seconds. Only that
+existing case now uses the same 1,200-second host budget as the real-adapter
+lifecycle cases; all functional assertions and the 30-million-cycle watchdog
+remain unchanged. The typed-source → assemble → save executable → run → Home
+flow also passes with the real production memory controllers at **9,476,888
+raw cycles**. These are integrated RTL results, not saved-world execution.
+
+General bounded placement now keeps original I/O near the root, places exterior
+contacts near their connected children, and uses compact south-aligned rows
+with explicit delivery clearance. Complete graph cuts are tried before a
+two-bank fallback; each horizontal bank retains its 4,096-terminal ceiling.
+The actual graph and I/O terminal loads are independently recounted. Exact
+sparse occupancy masks and per-cluster indexes reduce temporary allocations
+while preserving every literal state and isolation check. A bounded audit
+cache replaces a second whole-graph segment index without dropping any
+driver, sink, domain or topology comparison.
+
+The complete retained `1a2d43e` filesystem, assembler and GPU graphs all pass
+the current planner and independent reconstruction audit:
+
+| Graph | Mapped cells | Original signals | Parents needing two banks | Largest bank / 4,096 |
+|---|---:|---:|---:|---:|
+| Filesystem | 226,476 | 226,629 | 6 | 3,946 |
+| Assembler | 456,391 | 456,555 | 4 | 3,845 |
+| GPU | 531,883 | 531,970 | 5 | 3,992 |
+
+These runs preserve the complete source graph and all endpoints. They do not
+emit or qualify the complete physical modules. The first assembler audit was
+killed before completion; the bounded audit cache allowed the final retry to
+complete, with approximately 2.00 GiB peak RSS. GPU audit peak was approximately
+2.31 GiB. No routing capacity or conservation gate was relaxed.
+
+The GPU remains the largest retained logic graph: **485,841 combinational
+cells and 46,042 DFFs**. Its required 256-command FIFO holds an opcode and
+five consumed 32-bit arguments per entry, or 43,008 nominal storage bits,
+with dynamic read/write selection around them. This explains a major source
+of state and routing cost, rather than assigning an exact physical footprint
+to that substructure. The 16 KiB frame/text/sprite VRAM is external to this
+mapping. Queue depth and all command features remain unchanged.
+
+On the same complete 224-cell Services parent from the `1a2d43e` map,
+placement changes reduce **571,248 to 405,092 unique blocks (29.09%)** and
+**3,159 to 1,935 occupied chunks (38.75%)**. Its 54 inputs and 21 outputs remain
+present. The envelope changes from **1,891×811×110 to 1,927×335×110**
+(width × depth × height), a 57.91% reduction in ground rectangle.
+These are literal component measurements, not a full Services or PC footprint.
+All 405,092 compact blocks were independently reopened, and 32 coverage-selected
+input vectors, using SAT for otherwise uncovered output levels, exercise both
+levels of every output: 672 native output
+assertions pass over 412,500 RT. The comparison uses cluster 776 of the complete
+55,571-cell Services map with SHA-256
+`7886f42491953fd420c3cb5d9843f8b0ed5b501a56abdab15a746afb0de5b341`.
+The small two-bank saved-world pipeline passes both sparse and dense native
+engines: 16 matching clock edges, zero skew and 798,720 compared trace samples.
+
+The earlier compact-cache cold run completed 547 frames and saved-state
+readback, but its later fresh-process reopen was interrupted. Its complete
+transactions-and-reopen gate remains unconfirmed. No full-world validator or
+release override has been added. A complete bounded-machine footprint,
+clock/data closure, saved-world boot and user flows remain open.
+
+### Earlier software and component work
+
 The December 1 compaction retains 96 KiB RAM, 4 KiB cache, 16 KiB VRAM,
 200 KiB flash and all nine apps. Editor's peak is now 69,380 bytes and Files'
 peak is 3,712 bytes. Three 48-byte name buffers replace the 512-byte staging
@@ -17,7 +143,8 @@ the current image; the [November 25 ledger](evidence/software-usage-2026-11-25.j
 and [regular memory geometry](evidence/four-block-memory-preflight.json) remain
 dated comparison evidence.
 
-The raw timer and divider now share one counter. Yosys 0.33 maps the shell to
+Before the clock-control grouping, the raw timer and divider were combined
+into one counter. Yosys 0.33 mapped that shell to
 6,761 cells instead of 6,912, including 18 fewer registers and 6,514 fewer
 cell-template blocks before routing. Formal checks preserve the visible counts
 and reset behavior. The complete builder no longer adds the coarse plan's
@@ -62,8 +189,10 @@ from the new compact cache run. The latest STEP integration retains its
 accepted local startup/STEP timing; complete counter, console and core-clock
 distribution remain separate physical integration work.
 
-The [held counter source](../experiments/completion_candidates/README.md) is
-retained for recovery without applying it to the production tree. Joined
+The [held counter source](../experiments/completion_candidates/README.md)
+remains a historical recovery archive. The current production island adds
+the reset-receipt and actual delivered-edge ownership mechanisms; it is not
+an unchanged promotion of that candidate. Earlier joined
 physical tests found an old counter midpoint arriving after reset release,
 and STEP storage losing a request without a real admitted clock pulse.
 The [retained STEP negatives](../experiments/step_control_timing/README.md)
@@ -260,15 +389,17 @@ These are remaining engineering tasks, not merely pending test executions:
    mapped partitions, their exterior contacts, the original mapped shell,
    resource finalization and global routing to the production world writer.
    Its small complete test top passes native save/reopen and actual global-input
-   execution. All fourteen real production partitions still need accepted
-   placement, interconnection and runtime; the default backend remains `flat`.
+   execution. All thirteen direct production partitions still need accepted
+   complete placement, interconnection and runtime. The clock-control partition
+   contains four nested children; the default backend remains `flat`.
 2. The rebuilt 4 KiB cache controller has a registered write commit and a
    physical gate that starts unpowered. A saved two-row fixture retained its
    preloaded bits during delayed reset, accepted a deliberate write, and
    retained the result after reopening. The guarded cache mapping has 182
    original port bits and 116 register clocks.
-3. A fresh guarded controller layout now has retained geometry evidence; its
-   connected block union and electrical runtime still need proof. The full
+3. The compact guarded controller has connected geometry and a completed cold
+   native run; its interrupted fresh-process reopen still needs confirmation.
+   The full
    cache includes its decoder, 32,768 storage bits and
    77 external nets. The [physical cache workflow](CACHE_VALIDATION.md)
    checks placement, native world readback, delivered clocks, transactions and

@@ -17,7 +17,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Iterator, Mapping, Sequence
 
-from .external_router import _Escape, _endpoint_path, _plan_escapes, _trunk
+from .external_router import _Escape, _PrefixReservations, _endpoint_path, _plan_escapes, _trunk
 from .logic import template_for
 from .memory import DUST, repeater
 from .routing import iter_stair
@@ -343,7 +343,8 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
                          obstacle_bounds: Iterable[Box] = (),
                          max_domain_terminals: int = 256,
                          max_shared_terminals: int = DEFAULT_SHARED_TERMINALS,
-                         north_lane_limit: int | None = None) -> tuple[LocalTile,...]:
+                         north_lane_limit: int | None = None,
+                         prefix_banks: int = 1) -> tuple[LocalTile,...]:
     """Allocate parent escape prefixes in height order, then route bounded domains.
 
     Prefix scheduling must respect *all* higher terminals before any lower one:
@@ -356,8 +357,12 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
     physicals=tuple(physicals)
     if not physicals:
         return ()
-    if max_domain_terminals<1 or max_shared_terminals<1:
+    if any(type(value) is not int or value < 1 for value in (max_domain_terminals, max_shared_terminals)):
         raise ValueError("domain and shared prefix budgets must be positive")
+    if type(prefix_banks) is not int or prefix_banks not in (1, 2):
+        raise ValueError("a bounded parent supports one or two physical prefix banks")
+    if prefix_banks > 1 and max_shared_terminals > DEFAULT_SHARED_TERMINALS:
+        raise ValueError("each physical prefix bank is limited to 4096 actual terminals")
     minimum_y=max(physical.minimum_build_y for physical in physicals)
     if trunk_y-branch_y!=4 or not minimum_y+4<=branch_y<trunk_y<=319:
         raise ValueError("bounded domains need four separated routing planes within build height")
@@ -371,21 +376,53 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
         if len(set(terminals))!=len(terminals) or seen.intersection(terminals):
             raise ValueError("bounded domains cannot alias distinct physical terminals")
         seen.update(terminals);points.extend(terminals);owned.append(terminals)
-        if len(points)>max_shared_terminals:
+        if len(points)>prefix_banks*max_shared_terminals:
             raise ValueError("parent prefix allocation exceeds its budget; explicit horizontal domain banks and delivery paths are required")
-    # A bounded parent can contain more than 128 independent North-facing
-    # exports. Give its declared workload enough search lanes, while leaving
-    # the global/production router's default and analytical bounds unchanged.
-    north_budget=max(128,len(points)) if north_lane_limit is None else north_lane_limit
-    escapes=_plan_escapes(points,branch_y,obstacles,access=access,minimum_y=minimum_y,
-        endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
-        north_lane_limit=north_budget)
-    tiles=[];maximum_track_z=None
-    for physical,terminals in zip(physicals,owned):
+    bank_ids = [0] * len(physicals)
+    if len(points) > max_shared_terminals:
+        from .partition_cuts import pack_prefix_domains
+        bank_ids, bank_loads = pack_prefix_domains([len(terminals) for terminals in owned],
+                                                 max_shared_terminals, prefix_banks)
+        # Two actual horizontal banks require a clear common delivery courtyard.
+        # Neither vertical tiers nor missing access metadata count as another bank.
+        modes = {point: access.get(point) for point in points}
+        if (len({point.y for point in points}) != 1
+                or any(mode not in (("north",), ("south",)) for mode in modes.values())
+                or any(len({point.z for point in points if modes[point] == (mode,)}) > 1
+                       for mode in ("north", "south"))):
+            raise ValueError("horizontal prefix banks need explicit common-height North/South contact rows")
+        boxes = tuple(obstacle_bounds)
+        vertical = abs(branch_y - 4 - points[0].y)
+        start_x = max([point.x for point in points] + [box.max.x for box in boxes])
+        start_x += vertical + 2 * max(0, (vertical + 9) // 10 - 1) + 8
+        reservations = _PrefixReservations(points, obstacles)
+        delivery_runs = {}
+        for mode in (("north",), ("south",)):
+            for index, point in enumerate(sorted(point for point in points if modes[point] == mode)):
+                delivery_runs[point] = 6 * (index + 1)
+        escapes = {}
+        for bank in range(len(bank_loads)):
+            terminals = sorted(point for index, group in enumerate(owned) if bank_ids[index] == bank for point in group)
+            columns = {point: start_x + 4 * index for index, point in enumerate(terminals)}
+            escapes.update(_plan_escapes(terminals, branch_y, access=access, minimum_y=minimum_y,
+                endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
+                north_lane_limit=max(128, len(terminals)) if north_lane_limit is None else north_lane_limit,
+                reservations=reservations, branch_columns=columns, delivery_runs=delivery_runs))
+            start_x += 4 * len(terminals) + 8
+    else:
+        # A bounded parent can contain more than 128 independent North-facing
+        # exports. Give its declared workload enough search lanes, while leaving
+        # the global/production router's default and analytical bounds unchanged.
+        north_budget=max(128,len(points)) if north_lane_limit is None else north_lane_limit
+        escapes=_plan_escapes(points,branch_y,obstacles,access=access,minimum_y=minimum_y,
+            endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
+            north_lane_limit=north_budget)
+    tiles=[];maximum_track_z={}
+    for physical,terminals,bank in zip(physicals,owned,bank_ids):
         tile=_tile_from_escapes(physical,{point:escapes[point] for point in terminals},
-            branch_y=branch_y,trunk_y=trunk_y,maximum_track_z=maximum_track_z)
+            branch_y=branch_y,trunk_y=trunk_y,maximum_track_z=maximum_track_z.get(bank))
         tiles.append(tile)
-        maximum_track_z=tile.track_base_z-8
+        maximum_track_z[bank]=tile.track_base_z-8
     return tuple(tiles)
 
 

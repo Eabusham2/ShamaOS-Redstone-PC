@@ -76,39 +76,96 @@ def _climb_headroom(points: list[Vec3]) -> set[Vec3]:
     return heads
 
 
-class _WireColumns:
-    """Keep occupied Y levels in one integer per horizontal wire coordinate."""
+class _PointMask:
+    """Exact sparse 32 by 32 occupancy planes, including negative coordinates."""
 
-    def __init__(self, points):
-        self.columns = {}
+    def __init__(self, points=()):
+        self.planes = {}
         for point in points:
             self.add(point)
 
     @staticmethod
     def _entry(point):
-        # A fixed-size Y section keeps arbitrary integer coordinates exact.
-        return (point.x, point.z, point.y // 64), 1 << (point.y % 64)
+        return (point.x >> 5, point.z >> 5, point.y), 1 << (((point.z & 31) << 5) | (point.x & 31))
+
+    def __contains__(self, point):
+        key, mask = self._entry(point)
+        return bool(self.planes.get(key, 0) & mask)
 
     def add(self, point):
         key, mask = self._entry(point)
-        self.columns[key] = self.columns.get(key, 0) | mask
+        self.planes[key] = self.planes.get(key, 0) | mask
+
+    def update(self, points):
+        for point in points:
+            self.add(point)
 
     def discard(self, point):
         key, mask = self._entry(point)
-        self.columns[key] = self.columns.get(key, 0) & ~mask
+        self.planes[key] = self.planes.get(key, 0) & ~mask
+
+
+class _WireColumns(_PointMask):
+    """Query the same exact electrical halo without a Python object per wire."""
 
     def nearby(self, point):
-        x, z, section = point.x, point.z, point.y // 64
-        index = point.y % 64
-        mask = (7 << index) >> 1
-        for cx, cz in ((x, z), (x-1, z), (x+1, z), (x, z-1), (x, z+1)):
-            if self.columns.get((cx, cz, section), 0) & mask:
+        x, z, y = point.x, point.z, point.y
+        cx, cz, ix, iz = x >> 5, z >> 5, x & 31, z & 31
+        point_mask = 1 << ((iz << 5) | ix)
+        mask = point_mask
+        if ix: mask |= point_mask >> 1
+        if ix < 31: mask |= point_mask << 1
+        if iz: mask |= point_mask >> 32
+        if iz < 31: mask |= point_mask << 32
+        for cy in (y-1, y, y+1):
+            if self.planes.get((cx, cz, cy), 0) & mask:
                 return True
-            if index == 0 and self.columns.get((cx, cz, section-1), 0) & (1 << 63):
+            if ix == 0 and self.planes.get((cx-1, cz, cy), 0) & (point_mask << 31):
                 return True
-            if index == 63 and self.columns.get((cx, cz, section+1), 0) & 1:
+            if ix == 31 and self.planes.get((cx+1, cz, cy), 0) & (point_mask >> 31):
+                return True
+            if iz == 0 and self.planes.get((cx, cz-1, cy), 0) & (point_mask << 992):
+                return True
+            if iz == 31 and self.planes.get((cx, cz+1, cy), 0) & (point_mask >> 992):
                 return True
         return False
+
+
+class _StateIndex:
+    """Preserve literal obstacle block states in sparse occupancy masks."""
+
+    def __init__(self, placements=()):
+        self.states = {}
+        for placement in placements:
+            self.add(placement.pos, placement.block)
+
+    def add(self, point, state):
+        key, mask = _PointMask._entry(point)
+        states = self.states.setdefault(key, {})
+        for previous in states:
+            states[previous] &= ~mask
+        states[state] = states.get(state, 0) | mask
+
+    def get(self, point):
+        key, mask = _PointMask._entry(point)
+        return next((state for state, occupied in self.states.get(key, {}).items() if occupied & mask), None)
+
+    def __contains__(self, point):
+        return self.get(point) is not None
+
+
+class _PrefixReservations:
+    def __init__(self, points, obstacles):
+        self.terminals = set(points)
+        self.placed = _StateIndex()
+        self.blocked_wires = _WireColumns(self.terminals)
+        for placement in obstacles:
+            self.placed.add(placement.pos, placement.block)
+            if placement.block != SUPPORT:
+                self.blocked_wires.add(placement.pos)
+        self.reserved = _PointMask()
+        self.heads = _PointMask()
+        self.branch_x = set()
 
 
 class _VolumeIndex:
@@ -156,6 +213,9 @@ def _plan_escapes(
     transition_run: int = 4,
     reserved_branch_x: Iterable[int] = (),
     north_lane_limit: int = 128,
+    reservations: _PrefixReservations | None = None,
+    branch_columns: Mapping[Vec3,int] | None = None,
+    delivery_runs: Mapping[Vec3,int] | None = None,
 ) -> dict[Vec3,_Escape]:
     if isinstance(north_lane_limit,bool) or not isinstance(north_lane_limit,int) or north_lane_limit<1:
         raise ValueError("North escape search budget must be a positive integer")
@@ -163,16 +223,15 @@ def _plan_escapes(
     # short escape legs instead of cutting through a higher pin's future leg.
     is_wall=lambda p:(access or {}).get(p) in (("wall-south",),("wall-north",))
     points=sorted(set(points),key=lambda p:(-p.y,-p.x if is_wall(p) else p.x,p.z))
-    terminals=set(points)
-    placed={p.pos:p.block for p in obstacles}
-    active={pos for pos,block in placed.items() if block != SUPPORT}
-    blocked_wires = _WireColumns(terminals | active)
-    reserved:set[Vec3]=set()
-    reserved_heads:set[Vec3]=set()
+    reservations = reservations or _PrefixReservations(points, obstacles)
+    terminals, placed = reservations.terminals, reservations.placed
+    blocked_wires = reservations.blocked_wires
+    reserved, reserved_heads = reservations.reserved, reservations.heads
     # Bounded sibling domains can share the same routing planes while retaining
     # separate net/track budgets. Their already emitted columns remain reserved;
     # callers also supply their literal blocks as obstacles below.
-    used_branch_x:set[int]=set(reserved_branch_x)
+    used_branch_x = reservations.branch_x
+    used_branch_x.update(reserved_branch_x)
     result={}
     volumes=_VolumeIndex(obstacle_bounds)
     # A vertical wall must not greedily put a few lower-row stairs into
@@ -213,18 +272,22 @@ def _plan_escapes(
         plateaus=max(0,(vertical+9)//10-1)
         own=(endpoint_bounds or {}).get(p)
         candidate=wall_columns[p.z] if is_wall(p) else p.x+vertical+plateaus*2
+        if branch_columns is not None:
+            candidate = branch_columns[p]
         if is_wall(p) and own is not None:
             # Wall access turns at the native terminal height, then climbs
             # beyond the whole backend. Literal obstacles validate both
             # flat legs; the envelope forbids a riser through higher rows.
             candidate=max(candidate,own.max.x+3)
         while any(candidate+dx in used_branch_x for dx in range(-2,3)):
+            if branch_columns is not None:
+                raise ValueError("physical prefix-bank columns overlap")
             candidate+=4
         used_branch_x.add(candidate)
         if is_wall(p):
             wall_columns[p.z]=candidate+4
         def clearance(mode: str) -> int:
-            minimum_run=level_runs.get((p.z,mode,p.y),6)
+            minimum_run=max(level_runs.get((p.z,mode,p.y),6), (delivery_runs or {}).get(p, 0))
             if own is None:
                 return minimum_run
             distance={"south":own.max.z-p.z+3,"north":p.z-own.min.z+3,

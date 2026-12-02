@@ -169,7 +169,9 @@ def _cell_counts(cell_type: str) -> tuple[int, int]:
 
 
 def physical_netlist_resource_lower_bound(physical) -> dict[str, object]:
-    from .bounded_system import BoundedPartition
+    from .bounded_system import BoundedPartition, BoundedShell
+    if callable(getattr(physical, "resource_counts", None)):
+        return physical.resource_counts()
     if isinstance(physical, BoundedPartition):
         # This compact child is also used by the flat shell. Count its
         # actual footprint. The global unbounded router never emits its nets.
@@ -189,15 +191,21 @@ def physical_netlist_resource_lower_bound(physical) -> dict[str, object]:
                             "minimum_emitted_route_placements": route_placements,
                             "maximum_single_net_delay_lower_bound_redstone_ticks": 0},
                 "exact_child_route_chunks": len(chunks)}
+    shell = physical if isinstance(physical, BoundedShell) else None
+    physical = shell.physical if shell else physical
     cell_types = Counter(physical.cell_types.values())
     emitted_cells = sum(_cell_counts(kind)[0] * count for kind, count in cell_types.items())
     unique_cell_blocks = sum(_cell_counts(kind)[1] * count for kind, count in cell_types.items())
     access = {endpoint.pos: (("south",) if endpoint.name.startswith("macro:") else ("north",))
               for net in physical.nets for endpoint in (net.source, *net.sinks)
               if endpoint.name.startswith(("port:", "macro:"))}
+    if shell is not None:
+        access = shell.routing.access
     routing = router_resource_lower_bound(physical.nets, branch_y=physical.routing_branch_y,
                                          trunk_y=physical.routing_trunk_y, track_spacing=physical.track_pitch,
-                                         access=access)
+                                         access=access,
+                                         endpoint_bounds=shell.routing.endpoint_bounds if shell else None,
+                                         track_base_z=shell.track_base_z if shell else None)
     return {
         "top": physical.top, "cells": len(physical.cell_origins), "cell_types": dict(cell_types),
         "literal_cell_placements": emitted_cells, "literal_unique_cell_blocks": unique_cell_blocks,
@@ -266,6 +274,8 @@ def _bounded_system_resource_preflight(prepared, storage_report):
                                                 endpoint_bounds=prepared.routing.endpoint_bounds)
 
     def cells(implementation):
+        if callable(getattr(implementation, "native_cell_counts", None)):
+            return implementation.native_cell_counts()
         types = Counter(implementation.cell_types.values())
         return {"cells": len(implementation.cell_origins), "cell_types": dict(types),
                 "literal_cell_placements": sum(_cell_counts(kind)[0] * count for kind, count in types.items()),

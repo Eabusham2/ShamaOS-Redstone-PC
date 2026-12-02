@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import json
 from pathlib import Path
+import re
 from typing import Iterator
 
 from .hardware.clock import clock_ports, iter_clock, system_clock_origin
@@ -42,6 +43,9 @@ SOC_RTL_FILES = (
     "rtl/shama_fs_accel.sv",
     "rtl/shama_asm_accel.sv",
     "rtl/shama_startup_control.sv",
+    "rtl/shama_raw_counter.sv",
+    "rtl/shama_counter_release.sv",
+    "rtl/shama_clock_control.sv",
     "rtl/shama_soc.sv",
 )
 
@@ -63,9 +67,15 @@ PARTITION_SPECS: tuple[tuple[str, str], ...] = (
     ("u_cache", "shama_cache_adapter"),
     ("u_ram", "shama_ram_adapter"),
     ("u_flash", "shama_flash_adapter"),
+    ("u_clock_control", "shama_clock_control"),
+)
+
+CLOCK_CONTROL_CHILDREN = (
+    ("u_raw_counter", "shama_raw_counter"),
+    ("u_counter_release", "shama_counter_release"),
     ("u_startup", "shama_startup_control"),
     ("u_step", "shama_step_control"),
-) 
+)
 
 # The two memory-heavy accelerators intentionally bypass ABC. Their inferred
 # workspace/metadata memories are already behavior-validated in RTL; direct
@@ -78,8 +88,14 @@ AIG_PARTITION_MODULES = frozenset({
 
 
 def partition_rtl_files(root: Path, module_type: str):
-    if module_type == "shama_startup_control":
-        return [root / "rtl/shama_startup_control.sv"]
+    if module_type == "shama_clock_control":
+        return [root / "rtl/shama_clock_control.sv", *(
+            source for _, child in CLOCK_CONTROL_CHILDREN
+            for source in partition_rtl_files(root, child))]
+    if module_type == "shama_cache_adapter":
+        return [root / "rtl/shama_memory_adapter.sv"]
+    if module_type in ("shama_startup_control", "shama_raw_counter", "shama_counter_release"):
+        return [root / f"rtl/{module_type}.sv"]
     if module_type == "shama_step_control":
         return [root / "rtl/shama_soc.sv"]
     return [root / name for name in SOC_RTL_FILES]
@@ -87,6 +103,64 @@ def partition_rtl_files(root: Path, module_type: str):
 
 def partition_mapping_mode(module_type: str) -> str:
     return "aig" if module_type in AIG_PARTITION_MODULES else "abc"
+
+
+def clock_control_artifacts(mapped: Path) -> dict[str, Path]:
+    mapped = Path(mapped)
+    return {name: mapped.with_name(f"{mapped.stem}-{name}.json")
+            for name, _ in CLOCK_CONTROL_CHILDREN}
+
+
+def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys"):
+    blackboxes = ()
+    if module_type == "shama_clock_control":
+        artifacts = clock_control_artifacts(output)
+        for name, child in CLOCK_CONTROL_CHILDREN:
+            synthesize_json(partition_rtl_files(root, child), top=child,
+                output_json=artifacts[name], yosys=yosys, repo_root=root,
+                mapping_mode=partition_mapping_mode(child))
+        blackboxes = tuple(child for _, child in CLOCK_CONTROL_CHILDREN)
+    return synthesize_json(partition_rtl_files(root, module_type), top=module_type,
+        output_json=output, yosys=yosys, repo_root=root,
+        mapping_mode=partition_mapping_mode(module_type), blackbox_modules=blackboxes)
+
+
+def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mapped=None):
+    """Bind the exact mapped control interface before parameter derivation.
+
+    Reading its original parameterized RTL here would allow hierarchy to
+    derive/flatten a second control implementation before blackboxing it.
+    """
+    output = Path(output)
+    if ("u_clock_control", "shama_clock_control") not in PARTITION_SPECS:
+        return synthesize_json([root / name for name in SOC_RTL_FILES], top="shama_soc",
+            output_json=output, yosys=yosys, repo_root=root,
+            blackbox_modules=tuple(module for _, module in PARTITION_SPECS))
+    clock_mapped = Path(clock_mapped or output.parent / "partition-u_clock_control-shama_clock_control.json")
+    module = json.loads(clock_mapped.read_text())["modules"]["shama_clock_control"]
+    parameters = module.get("parameter_default_values", {})
+    if parameters != {"CORE_DIV_BIT": format(17, "032b")}:
+        raise ValueError("the physical clock control requires exactly CORE_DIV_BIT=17")
+    ports = []
+    for name, port in module["ports"].items():
+        if not re.fullmatch(r"[A-Za-z_]\w*", name) or port["direction"] not in ("input", "output") or not port["bits"]:
+            raise ValueError("mapped clock control has an unsupported interface")
+        width = len(port["bits"])
+        vector = f" [{width-1}:0]" if width > 1 else ""
+        ports.append(f"    {port['direction']} wire{vector} {name}")
+    interface = output.with_name(f"{output.stem}-clock-interface.sv")
+    interface.parent.mkdir(parents=True, exist_ok=True)
+    interface.write_text("(* blackbox *) module shama_clock_control #(parameter integer CORE_DIV_BIT=17)(\n"
+                         + ",\n".join(ports) + "\n);\nendmodule\n")
+    sources = [interface if name == "rtl/shama_clock_control.sv" else root / name
+               for name in SOC_RTL_FILES]
+    result = synthesize_json(sources, top="shama_soc", output_json=output,
+        yosys=yosys, repo_root=root,
+        blackbox_modules=tuple(module for _, module in PARTITION_SPECS))
+    cell = json.loads(output.read_text())["modules"]["shama_soc"]["cells"]["u_clock_control"]
+    if cell["type"] != "shama_clock_control" or cell.get("parameters", {}) != parameters:
+        raise ValueError("SoC shell changed the mapped clock control identity or parameters")
+    return result
 
 
 @dataclass(frozen=True)
@@ -255,6 +329,18 @@ def place_flat_partition(mapped: Path, *, top: str, origin: Vec3,
     The flat top-level shell can still contain a bounded local clock domain.
     Its startup child must retain the measured private-clock adjustment.
     """
+    if top == "shama_clock_control":
+        from .hardware.clock_control import place_clock_control
+        return place_clock_control(mapped, clock_control_artifacts(mapped), origin=origin,
+            surface_y=minimum_build_y-1, maximum_y=285)
+    if top == "shama_raw_counter":
+        from .hardware.raw_counter import place_raw_counter
+        return place_raw_counter(mapped, origin=origin, surface_y=minimum_build_y-1,
+                                 maximum_y=285)
+    if top == "shama_counter_release":
+        from .hardware.raw_counter import place_counter_release
+        return place_counter_release(mapped, origin=origin, surface_y=minimum_build_y-1,
+                                     maximum_y=285)
     if top not in ("shama_startup_control", "shama_step_control"):
         return build_physical_netlist(
             mapped, top=top, origin=origin, minimum_build_y=minimum_build_y,
@@ -268,6 +354,42 @@ def place_flat_partition(mapped: Path, *, top: str, origin: Vec3,
     physical = replace(control, placed=control.placed.translated(offset))
     physical.audit()
     return physical
+
+
+def bind_flat_shell(mapped, *, top, origin, macro_instances,
+                    routing_branch_y=300, routing_trunk_y=304, minimum_build_y=-64):
+    """Keep each complete control island's real access faces and obstacles."""
+    custom = {name: macro.physical for name, macro in macro_instances.items()
+              if callable(getattr(macro.physical, "routing_interfaces", None))}
+    arguments = dict(top=top, origin=origin, macro_instances=macro_instances,
+        routing_branch_y=routing_branch_y, routing_trunk_y=routing_trunk_y,
+        minimum_build_y=minimum_build_y)
+    if not custom:
+        return build_physical_netlist(mapped, **arguments)
+    from .bounded_system import BoundedShell, _sha, _strict_shell, merge_interfaces
+
+    source = {"path": str(Path(mapped).resolve()), "sha256": _sha(mapped), "top": top}
+    _strict_shell(mapped, top, {name: macro.physical for name, macro in macro_instances.items()})
+    physical = build_physical_netlist(mapped, **arguments)
+    contracts = []
+    for part in custom.values():
+        part.audit()
+        contract = part.routing_interfaces()
+        pins = {p for ports in (part.input_ports, part.output_ports) for values in ports.values() for p in values}
+        if not pins <= contract.access.keys() or contract.minimum_y > minimum_build_y:
+            raise ValueError("custom shell macro lacks a complete compatible physical routing contract")
+        contracts.append(contract)
+    access = {p: ("north",) for ports in (physical.input_ports, physical.output_ports)
+              for values in ports.values() for p in values}
+    for name, macro in macro_instances.items():
+        if name not in custom:
+            access.update({p: ("south",) for ports in (macro.physical.input_ports, macro.physical.output_ports)
+                           for values in ports.values() for p in values})
+    local = tuple(physical._iter_local_placements("shell-native"))
+    routing = merge_interfaces(*contracts, RoutingInterfaces(access, local, {}, (), minimum_build_y))
+    if _sha(mapped) != source["sha256"]:
+        raise ValueError("mapped shell changed while binding complete physical macros")
+    return BoundedShell(physical, routing, source, 319, None)
 
 
 def _prepare_partitioned_logic(
@@ -285,34 +407,21 @@ def _prepare_partitioned_logic(
         artifacts = []
         for instance_name, module_type in PARTITION_SPECS:
             output = build / f"partition-{instance_name}-{module_type}.json"
-            synthesize_json(partition_rtl_files(root, module_type), top=module_type,
-                output_json=output, yosys=yosys, repo_root=root,
-                mapping_mode=partition_mapping_mode(module_type))
+            synthesize_partition(root, module_type, output, yosys=yosys)
             artifacts.append((instance_name, module_type, output))
         shell_output = build / "shama_soc-shell-mapped.json"
-        synthesize_json([root / p for p in SOC_RTL_FILES], top="shama_soc",
-            output_json=shell_output, yosys=yosys, repo_root=root,
-            blackbox_modules=tuple(module for _, module in PARTITION_SPECS))
+        synthesize_soc_shell(root, shell_output, yosys=yosys)
         return prepare_from_artifacts(artifacts, shell_output, base_origin=base_origin,
             minimum_build_y=minimum_build_y, options=bounded_options)
     if logic_backend != "flat":
         raise ValueError(f"unknown physical logic backend: {logic_backend!r}")
-    rtl_files = [root / p for p in SOC_RTL_FILES]
-
     partition_list: list[tuple[str, PhysicalNetlist]] = []
     macro_bindings: dict[str, MacroInstance] = {}
 
     for index, (instance_name, module_type) in enumerate(PARTITION_SPECS):
         print(f"[partition-synth] START {instance_name}: {module_type}", flush=True)
         output = build / f"partition-{instance_name}-{module_type}.json"
-        synthesize_json(
-            partition_rtl_files(root, module_type),
-            top=module_type,
-            output_json=output,
-            yosys=yosys,
-            repo_root=root,
-            mapping_mode=partition_mapping_mode(module_type),
-        )
+        synthesize_partition(root, module_type, output, yosys=yosys)
         physical = place_flat_partition(
             output, top=module_type, origin=_partition_origin(base_origin, index),
             minimum_build_y=minimum_build_y,
@@ -332,16 +441,9 @@ def _prepare_partitioned_logic(
 
     print("[partition-synth] START shell: shama_soc", flush=True)
     shell_output = build / "shama_soc-shell-mapped.json"
-    synthesize_json(
-        rtl_files,
-        top="shama_soc",
-        output_json=shell_output,
-        yosys=yosys,
-        repo_root=root,
-        blackbox_modules=tuple(module for _instance, module in PARTITION_SPECS),
-    )
+    synthesize_soc_shell(root, shell_output, yosys=yosys)
 
-    shell = build_physical_netlist(
+    shell = bind_flat_shell(
         shell_output,
         top="shama_soc",
         origin=Vec3(

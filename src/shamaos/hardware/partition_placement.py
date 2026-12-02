@@ -115,11 +115,31 @@ class _Context:
         self.signals = {record["bit"]: record for record in plan["signals"]}
         self.links = {link["id"]: dict(link, bit=signal["bit"])
                       for signal in plan["signals"] for link in signal["boundary_links"]}
+        self.links_by_cluster = defaultdict(list)
+        for link in self.links.values():
+            for end in ("source", "sink"):
+                self.links_by_cluster[link[end]["cluster"]].append(link)
+        self.signals_by_leaf = defaultdict(list)
+        for signal in plan["signals"]:
+            leaves = {plan["entity_leaf"][endpoint["entity"]]
+                      for endpoint in (signal["source"], *signal["sinks"])}
+            for leaf in leaves:
+                self.signals_by_leaf[leaf].append(signal)
+        self.constants_by_leaf = defaultdict(list)
+        for constant in plan["constants"]:
+            self.constants_by_leaf[plan["entity_leaf"][constant["endpoint"]["entity"]]].append(constant)
         self.domains = defaultdict(list)
         for domain in plan["routing_domains"]:
             self.domains[domain["cluster_id"]].append(domain)
         self.minimum_y = surface_y + 1
         self.maximum_y = maximum_y
+        self.prefix_parents = {row["cluster_id"]: row for row in plan.get("prefix_allocation", {}).get("parents", ())}
+
+    def prefix_options(self, cluster_id):
+        if cluster_id not in self.prefix_parents:
+            return {}
+        return {"max_shared_terminals": self.plan["prefix_allocation"]["terminals_per_bank"],
+                "prefix_banks": len(self.prefix_parents[cluster_id]["terminal_counts"])}
 
     def route_height(self, cluster_id: int) -> int:
         # Every bounded domain keeps its own tracks and terminal inventory on a
@@ -196,7 +216,7 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
 
     nets = []
     boundary_names = set()
-    for signal in context.signals.values():
+    for signal in context.signals_by_leaf[cluster_id]:
         local_source = signal["source"]["entity"] in owned
         local_sinks = [sink for sink in signal["sinks"] if sink["entity"] in owned]
         if not local_source and not local_sinks:
@@ -220,9 +240,7 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
         if sinks:
             nets.append(RoutedNet(signal["bit"], source, tuple(sinks), 0))
     constants, north_constants = [], []
-    for constant in context.plan["constants"]:
-        if constant["endpoint"]["entity"] not in owned:
-            continue
+    for constant in context.constants_by_leaf[cluster_id]:
         if constant["value"] not in ("0", "1"):
             raise PlacementError("unknown constants cannot be silently grounded")
         if constant["value"] == "1":
@@ -248,18 +266,35 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
         tile = LocalTile(physical, {}, {}, 0, origin.y + 15, origin.y + 19)
     if finalize_tracks is not None:
         finalize_tracks((tile,))
+    padding = 0
+    if getattr(context, "compact_routes", False):
+        while True:
+            saved = (dict(tile.overrides), deepcopy(tile.clock_delays), deepcopy(tile._balanced_positions))
+            try:
+                tile.balance_clock_routes()
+                break
+            except ValueError as error:
+                tile.overrides, tile.clock_delays, tile._balanced_positions = saved
+                if "private branch capacity" not in str(error) or padding >= 512:
+                    raise PlacementError(f"leaf {cluster_id}, real clock reservation: {error}") from error
+                # Extend the complete track group before literal geometry is
+                # emitted. Padding is real wire and support, never virtual delay.
+                tile.track_base_z -= 32
+                padding += 32
     states = _literal_states(tile.iter_placements())
     terminals = {name: pins[0] for ports in (tile.physical.input_ports, tile.physical.output_ports)
                  for name, pins in ports.items() if name in boundary_names}
     ports = {entity: (tile.physical.input_ports | tile.physical.output_ports)[name][0]
              for entity, name in original_ports.items()}
     return PlacedCluster(cluster_id, _box(states), (), {("leaf", cluster_id): tile},
-                         terminals, ports, len(states))
+                         terminals, ports, len(states),
+                         packing={"clock_padding_blocks": padding} if padding else {})
 
 
 def _pack_children(children: tuple[PlacedCluster, ...], *, minimum_y: int,
                    maximum_y: int, vertical_gap: int = 4, horizontal_gap: int = 16,
-                   horizontal_layout: str = "compact"):
+                   horizontal_layout: str = "compact", align_south: bool = False,
+                   row_gap: int | None = None):
     """Pack every safe vertical grouping, then choose its compact horizontal grid.
 
     The planner caps child arity, so exhaustive grouping is small. Using actual
@@ -267,7 +302,7 @@ def _pack_children(children: tuple[PlacedCluster, ...], *, minimum_y: int,
     """
     if not children:
         raise PlacementError("parent placement needs children")
-    if horizontal_layout not in ("compact", "row"):
+    if horizontal_layout not in ("compact", "row", "two-rows"):
         raise PlacementError("unknown horizontal child-packing layout")
     capacity = maximum_y - minimum_y + 1
     if any(child.bounds.size.y > capacity for child in children):
@@ -302,6 +337,8 @@ def _pack_children(children: tuple[PlacedCluster, ...], *, minimum_y: int,
             if horizontal_layout == "row" and columns != len(stacks):
                 continue
             rows = (len(stacks) + columns - 1) // columns
+            if horizontal_layout == "two-rows" and rows != 2:
+                continue
             column_widths = [max(widths[index] for index in range(column, len(stacks), columns))
                              for column in range(columns)]
             row_depths = [max(depths[row * columns:min(len(stacks), (row + 1) * columns)])
@@ -310,10 +347,12 @@ def _pack_children(children: tuple[PlacedCluster, ...], *, minimum_y: int,
             for width in column_widths[:-1]:
                 x_offsets.append(x_offsets[-1] + ((width + horizontal_gap + 15) // 16) * 16)
             for depth in row_depths[:-1]:
-                z_offsets.append(z_offsets[-1] + ((depth + horizontal_gap + 15) // 16) * 16)
+                z_offsets.append(z_offsets[-1] + ((depth + (horizontal_gap if row_gap is None else row_gap) + 15) // 16) * 16)
             width, depth = x_offsets[-1] + column_widths[-1], z_offsets[-1] + row_depths[-1]
             choices.append(((width * depth, max(width, depth), width + depth, len(stacks), stacks, columns),
                             stacks, columns, x_offsets, z_offsets))
+    if not choices:
+        raise PlacementError("requested horizontal rows cannot contain the complete child groups")
     _, stacks, columns, x_offsets, z_offsets = min(choices, key=lambda item: item[0])
     result = []
     for stack_index, stack in enumerate(stacks):
@@ -321,26 +360,38 @@ def _pack_children(children: tuple[PlacedCluster, ...], *, minimum_y: int,
         for index in stack:
             child = children[index]
             base = Vec3(x_offsets[stack_index % columns], y, z_offsets[stack_index // columns])
+            if align_south:
+                row = stack_index // columns
+                depth = max(children[item].bounds.size.z for group in stacks[row * columns:(row + 1) * columns]
+                            for item in group)
+                base = base.offset(dz=depth - child.bounds.size.z)
             result.append(child.translated(Vec3(base.x - child.bounds.min.x,
                 base.y - child.bounds.min.y, base.z - child.bounds.min.z)))
             y += child.bounds.size.y + vertical_gap
     for first, second in combinations(result, 2):
         if first.bounds.intersects(second.bounds):
             raise PlacementError("packed child envelopes overlap")
-    return tuple(result), {"vertical_tiers": max(map(len, stacks)), "horizontal_stacks": len(stacks),
+    packing = {"vertical_tiers": max(map(len, stacks)), "horizontal_stacks": len(stacks),
         "horizontal_columns": columns, "horizontal_layout": horizontal_layout,
         "child_heights": [child.bounds.size.y for child in children],
         "stacked_child_ids": [[children[index].cluster_id for index in stack] for stack in stacks],
         "reserved_maximum_child_y": maximum_y, "vertical_gap": vertical_gap}
+    if align_south:
+        packing["south_aligned"] = True
+    if row_gap is not None:
+        packing["row_gap"] = row_gap
+    return tuple(result), packing
 
 
 def _parent(context: _Context, cluster_id: int, children: tuple[PlacedCluster, ...],
             maximum_y: int) -> PlacedCluster:
     height = context.route_height(cluster_id)
     attempts, seen = [], set()
-    for layout in ("compact", "row"):
+    banked = context.prefix_options(cluster_id).get("prefix_banks", 1) > 1
+    for layout in (("row",) if banked else ("compact", "row")):
         packed, packing = _pack_children(children, minimum_y=context.minimum_y,
-            maximum_y=maximum_y - height, horizontal_layout=layout)
+            maximum_y=maximum_y - height, horizontal_layout=layout,
+            align_south=banked, vertical_gap=384 if banked else 4)
         signature = tuple((child.cluster_id, child.bounds) for child in packed)
         if signature in seen:
             continue
@@ -359,8 +410,7 @@ def _connect_parent(context: _Context, cluster_id: int, children: tuple[PlacedCl
     child_by_id = {child.cluster_id: child for child in children}
     boxes = [child.bounds for child in children]
     roof = max(box.max.y for box in boxes)
-    own_links = [link for link in context.links.values()
-                 if (link["source"]["cluster"] == cluster_id or link["sink"]["cluster"] == cluster_id)]
+    own_links = context.links_by_cluster[cluster_id]
     external = []
     for link in own_links:
         own, other = (("source", "sink") if link["source"]["cluster"] == cluster_id else ("sink", "source"))
@@ -369,6 +419,9 @@ def _connect_parent(context: _Context, cluster_id: int, children: tuple[PlacedCl
     # Reserve actual bounded interface space. Every root contact remains on the
     # outer south face, permitting a higher parent to use its opposite face.
     front_z = max(box.max.z for box in boxes) + 6 * (len(external) + len(children) + 1) + 16
+    if context.prefix_options(cluster_id).get("prefix_banks", 1) > 1:
+        front_z = max(front_z, max(box.max.z for box in boxes)
+            + 6 * sum(context.prefix_parents[cluster_id]["terminal_counts"]) + 64)
     external_points = {}
     for index, (link, end) in enumerate(external):
         external_points[link[end]["terminal_id"]] = Vec3(8 * index, context.minimum_y + 1, front_z)
@@ -423,7 +476,8 @@ def _connect_parent(context: _Context, cluster_id: int, children: tuple[PlacedCl
             obstacles=(block for _, physical in physical_domains
                        for block in physical._iter_local_placements("domain-native")),
             access=access, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
-            max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"])
+            max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"],
+            **context.prefix_options(cluster_id))
     except ValueError as error:
         raise PlacementError(f"cluster {cluster_id}, bounded parent escape prefixes: {error}") from error
     for (domain_id, _), tile in zip(physical_domains, tiles):
@@ -487,7 +541,7 @@ def place_partition(graph: Graph, plan: dict, *, surface_y: int = -61,
     return placed
 
 
-def balance_partition_clocks(plan: dict, placed: PlacedCluster) -> dict:
+def balance_partition_clocks(plan: dict, placed: PlacedCluster, *, subtree: bool = False) -> dict:
     """Match every planned clock leaf through the directed physical hierarchy.
 
     Matching consumes real private-branch repeater positions. Insufficient delay
@@ -498,21 +552,22 @@ def balance_partition_clocks(plan: dict, placed: PlacedCluster) -> dict:
     saved = {key: (dict(tile.overrides), deepcopy(tile.clock_delays), deepcopy(tile._balanced_positions))
              for key, tile in modules.items()}
     try:
-        return _balance_partition_clocks(plan, placed)
+        return _balance_partition_clocks(plan, placed, subtree=subtree)
     except (ValueError, KeyError, StopIteration):
         for key, tile in modules.items():
             tile.overrides, tile.clock_delays, tile._balanced_positions = saved[key]
         raise
 
 
-def _balance_partition_clocks(plan: dict, placed: PlacedCluster) -> dict:
+def _balance_partition_clocks(plan: dict, placed: PlacedCluster, *, subtree: bool = False) -> dict:
     modules = placed.all_modules()
     entities = {entity["id"]: entity for entity in plan["entities"]}
     reports = {}
     for signal in plan["signals"]:
         clock_sinks = [sink for sink in signal["sinks"] if sink["pin"] == "C"
             and entities[sink["entity"]]["kind"] == "cell"
-            and template_for(entities[sink["entity"]]["cell_type"]).cell_type == "DFF"]
+            and template_for(entities[sink["entity"]]["cell_type"]).cell_type == "DFF"
+            and (not subtree or ("leaf", plan["entity_leaf"][sink["entity"]]) in modules)]
         if not clock_sinks:
             continue
         bit = signal["bit"]
@@ -531,7 +586,10 @@ def _balance_partition_clocks(plan: dict, placed: PlacedCluster) -> dict:
             tails = {}
             for sink in net.sinks:
                 if sink.pin in links:
-                    delay = tail(key(links[sink.pin]["sink"]))
+                    destination = key(links[sink.pin]["sink"])
+                    if subtree and destination not in modules:
+                        continue
+                    delay = tail(destination)
                     if delay is not None:
                         tails[sink.pos] = delay
                 elif sink.name in tile.physical.cell_types and sink.pin == "C" and template_for(tile.physical.cell_types[sink.name]).cell_type == "DFF":
@@ -545,7 +603,14 @@ def _balance_partition_clocks(plan: dict, placed: PlacedCluster) -> dict:
             return completed[module_key]
 
         source_leaf = plan["entity_leaf"][signal["source"]["entity"]]
-        total = tail(("leaf", source_leaf))
+        source = ("leaf", source_leaf)
+        if subtree and source not in modules:
+            roots = {key(link["sink"]) for link in signal["boundary_links"]
+                     if key(link["source"]) not in modules and key(link["sink"]) in modules}
+            if len(roots) != 1:
+                raise PlacementError("clock subtree has no unique real input boundary")
+            source = roots.pop()
+        total = tail(source)
         reports[bit] = {"balanced_repeater_delay": total, "clock_leaves": len(clock_sinks),
                         "visited_modules": len(completed), "runtime_verified": False}
     return reports

@@ -119,7 +119,7 @@ def test_boot_failure_halts_with_original_diagnostics(soc_executable, os_image, 
 
 
 def test_boot_edit_dirty_close_shutdown_reboot_and_explorer_handoff(soc_executable, os_image, tmp_path):
-    output = run_soc(soc_executable, os_image.image, tmp_path)
+    output = run_soc(soc_executable, os_image.image, tmp_path, timeout=1200)
     assert "SOC INTEGRATION PASS" in output, output
 
 

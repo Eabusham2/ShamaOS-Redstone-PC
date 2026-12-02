@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
 import gzip
 import json
@@ -281,7 +282,7 @@ def signal_links(source_leaf, sink_leaves, clusters):
 
 def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
                domain_budget=256, arity=4, retain_signals=True, ports_at_root=False,
-               shared_prefix_budget=None, facade=False):
+               shared_prefix_budget=None, facade=False, prefix_banks=1):
     if any(type(value) is not int for value in (cell_budget, boundary_budget, domain_budget, arity)):
         raise PlanningError("partition budgets must be finite integers")
     if cell_budget < 1 or boundary_budget < 1 or arity < 2 or domain_budget < arity + 1:
@@ -290,6 +291,12 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
         raise PlanningError("facade must be an explicit boolean")
     if type(ports_at_root) is not bool:
         raise PlanningError("ports_at_root must be an explicit boolean")
+    if type(prefix_banks) is not int or prefix_banks not in (1, 2):
+        raise PlanningError("parent allocation supports one or two physical prefix banks")
+    if prefix_banks > 1 and shared_prefix_budget is None:
+        raise PlanningError("physical prefix banks require an explicit terminal budget")
+    if prefix_banks > 1 and type(shared_prefix_budget) is int and shared_prefix_budget > 4096:
+        raise PlanningError("each physical prefix bank is limited to 4096 actual terminals")
     groups = bounded_cells(graph, cell_budget, boundary_budget)
     clusters, entity_leaf, root = make_tree(groups, graph.cell_count, len(graph.entities),
                                            arity=arity, port_budget=min(boundary_budget, cell_budget),
@@ -300,7 +307,8 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
             raise PlanningError("shared prefix budget must be a positive integer")
         clusters, entity_leaf, root = fit_parent_prefixes(graph, (clusters, entity_leaf, root),
             cell_budget=cell_budget, boundary_budget=boundary_budget, arity=arity,
-            limit=shared_prefix_budget, facade=facade)
+            limit=shared_prefix_budget, facade=facade, ports_at_root=ports_at_root,
+            prefix_banks=prefix_banks, domain_budget=domain_budget)
     incoming, outgoing = defaultdict(set), defaultdict(set)
     domains, domain_lists = [], defaultdict(list)
     signal_records, topology_hash, endpoint_hash = [], hashlib.sha256(), hashlib.sha256()
@@ -380,7 +388,7 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
             raise PlanningError(f"leaf {cid} needs {terminal_count} boundary terminals; budget={boundary_budget}")
         boundaries.append({"cluster_id": cid, "incoming_nets": sorted(incoming[cid]),
                            "outgoing_nets": sorted(outgoing[cid]), "terminal_count": terminal_count})
-    return {
+    plan = {
         "status": ("topology-complete-geometry-and-timing-unverified" if retain_signals
                    else "topology-summary-only-geometry-and-timing-unverified"),
         "source": dict(graph.source),
@@ -407,6 +415,11 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
                          "physical_geometry_emitted": False, "timing_closed": False,
                          "complete_world_verified": False},
     }
+    if prefix_banks > 1:
+        from .partition_cuts import prefix_allocation
+        plan["prefix_allocation"] = prefix_allocation(plan, limit=shared_prefix_budget,
+                                                     banks=prefix_banks, facade=facade)
+    return plan
 
 
 def audit_plan(graph: Graph, plan: dict):
@@ -427,6 +440,7 @@ def audit_plan(graph: Graph, plan: dict):
                        for entity in (*cluster["cell_ids"], *cluster["port_ids"]))
     if entities != Counter(range(len(graph.entities))):
         raise PlanningError("plan dropped or duplicated an original entity")
+    del entities
     clusters = plan["clusters"]
     leaf_by_entity = [-1] * len(graph.entities)
     child_uses = Counter(child for cluster in clusters for child in cluster["children"])
@@ -473,7 +487,7 @@ def audit_plan(graph: Graph, plan: dict):
     records = {record["bit"]: record for record in plan["signals"]}
     if len(records) != len(plan["signals"]) or set(records) != set(graph.signals):
         raise PlanningError("plan dropped, duplicated or invented an original signal")
-    domain_segments = defaultdict(list)
+    total_domain_segments = matched_domain_segments = 0
     for did, domain in enumerate(plan["routing_domains"]):
         if domain["id"] != did or not clusters[domain["cluster_id"]]["children"]:
             raise PlanningError("routing domain has no valid bounded parent")
@@ -484,11 +498,21 @@ def audit_plan(graph: Graph, plan: dict):
             raise PlanningError("router domain exceeds or misreports its terminal budget")
         if domain["segment_count"] != len(domain["segments"]):
             raise PlanningError("router domain misreports its segment count")
+        domain_nets = set()
         for segment in domain["segments"]:
-            domain_segments[segment["net"]].append((domain["cluster_id"], domain["id"],
-                                                    segment["incoming_cluster"], segment["outgoing_clusters"]))
-    if set(domain_segments).difference(graph.signals):
-        raise PlanningError("router domain contains an invented signal")
+            if segment["net"] not in graph.signals:
+                raise PlanningError("router domain contains an invented signal")
+            if segment["net"] in domain_nets:
+                raise PlanningError("router domain repeats a signal segment")
+            domain_nets.add(segment["net"])
+        total_domain_segments += len(domain["segments"])
+
+    @lru_cache(maxsize=128)
+    def domain_segments(identity):
+        # Domains already have a fixed terminal budget. Bound the independent
+        # index as well instead of duplicating every segment of a million-cell
+        # graph while the complete graph and placement plan are both resident.
+        return {segment["net"]: segment for segment in plan["routing_domains"][identity]["segments"]}
     total_clock_leaves = total_links = total_sinks = fanout_branches = maximum_branch = 0
     topology_hash, endpoint_hash = hashlib.sha256(), hashlib.sha256()
     for bit, original in graph.signals.items():
@@ -529,11 +553,21 @@ def audit_plan(graph: Graph, plan: dict):
             raise PlanningError("signal tree dropped or multiply drove a sink leaf")
         if any(node not in targets and not adjacency[node] for node in reachable):
             raise PlanningError("signal tree has an unexplained dangling branch")
-        if sorted(domain_segments[bit]) != sorted(tuple(segment) for segment in record["domain_segments"]):
-            raise PlanningError("signal topology and bounded domain assignment disagree")
-        by_cluster = {segment[0]: segment for segment in domain_segments[bit]}
+        by_cluster = {}
+        for segment in record["domain_segments"]:
+            if len(segment) != 4:
+                raise PlanningError("signal topology and bounded domain assignment disagree")
+            cid, did, incoming, outgoing = segment
+            if type(did) is not int or not 0 <= did < len(plan["routing_domains"]):
+                raise PlanningError("signal references a nonexistent routing domain")
+            actual = domain_segments(did).get(bit)
+            if (actual is None or plan["routing_domains"][did]["cluster_id"] != cid
+                    or actual["incoming_cluster"] != incoming or actual["outgoing_clusters"] != outgoing):
+                raise PlanningError("signal topology and bounded domain assignment disagree")
+            by_cluster[cid] = segment
+        matched_domain_segments += len(record["domain_segments"])
         internal_nodes = {node for node in reachable if clusters[node]["children"]}
-        if set(by_cluster) != internal_nodes or len(by_cluster) != len(domain_segments[bit]):
+        if set(by_cluster) != internal_nodes or len(by_cluster) != len(record["domain_segments"]):
             raise PlanningError("signal has no unique physical routing domain at every internal node")
         predecessors = {sink: source for source, sink in record["directed_links"]}
         for node in internal_nodes:
@@ -557,6 +591,8 @@ def audit_plan(graph: Graph, plan: dict):
         topology_hash.update(json.dumps(canonical_record, separators=(",", ":"), sort_keys=True).encode())
         endpoint_hash.update(json.dumps([bit, original.source.record(), [sink.record() for sink in original.sinks]],
                                         separators=(",", ":"), sort_keys=True).encode())
+    if matched_domain_segments != total_domain_segments:
+        raise PlanningError("signal topology omits or duplicates a bounded domain segment")
     incoming, outgoing = defaultdict(set), defaultdict(set)
     for bit, signal in graph.signals.items():
         source = leaf_by_entity[signal.source.entity]
@@ -591,6 +627,21 @@ def audit_plan(graph: Graph, plan: dict):
     for key, value in expected_summary.items():
         if plan["summary"].get(key) != value:
             raise PlanningError(f"plan misreports reconstructed structural summary: {key}")
+    if "prefix_allocation" in plan:
+        from .partition_cuts import prefix_allocation
+        allocation = plan["prefix_allocation"]
+        if (not isinstance(allocation, dict) or type(allocation.get("facade")) is not bool
+                or type(allocation.get("terminals_per_bank")) is not int
+                or allocation["terminals_per_bank"] < 1
+                or allocation["terminals_per_bank"] > 4096
+                or type(allocation.get("maximum_banks")) is not int
+                or allocation["maximum_banks"] not in (1, 2)):
+            raise PlanningError("invalid physical prefix-bank budget")
+        # Only traverse ancestry after the independent cycle, source and domain
+        # checks above. Recount both ends of every facade path as real terminals.
+        if allocation != prefix_allocation(plan, limit=allocation["terminals_per_bank"],
+                banks=allocation["maximum_banks"], facade=allocation["facade"]):
+            raise PlanningError("physical prefix-bank allocation changed or misreports actual terminal loads")
     return {"status": "passed", "signals": len(records), "native_cells": graph.cell_count,
             "scope": "complete structural graph reconstruction; no physical routing or timing claim"}
 
@@ -605,6 +656,9 @@ def main():
     parser.add_argument("--boundary-budget", type=int, default=128)
     parser.add_argument("--domain-budget", type=int, default=256)
     parser.add_argument("--shared-prefix-budget", type=int, help="fit every physical parent to this prefix allocation budget")
+    parser.add_argument("--prefix-banks", type=int, choices=(1, 2), default=1,
+                        help="allow a second physical bank only after all one-bank hierarchy cuts fail")
+    parser.add_argument("--ports-at-root", action="store_true")
     parser.add_argument("--facade", action="store_true", help="include both ends of every original I/O handoff in prefix demand")
     args = parser.parse_args()
     started = time.monotonic()
@@ -612,7 +666,8 @@ def main():
     print(json.dumps({"loaded_cells": graph.cell_count, "signals": len(graph.signals), "seconds": time.monotonic()-started}), flush=True)
     plan = build_plan(graph, cell_budget=args.cell_budget, boundary_budget=args.boundary_budget,
                       domain_budget=args.domain_budget, retain_signals=not args.summary_only,
-                      shared_prefix_budget=args.shared_prefix_budget, facade=args.facade)
+                      shared_prefix_budget=args.shared_prefix_budget, facade=args.facade,
+                      prefix_banks=args.prefix_banks, ports_at_root=args.ports_at_root)
     if not args.summary_only:
         plan["independent_structural_audit"] = audit_plan(graph, plan)
     plan["elapsed_seconds"] = time.monotonic() - started

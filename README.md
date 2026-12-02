@@ -25,15 +25,15 @@ all 512 storage bits connected. It passes 2,048 writes, 38,912 retention checks
 and save/reopen; a deliberately delayed control exposes corruption. Its
 [recording and scope](experiments/input_registered_bank/README.md) keep event
 admission and the eventual input queue separate from that completed bank test.
-The [named startup controller](experiments/named_startup_domain/README.md) now
-uses the same local physical placement in both generator backends and CI.
-Generation checks its complete block states and named signal positions against
-the measured circuit; changed wiring requires new timing evidence.
-Its reset/power and saved-state tests pass, while upstream counter timing and
-whole-machine clock distribution remain open. Required CI separates long
-processor/OS simulations from component tests and verifies their exhaustive
-combined coverage; synthesis and release checks include the new thirteenth
-startup partition.
+The clock-control partition now contains the 64-bit counter, reset-receipt
+bridge, [named startup controller](experiments/named_startup_domain/README.md)
+and STEP controller. Both generator backends and synthesis CI use that same
+physical implementation. Its 74 actual contacts include a separate return
+from the receiving core-clock route, so STEP acknowledges an admitted edge.
+The CPU and Services retain the divider-midpoint timer value. Mapped port,
+parameter, geometry and source checks remain mandatory; whole-machine clock
+distribution and runtime remain open. CI maps thirteen direct partitions and
+retains all four nested clock-control maps and logs.
 
 The [default-height input receiver review](experiments/input_receiver_review/README.md)
 independently checks all 141 saved console cases and every retained signal tick,
@@ -159,12 +159,23 @@ All local bank selectors, binary row decoders and read-return wiring are counted
 | **Measured regular-component subtotal** | **316 KiB memory** | **79** | **21,397** |
 | Synthesized CPU/GPU/assembler/OS logic and connecting routes | — | — | **Not yet established** |
 
-The default regular components occupy an envelope of **3,331×6,388 blocks**,
+The default regular components occupy an envelope of **3,331×6,388×365 blocks**
+(width × depth × height),
 or **209×400 = 83,600 chunks** including gaps. Four-block bit columns and
 isolated write-data towers remove 10,031,104 placement operations and 1,931
 occupied chunks from the five-block-pitch layout. The resulting subtotal is
 **190,035,905 placement operations**. Physical capacity, the upright screen and
 the 79 controls are included in the [current geometry report](docs/evidence/four-block-memory-preflight.json).
+
+Flash is the largest regular component: **117,872,596 placement operations**
+and **13,886 occupied chunks**. It accounts for about 62% of the subtotal's
+placement operations. The synthesized
+logic and global wires still prevent this subtotal from being a complete-PC
+size. General bounded routing now tries compact child rows and nearby exterior
+contacts, and can use two separate horizontal prefix banks after ordinary
+one-bank cuts fail. Each bank keeps the 4,096-terminal limit; extra banks do
+not remove routes or increase the allowed build height. A full bounded-machine
+footprint has not yet been established.
 
 All 79 input actuators fit a connected, walkable **16×16 activation area**;
 47 chunks is the separate backend circuitry. A nearby walking lip provides the

@@ -1,7 +1,7 @@
 # Opt-in bounded physical backend
 
 The complete-machine generator now has an explicit bounded logic backend. It
-uses the same fourteen synthesized modules, mapping choices, and mapped top shell
+uses the same thirteen direct synthesized modules, mapping choices, and mapped top shell
 as the existing backend. Each complete child graph is partitioned and placed
 with real exterior contacts, and its original bus vectors are connected through
 the existing shell and global routers.
@@ -17,23 +17,34 @@ python -m shamaos generate --world build/bounded-world \
 This command attempts the complete machine and can fail on placement, clock
 matching, routing, height, resources, or native-world validation. It does not
 publish a release, assert a playable machine, or bypass an acceptance gate.
-The full set of fourteen bounded partitions has not yet been generated and run
+The full set of thirteen bounded partitions has not yet been generated and run
 as one saved Minecraft computer.
 
 ## Production integration
 
 `system_build._prepare_partitioned_logic` retains the complete synthesis inputs
 and exact shell blackbox inventory. Its bounded branch calls
-`bounded_system.prepare_from_artifacts`. Both backends retain the same named
-startup clock domain; the flat shell embeds that compact child through
-`system_build.place_flat_partition`, also used by synthesis CI.
-That child is checked against the 52,074 block states and 21 named signal
+`bounded_system.prepare_from_artifacts`. Both backends use the same complete
+clock-control island through `system_build.place_flat_partition` and
+`hardware.clock_control.place_clock_control`, also used by synthesis CI.
+Its four children are the raw counter, counter-reset receipt, startup and STEP.
+The startup child is checked against the 52,074 block states and 21 named signal
 positions measured in the native engine. Translation and a cell-name-only
 change are allowed when they preserve that complete geometry. A different
 repeater delay, route, gate or signal position requires a new physical timing
 qualification; a matching logic graph alone cannot reuse the measurement.
 The bounded implementation is installable under `src/shamaos` and does not
 import experiment modules.
+
+`synthesize_partition` writes the four original child maps next to the wrapper
+map. `synthesize_soc_shell` derives a blackbox interface from that mapped
+wrapper, preserving `CORE_DIV_BIT=17` before Yosys parameter derivation. The
+shell binder rejects other divider parameters and passes the island's actual
+access faces, literal obstacles and child keepouts to the router. The separate
+`core_clk_received` input must retain the real distribution return. A direct
+logical connection in the shell is not evidence of zero physical latency.
+Both flat and bounded resource accounting count the additional native
+publication and receipt cells, not only mapped cells.
 
 `BoundedPartition` retains every original cell, signal, constant and original
 port bit. Its facade is a physical part of the emitted hierarchy, rather than
@@ -55,6 +66,23 @@ children's actual height. Placement and clock matching retain their existing
 guards; a placement or private clock-capacity failure retries the conservative
 geometry once. Graph, pin and facade audit failures still stop generation. The
 named startup, STEP and cache layouts keep their separately qualified policies.
+
+Compact placement aligns child faces, tries two horizontal rows with a real
+192-block delivery corridor, and moves exterior contacts near the median X
+coordinate of the connected child terminals. An unsuccessful placement or
+clock match retries the conservative layout. Literal collision, isolation,
+original-I/O conservation and clock-capacity checks still decide acceptance.
+
+General complete partitions request at most two horizontal prefix banks.
+The planner first tries every existing one-bank hierarchy/cut. If none fits,
+whole routing domains and original-I/O delivery paths can occupy two separate
+banks, each still limited to 4,096 terminals. The independent plan audit
+recounts those loads. Physical placement reserves an unstacked child row,
+separate X-column bands and a measured delivery courtyard, all above grass.
+Exact sparse 32×32 occupancy masks retain wires, support states and stair
+headroom across both banks. This fallback can increase a particular parent's
+area; it is not a measured whole-computer size reduction. Pinned cache,
+startup, STEP and reset-receipt placements retain their one-bank policies.
 
 All components remain above the protected grass surface and inside Minecraft
 coordinates and height. Children are positioned using their actual envelopes;

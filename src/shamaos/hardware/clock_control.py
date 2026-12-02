@@ -1,0 +1,387 @@
+"""Compose the measured counter, reset receiver, startup and STEP island."""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import asdict, dataclass, field, replace
+from hashlib import sha256
+from io import BytesIO
+import json
+import lzma
+from pathlib import Path
+from struct import Struct
+
+from ..bounded_system import StartupPartition
+from ..model import BlockState, Box, Placement, Vec3
+from ..worldio import validate_position
+from .interfaces import RoutingInterfaces
+from .logic import template_for
+from .partition_planner import load_mapped_module
+from .pulse import rotate_point
+from .raw_counter import LITERAL_BLOCKS as COUNTER_BLOCKS, RawCounterPartition, _identity, place_counter_release
+
+
+TOP = "shama_clock_control"
+CHILD_TOPS = {
+    "u_raw_counter": "shama_raw_counter",
+    "u_counter_release": "shama_counter_release",
+    "u_startup": "shama_startup_control",
+    "u_step": "shama_step_control",
+}
+TEMPLATE = Path(__file__).with_name("data") / "clock_control.blocks.xz"
+TEMPLATE_SHA = "62331ad3945cf69232ee8a6b5cae91aeea8c2a407e5a442b44185aa94f951ba1"
+RECORD = Struct("<hhhH")
+LITERAL_BLOCKS = 2359064
+
+
+class JoinedStartupPartition(StartupPartition):
+    """Preserve a complete low phase when the joined divider returns to raw."""
+
+    @property
+    def expected_native_geometry_sha256(self):
+        return "1bd5d4dd4cdcc1dd82408a7bb5cdccc626e72056ed6cde385d6c45190b1eb29d"
+
+    def raw_join_repeater(self):
+        module, _ = load_mapped_module(self.graph.source["path"], self.top)
+        raw, join = (module["cells"][name] for name in ("raw_clock_path", "core_clock_join"))
+        if (raw["type"] != "CLOCK_GUARD_ACK" or join["type"] != "CLOCK_OR"
+                or raw["connections"]["Y"] != join["connections"]["A"]
+                or raw["connections"]["Q"] == join["connections"]["A"]):
+            raise ValueError("joined startup requires its separate raw pulse and inhibit acknowledgment")
+        return self.exclusive_receiver_delay("core_clock_join", "A")
+
+    def timing_overrides(self):
+        return (*super().timing_overrides(), self.raw_join_repeater())
+
+    def manifest(self):
+        pos, old, new = self.raw_join_repeater()
+        return {**super().manifest(),
+                "planned_clock_matching_scope": "Original startup matching and private request-clock delay, plus the measured raw-to-core join delay. Qualified against replayed joined-island input waveforms; cold boot and complete-machine timing remain unverified.",
+                "startup_raw_join_delay": {
+                    "signal": "raw_pulse", "receiver": "core_clock_join", "pin": "A",
+                    "position": asdict(pos), "before": dict(old.properties), "after": dict(new.properties),
+                    "added_redstone_ticks": 3}}
+
+
+def _binding(module):
+    expected_ports = {
+        **{name: ("input", 1) for name in (
+            "clk", "power_switch", "reset_button", "pause_switch", "step_button",
+            "shutdown_ready", "core_clk_received")},
+        **{name: ("output", 1) for name in ("clock_hold", "core_clk", "rst")},
+        "time_counter": ("output", 64),
+    }
+    ports = module["ports"]
+    if {name: (port["direction"], len(port["bits"])) for name, port in ports.items()} != expected_ports:
+        raise ValueError("clock-control needs its complete original interface")
+    terminals = [bit for port in ports.values() for bit in port["bits"]]
+    if any(type(bit) is not int or bit < 0 for bit in terminals) or len(set(terminals)) != 74:
+        raise ValueError("clock-control needs 74 distinct connected public terminals")
+    if module.get("parameter_default_values") != {"CORE_DIV_BIT": "00000000000000000000000000010001"}:
+        raise ValueError("the native clock-control island requires divider bit 17")
+    cells = module["cells"]
+    kinds = CHILD_TOPS | {
+        "reset_qualifier": "CLOCK_GUARD_ACK",
+        "counter_reset_qualifier": "CLOCK_GUARD_ACK",
+        "reset_request_join": "CLOCK_OR",
+        "reset_hold_join": "CLOCK_OR",
+    }
+    if {name: cell["type"] for name, cell in cells.items()} != kinds or any(cell.get("parameters") for cell in cells.values()):
+        raise ValueError("clock-control requires its exact four children and reset receivers")
+
+    def scalar(name, pin):
+        bits = cells[name]["connections"].get(pin)
+        if not isinstance(bits, list) or len(bits) != 1 or type(bits[0]) is not int or bits[0] < 0:
+            raise ValueError(f"unconnected clock-control pin {name}/{pin}")
+        return bits[0]
+
+    request = scalar("reset_request_join", "Y")
+    held = scalar("u_counter_release", "reset")
+    qualified = scalar("reset_qualifier", "Q")
+    phase = scalar("reset_qualifier", "Y")
+    counter_rst = scalar("counter_reset_qualifier", "Q")
+    counter_phase = scalar("counter_reset_qualifier", "Y")
+    startup_rst = scalar("u_startup", "rst")
+    ticket = scalar("u_counter_release", "request_ticket")
+    valid = scalar("u_raw_counter", "cleared_valid")
+    returned = scalar("u_raw_counter", "cleared_ticket")
+    released = scalar("u_counter_release", "released")
+    core_gate = scalar("u_step", "core_gate")
+    internal = (request, held, qualified, phase, counter_rst, counter_phase,
+                startup_rst, ticket, valid, returned, released, core_gate)
+    if len(set(internal)) != len(internal) or set(internal).intersection(terminals):
+        raise ValueError("clock-control internal signals alias another receiver or public terminal")
+    public = {name: port["bits"][0] for name, port in ports.items() if len(port["bits"]) == 1}
+    divider = ports["time_counter"]["bits"][17]
+    expected = {
+        "reset_request_join": {"A": startup_rst, "B": public["reset_button"], "Y": request},
+        "reset_hold_join": {"A": request, "B": held, "Y": public["rst"]},
+        "reset_qualifier": {"A": public["clk"], "B": public["reset_button"], "Y": phase, "Q": qualified},
+        "counter_reset_qualifier": {"A": public["clk"], "B": public["rst"], "Y": counter_phase, "Q": counter_rst},
+        "u_raw_counter": {"clk": public["clk"], "rst": counter_rst, "request_ticket": ticket,
+                          "cleared_valid": valid, "cleared_ticket": returned,
+                          "value": ports["time_counter"]["bits"]},
+        "u_counter_release": {"raw": public["clk"], "local_reset": request, "cleared_valid": valid,
+                              "cleared_ticket": returned, "request_ticket": ticket,
+                              "reset": held, "released": released},
+        "u_startup": {"clk": public["clk"], "power_switch": public["power_switch"],
+                      "reset_button": qualified, "shutdown_ready": public["shutdown_ready"],
+                      "divider_high": divider, "core_gate": core_gate,
+                      "clock_hold": public["clock_hold"], "core_clk": public["core_clk"], "rst": startup_rst},
+        "u_step": {"step_button": public["step_button"], "divider_high": divider,
+                   "core_clk": public["core_clk_received"], "pause_switch": public["pause_switch"],
+                   "power_switch": public["power_switch"], "rst": public["rst"], "core_gate": core_gate},
+    }
+    child_outputs = {
+        "u_raw_counter": {"value", "cleared_valid", "cleared_ticket"},
+        "u_counter_release": {"request_ticket", "reset", "released"},
+        "u_startup": {"clock_hold", "core_clk", "rst"},
+        "u_step": {"core_gate"},
+    }
+    for name, connections in expected.items():
+        vectors = {pin: value if isinstance(value, list) else [value] for pin, value in connections.items()}
+        if cells[name]["connections"] != vectors:
+            raise ValueError(f"clock-control mapped connectivity differs at {name}")
+        outputs = child_outputs.get(name, {"Y", "Q"})
+        directions = {pin: "output" if pin in outputs else "input" for pin in vectors}
+        if cells[name].get("port_directions", directions) != directions:
+            raise ValueError(f"clock-control mapped pin directions differ at {name}")
+    return len(set(terminals) | set(internal))
+
+
+@dataclass(frozen=True)
+class ClockControlPartition:
+    mapped: Path
+    source_digest: str
+    source_identity: tuple
+    children: tuple
+    layout: bytes = field(repr=False)
+    metadata: dict
+    translation: Vec3
+    surface_y: int
+    maximum_y: int
+    wrapper_net_count: int
+    top = TOP
+
+    @property
+    def mapped_parameters(self):
+        return {"CORE_DIV_BIT":format(17,"032b")}
+
+    def point(self, coordinates):
+        return self.translation.offset(*coordinates)
+
+    @property
+    def bounds(self):
+        return Box(self.point(self.metadata["min"]), self.point(self.metadata["max"]))
+
+    @property
+    def origin(self):
+        return self.bounds.min
+
+    @property
+    def input_ports(self):
+        return {name: (self.point(point),) for name, point in self.metadata["inputs"].items()}
+
+    @property
+    def output_ports(self):
+        return {name: tuple(self.point(point) for point in points) for name, points in self.metadata["outputs"].items()}
+
+    @property
+    def cell_types(self):
+        result = {f"{name}/{cell}": kind for name, child in self.children for cell, kind in child.cell_types.items()}
+        result.update({name: cell["type"] for name, cell in self.metadata["wrapper_cells"].items()})
+        return result
+
+    @property
+    def cell_origins(self):
+        result = {f"{name}/{cell}": point for name, child in self.children for cell, point in child.cell_origins.items()}
+        result.update({name: self.point(cell["origin"]) for name, cell in self.metadata["wrapper_cells"].items()})
+        return result
+
+    def translated(self, offset):
+        updated = replace(self, children=tuple((name, child.translated(offset)) for name, child in self.children),
+                          translation=self.translation.offset(offset.x, offset.y, offset.z),
+                          surface_y=self.surface_y+offset.y, maximum_y=self.maximum_y+offset.y)
+        updated.audit()
+        return updated
+
+    def audit(self):
+        if sha256(self.layout).hexdigest() != TEMPLATE_SHA:
+            raise ValueError("clock-control layout differs from its recorded placement")
+        if (_identity(self.mapped) != self.source_identity
+                or sha256(self.mapped.read_bytes()).hexdigest() != self.source_digest
+                or _identity(self.mapped) != self.source_identity):
+            raise ValueError("clock-control mapped source changed after placement")
+        for name, child in self.children:
+            child.audit()
+            if child.bounds.min != self.point(self.metadata["child_origins"][name]):
+                raise ValueError(f"clock-control child {name} moved outside its recorded placement")
+        box = self.bounds
+        validate_position(box.min)
+        validate_position(box.max)
+        if not -64 <= self.surface_y < box.min.y <= box.max.y <= self.maximum_y <= 319:
+            raise ValueError("clock-control leaves its above-grass routing envelope")
+        points = [point for ports in (self.input_ports, self.output_ports) for vector in ports.values() for point in vector]
+        if len(set(points)) != 74 or any(not (
+                box.min.x <= p.x <= box.max.x and box.min.y <= p.y <= box.max.y
+                and box.min.z <= p.z <= box.max.z) for p in points):
+            raise ValueError("clock-control requires its 74 distinct exterior contacts")
+
+    def _additional_placements(self, component):
+        palette = [BlockState.of(entry["name"], **entry["properties"]) for entry in self.metadata["palette"]]
+        box = self.bounds
+        count = 0
+        with lzma.open(BytesIO(self.layout), "rb") as stream:
+            if json.loads(stream.readline()) != self.metadata:
+                raise ValueError("inconsistent clock-control descriptor")
+            while rows := stream.read(RECORD.size*8192):
+                for x, y, z, pid in RECORD.iter_unpack(rows):
+                    point = self.translation.offset(x, y, z)
+                    if not (box.min.x <= point.x <= box.max.x and box.min.z <= point.z <= box.max.z
+                            and self.surface_y < point.y <= self.maximum_y):
+                        raise ValueError("clock-control block leaves its recorded envelope")
+                    yield Placement(point, palette[pid], component)
+                    count += 1
+        if count != self.metadata["assigned"]:
+            raise ValueError("clock-control layout stream ended early")
+
+    def routing_interfaces(self):
+        from ..bounded_system import merge_interfaces
+
+        nested = merge_interfaces(*(child.routing_interfaces() for _, child in self.children))
+        access = {}
+        for name, (point,) in self.input_ports.items():
+            access[point] = tuple(self.metadata["access"][name])
+        for name, points in self.output_ports.items():
+            access.update((point, tuple(faces)) for point, faces in zip(points, self.metadata["access"][name]))
+        return RoutingInterfaces(access, (*nested.obstacles, *self._additional_placements("clock-control-port")),
+                                 {p: box for p, box in nested.endpoint_bounds.items() if p in access},
+                                 nested.obstacle_bounds, self.surface_y+1)
+
+    def iter_placements(self, *, component="clock-control"):
+        self.audit()
+        for name, child in self.children:
+            if isinstance(child, RawCounterPartition):
+                yield from child.iter_placements(component=component)
+                continue
+            states = {}
+            for block in child.iter_placements(component=component):
+                if block.pos in states and states[block.pos] != block.block:
+                    raise ValueError(f"conflicting clock-control child blocks in {name}")
+                states[block.pos] = block.block
+            if len(states) != self.metadata["child_blocks"][name]:
+                raise ValueError(f"clock-control child geometry changed in {name}")
+            for point, block in states.items():
+                yield Placement(point, block, component)
+        yield from self._additional_placements(component)
+        self.audit()
+
+    def _native_cell_inventory(self):
+        positions = set()
+        kinds = Counter()
+        literal = 0
+        for _, child in self.children:
+            if isinstance(child, RawCounterPartition):
+                points, types, count = child._native_cell_inventory()
+                positions.update(points)
+                kinds.update(types)
+                literal += count
+            else:
+                for cell, kind in child.cell_types.items():
+                    kinds[kind] += 1
+                    for block in template_for(kind).emitter(child.cell_origins[cell], "clock-control-cell"):
+                        positions.add(block.pos)
+                        literal += 1
+        for cell in self.metadata["wrapper_cells"].values():
+            kinds[cell["type"]] += 1
+            origin = self.point(cell["origin"])
+            for block in template_for(cell["type"]).emitter(Vec3(0, 0, 0), "clock-control-cell"):
+                point = rotate_point(block.pos, cell["rotation"])
+                positions.add(origin.offset(point.x, point.y, point.z))
+                literal += 1
+        return positions, kinds, literal
+
+    def native_cell_counts(self):
+        positions, kinds, literal = self._native_cell_inventory()
+        return {"cells": len(self.cell_types), "cell_types": dict(kinds),
+                "physical_native_cells": sum(kinds.values()), "literal_cell_placements": literal,
+                "literal_unique_cell_blocks": len(positions)}
+
+    def manifest(self):
+        children = {name: child.manifest() for name, child in self.children}
+        child_blocks = self.metadata["child_blocks"] | {"u_raw_counter": COUNTER_BLOCKS}
+        return {"top": self.top, "strategy": "native-clock-control-island", "bounds": asdict(self.bounds),
+                "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
+                "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
+                "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
+                "mapped_source_sha256": self.source_digest, "layout_sha256": TEMPLATE_SHA,
+                "literal_blocks": sum(child_blocks.values())+self.metadata["assigned"],
+                "child_blocks": child_blocks,
+                "additional_interface_blocks": self.metadata["assigned"], "partitions": children,
+                "input_ports": {name: [asdict(p) for p in points] for name, points in self.input_ports.items()},
+                "output_ports": {name: [asdict(p) for p in points] for name, points in self.output_ports.items()},
+                "wrapper_external_routes": {
+                    name: {"source": list(vars(self.point(route["source"])).values()),
+                           "sinks": [list(vars(self.point(p)).values()) for p in route["sinks"]]}
+                    for name, route in self.metadata["external_routes"].items()},
+                "reset_interface": {"minimum_console_pulse_rt": 94, "native_stretcher_taps": 160,
+                                    "raw_period_rt": 70, "raw_high_rt": 35},
+                "receiving_core_clock": "core_clk_received is the return from the actual core-clock distribution route",
+                "complete_machine_runtime_verified": False, "complete_machine_release_eligible": False}
+
+    def resource_counts(self):
+        positions, _, _ = self._native_cell_inventory()
+        chunks = set()
+        routes = total = 0
+        for block in self.iter_placements():
+            total += 1
+            if block.pos not in positions:
+                routes += 1
+                chunks.add((block.pos.x//16, block.pos.z//16))
+        if total != LITERAL_BLOCKS or routes+len(positions) != total:
+            raise ValueError("native cell inventory differs from the literal clock-control layout")
+        regions = {(x//32, z//32) for x, z in chunks}
+        return {**self.manifest(), **self.native_cell_counts(), "exact_child_route_chunks": len(chunks),
+                "routing": {"minimum_route_chunks": len(chunks),
+                            "minimum_route_region_bytes": 4096*len(chunks)+8192*len(regions),
+                            "minimum_emitted_route_placements": routes,
+                            "maximum_single_net_delay_lower_bound_redstone_ticks": 0}}
+
+
+def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285):
+    from ..bounded_system import place_startup_control, place_step_control
+
+    if set(children) != set(CHILD_TOPS):
+        raise ValueError("clock-control needs all four mapped child artifacts")
+    source = Path(mapped).resolve()
+    source_identity = _identity(source)
+    module, description = load_mapped_module(source, TOP)
+    net_count = _binding(module)
+    layout = TEMPLATE.read_bytes()
+    if sha256(layout).hexdigest() != TEMPLATE_SHA:
+        raise ValueError("clock-control layout differs from its recorded placement")
+    with lzma.open(BytesIO(layout), "rb") as stream:
+        metadata = json.loads(stream.readline())
+    if (metadata["format"], metadata["top"], metadata["core_div_bit"]) != (1, TOP, 17):
+        raise ValueError("clock-control layout requires the measured divider-bit-17 island")
+    lower = Vec3(*metadata["min"])
+    origin = origin or lower
+    delta = Vec3(origin.x-lower.x, origin.y-lower.y, origin.z-lower.z)
+    placed = []
+    for name in CHILD_TOPS:
+        point = delta.offset(*metadata["child_origins"][name])
+        if name == "u_raw_counter":
+            child = RawCounterPartition.from_mapped(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y)
+        elif name == "u_counter_release":
+            child = place_counter_release(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y)
+        else:
+            factory = place_startup_control if name == "u_startup" else place_step_control
+            child = factory(children[name], surface_y=surface_y, maximum_y=maximum_y)
+            if name == "u_startup":
+                child = JoinedStartupPartition(child.graph, child.plan, child.placed, child.surface_y, child.maximum_y)
+            old = child.bounds.min
+            child = child.translated(Vec3(point.x-old.x, point.y-old.y, point.z-old.z))
+        placed.append((name, child))
+    result = ClockControlPartition(source, description["container_sha256"], source_identity,
+                                   tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count)
+    result.audit()
+    return result

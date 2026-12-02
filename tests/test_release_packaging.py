@@ -347,15 +347,19 @@ def test_ci_same_job_count_cannot_hide_missing_matrix_entry(kind, fault):
 
 def test_ci_matrix_covers_the_actual_direct_production_children():
     import re
-    from shamaos.system_build import PARTITION_SPECS
+    from shamaos.system_build import CLOCK_CONTROL_CHILDREN, PARTITION_SPECS
 
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     section = workflow.split("\n  full-physical-partitions:", 1)[1].split("\n    steps:", 1)[0]
     entries = re.findall(r"- instance: (\w+)\s+module: (\w+)\s+index: (\d+)", section)
     assert entries == [(instance, module, str(index))
                        for index, (instance, module) in enumerate(PARTITION_SPECS)]
-    assert ("u_startup", "shama_startup_control") in PARTITION_SPECS
-    assert ("u_step", "shama_step_control") in PARTITION_SPECS
+    assert ("u_clock_control", "shama_clock_control") in PARTITION_SPECS
+    assert dict(CLOCK_CONTROL_CHILDREN) == {
+        "u_raw_counter": "shama_raw_counter", "u_counter_release": "shama_counter_release",
+        "u_startup": "shama_startup_control", "u_step": "shama_step_control"}
+    assert "artifacts/partition-${{ matrix.instance }}-${{ matrix.module }}-u_*.json" in workflow
+    assert "artifacts/partition-${{ matrix.instance }}-${{ matrix.module }}-u_*.yosys.log" in workflow
 
 
 def labeled_candidate(tmp_path):

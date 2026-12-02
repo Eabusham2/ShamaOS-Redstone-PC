@@ -214,7 +214,9 @@ jobs:
             rtl/shama_onehot_ring.sv rtl/shama_ring_memctl.sv \
             rtl/shama_memory_adapter.sv rtl/shama_services.sv \
             rtl/shama_kernel_accel.sv rtl/shama_fs_accel.sv \
-            rtl/shama_asm_accel.sv rtl/shama_startup_control.sv rtl/shama_soc.sv
+            rtl/shama_asm_accel.sv rtl/shama_startup_control.sv \
+            rtl/shama_raw_counter.sv rtl/shama_counter_release.sv \
+            rtl/shama_clock_control.sv rtl/shama_soc.sv
 
 
   behavioral-partitions:
@@ -405,12 +407,9 @@ jobs:
           - instance: u_flash
             module: shama_flash_adapter
             index: 11
-          - instance: u_startup
-            module: shama_startup_control
+          - instance: u_clock_control
+            module: shama_clock_control
             index: 12
-          - instance: u_step
-            module: shama_step_control
-            index: 13
     steps:
       - uses: actions/checkout@v4
       - name: Install Yosys and package
@@ -432,14 +431,12 @@ jobs:
           from pathlib import Path
 
           from shamaos.layout import default_origins
-          from shamaos.synthesis import build_physical_netlist, synthesize_json
           from shamaos.resource_accounting import physical_netlist_resource_lower_bound
           from shamaos.system_build import (
               _geometry_from_config,
               _partition_origin,
               _repo_root,
-              partition_mapping_mode,
-              partition_rtl_files,
+              synthesize_partition,
               place_flat_partition,
           )
 
@@ -459,13 +456,7 @@ jobs:
           out_dir.mkdir(parents=True, exist_ok=True)
           output = out_dir / f"partition-{instance}-{module}.json"
 
-          synthesize_json(
-              partition_rtl_files(root, module),
-              top=module,
-              output_json=output,
-              repo_root=root,
-              mapping_mode=partition_mapping_mode(module),
-          )
+          synthesize_partition(root, module, output)
           physical = place_flat_partition(
               output,
               top=module,
@@ -489,6 +480,8 @@ jobs:
           path: |
             artifacts/partition-${{ matrix.instance }}-${{ matrix.module }}.json
             artifacts/partition-${{ matrix.instance }}-${{ matrix.module }}.yosys.log
+            artifacts/partition-${{ matrix.instance }}-${{ matrix.module }}-u_*.json
+            artifacts/partition-${{ matrix.instance }}-${{ matrix.module }}-u_*.yosys.log
             artifacts/physical-${{ matrix.instance }}.json
             artifacts/resources-${{ matrix.instance }}.json
           if-no-files-found: error
@@ -522,19 +515,16 @@ jobs:
           from shamaos.layout import default_origins, memory_specs, vram_spec
           from shamaos.machine_spec import BANK_BYTES, CACHE_BYTES, FLASH_BANKS, RAM_BANKS, VRAM_BYTES
           from shamaos.model import Vec3
-          from shamaos.synthesis import (
-              MacroInstance,
-              build_physical_netlist,
-              synthesize_json,
-          )
+          from shamaos.synthesis import MacroInstance
           from shamaos.system_build import (
               PARTITION_SPECS,
               PartitionedLogic,
-              SOC_RTL_FILES,
               _geometry_from_config,
               _partition_origin,
               _repo_root,
               place_flat_partition,
+              synthesize_soc_shell,
+              bind_flat_shell,
           )
 
           root = _repo_root()
@@ -562,16 +552,8 @@ jobs:
               )
 
           shell_json = build / "shama_soc-shell-mapped.json"
-          synthesize_json(
-              [root / p for p in SOC_RTL_FILES],
-              top="shama_soc",
-              output_json=shell_json,
-              repo_root=root,
-              blackbox_modules=tuple(
-                  module for _instance, module in PARTITION_SPECS
-              ),
-          )
-          shell = build_physical_netlist(
+          synthesize_soc_shell(root, shell_json)
+          shell = bind_flat_shell(
               shell_json,
               top="shama_soc",
               origin=Vec3(
@@ -638,6 +620,8 @@ jobs:
           name: full-soc-report-${{ github.sha }}
           path: |
             build/full-soc/physical-soc-manifest.json
+            build/full-soc/shama_soc-shell-mapped.json
+            build/full-soc/shama_soc-shell-mapped-clock-interface.sv
             build/full-soc/shama_soc-shell-mapped.yosys.log
           if-no-files-found: error
           retention-days: 14

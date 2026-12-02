@@ -47,7 +47,7 @@ def test_production_shell_has_one_startup_driver_for_each_safety_output(startup)
         assert cell["connections"][name] == [bit]
     # This recorded shell predates the separate STEP domain. Its remaining
     # children all receive their appropriate CPU or raw input clock.
-    for instance in children.keys() - {"u_startup", "u_step"}:
+    for instance in children.keys() & module["cells"].keys() - {"u_startup", "u_step"}:
         connections = module["cells"][instance]["connections"]
         assert connections["rst"] == names["rst"]["bits"]
         assert connections["clk"] == names["clk" if instance == "u_input" else "core_clk"]["bits"]
@@ -74,9 +74,11 @@ def test_actual_backend_places_and_routes_every_named_contact(startup, backend, 
             assert top == "shama_soc" and options["blackbox_modules"] == (TOP,)
             output_json.write_text(json.dumps(cut))
     original_position = system_build._partition_origin
-    instance_index = system_build.PARTITION_SPECS.index(("u_startup", TOP))
+    instance_index = system_build.PARTITION_SPECS.index(("u_clock_control", "shama_clock_control"))
     monkeypatch.setattr(system_build, "PARTITION_SPECS", (("u_startup", TOP),))
     monkeypatch.setattr(system_build, "synthesize_json", copy_actual)
+    monkeypatch.setattr(system_build, "synthesize_soc_shell", lambda root, output, **options:
+                        copy_actual([], top="shama_soc", output_json=output, blackbox_modules=(TOP,)))
     monkeypatch.setattr(system_build, "_partition_origin", lambda base, _: original_position(base, instance_index))
     logic = system_build._prepare_partitioned_logic(
         root=ROOT, build=tmp_path, yosys="unused-from-retained-map",
@@ -87,7 +89,7 @@ def test_actual_backend_places_and_routes_every_named_contact(startup, backend, 
                  part.bounds.min.z-reference.bounds.min.z)
     def translated(point):
         return point.offset(delta.x, delta.y, delta.z)
-    shell = logic.shell if backend == "flat" else logic.shell.physical
+    shell = getattr(logic.shell, "physical", logic.shell)
     nets = {net.bit: net for net in shell.nets}
     for label, direction in directions.items():
         coordinates = native_case["inputs" if direction == "input" else "outputs"][label]

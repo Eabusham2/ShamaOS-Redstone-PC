@@ -302,7 +302,7 @@ def synthesize_json(
 
     output.with_suffix(".yosys.log").write_text(proc.stdout or "", encoding="utf-8")
     if proc.returncode != 0:
-        raise SynthesisError(f"Yosys synthesis failed (exit {proc.returncode}):\n{proc.stdout}")
+        raise SynthesisError(f"Yosys synthesis failed:\n{proc.stdout}")
     if not output.exists():
         raise SynthesisError("Yosys completed without producing the JSON netlist")
     return output

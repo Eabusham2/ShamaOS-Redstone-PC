@@ -111,10 +111,10 @@ def test_generated_filename_cannot_fulfil_a_required_logical_name(tmp_path, monk
     assert not downloads
 
 
-def test_release_retains_the_actual_startup_partition_artifact(tmp_path, monkeypatch):
+def test_release_retains_the_actual_clock_control_partition_artifact(tmp_path, monkeypatch):
     artifacts = required_entries()
-    assert sum(a["name"] == "full-soc-u_startup" for a in artifacts) == 1
-    artifacts = [a for a in artifacts if a["name"] != "full-soc-u_startup"]
+    assert sum(a["name"] == "full-soc-u_clock_control" for a in artifacts) == 1
+    artifacts = [a for a in artifacts if a["name"] != "full-soc-u_clock_control"]
     downloads = workflow(monkeypatch, artifacts)
     with pytest.raises(WorldWriteError, match="missing original validation artifacts"):
         ci.acquire("a/b", COMMIT, tmp_path / "evidence")

@@ -74,28 +74,18 @@ module shama_soc #(
         INPUT_END  = 32'h02001fff;
 
     logic rst, core_clk;
-    // Both counters count the same raw edges and reset together. Share the
-    // timer's low bits instead of building a second divider register/adder.
-    localparam integer RAW_COUNTER_BITS = CORE_DIV_BIT < 64 ? 64 : CORE_DIV_BIT + 1;
-    logic [RAW_COUNTER_BITS-1:0] raw_cycle_counter = '0;
-    wire [63:0] time_counter = raw_cycle_counter[63:0];
-    (* keep *) wire [CORE_DIV_BIT:0] core_div_counter = raw_cycle_counter[CORE_DIV_BIT:0];
-    wire core_gate;
-
-    shama_startup_control u_startup(
-        .clk, .power_switch, .reset_button, .shutdown_ready,
-        .divider_high(core_div_counter[CORE_DIV_BIT]), .core_gate,
-        .clock_hold, .core_clk, .rst
+    wire [63:0] time_counter;
+    shama_clock_control #(.CORE_DIV_BIT(CORE_DIV_BIT)) u_clock_control(
+        .clk, .power_switch, .reset_button, .pause_switch, .step_button,
+        .shutdown_ready, .core_clk_received(core_clk),
+        .clock_hold, .core_clk, .rst, .time_counter
     );
 
-    always_ff @(posedge clk)
-        if (rst) raw_cycle_counter <= '0;
-        else raw_cycle_counter <= raw_cycle_counter + 1'b1;
-
-    shama_step_control u_step(
-        .step_button, .divider_high(core_div_counter[CORE_DIV_BIT]),
-        .core_clk, .pause_switch, .power_switch, .rst, .core_gate
-    );
+    // The core admits one edge at the divider midpoint. Publish that same
+    // timer value even while the native counter's low bits are in transit.
+    localparam logic [63:0] TIME_MIDPOINT = 64'd1 << CORE_DIV_BIT;
+    localparam logic [63:0] TIME_LOW_MASK = (TIME_MIDPOINT << 1) - 64'd1;
+    wire [63:0] core_time = (time_counter & ~TIME_LOW_MASK) | TIME_MIDPOINT;
 
     // ---------------- CPU ----------------
     logic cpu_mem_valid,cpu_mem_we,cpu_mem_ready;
@@ -123,7 +113,7 @@ module shama_soc #(
         .mem_ready(cpu_mem_ready),.mem_rdata(cpu_mem_rdata),
         .sys_valid,.sys_id,.sys_args,.sys_ready,.sys_ret,
         .sys_jump_valid,.sys_jump_pc,
-        .cache_flush,.time_counter,
+        .cache_flush,.time_counter(core_time),
         .external_hold(cpu_hold),.external_jump_valid(cpu_force_jump),
         .external_jump_pc(cpu_force_pc),
         .halted,.sha_busy,.fault_code(debug_fault),
@@ -235,7 +225,7 @@ module shama_soc #(
         .flash_write_protected,.raw_flash_write_blocked,.notice_code,.notice_busy,.notice_ready,
         .shutdown_ready,.lifecycle_error(debug_lifecycle),
         .fs_cleanup_valid,.fs_cleanup_owner,.fs_cleanup_ready,
-        .flash_used_bytes,.time_counter,.ram_used_bytes,.cache_used_bytes,
+        .flash_used_bytes,.time_counter(core_time),.ram_used_bytes,.cache_used_bytes,
         .dma_valid(svc_dma_valid),.dma_we(svc_dma_we),.dma_flash(svc_dma_flash),
         .dma_cache(svc_dma_cache),.dma_addr(svc_dma_addr),.dma_wdata(svc_dma_wdata),.dma_wstrb(svc_dma_wstrb),
         .dma_ready(svc_dma_ready),.dma_rdata(svc_dma_rdata),

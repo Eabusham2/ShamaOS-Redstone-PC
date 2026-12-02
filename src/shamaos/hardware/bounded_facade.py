@@ -8,6 +8,7 @@ and physical audits; native execution remains a separate acceptance gate.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from collections import defaultdict
 from functools import partial
 
 from .packed_parent_union import PackedParentUnion
@@ -58,6 +59,16 @@ class _Context(base._Context):
         self.front_io_row = False
         self.compact_routes = False
         self.finalize_tracks = None
+        self.clock_sinks_by_leaf = defaultdict(lambda: defaultdict(list))
+        for signal in plan["signals"]:
+            for sink in signal["sinks"]:
+                entity = self.entities[sink["entity"]]
+                if (sink["pin"] == "C" and entity["kind"] == "cell"
+                        and base.template_for(entity["cell_type"]).cell_type == "DFF"):
+                    self.clock_sinks_by_leaf[plan["entity_leaf"][sink["entity"]]][signal["bit"]].append(sink)
+        allocation = plan.get("prefix_allocation")
+        if allocation is not None and not allocation["facade"]:
+            raise base.PlacementError("original-I/O placement needs prefix banks that count its actual facade terminals")
         self.port_ancestors = set()
         for entity in plan["entities"]:
             if entity["kind"] != "port":
@@ -69,7 +80,6 @@ class _Context(base._Context):
 
     def route_height(self, cluster_id):
         return 18 if self.domains[cluster_id] or cluster_id in self.port_ancestors else 0
-
 
 def _front_io_row(context, children):
     """Arrange port-only leaves along the south face of the one logic child."""
@@ -96,9 +106,25 @@ def _front_io_row(context, children):
     return tuple(packed)
 
 
+def _match_subtree(context, placed):
+    """Check only the real local clock sinks and their incident hierarchy links."""
+    sinks, links, pending = defaultdict(list), defaultdict(dict), [placed]
+    while pending:
+        cluster = pending.pop()
+        pending.extend(cluster.children)
+        for bit, endpoints in context.clock_sinks_by_leaf.get(cluster.cluster_id, {}).items():
+            sinks[bit].extend(endpoints)
+        for link in context.links_by_cluster[cluster.cluster_id]:
+            links[link["bit"]][link["id"]] = link
+    signals = [dict(context.signals[bit], sinks=endpoints, boundary_links=list(links[bit].values()))
+               for bit, endpoints in sinks.items()]
+    return base.balance_partition_clocks(dict(context.plan, signals=signals), placed, subtree=True)
+
+
 def _parent(context, cluster_id, children, maximum_y):
     attempts, seen = [], set()
-    if context.front_io_row and cluster_id == context.plan["root_cluster"]:
+    banked = context.prefix_options(cluster_id).get("prefix_banks", 1) > 1
+    if context.front_io_row and not banked and cluster_id == context.plan["root_cluster"]:
         front_row = _front_io_row(context, children)
         if front_row is not None:
             packing = {"horizontal_layout": "front-io-row", "io_row_clearance": 64}
@@ -109,39 +135,55 @@ def _parent(context, cluster_id, children, maximum_y):
     # Facades may need a clear corridor from every child's south face.
     # Fall back to one row with no vertical stacking when the dense options
     # leave a face buried behind another child.
-    for layout, horizontal_gap, vertical_gap in (
-        ("compact", 16, 4), ("row", 16, 4), ("row", 64, 384),
-    ):
-        packed, packing = base._pack_children(children, minimum_y=context.minimum_y,
-            maximum_y=maximum_y - context.route_height(cluster_id), horizontal_layout=layout,
-            horizontal_gap=horizontal_gap, vertical_gap=vertical_gap)
+    layouts = (("row", 16, 384, None),) if banked else (
+        (("compact", 16, 4, 192), ("two-rows", 16, 384, 192), ("row", 16, 4, None), ("row", 64, 384, None))
+        if context.compact_routes else (("compact", 16, 4, None), ("row", 16, 4, None), ("row", 64, 384, None)))
+    for layout, horizontal_gap, vertical_gap, row_gap in layouts:
+        try:
+            packed, packing = base._pack_children(children, minimum_y=context.minimum_y,
+                maximum_y=maximum_y - context.route_height(cluster_id), horizontal_layout=layout,
+                horizontal_gap=horizontal_gap, vertical_gap=vertical_gap,
+                align_south=banked or context.compact_routes, row_gap=row_gap)
+        except base.PlacementError as error:
+            attempts.append({"horizontal_layout": layout, "error": str(error)})
+            continue
         packing["horizontal_gap"] = horizontal_gap
         signature = tuple((child.cluster_id, child.bounds) for child in packed)
         if signature in seen:
             continue
         seen.add(signature)
-        try:
-            result = _connect_parent(context, cluster_id, packed, maximum_y, packing)
-            result.packing["rejected_layouts"] = attempts
-            return result
-        except base.PlacementError as error:
-            attempts.append({"horizontal_layout": layout, "error": str(error)})
+        for padding in ((0, 32, 64, 128, 256, 512) if context.compact_routes else (0,)):
+            try:
+                result = _connect_parent(context, cluster_id, packed, maximum_y, dict(packing), clock_padding=padding)
+                if context.compact_routes:
+                    _match_subtree(context, result)
+                result.packing["rejected_layouts"] = attempts
+                if padding:
+                    result.packing["clock_padding_blocks"] = padding
+                return result
+            except ValueError as error:
+                attempts.append({"horizontal_layout": layout, "clock_padding_blocks": padding, "error": str(error)})
+                if "private branch capacity" not in str(error):
+                    break
     raise base.PlacementError(f"cluster {cluster_id} has no routed packing with original-I/O egress: {attempts}")
 
 
-def _connect_parent(context, cluster_id, children, maximum_y, packing):
+def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_padding=0):
     child_ids = {child.cluster_id for child in children}
-    external = [link for link in context.links.values()
+    external = [link for link in context.links_by_cluster[cluster_id]
                 if (link["source"]["cluster"] == cluster_id and link["sink"]["cluster"] not in child_ids)
                 or (link["sink"]["cluster"] == cluster_id and link["source"]["cluster"] not in child_ids)]
     port_count = sum(len(child.exposed_ports) for child in children)
     apron = 6 * (len(external) + len(children) + port_count + 1) + 16
+    banked = context.prefix_options(cluster_id).get("prefix_banks", 1) > 1
+    if banked:
+        apron = max(apron, 6 * sum(context.prefix_parents[cluster_id]["terminal_counts"]) + 64)
     if packing.get("horizontal_layout") == "front-io-row":
         # The I/O leaves and exterior contacts occupy distinct rows. Their
         # opposing stairs are checked by the shared escape allocator below.
         apron = max(96, apron)
     conservative_apron = apron
-    if context.compact_routes:
+    if context.compact_routes and not banked:
         # Exterior pins span X. Reserve their actual stair height first;
         # the shared escape and literal-volume guards decide if it suffices.
         apron = min(apron, max(192, max(child.bounds.max.y for child in children)
@@ -150,7 +192,7 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing):
     remaining = 8
     while remaining:
         try:
-            placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron)
+            placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, clock_padding)
         except base.PlacementError as error:
             if apron >= conservative_apron:
                 raise
@@ -176,21 +218,47 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing):
     raise base.PlacementError(f"original-I/O facade remained buried after eight measured attempts: {attempts}")
 
 
-def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron):
+def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, clock_padding=0):
     child_by_id = {child.cluster_id: child for child in children}
     boxes = [child.bounds for child in children]
     roof = max(box.max.y for box in boxes)
     front_z = max(box.max.z for box in boxes) + apron
-    links = [link for link in context.links.values()
-             if link["source"]["cluster"] == cluster_id or link["sink"]["cluster"] == cluster_id]
+    links = context.links_by_cluster[cluster_id]
     external = []
     for link in links:
         own, other = ("source", "sink") if link["source"]["cluster"] == cluster_id else ("sink", "source")
         if link[other]["cluster"] not in child_by_id:
             external.append((link, own))
-    external_points = {link[end]["terminal_id"]: Vec3(8 * index, context.minimum_y + 1, front_z)
-                       for index, (link, end) in enumerate(external)}
     child_terminals = {name: point for child in children for name, point in child.terminals.items()}
+    child_ports = {entity: (child, point) for child in children for entity, point in child.exposed_ports.items()}
+    if len(child_ports) != sum(len(child.exposed_ports) for child in children):
+        raise base.PlacementError("different children claim the same original I/O entity")
+    export_x = {}
+    if context.compact_routes:
+        connected = defaultdict(list)
+        for link in links:
+            for end in ("source", "sink"):
+                if link[end]["cluster"] in child_by_id:
+                    connected[link["bit"]].append(child_terminals[link[end]["terminal_id"]].x)
+        requests = []
+        for link, end in external:
+            xs = sorted(connected[link["bit"]])
+            if not xs:
+                raise base.PlacementError("an exterior graph contact has no connected child terminal")
+            median = (xs[(len(xs)-1)//2] + xs[len(xs)//2]) // 2
+            requests.append((median, link[end]["terminal_id"]))
+        requests.extend((point.x, entity) for entity, (_, point) in child_ports.items())
+        occupied = set()
+        for target, identity in sorted(requests, key=lambda request: (request[0], str(request[1]))):
+            candidate = ((target + 4) // 8) * 8
+            distance = 0
+            while candidate in occupied:
+                distance += 1
+                candidate = ((target + 4) // 8) * 8 + 8 * ((distance + 1)//2) * (1 if distance % 2 else -1)
+            occupied.add(candidate)
+            export_x[identity] = candidate
+    external_points = {link[end]["terminal_id"]: Vec3(export_x.get(link[end]["terminal_id"], 8 * index),
+        context.minimum_y + 1, front_z) for index, (link, end) in enumerate(external)}
     access, endpoint_bounds, physicals, keys = {}, {}, [], []
     own_terminals, shared = {}, {}
 
@@ -231,10 +299,7 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron):
             {}, {}, inputs, outputs, tuple(nets), (), minimum_build_y=context.minimum_y))
         keys.append(("domain", domain["id"]))
 
-    child_ports = {entity: (child, point) for child in children for entity, point in child.exposed_ports.items()}
-    if len(child_ports) != sum(len(child.exposed_ports) for child in children):
-        raise base.PlacementError("different children claim the same original I/O entity")
-    exposed = {entity: Vec3(8 * (len(external) + index), context.minimum_y + 1, front_z)
+    exposed = {entity: Vec3(export_x.get(entity, 8 * (len(external) + index)), context.minimum_y + 1, front_z)
                for index, entity in enumerate(sorted(child_ports))}
     port_limit = context.plan["budgets"]["routing_terminals_per_domain"] // 2
     if child_ports and port_limit < 1:
@@ -266,11 +331,15 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron):
         tiles = base.plan_bounded_domains(physicals, branch_y=roof + 14, trunk_y=roof + 18,
             obstacles=(block for physical in physicals for block in physical._iter_local_placements("domain-native")),
             access=access, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
-            max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"])
+            max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"],
+            **context.prefix_options(cluster_id))
     except ValueError as error:
         raise base.PlacementError(f"cluster {cluster_id}, shared graph/facade escape prefixes: {error}") from error
     if context.finalize_tracks is not None:
         context.finalize_tracks(tiles)
+    if clock_padding:
+        for tile in tiles:
+            tile.track_base_z -= clock_padding
     expected_shared = {record["position"]: DUST for record in (*shared.values(), *facade_shared.values())}
     expected_shared.update({point.offset(dy=-1): SUPPORT for point in tuple(expected_shared)})
     modules, facade_modules = {}, {}
