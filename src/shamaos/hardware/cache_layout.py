@@ -12,6 +12,7 @@ from threading import RLock
 
 from . import partition_placement
 from .bounded_facade import place_with_egress
+from .local_router import ClockCapacityError
 from .partition_planner import audit_plan, build_plan
 
 
@@ -129,10 +130,45 @@ def place_compact_cache(graph, *, surface_y=-61, maximum_y=285):
     for identity in policy["clock_domain_padding_blocks"]:
         if identity not in domains or not any(segment["net"] in clocks for segment in domains[identity]["segments"]):
             raise ValueError("compact-cache clock reservation is not a real clock-bearing domain of this complete graph")
-    with reserve_clock_space(clocks, policy["clock_padding_blocks"], policy["clock_domain_padding_blocks"]) as applications:
-        placed = place_with_egress(graph, plan, surface_y=surface_y, maximum_y=maximum_y,
-                                   balance_clocks=False, front_io_row=policy["front_io_row"],
-                                   local_data_tracks=policy["local_data_tracks"])
-    partition_placement.balance_partition_clocks(plan, placed)
-    placed.packing["cache_layout_policy"] = dict(policy, clock_reservation_groups=list(applications.values()))
+    padding = dict(policy["clock_domain_padding_blocks"])
+    shortfalls, retries = {}, []
+    while True:
+        with reserve_clock_space(clocks, policy["clock_padding_blocks"], padding) as applications:
+            placed = place_with_egress(graph, plan, surface_y=surface_y, maximum_y=maximum_y,
+                                       balance_clocks=False, front_io_row=policy["front_io_row"],
+                                       local_data_tracks=policy["local_data_tracks"])
+        try:
+            partition_placement.balance_partition_clocks(plan, placed)
+            break
+        except ClockCapacityError as error:
+            # Equivalent native maps can cut into different real domains.
+            # Keep the measured first attempt, then reserve additional actual
+            # wire only for the clock-bearing domain the matcher identified.
+            identity = next((identity for identity, domain in domains.items()
+                if error.tile == f"domain-{identity}" and any(
+                    segment["net"] == error.bit for segment in domain["segments"])), None)
+            if identity is None or error.bit not in clocks or error.remaining_delay <= 0:
+                raise
+            key = (identity, error.bit, error.sink.name, error.sink.pin)
+            previous = shortfalls.get(key)
+            if previous is not None and error.remaining_delay >= previous:
+                raise
+            current = next((group["absolute_padding_blocks"] for group in applications.values()
+                if error.tile in group["sibling_modules"]), None)
+            if current is None:
+                raise
+            extra = 32 * max(1, (error.remaining_delay + 95) // 96)
+            if current + extra > 4096:
+                raise
+            shortfalls[key] = error.remaining_delay
+            padding[identity] = current + extra
+            retries.append({"domain": identity, "clock_bit": error.bit,
+                "sink": error.sink.name, "missing_delay_ticks": error.remaining_delay,
+                "clock_padding_blocks": padding[identity]})
+            # Rebuild through the complete literal/isolation/height gates.
+            placed = None
+    placed.packing["cache_layout_policy"] = dict(policy,
+        clock_domain_padding_blocks=padding, clock_reservation_groups=list(applications.values()))
+    if retries:
+        placed.packing["cache_layout_policy"]["clock_capacity_retries"] = retries
     return plan, placed

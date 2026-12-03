@@ -170,6 +170,55 @@ def test_production_cache_hook_keeps_real_matcher_rejection(current_evidence, mo
     assert "cache_layout_policy" not in sentinel.packing
 
 
+@pytest.mark.parametrize("fault", ["recoverable", "new-domain", "unchanged", "unknown-domain", "unknown-clock", "leaf", "over-budget"])
+def test_cache_retries_only_improving_real_domain_capacity_with_more_literal_wire(small_plan, monkeypatch, fault):
+    from shamaos.hardware.local_router import ClockCapacityError
+
+    graph, plan, clocks, target = small_plan
+    policy = {"name": "small-real-clock-fixture", "native_cells_per_leaf": 2,
+        "boundary_terminals_per_leaf": 8, "routing_terminals_per_domain": 5,
+        "children_per_cluster": 4, "clock_padding_blocks": 128,
+        "clock_domain_padding_blocks": {} if fault == "new-domain" else {target: 160}, "front_io_row": False,
+        "local_data_tracks": False}
+    monkeypatch.setattr(cache_layout, "cache_policy", lambda _: policy)
+    monkeypatch.setattr(cache_layout, "build_plan", lambda *a, **k: plan)
+    original_place = cache_layout.place_with_egress
+    original_match = partition_placement.balance_partition_clocks
+    callbacks = partition_placement.compact_tile, partition_placement.plan_bounded_domains
+    attempts = []
+
+    def place(*args, **kwargs):
+        placed = original_place(*args, **kwargs)
+        attempts.append(placed.unique_blocks)
+        return placed
+
+    def match(plan, placed):
+        if fault in ("recoverable", "new-domain") and len(attempts) > 1:
+            return original_match(plan, placed)
+        tile = placed.all_modules()[("domain", target)]
+        net = next(net for net in tile.physical.nets if net.bit in clocks)
+        identity = "domain-999999" if fault == "unknown-domain" else "leaf-0" if fault == "leaf" else tile.physical.top
+        bit = net.bit + 100000 if fault == "unknown-clock" else net.bit
+        raise ClockCapacityError(identity, bit, net.sinks[0], 1000000 if fault == "over-budget" else 25)
+
+    monkeypatch.setattr(cache_layout, "place_with_egress", place)
+    monkeypatch.setattr(partition_placement, "balance_partition_clocks", match)
+    if fault in ("recoverable", "new-domain"):
+        actual_plan, placed = cache_layout.place_compact_cache(graph)
+        assert actual_plan is plan and len(attempts) == 2
+        assert attempts[1] > attempts[0]
+        actual = placed.packing["cache_layout_policy"]
+        assert actual["clock_domain_padding_blocks"][target] > (128 if fault == "new-domain" else 160)
+        assert actual["clock_capacity_retries"][0]["missing_delay_ticks"] == 25
+        assert partition_placement.audit_placement(graph, plan, placed)["status"] == "structural-contacts-passed"
+        assert all(report["clock_leaves"] > 0 for report in original_match(plan, placed).values())
+    else:
+        with pytest.raises(ClockCapacityError):
+            cache_layout.place_compact_cache(graph)
+        assert len(attempts) == (2 if fault == "unchanged" else 1)
+    assert (partition_placement.compact_tile, partition_placement.plan_bounded_domains) == callbacks
+
+
 @pytest.mark.parametrize("name,enabled,domain_budget,selected", [("u_cache", 1, 128, "compact"),
     ("u_cache", 1, 100, "compact"), ("u_cache", 0, 128, "generic"), ("u_other", 1, 128, "generic")])
 def test_bounded_backend_selects_compaction_only_for_the_named_enabled_cache(
