@@ -349,7 +349,9 @@ module shama_input #(
         wire ack_mismatch;
         shama_input_any #(.WIDTH(26)) compare_payload(.bits(ack_difference),.value(ack_mismatch));
         WRITE_GUARD occupied_match(.A(occupied[slot]),.B(ack_mismatch),.Y(ack_matches[slot]));
-        assign ack_prefix[slot+1]=ack_rise && (|ack_matches[slot:0]);
+        wire any_ack_match;
+        shama_input_any #(.WIDTH(slot+1)) match_prefix(.bits(ack_matches[slot:0]),.value(any_ack_match));
+        WRITE_GUARD ack_epoch(.A(any_ack_match),.B(!ack_rise),.Y(ack_prefix[slot+1]));
         wire consumed_here=ack_rise && ack_matches[slot] && !ack_prefix[slot];
         assign ordinary_survivor[slot]=occupied[slot] && !consumed_here &&
             (fifo[slot][7:0]<EVT_HOME || fifo[slot][7:0]>EVT_FILES);
