@@ -73,16 +73,27 @@ coordinate of the connected child terminals. An unsuccessful placement or
 clock match retries the conservative layout. Literal collision, isolation,
 original-I/O conservation and clock-capacity checks still decide acceptance.
 
-General complete partitions request at most two horizontal prefix banks.
-The planner first tries every existing one-bank hierarchy/cut. If none fits,
-whole routing domains and original-I/O delivery paths can occupy two separate
-banks, each still limited to 4,096 terminals. The independent plan audit
-recounts those loads. Physical placement reserves an unstacked child row,
-separate X-column bands and a measured delivery courtyard, all above grass.
+General complete partitions size their horizontal wiring banks from the actual
+whole-domain and original-I/O terminal loads. The planner first preserves
+qualified one-bank and two-bank choices. Larger graphs select the candidate
+hierarchy needing the fewest banks, each limited to 4,096 terminals. The
+independent plan audit recounts every bank's domains and I/O. Physical placement
+reserves an unstacked child row, separate X-column bands and a measured delivery
+courtyard, all above grass. The standalone bounded-world exporter uses the same
+automatic sizing.
 Exact sparse 32×32 occupancy masks retain wires, support states and stair
-headroom across both banks. This fallback can increase a particular parent's
+headroom across all banks. This fallback can increase a particular parent's
 area; it is not a measured whole-computer size reduction. Pinned cache,
 startup, STEP and reset-receipt placements retain their one-bank policies.
+
+The fresh CPU mapping from `5fb2357` has 378,958 cells, 1,367 original port
+bits and 379,189 signals. Its complete binary-cut plan needs five banks at
+the busiest parent. Independent reconstruction preserves all signals, 23,739
+clock leaves and 1,205,823 signal-tree links. The busiest bank loads are
+3,308, 3,308, 3,308, 3,433 and 3,351 terminals. A five-bank native fixture checks
+all 32 input patterns, saved-world readback, an isolated cut delivery wire and
+an excessive sampling rate. The complete CPU's placement, timing and footprint
+remain under validation.
 
 All components remain above the protected grass surface and inside Minecraft
 coordinates and height. Children are positioned using their actual envelopes;

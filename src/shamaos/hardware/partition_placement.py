@@ -138,8 +138,12 @@ class _Context:
     def prefix_options(self, cluster_id):
         if cluster_id not in self.prefix_parents:
             return {}
+        parent = self.prefix_parents[cluster_id]
+        by_domain = {domain: bank for bank, domains in enumerate(parent["domain_banks"]) for domain in domains}
+        assigned = [by_domain[domain["id"]] for domain in self.domains[cluster_id]] + parent["facade_banks"]
         return {"max_shared_terminals": self.plan["prefix_allocation"]["terminals_per_bank"],
-                "prefix_banks": len(self.prefix_parents[cluster_id]["terminal_counts"])}
+                "prefix_banks": len(parent["terminal_counts"]),
+                "planned_bank_allocation": (assigned, parent["terminal_counts"])}
 
     def route_height(self, cluster_id: int) -> int:
         # Every bounded domain keeps its own tracks and terminal inventory on a

@@ -1,6 +1,7 @@
 """Reduce shared routing demand by cutting the complete mapped connectivity graph."""
 
 from collections import Counter, defaultdict
+from math import gcd
 
 from .partition_planner import PlanningError, signal_links
 
@@ -130,37 +131,94 @@ def _cut_tree(graph, connections, *, arity, cell_budget, boundary_budget, ports_
     return clusters, entity_leaf, root
 
 
+def _exact_bank_assignment(counts, order, limit, bank_count):
+    """Try each distinct bank load at a depth, backtracking without recursion."""
+    assigned = [-1] * len(counts)
+    loads = [0] * bank_count
+    remaining = [0] * (len(order) + 1)
+    units = [0] * (len(order) + 1)
+    for depth in reversed(range(len(order))):
+        size = counts[order[depth]]
+        remaining[depth] = remaining[depth + 1] + size
+        units[depth] = gcd(units[depth + 1], size)
+    # A sorted set of bank loads has the same completions under any permutation.
+    visited = set()
+    choices = []
+    depth = 0
+    while depth < len(order):
+        index = order[depth]
+        if len(choices) == depth:
+            # Banks with identical free space are interchangeable at this depth.
+            state = (depth, tuple(sorted(loads)))
+            options = []
+            if state not in visited:
+                visited.add(state)
+                unit = units[depth]
+                usable = sum((limit - load) // unit for load in loads) * unit
+                if usable >= remaining[depth]:
+                    by_load = {load: bank for bank, load in enumerate(loads) if load + counts[index] <= limit}
+                    options = [by_load[load] for load in sorted(by_load, reverse=True)]
+            choices.append(iter(options))
+        bank = next(choices[depth], None)
+        if bank is None:
+            choices.pop()
+            if depth == 0:
+                return None
+            depth -= 1
+            previous = order[depth]
+            loads[assigned[previous]] -= counts[previous]
+        else:
+            assigned[index] = bank
+            loads[bank] += counts[index]
+            depth += 1
+    return assigned, loads
+
+
 def pack_prefix_domains(counts, limit, banks=1):
-    """Keep every complete domain in one real, independently bounded prefix bank."""
+    """Use the fewest whole-domain banks allowed. None requests automatic sizing."""
     counts = tuple(counts)
-    if (type(limit) is not int or limit < 1 or type(banks) is not int or banks not in (1, 2)
-            or (banks > 1 and limit > 4096)
+    if (type(limit) is not int or limit < 1 or (banks is not None and (type(banks) is not int or banks < 1))
+            or (banks != 1 and limit > 4096)
             or any(type(count) is not int or not 0 < count <= limit for count in counts)):
         raise PlanningError("prefix banks require positive bounded whole-domain loads")
-    if sum(counts) <= limit:
-        return [0] * len(counts), [sum(counts)]
-    if banks == 1 or sum(counts) > banks * limit:
-        raise PlanningError("complete routing domains exceed the physical prefix banks")
-    assignments, loads = [0] * len(counts), [0, 0]
-    for index in sorted(range(len(counts)), key=lambda index: (-counts[index], index)):
-        bank = min(range(banks), key=lambda bank: (loads[bank], bank))
-        assignments[index] = bank
-        loads[bank] += counts[index]
-    if max(loads) > limit:
-        # Exact bounded subset packing avoids rejecting an otherwise placeable
-        # pair. The table has at most `limit + 1` entries, independent of graph size.
-        reachable = {0: ()}
-        for index, count in enumerate(counts):
-            for total, selected in tuple(reachable.items()):
-                if total + count <= limit and total + count not in reachable:
-                    reachable[total + count] = (*selected, index)
-        candidates = [total for total in reachable if sum(counts) - limit <= total <= limit]
-        if not candidates:
-            raise PlanningError("whole routing domains cannot fit in the physical prefix banks")
-        selected = set(reachable[min(candidates, key=lambda total: (abs(sum(counts) - 2 * total), total))])
-        assignments = [int(index not in selected) for index in range(len(counts))]
-        loads = [sum(count for count, bank in zip(counts, assignments) if bank == index) for index in range(banks)]
-    return assignments, loads
+    total = sum(counts)
+    if total <= limit:
+        return [0] * len(counts), [total]
+    order = sorted(range(len(counts)), key=lambda i: (-counts[i], i))
+    # An indivisible domain granularity can leave unusable space in every bank.
+    usable = limit - limit % gcd(*counts)
+    first = (total + usable - 1) // usable
+    for size in set(counts):
+        slots = limit // size
+        at_least_size = sum(count >= size for count in counts)
+        first = max(first, (at_least_size + slots - 1) // slots)
+    last = len(counts) if banks is None else min(banks, len(counts))
+    for bank_count in range(first, last + 1):
+        assignments, loads = [0] * len(counts), [0] * bank_count
+        for index in order:
+            bank = min(range(bank_count), key=lambda b: (loads[b], b))
+            assignments[index] = bank
+            loads[bank] += counts[index]
+        if max(loads) <= limit:
+            return assignments, loads
+        if bank_count == 2:
+            # Preserve the exact partition used by qualified two-bank layouts.
+            reachable = {0: ()}
+            for index, count in enumerate(counts):
+                for occupied, selected in tuple(reachable.items()):
+                    if occupied + count <= limit and occupied + count not in reachable:
+                        reachable[occupied + count] = (*selected, index)
+            candidates = [occupied for occupied in reachable if total - limit <= occupied <= limit]
+            if candidates:
+                selected = set(reachable[min(candidates, key=lambda used: (abs(total - 2 * used), used))])
+                assignments = [int(index not in selected) for index in range(len(counts))]
+                loads = [sum(count for count, bank in zip(counts, assignments) if bank == b) for b in range(2)]
+                return assignments, loads
+        else:
+            exact = _exact_bank_assignment(counts, order, limit, bank_count)
+            if exact is not None:
+                return exact
+    raise PlanningError("complete routing domains exceed the physical prefix banks")
 
 
 def prefix_allocation(plan, *, limit, banks, facade):
@@ -189,10 +247,11 @@ def prefix_allocation(plan, *, limit, banks, facade):
             "domain_banks": [[domain["id"] for domain, bank in zip(domains[cid], assigned) if bank == index]
                              for index in range(len(loads))],
             "facade_banks": assigned[len(domains[cid]):], "terminal_counts": loads})
-    return {"terminals_per_bank": limit, "maximum_banks": banks, "facade": facade, "parents": parents}
+    maximum = banks if banks is not None else max(2, max((len(row["terminal_counts"]) for row in parents), default=1))
+    return {"terminals_per_bank": limit, "maximum_banks": maximum, "facade": facade, "parents": parents}
 
 
-def _bankable(graph, tree, *, domain_budget, limit, facade, banks):
+def _tree_bank_count(graph, tree, *, domain_budget, limit, facade, banks):
     clusters, entity_leaf, _ = tree
     loads, port_counts = defaultdict(list), Counter()
     for signal in graph.signals.values():
@@ -212,14 +271,16 @@ def _bankable(graph, tree, *, domain_budget, limit, facade, banks):
             while parent is not None:
                 port_counts[parent] += 1
                 parent = clusters[parent]["parent"]
+    maximum = 1
     for cid in set(loads) | set(port_counts):
         count, port_limit = port_counts[cid], domain_budget // 2
         try:
-            pack_prefix_domains(loads[cid] + [2 * min(port_limit, count - offset)
+            _, bank_loads = pack_prefix_domains(loads[cid] + [2 * min(port_limit, count - offset)
                                 for offset in range(0, count, port_limit)], limit, banks)
         except PlanningError:
-            return False
-    return True
+            return None
+        maximum = max(maximum, len(bank_loads))
+    return maximum
 
 
 def fit_parent_prefixes(graph, tree, *, cell_budget, boundary_budget, arity, limit, facade,
@@ -236,9 +297,8 @@ def fit_parent_prefixes(graph, tree, *, cell_budget, boundary_budget, arity, lim
     if baseline <= limit:
         return tree
     connections = _connections(graph)
+    candidates = [(baseline, tree)]
     counts = {"affinity": baseline}
-    banked = tree if prefix_banks > 1 and _bankable(graph, tree, domain_budget=domain_budget,
-        limit=limit, facade=facade, banks=prefix_banks) else None
     for branching in dict.fromkeys((arity, 2)):
         candidate = _cut_tree(graph, connections, arity=branching,
                               cell_budget=cell_budget, boundary_budget=boundary_budget,
@@ -247,9 +307,27 @@ def fit_parent_prefixes(graph, tree, *, cell_budget, boundary_budget, arity, lim
         if count <= limit:
             return candidate
         counts[f"cut-{branching}"] = count
-        if banked is None and prefix_banks > 1 and _bankable(graph, candidate,
-                domain_budget=domain_budget, limit=limit, facade=facade, banks=prefix_banks):
-            banked = candidate
-    if banked is not None:
-        return banked
+        candidates.append((count, candidate))
+
+    # Keep the first successful two-bank layout in its original selection order.
+    if prefix_banks != 1:
+        for count, candidate in candidates:
+            if count <= 2 * limit and _tree_bank_count(graph, candidate, domain_budget=domain_budget,
+                    limit=limit, facade=facade, banks=2) is not None:
+                return candidate
+
+    # Large parents can require additional real banks. Start with the smallest
+    # lower bound and compare complete-domain packing only when it can improve.
+    if prefix_banks is None or prefix_banks > 2:
+        best_tree, best_banks = None, prefix_banks
+        for count, candidate in sorted(candidates, key=lambda item: item[0]):
+            maximum = best_banks - 1 if best_tree is not None else best_banks
+            if maximum is not None and count > maximum * limit:
+                break
+            needed = _tree_bank_count(graph, candidate, domain_budget=domain_budget,
+                                      limit=limit, facade=facade, banks=maximum)
+            if needed is not None:
+                best_tree, best_banks = candidate, needed
+        if best_tree is not None:
+            return best_tree
     raise PlanningError(f"no candidate hierarchy fits {limit} shared parent terminals: {counts}")

@@ -657,7 +657,7 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
         else:
             plan = build_plan(graph, cell_budget=settings["cell_budget"], boundary_budget=settings["boundary_budget"],
                               domain_budget=settings["domain_budget"], arity=settings["arity"],
-                              shared_prefix_budget=DEFAULT_SHARED_TERMINALS, prefix_banks=2,
+                              shared_prefix_budget=DEFAULT_SHARED_TERMINALS, prefix_banks=None,
                               ports_at_root=True, facade=True)
             placed = place_with_egress(graph, plan, surface_y=minimum_build_y-1,
                 maximum_y=partition_roof, local_data_tracks=bool(settings["local_data_tracks"]),

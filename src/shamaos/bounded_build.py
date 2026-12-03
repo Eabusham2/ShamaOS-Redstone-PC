@@ -302,7 +302,7 @@ def build_bounded_partition(mapped: str | Path, top: str, destination: str | Pat
         graph = _read_graph(mapped, top, expected_mapped_sha256, report)
         plan = build_plan(graph, cell_budget=cell_budget, boundary_budget=boundary_budget,
                           domain_budget=domain_budget, arity=arity, retain_signals=True,
-                          shared_prefix_budget=DEFAULT_SHARED_TERMINALS)
+                          shared_prefix_budget=DEFAULT_SHARED_TERMINALS, prefix_banks=None)
         report["plan_audit"] = audit_plan(graph, plan)
         report["plan_summary"] = plan["summary"]
         _json_write(destination / "plan.json", plan)

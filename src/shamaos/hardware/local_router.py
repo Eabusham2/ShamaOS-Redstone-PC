@@ -344,7 +344,7 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
                          max_domain_terminals: int = 256,
                          max_shared_terminals: int = DEFAULT_SHARED_TERMINALS,
                          north_lane_limit: int | None = None,
-                         prefix_banks: int = 1) -> tuple[LocalTile,...]:
+                         prefix_banks: int = 1, planned_bank_allocation=None) -> tuple[LocalTile,...]:
     """Allocate parent escape prefixes in height order, then route bounded domains.
 
     Prefix scheduling must respect *all* higher terminals before any lower one:
@@ -359,8 +359,8 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
         return ()
     if any(type(value) is not int or value < 1 for value in (max_domain_terminals, max_shared_terminals)):
         raise ValueError("domain and shared prefix budgets must be positive")
-    if type(prefix_banks) is not int or prefix_banks not in (1, 2):
-        raise ValueError("a bounded parent supports one or two physical prefix banks")
+    if type(prefix_banks) is not int or prefix_banks < 1:
+        raise ValueError("a bounded parent needs a positive number of physical prefix banks")
     if prefix_banks > 1 and max_shared_terminals > DEFAULT_SHARED_TERMINALS:
         raise ValueError("each physical prefix bank is limited to 4096 actual terminals")
     minimum_y=max(physical.minimum_build_y for physical in physicals)
@@ -378,12 +378,15 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
         seen.update(terminals);points.extend(terminals);owned.append(terminals)
         if len(points)>prefix_banks*max_shared_terminals:
             raise ValueError("parent prefix allocation exceeds its budget; explicit horizontal domain banks and delivery paths are required")
-    bank_ids = [0] * len(physicals)
+    bank_ids, bank_loads = [0] * len(physicals), [len(points)]
     if len(points) > max_shared_terminals:
         from .partition_cuts import pack_prefix_domains
         bank_ids, bank_loads = pack_prefix_domains([len(terminals) for terminals in owned],
                                                  max_shared_terminals, prefix_banks)
-        # Two actual horizontal banks require a clear common delivery courtyard.
+    if planned_bank_allocation is not None and (bank_ids, bank_loads) != planned_bank_allocation:
+        raise ValueError("physical graph and facade terminals disagree with their planned prefix banks")
+    if len(bank_loads) > 1:
+        # Horizontal banks require a clear common delivery courtyard.
         # Neither vertical tiers nor missing access metadata count as another bank.
         modes = {point: access.get(point) for point in points}
         if (len({point.y for point in points}) != 1

@@ -54,6 +54,25 @@ def saved_pipeline(mapped_pipeline, tmp_path_factory):
     return directory, report
 
 
+def test_standalone_export_emits_three_physically_bounded_banks(tmp_path, monkeypatch):
+    monkeypatch.setattr(bounded_build, "DEFAULT_SHARED_TERMINALS", 3)
+    mapped = tmp_path / "logic.json"
+    def gate(a, b, y):
+        return {"type": "$_AND_", "connections": {"A": [a], "B": [b], "Y": [y]}}
+    ports = {"enable": {"direction": "input", "bits": [2]}, "data": {"direction": "input", "bits": [3]},
+             "result": {"direction": "output", "bits": [5, 6]}, "one": {"direction": "output", "bits": ["1"]},
+             "zero": {"direction": "output", "bits": ["0"]}}
+    cells = {"enabled": gate(3, "1", 4), "a": gate(2, 4, 5), "b": gate(2, 5, 6)}
+    mapped.write_text(json.dumps({"modules": {"logic": {"ports": ports, "cells": cells}}}))
+    output = tmp_path / "saved"
+    report = build_bounded_partition(mapped, "logic", output, cell_budget=1, boundary_budget=8,
+        domain_budget=3, arity=2, expected_mapped_sha256=hashlib.sha256(mapped.read_bytes()).hexdigest())
+    assert report["status"] == "generated-and-readback-verified"
+    rows = json.loads((output / "plan.json").read_bytes())["prefix_allocation"]["parents"]
+    assert max(len(row["terminal_counts"]) for row in rows) == 3
+    assert all(max(row["terminal_counts"]) <= 3 for row in rows)
+
+
 def test_complete_graph_to_fresh_native_world_retains_all_cells_ports_and_actual_states(saved_pipeline, prepared_pipeline):
     directory, report = saved_pipeline
     graph, plan, placed = prepared_pipeline
@@ -62,7 +81,10 @@ def test_complete_graph_to_fresh_native_world_retains_all_cells_ports_and_actual
     assert report["placement_audit"]["original_port_bits"] == 6
     assert report["placement_audit"]["clock_leaf_uses"] == 2
     assert report["plan_audit"]["status"] == "passed"
-    assert json.loads((directory / "plan.json").read_text())["summary"] == plan["summary"]
+    saved_plan = json.loads((directory / "plan.json").read_text())
+    assert saved_plan["summary"] == plan["summary"]
+    assert saved_plan["prefix_allocation"]["terminals_per_bank"] == bounded_build.DEFAULT_SHARED_TERMINALS
+    assert all(len(row["terminal_counts"]) == 1 for row in saved_plan["prefix_allocation"]["parents"])
     native = NativeWorldReader(directory / "world")
     # Compare the entire emitted circuit to saved blocks, including duplicate
     # terminals and matched repeater delays, not just aggregate counts.

@@ -98,3 +98,59 @@ def test_selected_subtree_matches_complete_placement_before_parent_translation(g
         assert local.translated(delta) == child
     with pytest.raises(PlacementError, match="absent"):
         place_egress_subtree(graph, plan, -1)
+
+def test_automatic_banks_preserve_existing_cut_selection_and_report_whole_domains(graph):
+    kwargs = dict(cell_budget=3, boundary_budget=8, domain_budget=5, arity=4, facade=True)
+    for limit in (8, 16, 20):
+        assert build_plan(graph, **kwargs, shared_prefix_budget=limit, prefix_banks=None) == (
+            build_plan(graph, **kwargs, shared_prefix_budget=limit, prefix_banks=2))
+    plan = build_plan(graph, **kwargs, shared_prefix_budget=5, prefix_banks=None)
+    assert audit_plan(graph, plan)["status"] == "passed"
+    allocation = plan["prefix_allocation"]
+    assert max(len(row["terminal_counts"]) for row in allocation["parents"]) > 2
+    expected_domains = {domain["id"]: domain for domain in plan["routing_domains"]}
+    visited = set()
+    port_uses = Counter()
+    for entity in graph.entities[graph.cell_count:]:
+        parent = plan["clusters"][plan["entity_leaf"][entity["id"]]]["parent"]
+        while parent is not None:
+            port_uses[parent] += 1
+            parent = plan["clusters"][parent]["parent"]
+    for row in allocation["parents"]:
+        cid = row["cluster_id"]
+        loads = [0] * len(row["terminal_counts"])
+        for bank, domains in enumerate(row["domain_banks"]):
+            for domain_id in domains:
+                assert domain_id not in visited
+                domain = expected_domains[domain_id]
+                assert domain["cluster_id"] == cid
+                visited.add(domain_id)
+                loads[bank] += sum(1 + len(segment["outgoing_clusters"]) for segment in domain["segments"])
+        width = kwargs["domain_budget"] // 2
+        ports = port_uses[cid]
+        assert len(row["facade_banks"]) == (ports + width - 1) // width
+        for i, bank in enumerate(row["facade_banks"]):
+            loads[bank] += 2 * min(width, ports - width * i)
+        assert loads == row["terminal_counts"] and max(loads) <= 5
+    assert visited == expected_domains.keys()
+    damaged = deepcopy(plan)
+    next(row for row in damaged["prefix_allocation"]["parents"] if len(row["terminal_counts"]) > 2)["terminal_counts"][0] += 1
+    with pytest.raises(PlanningError, match="prefix-bank allocation"):
+        audit_plan(graph, damaged)
+
+
+@pytest.mark.parametrize("counts,limit,expected", [
+    ((2, 3, 3, 4, 5, 6, 6), 10, 3),  # balanced greedy would overfill the first bank
+    ((6, 6, 6, 6, 6), 10, 5),  # whole domains cannot share even though the sum fits three
+    ((4, 4, 4, 4, 4, 4, 4, 4, 4), 8, 5),
+    ((252,) * 18 + (255,) * 30 + (102,), 4096, 4),
+])
+def test_whole_domain_packing_uses_the_minimum_feasible_banks(counts, limit, expected):
+    from shamaos.hardware.partition_cuts import pack_prefix_domains
+
+    assigned, loads = pack_prefix_domains(counts, limit, None)
+    assert len(loads) == expected and max(loads) <= limit
+    assert loads == [sum(n for n, b in zip(counts, assigned) if b == bank) for bank in range(expected)]
+    assert pack_prefix_domains(counts, limit, expected) == (assigned, loads)
+    with pytest.raises(PlanningError, match="physical prefix banks"):
+        pack_prefix_domains(counts, limit, expected - 1)

@@ -30,6 +30,14 @@ planner, clock matcher, cut extractor and resource audits account for both
 outputs. The complete system's distribution skew and reset timing still need
 the assembled-machine run.
 
+The complete fresh CPU graph exposed a two-bank routing limit. Adaptive
+whole-domain allocation now fits its busiest parent into five separately
+emitted banks, preserving the 4,096-terminal limit. Independent reconstruction
+accounts for every one of its 379,189 signals and 23,739 clock leaves. Native
+five-bank fixtures and a three-bank standalone export pass, including saved
+readback and broken-delivery controls. Complete CPU placement is running;
+the allocation result does not establish its size or operating clock.
+
 The clock, startup and STEP path is now one source-bound physical island in
 both generator backends and CI. It contains four separately mapped children
 and four native wrapper cells: **644 mapped cells, 728 physical native cells

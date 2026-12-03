@@ -291,11 +291,11 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
         raise PlanningError("facade must be an explicit boolean")
     if type(ports_at_root) is not bool:
         raise PlanningError("ports_at_root must be an explicit boolean")
-    if type(prefix_banks) is not int or prefix_banks not in (1, 2):
-        raise PlanningError("parent allocation supports one or two physical prefix banks")
-    if prefix_banks > 1 and shared_prefix_budget is None:
+    if prefix_banks is not None and (type(prefix_banks) is not int or prefix_banks < 1):
+        raise PlanningError("the number of physical prefix banks must be a positive integer")
+    if prefix_banks != 1 and shared_prefix_budget is None:
         raise PlanningError("physical prefix banks require an explicit terminal budget")
-    if prefix_banks > 1 and type(shared_prefix_budget) is int and shared_prefix_budget > 4096:
+    if prefix_banks != 1 and type(shared_prefix_budget) is int and shared_prefix_budget > 4096:
         raise PlanningError("each physical prefix bank is limited to 4096 actual terminals")
     groups = bounded_cells(graph, cell_budget, boundary_budget)
     clusters, entity_leaf, root = make_tree(groups, graph.cell_count, len(graph.entities),
@@ -415,7 +415,7 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
                          "physical_geometry_emitted": False, "timing_closed": False,
                          "complete_world_verified": False},
     }
-    if prefix_banks > 1:
+    if prefix_banks != 1:
         from .partition_cuts import prefix_allocation
         plan["prefix_allocation"] = prefix_allocation(plan, limit=shared_prefix_budget,
                                                      banks=prefix_banks, facade=facade)
@@ -635,7 +635,7 @@ def audit_plan(graph: Graph, plan: dict):
                 or allocation["terminals_per_bank"] < 1
                 or allocation["terminals_per_bank"] > 4096
                 or type(allocation.get("maximum_banks")) is not int
-                or allocation["maximum_banks"] not in (1, 2)):
+                or allocation["maximum_banks"] < 1):
             raise PlanningError("invalid physical prefix-bank budget")
         # Only traverse ancestry after the independent cycle, source and domain
         # checks above. Recount both ends of every facade path as real terminals.
@@ -656,8 +656,8 @@ def main():
     parser.add_argument("--boundary-budget", type=int, default=128)
     parser.add_argument("--domain-budget", type=int, default=256)
     parser.add_argument("--shared-prefix-budget", type=int, help="fit every physical parent to this prefix allocation budget")
-    parser.add_argument("--prefix-banks", type=int, choices=(1, 2), default=1,
-                        help="allow a second physical bank only after all one-bank hierarchy cuts fail")
+    parser.add_argument("--prefix-banks", type=int, default=1,
+                        help="maximum number of independent physical banks per parent")
     parser.add_argument("--ports-at-root", action="store_true")
     parser.add_argument("--facade", action="store_true", help="include both ends of every original I/O handoff in prefix demand")
     args = parser.parse_args()

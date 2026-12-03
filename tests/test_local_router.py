@@ -33,6 +33,79 @@ endmodule
     return build_physical_netlist(mapped,top="local_pipeline",origin=Vec3(128,32,1000))
 
 
+@pytest.mark.parametrize("severed", [False, True], ids=["connected", "final-repeater-removed"])
+def test_five_prefix_banks_deliver_independent_saved_signals(tmp_path, severed):
+    from shamaos.hardware.local_router import plan_bounded_domains
+    from shamaos.hardware.partition_placement import _check_domain_isolation, _literal_states
+    from shamaos.mchprs_import import export_world
+    from shamaos.model import Placement
+    from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
+    from shamaos.worldio import NativeWorldReader, NativeWorldWriter
+    from test_mchprs_sparse_runtime import _coords, _run_sparse, _runner
+
+    runner = _runner("SHAMA_MCHPRS_TERRAIN_RUNNER")
+    domains, inputs, outputs, access = [], {}, {}, {}
+    for index in range(5):
+        name = f"b{index}"
+        source = Vec3(index * 12, -52, 0)
+        sink = Vec3((4 - index) * 12, -52, 160)
+        inputs[name], outputs[name] = source, sink
+        access[source], access[sink] = ("south",), ("north",)
+        net = RoutedNet(index, Endpoint(name, "I", source, True),
+                        (Endpoint(name, "O", sink, False),), 0)
+        domains.append(PhysicalNetlist(name, Vec3(0, -53, 0), {}, {},
+            {"I": (source,)}, {"O": (sink,)}, (net,), (), minimum_build_y=-60))
+
+    # Two contacts fill each small bank. Reversing the sink order forces
+    # physical delivery across the two opposing rows.
+    tiles = plan_bounded_domains(domains, branch_y=-36, trunk_y=-32,
+        obstacles=(p for domain in domains for p in domain._iter_local_placements("ports")),
+        access=access, max_domain_terminals=2, max_shared_terminals=2, prefix_banks=5,
+        planned_bank_allocation=([0, 1, 2, 3, 4], [2] * 5))
+    states, branch_columns = {}, []
+    for domain, tile in zip(domains, tiles, strict=True):
+        net, = domain.nets
+        assert set(tile.escapes) == {net.source.pos, net.sinks[0].pos}
+        columns = sorted(escape.branch_x for escape in tile.escapes.values())
+        assert columns[0] < columns[1]
+        branch_columns.append(columns)
+        blocks = _literal_states(tile.iter_placements())
+        _check_domain_isolation(states, blocks)
+        for pos, state in blocks.items():
+            assert states.setdefault(pos, state) == state
+    assert all(left[-1] < right[0] for left, right in zip(branch_columns, branch_columns[1:]))
+
+    cut = outputs["b4"].offset(dz=-1)
+    assert states[cut].name == "minecraft:repeater"
+    if severed:
+        del states[cut]
+    world = tmp_path / "world"
+    with NativeWorldWriter(world, surface_y=-61, spawn_platform=False) as writer:
+        for pos, state in states.items():
+            writer.set_block(Placement(pos, state, "bank-routes"))
+        assert writer.validate()["status"] == "passed"
+    reopened = NativeWorldReader(world)
+    assert all(reopened.get_block(pos) == state for pos, state in states.items())
+    stream = tmp_path / "world.jsonl"
+    export_world(world, stream)
+
+    steps = []
+    for mask in range(32):
+        drive = {name: bool(mask & (1 << index)) for index, name in enumerate(inputs)}
+        expected = dict(drive)
+        if severed:
+            expected["b4"] = False
+        steps.append({"drive": drive, "ticks": 180, "expect": expected})
+    scenario = {"inputs": {name: _coords(west_driver(pos)) for name, pos in inputs.items()},
+                "outputs": {name: _coords(pos) for name, pos in outputs.items()},
+                "initial_ticks": 90, "steps": steps}
+    _run_sparse(runner, stream, scenario, tmp_path)
+    if not severed:
+        early = {"drive": {"b4": True}, "ticks": 1, "expect": {"b4": True}}
+        error = _run_sparse(runner, stream, dict(scenario, steps=[early]), tmp_path, succeeds=False)
+        assert "output=b4" in error
+
+
 def register_groups(physical):
     """Split this fixture's two register cones, stopping at other registers."""
     fanin={name:[] for name in physical.cell_types}
