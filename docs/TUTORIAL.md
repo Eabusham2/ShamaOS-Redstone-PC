@@ -45,10 +45,15 @@ continuations into PowerShell.
 
 ## 2. Actual hardware tools
 
-Install Icarus Verilog (`iverilog` and `vvp`) and Yosys. On Ubuntu/Debian:
+Source builders need Yosys 0.33 for the measured clock layouts and Icarus
+Verilog 12.0 (`iverilog` and `vvp`) for the qualified RTL tests. Yosys 0.71
+changes the mapped STEP-controller geometry. Check the versions selected by
+your shell. CI uses the Ubuntu 24.04 packages.
 
 ```bash
 sudo apt-get install iverilog yosys
+iverilog -V
+yosys -V
 ```
 
 On Windows, an OSS CAD Suite installation can provide both. Add its `bin`

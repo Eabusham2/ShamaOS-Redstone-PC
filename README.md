@@ -302,12 +302,18 @@ cd ShamaOS-Redstone-PC
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev]"
+python tools/verify_kahip.py
 pytest -ra
 shamaos flash-image -o build/shamaos-flash.img
 shamaos software-usage --report build/software-usage.json
 shamaos plan --config configs/default.toml --manifest build/plan.json
 shamaos generation-preflight --config configs/default.toml --report build/resource-preflight.json
 ```
+
+The KaHIP check runs a small native graph partition. On Linux, if the wheel
+raises an illegal-instruction signal, the helper uses pip and a C++ compiler
+to rebuild KaHIP 3.30 from source with CPU-specific optimizations disabled.
+It then verifies the installed build in a fresh Python process.
 
 Windows PowerShell, without requiring script activation:
 
@@ -318,10 +324,11 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m shamaos.cli flash-image -o build/shamaos-flash.img
 ```
 
-Actual RTL/synthesis checks require Icarus Verilog and Yosys on PATH. Actual
-redstone checks require the pinned MCHPRS harness; plain Python tests report
-these checks as skipped if the tools are missing. CI's required behavioral job
-installs the tools and rejects skipped tests.
+For source builds, use Yosys 0.33 to reproduce the measured clock layouts
+and Icarus Verilog 12.0 for the RTL tests. Yosys 0.71 produces different
+STEP-controller geometry. Playing a released world or using its installer
+requires neither HDL tool. The native redstone tests use the pinned MCHPRS
+harness. CI's required behavioral job installs the tools and rejects skipped tests.
 
 For a small, independently saved/read-back redstone world:
 

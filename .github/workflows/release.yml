@@ -54,6 +54,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y yosys
           python -m pip install -e .
+          if [ "$LOGIC_BACKEND" = bounded ]; then
+            python tools/verify_kahip.py
+          fi
       - name: Resolve exact source commit
         id: source
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

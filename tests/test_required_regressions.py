@@ -2,16 +2,61 @@ from copy import deepcopy
 import importlib.util
 import json
 from pathlib import Path
+import signal
 import subprocess
 import sys
+from unittest.mock import Mock
 
 import pytest
+from tools import verify_kahip
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("required_regressions_tested", ROOT / "tools/required_regressions.py")
 ci = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ci)
 COMMIT = "a" * 40
+
+
+@pytest.mark.parametrize("platform,first,build_error,second,expected", [
+    ("linux", 0, 0, 0, 0),
+    ("linux", 1, 0, 0, 1),
+    ("win32", -signal.SIGILL, 0, 0, -signal.SIGILL),
+    ("linux", -signal.SIGILL, 0, 0, 0),
+    ("linux", -signal.SIGILL, 37, 0, 37),
+    ("linux", -signal.SIGILL, 0, -signal.SIGILL, -signal.SIGILL),
+])
+def test_only_linux_sigill_repairs_kahip_and_requires_a_fresh_probe(
+        monkeypatch, platform, first, build_error, second, expected):
+    def result(status):
+        return subprocess.CompletedProcess([], status)
+
+    responses = [result(first)]
+    repair = platform == "linux" and first == -signal.SIGILL
+    if repair:
+        if build_error:
+            responses.append(subprocess.CalledProcessError(build_error, ["pip"]))
+        else:
+            responses.extend([result(0), result(second)])
+    run = Mock(side_effect=responses)
+    monkeypatch.setattr(verify_kahip.sys, "platform", platform)
+    monkeypatch.setattr(verify_kahip.subprocess, "run", run)
+    if expected:
+        with pytest.raises(subprocess.CalledProcessError) as failure:
+            verify_kahip.main()
+        assert failure.value.returncode == expected
+    else:
+        verify_kahip.main()
+
+    assert run.call_count == len(responses)
+    if repair:
+        install = run.call_args_list[1]
+        assert install.kwargs["check"] is True
+        assert {
+            "--force-reinstall", "--no-cache-dir", "--no-binary=kahip",
+            "--config-settings=cmake.define.NONATIVEOPTIMIZATIONS=ON", "kahip==3.30",
+        } <= set(install.args[0])
+        if not build_error:
+            assert run.call_args_list[0] == run.call_args_list[2]
 
 
 def reports():
