@@ -19,8 +19,8 @@ source file, separate binary and packed loader record.
 | App | Restored executable | Current executable | Reduction | Cached bytes | Direct-RAM tail |
 |---|---:|---:|---:|---:|---:|
 | Desktop | 232 | 184 | 20.69% | 184 | 0 |
-| Editor | 4,696 | 3,620 | 22.91% | 3,620 | 0 |
-| File Explorer | 5,320 | 3,488 | 34.44% | 3,488 | 0 |
+| Editor | 4,696 | 3,484 | 25.81% | 3,484 | 0 |
+| File Explorer | 5,320 | 3,364 | 36.77% | 3,364 | 0 |
 | Bitcoin Miner | 6,904 | 5,004 | 27.52% | 4,096 | 908 |
 | System Monitor | 52 | 40 | 23.08% | 40 | 0 |
 | Terminal | 1,920 | 1,488 | 22.50% | 1,488 | 0 |
@@ -28,7 +28,7 @@ source file, separate binary and packed loader record.
 | Paint | 868 | 696 | 19.82% | 696 | 0 |
 | Settings | 772 | 608 | 21.24% | 608 | 0 |
 
-Together the nine executables fall from **22,588 to 16,576 bytes**, a **26.62%**
+Together the nine executables fall from **22,588 to 16,316 bytes**, a **27.77%**
 reduction. Editor/Files share private launch, redraw and formatting paths. Miner
 shares snapshot/save tails, repeated digest/configuration rows and hexadecimal
 formatting, and copies aligned workspaces by words. Explicit one-word branch,
@@ -72,12 +72,12 @@ recovery; the 65,535-byte editing and 16,380-byte assembly/save limits remain.
 
 ## Savings outside the executable cache
 
-The installed image uses **147,968 bytes / 144.50 KiB / 72.250% of 200 KiB
+The installed image uses **146,944 bytes / 143.50 KiB / 71.750% of 200 KiB
 flash**, down from 158.5 KiB / 79.25%. It still contains all 32 entries and the
-full 32 KiB Miner history. There are **55.50 KiB free**, with **45.50 KiB** of
+full 32 KiB Miner history. There are **56.50 KiB free**, with **46.50 KiB** of
 allocation headroom before the 95% write guard. Editor's maximum assembly
-working set falls to **69,380 bytes / 70.58% of RAM**. Explorer uses **3,712
-bytes / 3.78%** after moving text viewing and executable loading to flash. Miner
+working set falls to **69,244 bytes / 70.44% of RAM**. Explorer uses **3,588
+bytes / 3.65%** after moving text viewing and executable loading to flash. Miner
 uses **6,392 bytes / 6.50%** including its complete software-SHA workspace and
 RAM code backing.
 

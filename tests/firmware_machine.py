@@ -152,7 +152,17 @@ class FirmwareMachine(CPUReference):
                     r2=0x105
             elif 0x45 <= sid <= 0x4e:
                 self.views.append((sid,tuple(args)))
-            elif sid in (SYSCALLS['SYS_GPU_FENCE'],SYSCALLS['SYS_GPU_SUBMIT']):
+            elif sid in (SYSCALLS['SYS_GPU_SUBMIT'], SYSCALLS['SYS_DRAW_TEXT']):
+                # The kernel forwards these calls through the same GPU registers.
+                if sid == SYSCALLS['SYS_GPU_SUBMIT']:
+                    command, arguments = a & 0xff, (b, c, d, e, f)
+                else:
+                    command, arguments = 0x0c, (a, b, c, d, 0)
+                for index, value in enumerate(arguments):
+                    self.write_memory(GPU + 8 + 4 * index, 4, value)
+                self.write_memory(GPU + 4, 4, command)
+                self.write_memory(GPU + 40, 4, 1)
+            elif sid == SYSCALLS['SYS_GPU_FENCE']:
                 pass
             elif sid==SYSCALLS.get('SYS_LIFECYCLE_STATUS'):
                 pass

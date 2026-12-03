@@ -543,3 +543,99 @@ def test_files_keeps_directory_on_corrupt_extent_stat():
     assert machine.pending_binary is None and machine.regs[9] == 4
     machine.event(B)
     assert machine.regs[9] == 0
+
+
+@pytest.mark.parametrize('file_type,view_first', [(FileType.ASM, False), (FileType.TXT, False), (FileType.TXT, True)])
+def test_files_edit_rechecks_selected_size_before_handoff(file_type, view_first):
+    fs = ShamaFS()
+    fs.create_file('notes', b'old', file_type)
+    machine = FirmwareMachine('files', fs)
+    machine.settle()
+    if view_first:
+        machine.event(A)
+    updated = b'newly saved full document'
+    fs.write_file('notes', updated)
+    machine.event(A if file_type == FileType.ASM else LEFT)
+    assert machine.pending_app is None and machine.regs[9] == 4
+    machine.event(B)
+    machine.event(LEFT)
+    assert machine.pending_app == 1
+    machine.load_app('editor')
+    machine.settle()
+    machine.type('!')
+    machine.event(A)
+    assert fs.read_file('notes') == b'!' + updated
+
+
+@pytest.mark.parametrize('original', [b'old', b'a' * 65535], ids=['short-file', 'full-editor-buffer'])
+def test_editor_detects_growth_after_handle_transfer_before_read(original):
+    fs = ShamaFS()
+    fs.create_file('notes', original, FileType.TXT)
+    machine = FirmwareMachine('files', fs)
+    machine.settle()
+    machine.event(LEFT)
+    assert machine.pending_app == 1
+    updated = b'a' * 65536
+    fs.write_file('notes', updated)
+    machine.load_app('editor')
+    machine.memory[EDIT_BUF + 65536] = 0xa5
+    machine.settle()
+    assert machine.regs[8] == 8 and machine.word(EDIT_CTX) == 0
+    assert machine.word(EDIT_CTX+8) == 0 and fs.read_file('notes') == updated
+    assert machine.memory[EDIT_BUF + 65536] == 0xa5
+
+
+def test_files_failed_transfer_leaves_handoff_unpublished_and_can_retry(monkeypatch):
+    fs = ShamaFS()
+    fs.create_file('notes', b'saved', FileType.TXT)
+    machine = FirmwareMachine('files', fs)
+    machine.settle()
+
+    def fail_transfer(*args, **kwargs):
+        raise OSError('injected transfer failure')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fs, 'transfer_handle', fail_transfer)
+        machine.event(LEFT)
+    assert machine.pending_app is None and machine.regs[9] == 4
+    assert machine.word(EDIT_CTX + 12) == 0
+    machine.event(B)
+    machine.event(LEFT)
+    assert machine.pending_app == 1
+    machine.load_app('editor')
+    machine.settle()
+    assert machine.regs[8] == 3 and machine.memory[EDIT_BUF:EDIT_BUF + 5] == b'saved'
+
+
+def test_files_viewer_edit_rechecks_the_displayed_path():
+    fs = ShamaFS()
+    fs.create_file('first', b'unchanged', FileType.TXT)
+    machine = FirmwareMachine('files', fs)
+    machine.settle()
+    machine.event(A)
+    fs.rename('first', 'other')
+    machine.event(LEFT)
+    assert machine.pending_app is None and machine.regs[9] == 4
+    machine.event(B)
+    assert selected_name(machine) == 'other' and fs.read_file('other') == b'unchanged'
+
+
+@pytest.mark.parametrize('operation', ['rename', 'delete'])
+def test_files_keeps_changed_file_when_confirming_a_stale_selection(operation):
+    fs = ShamaFS()
+    fs.create_file('notes', b'old', FileType.TXT)
+    machine = FirmwareMachine('files', fs)
+    machine.settle()
+    if operation == 'rename':
+        machine.event(1, ord('r'))
+        machine.type('new')
+    else:
+        machine.event(RIGHT)
+        machine.event(RIGHT)
+    fs.write_file('notes', b'updated')
+    if operation == 'rename':
+        machine.event(1, 13)
+    else:
+        machine.event(A)
+    assert machine.regs[9] == 4
+    assert fs.read_file('notes') == b'updated' and not fs.exists('new')

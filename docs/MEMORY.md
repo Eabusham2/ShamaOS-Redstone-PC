@@ -250,7 +250,7 @@ persistent redstone storage, not a read-only program ROM.
 
 ### Current software usage snapshot
 
-Measured from the December 1, 2026 factory image. The [previous per-app ledger](evidence/software-usage-2026-11-25.json) predates the compact filename buffers and corrected Files row scanner. Reproduce current filesystem allocations and all nine workspace and heap maps with
+Measured from the December 2, 2026 factory image. The [previous per-app ledger](evidence/software-usage-2026-11-25.json) predates the compact filename buffers, corrected Files row scanner and shared GUI drawing routines. Reproduce current filesystem allocations and all nine workspace and heap maps with
 
 ```bash
 shamaos software-usage --report build/software-usage.json
@@ -266,8 +266,8 @@ prefix; Miner has a 908-byte directly executable tail in its existing RAM backin
 | Foreground app | Code bytes | RAM bytes | Of 96 KiB RAM | Cache bytes | Of 4 KiB cache | Peak RAM without heap |
 |---|---:|---:|---:|---:|---:|---:|
 | Desktop | 184 | 196 | 0.1994% | 184 | 4.4922% | 0.1994% |
-| Editor | 3,620 | 69,380 | 70.5770% | 3,620 | 88.3789% | 70.5770% |
-| File Explorer | 3,488 | 3,712 | 3.7760% | 3,488 | 85.1562% | 3.7760% |
+| Editor | 3,484 | 69,244 | 70.4386% | 3,484 | 85.0586% | 70.4386% |
+| File Explorer | 3,364 | 3,588 | 3.6499% | 3,364 | 82.1289% | 3.6499% |
 | Bitcoin Miner | 5,004 | 6,392 | 6.5023% | 4,096 | 100.0000% | 6.5023% |
 | System Monitor | 40 | 52 | 0.0529% | 40 | 0.9766% | 0.0529% |
 | Terminal | 1,488 | 2,524 | 2.5675% | 1,488 | 36.3281% | 2.5675% |
@@ -285,14 +285,14 @@ and **16,380-byte assembly/save limit** still apply. Execution accepts up to
 **8,192 bytes**. Explorer uses only the filename and context areas. It reads
 text from flash and launches a validated BIN directly into the program window.
 
-The largest stock app uses 70.58% of 96 KiB. Even the next smaller whole-bank
-capacity (92 KiB) would put Editor at 73.65%, so the RAM stays at 24 banks. Miner includes all software-SHA scratch, state and complete digests in a
+The largest stock app uses 70.44% of 96 KiB. The next smaller whole-bank
+capacity (92 KiB) would put Editor at 73.50%, so the RAM stays at 24 banks. Miner includes all software-SHA scratch, state and complete digests in a
 1,376-byte contiguous workspace. Packing its separately live regions removes
 4,000 unused bytes and frees a 4 KiB heap page; no digest or history fields were
 removed. Redundant register loads/saves and address-only immediates were also
 removed from its executable. Shared rendering/state routines and short
 instruction forms then reduce the restored 6,904-byte Miner to 5,004 bytes.
-Editor falls from 4,696 to 3,620 bytes and Files from 5,320 to 3,488. Every
+Editor falls from 4,696 to 3,484 bytes and Files from 5,320 to 3,364. Every
 complete source and software-SHA constant remains installed. See
 [CACHE_REDUCTION.md](CACHE_REDUCTION.md) for all nine before/after sizes.
 
@@ -303,31 +303,31 @@ VRAM use is a reserved capacity, not a count of lit pixels or a new reservation
 for every app. The screen, double buffering and GPU primitives remain intact.
 
 The four pools total **316 KiB**. With Explorer active, the initial flash image
-and shared VRAM included, counted allocation is **170,848 bytes / 52.7987%**.
-Editor reaches **236,648 bytes / 73.1334%**
+and shared VRAM included, counted allocation is **169,576 bytes / 52.4056%**.
+Editor reaches **235,352 bytes / 72.7329%**
 before optional heap allocations. These physically separate pools cannot lend
 capacity to one another. OS services, filesystem, assembler and GPU also have
 physical logic registers that are not charged to RAM or cache.
 
 ### What occupies flash
 
-The initial image allocates **147,968 bytes (144.50 KiB), or 72.250% of 200 KiB**.
+The initial image allocates **146,944 bytes (143.50 KiB), or 71.750% of 200 KiB**.
 Allocation includes metadata, whole-file block rounding and zero-filled files.
 
 | Category | Allocated bytes | KiB | Of 200 KiB flash |
 |---|---:|---:|---:|
 | Filesystem metadata and journal | 4,608 | 4.50 | 2.250% |
-| Complete editable program sources | 74,496 | 72.75 | 36.375% |
-| Separate program executable files | 18,176 | 17.75 | 8.875% |
-| Packed boot and application loader bundle | 16,640 | 16.25 | 8.125% |
+| Complete editable program sources | 73,984 | 72.25 | 36.125% |
+| Separate program executable files | 17,920 | 17.50 | 8.750% |
+| Packed boot and application loader bundle | 16,384 | 16.00 | 8.000% |
 | Miner history: 256 complete records | 32,768 | 32.00 | 16.000% |
 | Miner saved state | 256 | 0.25 | 0.125% |
 | Welcome documents | 1,024 | 1.00 | 0.500% |
-| **Total** | **147,968** | **144.50** | **72.250%** |
+| **Total** | **146,944** | **143.50** | **71.750%** |
 
 There are **32 of 64 entries used**: 27 files and five real directories.
-**56,832 bytes (55.50 KiB)** remain unallocated. Ordinary writes stop at
-**194,560 bytes (190 KiB / 95%)**, leaving **46,592 bytes (45.50 KiB)** of
+**57,856 bytes (56.50 KiB)** remain unallocated. Ordinary writes stop at
+**194,560 bytes (190 KiB / 95%)**, leaving **47,616 bytes (46.50 KiB)** of
 allocation headroom. Ordinary copy-on-write replacement still needs its second
 extent to fit; the guard refuses an excessive reservation before changing the
 original file. DELETE and zero-length truncation can reclaim space at the limit.
@@ -339,14 +339,14 @@ no longer reserves a second 32 KiB extent. This is below the owner's 8 KiB
 transaction budget. It does not create extra capacity for unrelated files.
 
 The full 65,535-byte source and 16,380-byte assembly/save limits remain, but
-45.50 KiB of initial allocation headroom cannot hold a new 64 KiB-rounded maximum
+46.50 KiB of initial allocation headroom cannot hold a new 64 KiB-rounded maximum
 source beside all shipped data. Reclaim space in Explorer when required. A
 replacement save can need more free space than a new file because its previous
 good copy remains until commit. Failed saves preserve that copy and the live
 app; they do not truncate the document to fit.
 
-The packed loader file contains **16,628 logical bytes**, allocated in 16,640
-bytes of filesystem blocks. Packing removes 147,212 bytes of unused old record
+The packed loader file contains **16,368 logical bytes**, allocated in 16,384
+bytes of filesystem blocks. Packing removes 147,472 bytes of unused old record
 padding while retaining all editable sources and separate executable files.
 Each loader record has a length word and complete word-aligned code. The private
 `boot.bundle` is immutable through normal file APIs; editable files remain usable.
@@ -360,8 +360,8 @@ not create a separate saved file.
 | Boot | 512 | 256 | 0 | 0 | 768 | 0.3750% |
 | Kernel | 256 | 256 | 16 | 0 | 528 | 0.2578% |
 | Desktop | 1,280 | 256 | 188 | 0 | 1,724 | 0.8418% |
-| Editor | 16,128 | 3,840 | 3,624 | 0 | 23,592 | 11.5195% |
-| File Explorer | 16,384 | 3,584 | 3,492 | 0 | 23,460 | 11.4551% |
+| Editor | 15,872 | 3,584 | 3,488 | 0 | 22,944 | 11.2031% |
+| File Explorer | 16,128 | 3,584 | 3,368 | 0 | 23,080 | 11.2695% |
 | Bitcoin Miner | 20,992 | 5,120 | 5,008 | 33,024 | 64,144 | 31.3203% |
 | System Monitor | 512 | 256 | 44 | 0 | 812 | 0.3965% |
 | Terminal | 6,144 | 1,536 | 1,492 | 0 | 9,172 | 4.4785% |
@@ -372,8 +372,8 @@ not create a separate saved file.
 These program shares are attribution, not additional copies on top of the
 category table. They count each source, separate binary, exact loader record and
 installed persistent data once. Shared metadata, welcome documents and final
-loader-file block padding contribute another **5,644 bytes**, reconciling the
-program shares exactly to the 147,968-byte allocated image. New user files,
+loader-file block padding contribute another **5,648 bytes**, reconciling the
+program shares exactly to the 146,944-byte allocated image. New user files,
 saves and copy-on-write reservations change occupancy; regenerate the report
 rather than treating this snapshot as a permanent limit.
 
@@ -415,8 +415,8 @@ document pages stay reserved while it runs. Explorer can allocate the whole aren
 | Foreground app | Available heap | Largest initial contiguous allocation | Peak RAM with all available heap |
 |---|---:|---:|---:|
 | Desktop | 84 KiB | 84 KiB | 87.6994% |
-| Editor | 20 KiB | 16 KiB | 91.7847% |
-| File Explorer | 84 KiB | 84 KiB | 91.7114% |
+| Editor | 20 KiB | 16 KiB | 91.2720% |
+| File Explorer | 84 KiB | 84 KiB | 91.1499% |
 | Bitcoin Miner | 80 KiB | 76 KiB | 89.8356% |
 | System Monitor | 84 KiB | 84 KiB | 87.5529% |
 | Terminal | 80 KiB | 72 KiB | 85.9009% |

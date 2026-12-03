@@ -87,14 +87,14 @@ connected saved-world execution proof.
 The current implementation has **96 KiB RAM, 200 KiB flash, 4 KiB cache and
 16 KiB VRAM**. History updates stage a **128-byte record** in existing reserved
 metadata, retaining all 256 complete records and interrupted-save recovery.
-Editor peaks at **69,380 bytes (70.58% of RAM)** when editing or assembling.
-Explorer uses **3,712 bytes (3.78%)** and reads selected files from flash. The complete 65,535-byte source and 16,380-byte
+Editor peaks at **69,244 bytes (70.44% of RAM)** when editing or assembling.
+Explorer uses **3,588 bytes (3.65%)** and reads selected files from flash. The complete 65,535-byte source and 16,380-byte
 assembly/save limits remain. Miner uses **6.50% RAM**, including its full
 software-SHA workspace and 5,004-byte code backing. Its first 4,096 code bytes
 occupy cache and the remaining 908 execute from RAM. Its ordinary native-mining
 and UI code is entirely within the cached prefix.
 
-The initial flash allocates **144.5 KiB (72.25%)**, including all editable
+The initial flash allocates **143.5 KiB (71.75%)**, including all editable
 sources, binaries and persistent records. Two full screen buffers plus
 text/sprites fit in **15,680 bytes**; scrolling reserves no third frame.
 All shipped programs fit the unchanged 8 KiB execution limit. Larger user
@@ -113,8 +113,8 @@ installed persistent data; shared metadata and documents are counted separately.
 | App | Code bytes | RAM bytes | RAM | Cache bytes | Of 4 KiB cache | Attributed flash |
 |---|---:|---:|---:|---:|---:|---:|
 | Desktop | 184 | 196 | 0.20% | 184 | 4.49% | 0.84% |
-| Editor | 3,620 | 69,380 | 70.58% | 3,620 | 88.38% | 11.52% |
-| File Explorer | 3,488 | 3,712 | 3.78% | 3,488 | 85.16% | 11.46% |
+| Editor | 3,484 | 69,244 | 70.44% | 3,484 | 85.06% | 11.20% |
+| File Explorer | 3,364 | 3,588 | 3.65% | 3,364 | 82.13% | 11.27% |
 | Bitcoin Miner | 5,004 | 6,392 | 6.50% | 4,096 | 100.00% | 31.32% |
 | System Monitor | 40 | 52 | 0.05% | 40 | 0.98% | 0.40% |
 | Terminal | 1,488 | 2,524 | 2.57% | 1,488 | 36.33% | 4.48% |
@@ -129,9 +129,9 @@ Editor additionally has 20 KiB of allocatable heap, Explorer 84 KiB and Miner
 80 KiB. Other apps have 80–84 KiB depending on their workspace. The allocator
 protects overlapping workspaces; free bytes are not all interchangeable heap.
 
-Flash's 144.5 KiB consists of **72.75 KiB sources, 17.75 KiB separate executables,
-16.25 KiB packed loader, 32 KiB Miner history, 0.25 KiB Miner state, 1 KiB welcome
-documents and 4.5 KiB metadata**. It leaves **55.5 KiB free**, with **45.5 KiB**
+Flash's 143.5 KiB consists of **72.25 KiB sources, 17.50 KiB separate executables,
+16 KiB packed loader, 32 KiB Miner history, 0.25 KiB Miner state, 1 KiB welcome
+documents and 4.5 KiB metadata**. It leaves **56.5 KiB free**, with **46.5 KiB**
 of allocation headroom before the **190 KiB / 95% write guard**. Copy-on-write
 saves also need their temporary replacement extent to fit. Miner history uses
 its bounded record journal and needs no replacement extent. At this capacity,

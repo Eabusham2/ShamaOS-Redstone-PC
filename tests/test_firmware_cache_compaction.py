@@ -152,3 +152,4 @@ def test_files_shared_rendering_preserves_fences_in_every_display_mode():
     assert machine.regs[9] == 4 and fs.exists("docs/renamed.txt")
     machine.event(B)
     assert machine.frames > 30
+    assert machine.frames == sum(view == SYSCALLS["SYS_UI_FILE_LIST"] for view, _ in machine.views)

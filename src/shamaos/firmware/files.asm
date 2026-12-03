@@ -27,7 +27,6 @@ define DIR_PATH 0x00002460
 define EDIT_CTX 0x00002600
 define EDIT_MAGIC 0x5348414d
 
-define GPU_BASE 0x02000000
 define GPU_TEXT_CONTENT 0x020004a0
 
 MOV r8 r0
@@ -52,6 +51,10 @@ LDIS r14 EDIT_CTX
 LDW r3 r14 36
 LDW r4 r14 32
 SYS SYS_UI_FILE_LIST
+; The kernel has presented its base view. Compose all file details in one
+; back buffer and present it once before redrawing the status bar.
+LEA r1 r0 0x13
+SYS SYS_GPU_SUBMIT
 LEA r12 r0 3
 CMP r9 r12
 BRS.EQ .redraw_rename
@@ -70,6 +73,9 @@ JMPS .redraw_status
 CALLS .draw_metadata
 CALLS .draw_directory
 .redraw_status
+LEA r1 r0 0x14
+SYS SYS_GPU_SUBMIT
+SYS SYS_GPU_FENCE
 SYS SYS_UI_STATUSBAR
 JMPS .loop
 .redraw_rename
@@ -302,7 +308,7 @@ LDW r13 r13 36
 CMP r13 r0
 BRS.EQ .delete_no
 .delete_yes
-CALLS .open_selected_handle
+CALLS .check_selection
 CMP r2 r0
 BRS.NE .error
 MOV r1 r15
@@ -330,7 +336,7 @@ CMP r12 r13
 BRS.EQ .viewer_down
 LEA r13 r0 EVT_LEFT
 CMP r12 r13
-BRS.EQ .viewer_edit
+BRS.EQ .open_editor
 SYS SYS_APP_EVENT
 JMPS .redraw
 
@@ -398,14 +404,6 @@ BRS.LT .viewer_row_scan
 .viewer_row_done
 RET
 
-.viewer_edit
-CALLS .prepare_editor_context
-CMP r2 r0
-BRS.NE .error
-LEA r1 r0 1
-SYS SYS_APP_LAUNCH
-HLT
-
 .rename_event
 LEA r13 r0 EVT_B
 CMP r12 r13
@@ -457,7 +455,7 @@ STB r13 r0 0
 LEA r13 r0 5
 CMP r9 r13
 BRS.EQ .create_folder
-CALLS .open_selected_handle
+CALLS .check_selection
 CMP r2 r0
 BRS.NE .error
 MOV r1 r15
@@ -565,7 +563,7 @@ BRS.NE .redraw
 CALLS .check_edit_length
 CMP r2 r0
 BRS.NE .error
-CALLS .open_selected_handle
+CALLS .check_selection
 CMP r2 r0
 BRS.NE .error
 CALLS .prepare_editor_context
@@ -590,27 +588,35 @@ MOV r2 r1
 JMPS .error
 
 .open_extent
-; STAT revalidates the open table entry. If type, start or size changed
-; since selection, return to the list before mapping or executing any bytes.
-CALLS .open_selected_handle
+CALLS .check_selection
 CMP r2 r0
 BRS.NE .extent_done
-MOV r1 r15
+; Move STAT's high-half block number to byte address bits 23..8.
+ANDIS r1 0xffff0000
+LEA r13 r0 8
+SHR r1 r1 r13
+ORI r1 0x01000000
+.extent_done
+RET
+
+.check_selection
+; Reopen the displayed path: a cached handle follows even a same-length rename.
+CALLS .close_selected
+LDIS r1 FILE_NAME_PTR
+SYS SYS_FILE_OPEN
+CMP r2 r0
+BRS.NE .selection_done
+MOV r15 r1
 SYS SYS_FILE_STAT
 CMP r1 r10
 BRS.NE .extent_changed
 CMP r2 r11
 BRS.NE .extent_changed
-LEA r2 r0 16
-SHR r1 r1 r2
-LEA r2 r0 8
-SHL r1 r1 r2
-LDI r2 0x01000000
-ADD r1 r1 r2
 MOV r2 r0
-.extent_done
+.selection_done
 RET
 .extent_changed
+CALLS .close_selected
 LEA r2 r0 9
 RET
 
@@ -638,17 +644,6 @@ CMP r12 r13
 BRS.EQ .delete_no
 SYS SYS_APP_EVENT
 JMPS .redraw
-.open_selected_handle
-MOV r2 r0
-CMP r15 r0
-BRS.GT .handle_done
-LDIS r1 FILE_NAME_PTR
-SYS SYS_FILE_OPEN
-CMP r2 r0
-BRS.NE .handle_done
-MOV r15 r1
-.handle_done
-RET
 .close_selected
 CMP r15 r0
 BRS.LE .close_done
@@ -659,7 +654,12 @@ MOV r15 r0
 RET
 
 .prepare_editor_context
-; Context survives File Explorer app-slot flush because it is main RAM.
+; Publish the handoff only once transfer succeeds and its context is ready.
+MOV r1 r15
+LEA r2 r0 1
+SYS SYS_FILE_TRANSFER
+CMP r2 r0
+BRS.NE .transfer_done
 LDIS r12 EDIT_CTX
 STW r12 r15 0
 
@@ -668,8 +668,6 @@ ANDIS r13 0xff
 STW r12 r13 4
 
 STW r12 r11 8
-LDI r13 EDIT_MAGIC
-STW r12 r13 12
 
 LEA r14 r0 8
 SHR r13 r10 r14
@@ -680,9 +678,9 @@ STW r12 r0 24
 STW r12 r0 28
 STW r12 r0 32
 STW r12 r0 36
-MOV r1 r15
-LEA r2 r0 1
-SYS SYS_FILE_TRANSFER
+LDI r13 EDIT_MAGIC
+STW r12 r13 12
+.transfer_done
 RET
 
 .draw_selected_name
@@ -717,11 +715,6 @@ JMPS .draw_static
 RET
 
 .draw_text_page
-LDI r12 GPU_BASE
-LEA r4 r0 0x13
-STW r12 r4 4
-LEA r4 r0 1
-STW r12 r4 40
 MOV r5 r7
 LEA r6 r0 60
 .draw_text_line
@@ -756,8 +749,7 @@ JMPS .draw_text_copy
 .draw_text_submit
 CMP r3 r0
 BRS.EQ .draw_text_next
-CALLS .submit_text
-SYS SYS_GPU_FENCE
+CALLS .draw_static
 .draw_text_next
 CMP r5 r11
 BRS.GE .draw_text_done
@@ -766,7 +758,7 @@ LEA r14 r0 140
 CMP r6 r14
 BRS.LT .draw_text_line
 .draw_text_done
-JMPS .draw_static_end
+RET
 
 .idle
 SYS SYS_YIELD
@@ -943,34 +935,13 @@ LEA r6 r0 108
 JMPS .draw_static
 
 .draw_static
-; Text is already staged; r3 length, r6 y. Every reuse is fenced.
-LDI r12 GPU_BASE
-LEA r1 r0 0x13
-STW r12 r1 4
-LEA r1 r0 1
-STW r12 r1 40
-CALLS .submit_text
-.draw_static_end
-LDI r12 GPU_BASE
-LEA r1 r0 0x14
-STW r12 r1 4
-LEA r1 r0 1
-STW r12 r1 40
-SYS SYS_GPU_FENCE
-RET
-.submit_text
-; Reusable inside an existing frame; preserve the viewer byte offset in r5.
-LDI r12 GPU_BASE
+; Each row shares the same text staging area. Fence before its next reuse.
+MOV r2 r3
+MOV r4 r6
 LEA r1 r0 0xa0
-STW r12 r1 8
-STW r12 r3 12
-LEA r1 r0 4
-STW r12 r1 16
-STW r12 r6 20
-LEA r1 r0 0x0c
-STW r12 r1 4
-LEA r1 r0 1
-STW r12 r1 40
+LEA r3 r0 4
+SYS SYS_DRAW_TEXT
+SYS SYS_GPU_FENCE
 RET
 
 .draw_metadata

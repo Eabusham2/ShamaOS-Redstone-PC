@@ -11,7 +11,6 @@ define NAME_EDIT 0x00002430
 define BIN_NAME 0x00002460
 define TEXT 0x00004000
 define CAPACITY 65535
-define GPU 0x02000000
 define GPU_TEXT 0x020004a0
 define MAGIC 0x5348414d
 MOV r5 r0
@@ -35,7 +34,8 @@ LDW r15 r14 24
 STW r14 r0 12
 MOV r1 r10
 LDIS r2 TEXT
-MOV r3 r7
+; A one-byte lookahead detects handoff growth. The buffer includes its guard.
+LEA r3 r7 1
 SYS SYS_FILE_READ
 CMP r2 r0
 BRS.NE .handoff_error
@@ -326,19 +326,17 @@ BRS.GT .redraw
 LDIS r14 CAPACITY
 CMP r7 r14
 BRS.GE .capacity_error
-MOV r1 r7
-.insert_shift
-CMP r1 r15
-BRS.LE .insert_here
 LDIS r2 TEXT
-ADD r2 r2 r1
-LDB r3 r2 -1
-STB r2 r3 0
+ADD r1 r2 r7
+ADD r2 r2 r15
+.insert_shift
+CMP r1 r2
+BRS.LE .insert_here
+LDB r3 r1 -1
+STB r1 r3 0
 DEC r1
 JMPS .insert_shift
 .insert_here
-LDIS r2 TEXT
-ADD r2 r2 r15
 STB r2 r13 0
 INC r7
 INC r15
@@ -351,15 +349,15 @@ DEC r15
 .delete_char
 CMP r15 r7
 BRS.GE .redraw
-MOV r1 r15
+LDIS r2 TEXT
+ADD r1 r2 r15
+ADD r2 r2 r7
 .delete_shift
 INC r1
-CMP r1 r7
+CMP r1 r2
 BRS.GE .delete_done
-LDIS r2 TEXT
-ADD r2 r2 r1
-LDB r3 r2 0
-STB r2 r3 -1
+LDB r3 r1 0
+STB r1 r3 -1
 JMPS .delete_shift
 .delete_done
 DEC r7
@@ -525,12 +523,11 @@ MOV r1 r10
 SYS SYS_FILE_STAT
 CMP r2 r7
 BRS.NE .capacity_error
-LEA r3 r0 16
-SHR r1 r1 r3
+; STAT packs the block number in bits 31..16; flash blocks are 256 bytes.
+ANDIS r1 0xffff0000
 LEA r3 r0 8
-SHL r1 r1 r3
-LDI r3 0x01000000
-ADD r1 r1 r3
+SHR r1 r1 r3
+ORI r1 0x01000000
 MOV r12 r1
 LDIS r3 TEXT
 .assembly_buffer_ready
@@ -845,11 +842,8 @@ RET
 .draw_content
 ; UI kernel has fenced its full redraw. All following text writes are fenced
 ; before reusing the 96-byte content scratch at GPU text offset 160.
-LDI r12 GPU
 LEA r1 r0 0x13
-STW r12 r1 4
-LEA r1 r0 1
-STW r12 r1 40
+SYS SYS_GPU_SUBMIT
 LEA r2 r0 44
 LDIS r3 NAME
 MOV r4 r6
@@ -921,17 +915,11 @@ CMP r2 r14
 BRS.LT .draw_line
 .draw_cursor
 LDIS r12 CTX
-LDW r1 r12 52
-LDW r2 r12 56
-LDI r12 GPU
-STW r12 r1 8
-STW r12 r2 12
-LEA r1 r0 1
-STW r12 r1 16
+LDW r2 r12 52
+LDW r3 r12 56
+LEA r4 r0 1
 LEA r1 r0 0x12
-STW r12 r1 4
-LEA r1 r0 1
-STW r12 r1 40
+SYS SYS_GPU_SUBMIT
 JMPS .draw_finish
 .draw_diagnostic
 ; Packed hardware error -> explicit decimal source line and hex error code.
@@ -980,26 +968,13 @@ INC r3
 SUBIS r2 4
 CMP r2 r0
 BRS.GE .diag_hex
-LDI r12 GPU
-LEA r1 r0 0xa0
-STW r12 r1 8
-LEA r1 r0 19
-STW r12 r1 12
-LEA r1 r0 4
-STW r12 r1 16
-LEA r1 r0 56
-STW r12 r1 20
-LEA r1 r0 0x0c
-STW r12 r1 4
-LEA r1 r0 1
-STW r12 r1 40
+LEA r2 r0 19
+LEA r4 r0 56
+CALLS .submit_text
 
 .draw_finish
-LDI r12 GPU
 LEA r1 r0 0x14
-STW r12 r1 4
-LEA r1 r0 1
-STW r12 r1 40
+SYS SYS_GPU_SUBMIT
 SYS SYS_GPU_FENCE
 RET
 .draw_span
@@ -1026,19 +1001,18 @@ STB r12 r13 0
 INC r1
 JMPS .span_copy
 .span_submit
-LDI r12 GPU
-LEA r1 r0 0xa0
-STW r12 r1 8
-STW r12 r4 12
-LEA r1 r0 4
-STW r12 r1 16
-STW r12 r2 20
-LEA r1 r0 0x0c
-STW r12 r1 4
-LEA r1 r0 1
-STW r12 r1 40
+MOV r12 r2
+MOV r2 r4
+MOV r4 r12
+CALLS .submit_text
 SYS SYS_GPU_FENCE
 .span_return
 POP r2
 POP r1
+RET
+
+.submit_text
+LEA r1 r0 0xa0
+LEA r3 r0 4
+SYS SYS_DRAW_TEXT
 RET

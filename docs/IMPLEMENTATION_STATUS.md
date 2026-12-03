@@ -7,6 +7,20 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
+The December 2 continuation fixes the bounded packer's usable height before it
+chooses vertical child placement. Each child now reserves the existing
+14-block shell-branch clearance. The focused backend and CI-partition tests
+pass all 48 cases, including native saved-world timing controls. Required CI
+coverage remains complete, with one measured long lifecycle case moved between
+jobs to fit their existing deadlines.
+
+Editor and Files recheck selected file identity and size before handoff,
+rename or deletion. Editor also checks the transferred document length while
+reading it. This protects a file changed after selection. Shared kernel drawing
+calls reduce Editor to 3,484 executable bytes and Files to 3,364 bytes. Their
+fixed RAM peaks are 69,244 and 3,588 bytes. All nine apps, the complete source
+and assembly limits, and the installed memory capacities remain in place.
+
 The clock, startup and STEP path is now one source-bound physical island in
 both generator backends and CI. It contains four separately mapped children
 and four native wrapper cells: **644 mapped cells, 728 physical native cells
@@ -67,7 +81,7 @@ settle. Existing startup/STEP, packaging/release and bounded resource/provenance
 checks pass. The source-bound cache proofs pass again after restoring the
 original synthesis error text; this changes no synthesis or acceptance logic.
 
-The current RTL passes the complete Desktop → Editor save/cleanup → shutdown
+The preceding integrated RTL checkpoint passes the complete Desktop → Editor save/cleanup → shutdown
 → erased-cache reboot → Files-to-Editor handoff at **7,465,933 raw cycles**.
 Its first run hit the host's 600-second wall limit; an exact compiled-image
 replay, with progress output enabled, completed in 665.002 seconds. Only that
@@ -134,8 +148,8 @@ clock/data closure, saved-world boot and user flows remain open.
 ### Earlier software and component work
 
 The December 1 compaction retains 96 KiB RAM, 4 KiB cache, 16 KiB VRAM,
-200 KiB flash and all nine apps. Editor's peak is now 69,380 bytes and Files'
-peak is 3,712 bytes. Three 48-byte name buffers replace the 512-byte staging
+200 KiB flash and all nine apps. The current Editor peak is 69,244 bytes and
+Files' peak is 3,588 bytes. Three 48-byte name buffers replace the 512-byte staging
 area without moving the public name/context addresses or reducing source,
 assembly or pathname limits. Files' corrected wrapped-line/CRLF scrolling
 also saves 60 executable bytes. `python -m shamaos software-usage` reports
@@ -355,8 +369,8 @@ for that non-RTL revision. Neither result is evidence for the new cache changes.
 On November 13, 2026 (America/Chicago), the owner reopened app/cache optimization
 and requested much smaller cache construction. The implementation now uses **4 KiB cache** with the
 original **8 KiB executable RAM window**, and reduces all nine shipped binaries.
-Editor is 3,620 bytes, Files 3,488 and Miner 5,004; Miner uses a 908-byte RAM tail.
-The current installed image uses 144.5 KiB / 72.25% of the unchanged 200 KiB
+Editor is 3,484 bytes, Files 3,364 and Miner 5,004; Miner uses a 908-byte RAM tail.
+The current installed image uses 143.5 KiB / 71.75% of the unchanged 200 KiB
 flash. [CACHE_REDUCTION.md](CACHE_REDUCTION.md) records the measured savings,
 source identities, instruction semantics, tests and remaining physical proof.
 The current CI scopes are recorded above. Completing physical routing,
