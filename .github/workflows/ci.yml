@@ -100,7 +100,7 @@ jobs:
 
       - name: Compile input RTL
         run: |
-          iverilog -g2012 -Wall -s shama_input -o build_input.vvp rtl/shama_input.sv
+          iverilog -g2012 -Wall -I rtl -s shama_input -o build_input.vvp rtl/shama_input.sv
       - name: Partitioned black-box shell synthesis smoke
         run: |
           python - <<'PY'

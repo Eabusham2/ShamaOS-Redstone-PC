@@ -2,41 +2,37 @@ module console_trace_input_tb #(
     parameter integer RAW_PERIOD = 70,
     parameter integer PHASES = RAW_PERIOD
 );
-    logic [PHASES-1:0] clocks = 0;
+    logic clk = 0;
     logic rst = 1;
     logic [7:0] kb_rows = 0, kb_cols = 0;
     logic [9:0] controller = 0;
-    logic [PHASES-1:0] event_ack = 0;
-    logic [25:0] event_ack_data [0:PHASES-1];
-    wire [PHASES-1:0] event_valid, input_overflow, keyboard_shift;
-    wire [7:0] event_code [0:PHASES-1];
-    wire [7:0] key_code [0:PHASES-1];
-    wire [7:0] queued_count [0:PHASES-1];
-    wire [9:0] controller_latched [0:PHASES-1];
+    logic event_ack = 0;
+    logic [25:0] event_ack_data = 0;
+    wire event_valid, input_overflow, keyboard_shift;
+    wire [7:0] event_code, key_code, queued_count;
+    wire [9:0] controller_latched;
     logic [25:0] samples [0:77*1500-1];
     logic [7:0] expected_keys [0:127];
     string trace_path, key_path;
-    integer stride, elapsed=0, bank, key, control_id, p;
+    integer stride, elapsed=0, bank, key, control_id;
+    integer active_phase=0, completed_phases=0;
+    logic [PHASES-1:0] phase_completed=0;
 
-    for(genvar phase=0; phase<PHASES; phase=phase+1) begin : all_phases
-        shama_input dut(
-            .clk(clocks[phase]), .rst, .kb_rows, .kb_cols, .controller,
-            .event_valid(event_valid[phase]), .event_code(event_code[phase]),
-            .key_code(key_code[phase]), .controller_latched(controller_latched[phase]),
-            .event_ack(event_ack[phase]), .event_ack_data(event_ack_data[phase]),
-            .input_overflow(input_overflow[phase]), .queued_count(queued_count[phase]),
-            .keyboard_shift(keyboard_shift[phase])
-        );
-    end
+    shama_input dut(
+        .clk, .rst, .kb_rows, .kb_cols, .controller,
+        .event_valid, .event_code, .key_code, .controller_latched,
+        .event_ack, .event_ack_data, .input_overflow, .queued_count,
+        .keyboard_shift
+    );
 
     task automatic tick(input logic [25:0] sample);
         begin
             {controller,kb_cols,kb_rows}=sample;
             #1;
-            // One DUT represents every integer phase of the same raw period.
-            // Two reset periods establish all initial high/low intervals.
-            clocks[(RAW_PERIOD-elapsed%RAW_PERIOD)%RAW_PERIOD]=1;
-            clocks[(RAW_PERIOD+RAW_PERIOD/2-elapsed%RAW_PERIOD)%RAW_PERIOD]=0;
+            // Replay the same waveform at every integer raw phase. Each
+            // phase starts with two complete reset periods on this one DUT.
+            if((RAW_PERIOD-elapsed%RAW_PERIOD)%RAW_PERIOD==active_phase) clk=1;
+            if((RAW_PERIOD+RAW_PERIOD/2-elapsed%RAW_PERIOD)%RAW_PERIOD==active_phase) clk=0;
             #1;
             elapsed=elapsed+1;
         end
@@ -51,37 +47,32 @@ module console_trace_input_tb #(
     endtask
 
     task automatic check_count(input integer wanted);
-        for(integer phase=0;phase<PHASES;phase=phase+1)
-            if(queued_count[phase]!==wanted || event_valid[phase] !== (wanted!=0))
+            if(queued_count!==wanted || event_valid !== (wanted!=0))
                 $fatal(1,"CONSOLE_CAPTURE_COUNT phase=%0d key=%0d bank=%0d wanted=%0d got=%0d at=%0d",
-                    phase,key,bank,wanted,queued_count[phase],elapsed);
+                    active_phase,key,bank,wanted,queued_count,elapsed);
     endtask
 
     task automatic check_head(input integer count,input logic [7:0] code,value,input logic [9:0] controls);
         begin
             check_count(count);
-            for(integer phase=0;phase<PHASES;phase=phase+1)
-                if(event_code[phase]!==code || key_code[phase]!==value || controller_latched[phase]!==controls)
+                if(event_code!==code || key_code!==value || controller_latched!==controls)
                     $fatal(1,"CONSOLE_DECODE phase=%0d key=%0d bank=%0d wanted=%h/%h/%h got=%h/%h/%h",
-                        phase,key,bank,code,value,controls,event_code[phase],key_code[phase],controller_latched[phase]);
+                        active_phase,key,bank,code,value,controls,event_code,key_code,controller_latched);
         end
     endtask
 
     task automatic check_shift(input logic wanted);
-        for(integer phase=0;phase<PHASES;phase=phase+1)
-            if(keyboard_shift[phase]!==wanted)
-                $fatal(1,"CONSOLE_SHIFT phase=%0d wanted=%b got=%b",phase,wanted,keyboard_shift[phase]);
+            if(keyboard_shift!==wanted)
+                $fatal(1,"CONSOLE_SHIFT phase=%0d wanted=%b got=%b",active_phase,wanted,keyboard_shift);
     endtask
 
     task automatic check_overflow(input logic wanted);
-        for(integer phase=0;phase<PHASES;phase=phase+1)
-            if(input_overflow[phase]!==wanted)
-                $fatal(1,"CONSOLE_OVERFLOW phase=%0d wanted=%b got=%b",phase,wanted,input_overflow[phase]);
+            if(input_overflow!==wanted)
+                $fatal(1,"CONSOLE_OVERFLOW phase=%0d wanted=%b got=%b",active_phase,wanted,input_overflow);
     endtask
 
     task automatic snapshot;
-        for(integer phase=0;phase<PHASES;phase=phase+1)
-            event_ack_data[phase]={controller_latched[phase],key_code[phase],event_code[phase]};
+            event_ack_data={controller_latched,key_code,event_code};
     endtask
 
     task automatic consume(input integer remaining);
@@ -96,19 +87,14 @@ module console_trace_input_tb #(
     task automatic reset_input;
         begin
             rst=1; event_ack=0;
-            for(integer phase=0;phase<PHASES;phase=phase+1) event_ack_data[phase]=0;
+            event_ack_data=0;
             idle(2*RAW_PERIOD); rst=0; idle(RAW_PERIOD);
             check_count(0);check_shift(0);check_overflow(0);
         end
     endtask
 
-    initial begin
-        if(RAW_PERIOD%2 || PHASES!=RAW_PERIOD) $fatal(1,"invalid exhaustive raw-clock phase fixture");
-        if(!$value$plusargs("TRACE=%s",trace_path) || !$value$plusargs("KEYS=%s",key_path) ||
-           !$value$plusargs("STRIDE=%d",stride)) $fatal(1,"missing measured trace arguments");
-        if(stride<1 || stride>1500) $fatal(1,"invalid trace stride");
-        $readmemh(trace_path,samples,0,77*stride-1);
-        $readmemh(key_path,expected_keys,0,127);
+    task automatic replay_phase;
+      begin
         reset_input();
 
         // Two full physical keyboard banks; each actual Shift pulse toggles
@@ -135,7 +121,6 @@ module console_trace_input_tb #(
             play(64+control_id);
             check_head(1,8'h10+8'(control_id),0,10'(1<<control_id));consume(0);
         end
-        $display("CONSOLE ALL KEYS BOTH BANKS CONTROLS PHASES PASS phases=%0d",PHASES);
 
         // A slow acknowledgement spans several raw edges and another real
         // key pulse. It must remove one record, preserving later arrivals.
@@ -165,6 +150,27 @@ module console_trace_input_tb #(
             check_head(15-key,1,expected_keys[key],0);consume(14-key);
         end
         check_overflow(1);reset_input();
+      end
+    endtask
+
+    initial begin
+        if(RAW_PERIOD%2 || PHASES!=RAW_PERIOD) $fatal(1,"invalid exhaustive raw-clock phase fixture");
+        if(!$value$plusargs("TRACE=%s",trace_path) || !$value$plusargs("KEYS=%s",key_path) ||
+           !$value$plusargs("STRIDE=%d",stride)) $fatal(1,"missing measured trace arguments");
+        if(stride<1 || stride>1500) $fatal(1,"invalid trace stride");
+        $readmemh(trace_path,samples,0,77*stride-1);
+        $readmemh(key_path,expected_keys,0,127);
+        for(active_phase=0;active_phase<PHASES;active_phase=active_phase+1) begin
+            // Recreate the former independent DUT's initial clock and start
+            // time. reset_input clears every real state bit before its trace.
+            rst=1;event_ack=0;clk=0;elapsed=0;
+            replay_phase();
+            phase_completed[active_phase]=1;
+            completed_phases=completed_phases+1;
+        end
+        if(completed_phases!=PHASES || phase_completed!=={PHASES{1'b1}})
+            $fatal(1,"CONSOLE_PHASE_COVERAGE completed=%0d required=%0d",completed_phases,PHASES);
+        $display("CONSOLE ALL KEYS BOTH BANKS CONTROLS PHASES PASS phases=%0d",PHASES);
         $display("CONSOLE TRACE INPUT HELD ACK PRIORITY FIFO SHIFT PASS phases=%0d",PHASES);
         $finish;
     end

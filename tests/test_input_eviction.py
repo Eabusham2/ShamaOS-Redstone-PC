@@ -142,7 +142,7 @@ def test_full_fifo_keeps_admitted_universals_and_compacts_surviving_records(tmp_
         pytest.skip("Icarus Verilog required for physical input FIFO RTL transactions")
     vectors, binary = tmp_path / "vectors.hex", tmp_path / "fifo"
     edges = write_cases(vectors, depth)
-    subprocess.run(["iverilog", "-g2012", "-s", "input_eviction_tb", f"-Pinput_eviction_tb.DEPTH={depth}",
+    subprocess.run(["iverilog", "-g2012", "-I", str(ROOT / "rtl"), "-s", "input_eviction_tb", f"-Pinput_eviction_tb.DEPTH={depth}",
                     "-o", str(binary), str(ROOT / "rtl/shama_input.sv"), str(ROOT / "tests/rtl/input_eviction_tb.sv")],
                    check=True, capture_output=True, text=True, timeout=30)
     result = subprocess.run(["vvp", str(binary), f"+VECTORS={vectors}"], capture_output=True, text=True, timeout=60)

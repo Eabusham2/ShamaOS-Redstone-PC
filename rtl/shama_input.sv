@@ -26,14 +26,31 @@ module shama_input #(
     localparam integer PTR_BITS = (FIFO_DEPTH <= 2) ? 1 : $clog2(FIFO_DEPTH);
     logic [25:0] fifo [0:FIFO_DEPTH-1];
     logic [PTR_BITS-1:0] selected_index;
-    logic [PTR_BITS:0] count;
+    // Occupancy stays decoded on the raw recurrence. The public binary count
+    // is an observation; it does not feed another arithmetic/decode chain.
+    // All literal DFFs load low: the complemented empty bit makes that native
+    // cold state represent an empty queue without a high initialization.
+    logic [FIFO_DEPTH:0] count_storage;
+    wire [FIFO_DEPTH:0] count_state={count_storage[FIFO_DEPTH:1],!count_storage[0]};
+    wire [PTR_BITS:0] count;
+    wire [FIFO_DEPTH-1:0] occupied;
+    for(genvar bit_index=0;bit_index<=PTR_BITS;bit_index=bit_index+1) begin : count_view
+        wire [FIFO_DEPTH:0] terms;
+        for(genvar occupancy=0;occupancy<=FIFO_DEPTH;occupancy=occupancy+1) begin : encoded_bit
+            localparam [PTR_BITS:0] VALUE=occupancy;
+            assign terms[occupancy]=count_state[occupancy] && VALUE[bit_index];
+        end
+        assign count[bit_index]=|terms;
+    end
+    for(genvar slot=0;slot<FIFO_DEPTH;slot=slot+1) begin : occupied_slot
+        assign occupied[slot]=|count_state[FIFO_DEPTH:slot+1];
+    end
     logic [7:0] prev_rows,prev_cols;
     logic [9:0] prev_controller;
     logic prev_event_ack;
     logic [7:0] pending_key;
     logic pending_key_valid,key_edge,shift_edge;
     logic [9:0] controller_edges;
-    integer row_idx,col_idx,i;
 
     function automatic [7:0] keymap(input integer r,input integer c,input logic shifted);
         begin
@@ -84,6 +101,35 @@ module shama_input #(
         end
     endfunction
 
+    // The physical matrix is one-hot. Decode its literal byte bits directly,
+    // rather than priority-encoding two integers and then doing ASCII math.
+    // Invalid chords are still rejected by the independent admission check.
+    wire [7:0] plain_rows [0:7];
+    wire [7:0] shifted_rows [0:7];
+    wire [7:0] plain_key,shifted_key;
+    for(genvar row=0;row<8;row=row+1) begin : matrix_row
+        for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : byte_bit
+            wire [7:0] plain_columns,shifted_columns;
+            for(genvar column=0;column<8;column=column+1) begin : matrix_column
+                localparam [7:0] PLAIN=keymap(row,column,1'b0);
+                localparam [7:0] SHIFTED=keymap(row,column,1'b1);
+                assign plain_columns[column]=kb_cols[column] && PLAIN[bit_index];
+                assign shifted_columns[column]=kb_cols[column] && SHIFTED[bit_index];
+            end
+            assign plain_rows[row][bit_index]=kb_rows[row] && (|plain_columns);
+            assign shifted_rows[row][bit_index]=kb_rows[row] && (|shifted_columns);
+        end
+    end
+    for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : matrix_byte
+        wire [7:0] plain_bits,shifted_bits;
+        for(genvar row=0;row<8;row=row+1) begin : selected_row
+            assign plain_bits[row]=plain_rows[row][bit_index];
+            assign shifted_bits[row]=shifted_rows[row][bit_index];
+        end
+        assign plain_key[bit_index]=|plain_bits;
+        assign shifted_key[bit_index]=|shifted_bits;
+    end
+
 
     function automatic integer control_index(input integer priority_index);
         case(priority_index)
@@ -95,35 +141,28 @@ module shama_input #(
         endcase
     endfunction
 
-    function automatic [3:0] event_population(input [10:0] events);
-        logic [1:0] p0,p1,p2,p3,p4;
-        logic [2:0] q0,q1;
+    function automatic [10:0] code_selection(input integer bit_index);
+        integer k;
         begin
-            p0={1'b0,events[0]}+{1'b0,events[1]};
-            p1={1'b0,events[2]}+{1'b0,events[3]};
-            p2={1'b0,events[4]}+{1'b0,events[5]};
-            p3={1'b0,events[6]}+{1'b0,events[7]};
-            p4={1'b0,events[8]}+{1'b0,events[9]};
-            q0={1'b0,p0}+{1'b0,p1};
-            q1={1'b0,p2}+{1'b0,p3};
-            event_population={1'b0,q0}+{1'b0,q1}+{2'b0,p4}+{3'b0,events[10]};
+            for(k=0;k<10;k=k+1)
+                code_selection[k]=((8'h10+control_index(k)) & (1<<bit_index))!=0;
+            code_selection[10]=EVT_KEY[bit_index];
         end
     endfunction
 
+    wire [8:0] row_cardinality,col_cardinality;
+    shama_input_cardinality #(.WIDTH(8)) valid_row(.bits(kb_rows),.counts(row_cardinality));
+    shama_input_cardinality #(.WIDTH(8)) valid_column(.bits(kb_cols),.counts(col_cardinality));
     always_comb begin
-        row_idx=-1;col_idx=-1;
-        for(integer k=0;k<8;k=k+1) begin
-            if(kb_rows[k]) row_idx=k;
-            if(kb_cols[k]) col_idx=k;
-        end
         // The keyboard matrix is single-key: reject ambiguous chords instead of
         // inventing the row/column intersection of two keys.
-        pending_key_valid=(row_idx>=0 && col_idx>=0 &&
-            (kb_rows & (kb_rows-1'b1))==0 && (kb_cols & (kb_cols-1'b1))==0);
-        pending_key=pending_key_valid ? keymap(row_idx,col_idx,keyboard_shift) : 8'h00;
-        shift_edge=pending_key_valid && row_idx==7 && col_idx==7 &&
+        pending_key_valid=row_cardinality[1] && col_cardinality[1];
+        pending_key=keyboard_shift ? shifted_key : plain_key;
+        shift_edge=pending_key_valid && kb_rows[7] && kb_cols[7] &&
             (kb_rows!=prev_rows || kb_cols!=prev_cols);
-        key_edge=pending_key_valid && pending_key!=0 &&
+        // Every valid matrix position except Shift maps to a nonzero byte.
+        // Admission need not wait for the ASCII/punctuation data decoder.
+        key_edge=pending_key_valid && !(kb_rows[7] && kb_cols[7]) &&
             (kb_rows!=prev_rows || kb_cols!=prev_cols);
         controller_edges=controller & ~prev_controller;
         selected_index=0;
@@ -131,9 +170,9 @@ module shama_input #(
         // halted/nonpolling program. Select the oldest queued universal event;
         // all other events retain their relative FIFO order.
         for(integer k=FIFO_DEPTH-1;k>=0;k=k-1)
-            if(k<count && fifo[k][7:0]>=EVT_HOME && fifo[k][7:0]<=EVT_FILES)
+            if(occupied[k] && fifo[k][7:0]>=EVT_HOME && fifo[k][7:0]<=EVT_FILES)
                 selected_index=k;
-        event_valid=count!=0;
+        event_valid=occupied[0];
         event_code=event_valid ? fifo[selected_index][7:0] : 8'h00;
         key_code=event_valid ? fifo[selected_index][15:8] : 8'h00;
         controller_latched=event_valid ? fifo[selected_index][25:16] : controller;
@@ -151,17 +190,147 @@ module shama_input #(
     assign evict_prefix[0]=0;
     assign ordinary_suffix[FIFO_DEPTH]=0;
     wire pop=ack_prefix[FIFO_DEPTH];
-    wire [PTR_BITS:0] count_after_ack=count-pop;
-    wire [PTR_BITS:0] free_after_ack=count_after_ack<FIFO_DEPTH ? FIFO_DEPTH-count_after_ack : 0;
-    wire [3:0] urgent_arrivals=event_population({7'b0,controller_edges[9:6]});
-    wire evict_for_urgent=(urgent_arrivals>free_after_ack) && ordinary_suffix[0];
+    wire [10:0] arrivals;
+    for(genvar arrival=0;arrival<10;arrival=arrival+1) begin : ordered_arrival
+        assign arrivals[arrival]=controller_edges[control_index(arrival)];
+    end
+    assign arrivals[10]=key_edge;
+
+    // Work out the two possible ACK credits in parallel. An urgent eviction
+    // can only happen after admission already overflows, so it never changes
+    // the final occupancy or the sticky overflow decision.
+    wire [FIFO_DEPTH:0] old_count=count_state;
+    (* keep *) wire [10:0] prior_arrivals [0:10];
+    for(genvar arrival=0;arrival<11;arrival=arrival+1) begin : arrival_rank
+        if(arrival==0) assign prior_arrivals[arrival]=11'b1;
+        else begin
+            wire [arrival:0] cardinality;
+            shama_input_cardinality #(.WIDTH(arrival)) rank(
+                .bits(arrivals[arrival-1:0]),.counts(cardinality));
+            assign prior_arrivals[arrival]={{(10-arrival){1'b0}},cardinality};
+        end
+    end
+    (* keep *) wire [FIFO_DEPTH+10:0] population;
+    for(genvar total=0;total<=FIFO_DEPTH+10;total=total+1) begin : occupied_plus_controls
+        localparam integer FIRST=total>10 ? total-10 : 0;
+        localparam integer LAST=total>FIFO_DEPTH ? FIFO_DEPTH : total;
+        wire [LAST-FIRST:0] terms;
+        for(genvar occupancy=FIRST;occupancy<=LAST;occupancy=occupancy+1) begin : prior_count
+            WRITE_GUARD product(.A(prior_arrivals[10][total-occupancy]),
+                .B(!old_count[occupancy]),.Y(terms[occupancy-FIRST]));
+        end
+        shama_input_any #(.WIDTH(LAST-FIRST+1)) combine(.bits(terms),.value(population[total]));
+    end
+    wire [FIFO_DEPTH:0] count_same,count_add,count_remove;
+    for(genvar occupancy=0;occupancy<=FIFO_DEPTH;occupancy=occupancy+1) begin : count_outcome
+        if(occupancy==FIFO_DEPTH) begin
+            assign count_same[occupancy]=|population[FIFO_DEPTH+10:FIFO_DEPTH];
+            assign count_add[occupancy]=|population[FIFO_DEPTH+10:FIFO_DEPTH-1];
+            assign count_remove[occupancy]=|population[FIFO_DEPTH+10:FIFO_DEPTH+1];
+        end else begin
+            assign count_same[occupancy]=population[occupancy];
+            if(occupancy>0) assign count_add[occupancy]=population[occupancy-1];
+            else assign count_add[occupancy]=0;
+            assign count_remove[occupancy]=population[occupancy+1];
+        end
+    end
+    wire [FIFO_DEPTH:0] next_count = pop ? (key_edge ? count_same : count_remove) :
+                                                     (key_edge ? count_add : count_same);
+    // Overflow needs a capacity threshold, not the complete new occupancy.
+    // In particular a full queue can report an uncredited arrival directly.
+    wire [11:0] controller_at_least;
+    assign controller_at_least[0]=1;
+    assign controller_at_least[11]=0;
+    for(genvar threshold=1;threshold<=10;threshold=threshold+1) begin : controller_threshold
+        shama_input_at_least #(.WIDTH(10),.THRESHOLD(threshold)) threshold_met(
+            .bits(arrivals[9:0]),.value(controller_at_least[threshold]));
+    end
+    wire [FIFO_DEPTH:0] unchanged_loss,extra_key_loss,credited_loss;
+    for(genvar occupancy=0;occupancy<=FIFO_DEPTH;occupancy=occupancy+1) begin : overflow_capacity
+        localparam integer FREE=FIFO_DEPTH-occupancy;
+        if(FREE<=10) begin
+            WRITE_GUARD active_count(.A(controller_at_least[FREE]),
+                .B(!old_count[occupancy]),.Y(extra_key_loss[occupancy]));
+        end else assign extra_key_loss[occupancy]=0;
+        if(FREE<=9) begin
+            WRITE_GUARD active_count(.A(controller_at_least[FREE+1]),
+                .B(!old_count[occupancy]),.Y(unchanged_loss[occupancy]));
+        end else assign unchanged_loss[occupancy]=0;
+        if(FREE<=8) begin
+            WRITE_GUARD active_count(.A(controller_at_least[FREE+2]),
+                .B(!old_count[occupancy]),.Y(credited_loss[occupancy]));
+        end else assign credited_loss[occupancy]=0;
+    end
+    localparam [FIFO_DEPTH:0] ADD_MASK={(FIFO_DEPTH+1){1'b1}} << (FIFO_DEPTH>10 ? FIFO_DEPTH-10 : 0);
+    localparam [FIFO_DEPTH:0] SAME_MASK={(FIFO_DEPTH+1){1'b1}} << (FIFO_DEPTH>9 ? FIFO_DEPTH-9 : 0);
+    localparam [FIFO_DEPTH:0] REMOVE_MASK={(FIFO_DEPTH+1){1'b1}} << (FIFO_DEPTH>8 ? FIFO_DEPTH-8 : 0);
+    wire same_loss,added_loss,removed_loss;
+    shama_input_masked_any #(.WIDTH(FIFO_DEPTH+1),.MASK(SAME_MASK)) unchanged_losses(
+        .bits(unchanged_loss),.value(same_loss));
+    shama_input_masked_any #(.WIDTH(FIFO_DEPTH+1),.MASK(ADD_MASK)) key_losses(
+        .bits(extra_key_loss),.value(added_loss));
+    shama_input_masked_any #(.WIDTH(FIFO_DEPTH+1),.MASK(REMOVE_MASK)) ack_losses(
+        .bits(credited_loss),.value(removed_loss));
+    wire [1:0] no_ack_key_choice,ack_key_choice;
+    WRITE_GUARD no_key_no_ack(.A(same_loss),.B(key_edge),.Y(no_ack_key_choice[0]));
+    WRITE_GUARD key_no_ack(.A(added_loss),.B(!key_edge),.Y(no_ack_key_choice[1]));
+    WRITE_GUARD no_key_with_ack(.A(removed_loss),.B(key_edge),.Y(ack_key_choice[0]));
+    WRITE_GUARD key_with_ack(.A(same_loss),.B(!key_edge),.Y(ack_key_choice[1]));
+    wire without_ack,with_ack,uncredited,credited,lost_arrival;
+    CLOCK_OR no_credit(.A(no_ack_key_choice[0]),.B(no_ack_key_choice[1]),.Y(without_ack));
+    CLOCK_OR credit(.A(ack_key_choice[0]),.B(ack_key_choice[1]),.Y(with_ack));
+    WRITE_GUARD no_ack(.A(without_ack),.B(pop),.Y(uncredited));
+    WRITE_GUARD acked(.A(with_ack),.B(!pop),.Y(credited));
+    CLOCK_OR any_loss(.A(uncredited),.B(credited),.Y(lost_arrival));
+    wire sticky_overflow,next_overflow;
+    CLOCK_OR preserve_overflow(.A(input_overflow),.B(lost_arrival),.Y(sticky_overflow));
+    WRITE_GUARD clear_overflow(.A(sticky_overflow),.B(rst),.Y(next_overflow));
+
+    wire [4:1] urgent_at_least;
+    wire [3:0] urgent=controller_edges[9:6];
+    for(genvar threshold=1;threshold<=4;threshold=threshold+1) begin : urgent_threshold
+        shama_input_at_least #(.WIDTH(4),.THRESHOLD(threshold)) threshold_met(
+            .bits(urgent),.value(urgent_at_least[threshold]));
+    end
+    wire [3:0] urgent_excess_without_ack,urgent_excess_with_ack;
+    for(genvar free_slots=0;free_slots<4;free_slots=free_slots+1) begin : urgent_capacity
+        if(free_slots<=FIFO_DEPTH) begin
+            WRITE_GUARD no_credit(.A(urgent_at_least[free_slots+1]),
+                .B(!old_count[FIFO_DEPTH-free_slots]),.Y(urgent_excess_without_ack[free_slots]));
+            if(free_slots<3)
+                WRITE_GUARD credit(.A(urgent_at_least[free_slots+2]),
+                    .B(!old_count[FIFO_DEPTH-free_slots]),.Y(urgent_excess_with_ack[free_slots]));
+            else assign urgent_excess_with_ack[free_slots]=0;
+        end else begin
+            assign urgent_excess_without_ack[free_slots]=0;
+            assign urgent_excess_with_ack[free_slots]=0;
+        end
+    end
+    wire urgent_without_ack,urgent_with_ack,uncredited_urgent,credited_urgent,urgent_excess;
+    shama_input_any #(.WIDTH(4)) no_credit_capacity(
+        .bits(urgent_excess_without_ack),.value(urgent_without_ack));
+    shama_input_any #(.WIDTH(3)) credit_capacity(
+        .bits(urgent_excess_with_ack[2:0]),.value(urgent_with_ack));
+    WRITE_GUARD no_ack_urgent(.A(urgent_without_ack),.B(pop),.Y(uncredited_urgent));
+    WRITE_GUARD ack_urgent(.A(urgent_with_ack),.B(!pop),.Y(credited_urgent));
+    CLOCK_OR any_urgent_excess(.A(uncredited_urgent),.B(credited_urgent),.Y(urgent_excess));
+    wire evict_for_urgent;
+    WRITE_GUARD urgent_eviction(.A(urgent_excess),.B(!ordinary_suffix[0]),.Y(evict_for_urgent));
+    wire no_removal=!pop && !evict_for_urgent;
+    wire one_removal=pop ^ evict_for_urgent;
+    wire two_removals=pop && evict_for_urgent;
     wire [FIFO_DEPTH-1:0] shift_stored;
     wire [25:0] shifted_record [0:FIFO_DEPTH-1];
+    wire [25:0] next_record [0:FIFO_DEPTH-1];
+    wire [25:0] reset_record [0:FIFO_DEPTH-1];
     for(genvar slot=0;slot<FIFO_DEPTH;slot=slot+1) begin : fifo_lane
-        assign ack_matches[slot]=slot<count && fifo[slot]==event_ack_data;
+        wire [25:0] ack_difference=fifo[slot] ^ event_ack_data;
+        wire ack_mismatch;
+        shama_input_any #(.WIDTH(26)) compare_payload(.bits(ack_difference),.value(ack_mismatch));
+        WRITE_GUARD occupied_match(.A(occupied[slot]),.B(ack_mismatch),.Y(ack_matches[slot]));
         assign ack_prefix[slot+1]=ack_rise && (|ack_matches[slot:0]);
         wire consumed_here=ack_rise && ack_matches[slot] && !ack_prefix[slot];
-        assign ordinary_survivor[slot]=slot<count && !consumed_here &&
+        assign ordinary_survivor[slot]=occupied[slot] && !consumed_here &&
             (fifo[slot][7:0]<EVT_HOME || fifo[slot][7:0]>EVT_FILES);
         assign ordinary_suffix[slot]=|ordinary_survivor[FIFO_DEPTH-1:slot];
         assign evict_prefix[slot+1]=evict_for_urgent && !ordinary_suffix[slot+1];
@@ -179,53 +348,167 @@ module shama_input #(
             else
                 assign shifted_record[slot]=skip_two ? fifo[slot+2] : fifo[slot+1];
         end
+
+        (* keep *) wire [10:0] write_arrival;
+        for(genvar arrival=0;arrival<11;arrival=arrival+1) begin : append_choice
+            wire without_credit,one_credit,two_credits,selected;
+            wire [2:0] choices;
+            shama_input_destination #(.DEPTH(FIFO_DEPTH),.ARRIVALS(arrival),.POSITION(slot))
+                ordinary(.occupancy(old_count),.rank(prior_arrivals[arrival][arrival:0]),.value(without_credit));
+            shama_input_destination #(.DEPTH(FIFO_DEPTH),.ARRIVALS(arrival),.POSITION(slot+1))
+                ack_credit(.occupancy(old_count),.rank(prior_arrivals[arrival][arrival:0]),.value(one_credit));
+            shama_input_destination #(.DEPTH(FIFO_DEPTH),.ARRIVALS(arrival),.POSITION(slot+2))
+                two_credits_case(.occupancy(old_count),.rank(prior_arrivals[arrival][arrival:0]),.value(two_credits));
+            WRITE_GUARD unchanged(.A(without_credit),.B(!no_removal),.Y(choices[0]));
+            WRITE_GUARD removed_one(.A(one_credit),.B(!one_removal),.Y(choices[1]));
+            WRITE_GUARD removed_two(.A(two_credits),.B(!two_removals),.Y(choices[2]));
+            shama_input_any #(.WIDTH(3)) choose(.bits(choices),.value(selected));
+            WRITE_GUARD arriving(.A(selected),.B(!arrivals[arrival]),.Y(write_arrival[arrival]));
+        end
+        wire [7:0] appended_code;
+        for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : append_code
+            shama_input_masked_any #(.WIDTH(11),.MASK(code_selection(bit_index))) code_bit(
+                .bits(write_arrival),.value(appended_code[bit_index]));
+        end
+        wire any_write;
+        shama_input_any #(.WIDTH(11)) written(.bits(write_arrival),.value(any_write));
+        wire [25:0] appended_record;
+        assign appended_record[7:0]=appended_code;
+        for(genvar bit_index=0;bit_index<10;bit_index=bit_index+1) begin : snapshot_bit
+            // Destination selection is the late factor. Keep it on A so a
+            // completed admission does not wait for another inverter.
+            WRITE_GUARD snapshot(.A(any_write),.B(!controller[bit_index]),.Y(appended_record[16+bit_index]));
+        end
+        for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : key_bit
+            WRITE_GUARD key_value(.A(pending_key[bit_index]),.B(!write_arrival[10]),.Y(appended_record[8+bit_index]));
+        end
+        // Compaction leaves zero in every unoccupied lane. An appended record
+        // therefore has no stored payload to override at its destination.
+        wire [25:0] old_record=shift_stored[slot] ? shifted_record[slot] : fifo[slot];
+        for(genvar bit_index=0;bit_index<26;bit_index=bit_index+1) begin : store_bit
+            CLOCK_OR merge(.A(old_record[bit_index]),.B(appended_record[bit_index]),.Y(next_record[slot][bit_index]));
+            WRITE_GUARD reset_kill(.A(next_record[slot][bit_index]),.B(rst),.Y(reset_record[slot][bit_index]));
+        end
     end
 
     always_ff @(posedge clk) begin : queue_update
-        // Queue occupancy and its insertion slot range from zero through
-        // FIFO_DEPTH. Keep that arithmetic at the actual queue width; a
-        // 32-bit integer here replicates a wide carry chain for every control.
-        logic [PTR_BITS:0] available_count;
-        logic [PTR_BITS:0] next_write;
-        logic [PTR_BITS:0] remaining_count;
-        logic [10:0] arrivals;
-        logic [3:0] arrival_rank,total_arrivals;
-        integer ctl;
+        for(integer k=0;k<FIFO_DEPTH;k=k+1) fifo[k]<=reset_record[k];
+        input_overflow<=next_overflow;
         if(rst) begin
-            count<=0;input_overflow<=0;keyboard_shift<=0;
+            count_storage<=0;keyboard_shift<=0;
             prev_rows<=0;prev_cols<=0;prev_controller<=0;prev_event_ack<=0;
-            for(integer k=0;k<FIFO_DEPTH;k=k+1) fifo[k]<=0;
         end else begin
             if(shift_edge) keyboard_shift<=!keyboard_shift;
-            available_count=count_after_ack-evict_for_urgent;
-            if(evict_for_urgent) input_overflow<=1;
-            for(integer k=0;k<FIFO_DEPTH;k=k+1)
-                if(shift_stored[k]) fifo[k]<=shifted_record[k];
-            remaining_count=available_count<FIFO_DEPTH ? FIFO_DEPTH-available_count : 0;
-            for(integer k=0;k<10;k=k+1) arrivals[k]=controller_edges[control_index(k)];
-            arrivals[10]=key_edge;
-            total_arrivals=event_population(arrivals);
-            for(integer k=0;k<10;k=k+1) begin
-                ctl=control_index(k);
-                arrival_rank=event_population(arrivals & ((11'b1<<k)-1'b1));
-                if(controller_edges[ctl]) begin
-                    if(arrival_rank<remaining_count) begin
-                        next_write=available_count+arrival_rank;
-                        // Explicitly bound every field of this 26-bit MMIO payload.
-                        fifo[next_write]<={controller,8'h00,4'h1,ctl[3:0]};
-                    end else input_overflow<=1;
-                end
-            end
-            if(key_edge) begin
-                arrival_rank=event_population(arrivals & 11'b01111111111);
-                if(arrival_rank<remaining_count) begin
-                    next_write=available_count+arrival_rank;
-                    fifo[next_write]<={controller,pending_key,EVT_KEY};
-                end else input_overflow<=1;
-            end
-            count<=available_count+(total_arrivals<remaining_count ? total_arrivals : remaining_count);
+            count_storage<={next_count[FIFO_DEPTH:1],!next_count[0]};
             prev_rows<=kb_rows;prev_cols<=kb_cols;prev_controller<=controller;
             prev_event_ack<=event_ack;
         end
     end
 endmodule
+
+// Native data reductions retain their measured two-tick, unpowered OR joins.
+// Split only actual inputs; there are no padded constant-zero gate branches.
+module shama_input_any #(parameter integer WIDTH=1)(input wire [WIDTH-1:0] bits,output wire value);
+    if(WIDTH==1) assign value=bits[0];
+    else begin : tree
+        // Keep the early priority leaves on the shallow side when the width
+        // is not a power of two. Both subtrees still fit the same maximum
+        // depth, and every input appears exactly once.
+        localparam integer RIGHT=1<<($clog2(WIDTH)-1);
+        localparam integer LEFT=WIDTH-RIGHT;
+        wire lower,upper;
+        shama_input_any #(.WIDTH(LEFT)) low(.bits(bits[LEFT-1:0]),.value(lower));
+        shama_input_any #(.WIDTH(WIDTH-LEFT)) high(.bits(bits[WIDTH-1:LEFT]),.value(upper));
+        CLOCK_OR or_join(.A(lower),.B(upper),.Y(value));
+    end
+endmodule
+
+module shama_input_masked_any #(parameter integer WIDTH=1,parameter [WIDTH-1:0] MASK=1)(
+    input wire [WIDTH-1:0] bits,output wire value
+);
+    function automatic integer population(input [WIDTH-1:0] word);
+        integer k;
+        begin
+            population=0;
+            for(k=0;k<WIDTH;k=k+1) population=population+word[k];
+        end
+    endfunction
+    localparam integer SELECTED=population(MASK);
+    if(SELECTED==0) assign value=0;
+    else begin : selected_bits
+        wire [SELECTED-1:0] selected;
+        for(genvar k=0;k<WIDTH;k=k+1) begin : input_bit
+            if(MASK[k]) begin
+                localparam integer INDEX=population(MASK & ((1<<k)-1));
+                assign selected[INDEX]=bits[k];
+            end
+        end
+        shama_input_any #(.WIDTH(SELECTED)) reduce_bits(.bits(selected),.value(value));
+    end
+endmodule
+
+module shama_input_cardinality #(parameter integer WIDTH=1)(
+    input wire [WIDTH-1:0] bits,output wire [WIDTH:0] counts
+);
+    if(WIDTH==1) assign counts={bits[0],!bits[0]};
+    else begin : combine
+        localparam integer LEFT=WIDTH/2,RIGHT=WIDTH-LEFT;
+        wire [LEFT:0] lower;
+        wire [RIGHT:0] upper;
+        shama_input_cardinality #(.WIDTH(LEFT)) low(.bits(bits[LEFT-1:0]),.counts(lower));
+        shama_input_cardinality #(.WIDTH(RIGHT)) high(.bits(bits[WIDTH-1:LEFT]),.counts(upper));
+        for(genvar total=0;total<=WIDTH;total=total+1) begin : count_value
+            localparam integer FIRST=total>RIGHT ? total-RIGHT : 0;
+            localparam integer LAST=total>LEFT ? LEFT : total;
+            wire [LAST-FIRST:0] terms;
+            for(genvar a=FIRST;a<=LAST;a=a+1) begin : product_term
+                WRITE_GUARD product(.A(lower[a]),.B(!upper[total-a]),.Y(terms[a-FIRST]));
+            end
+            shama_input_any #(.WIDTH(LAST-FIRST+1)) sum_terms(.bits(terms),.value(counts[total]));
+        end
+    end
+endmodule
+
+module shama_input_destination #(parameter integer DEPTH=16,ARRIVALS=1,POSITION=0)(
+    input wire [DEPTH:0] occupancy,input wire [ARRIVALS:0] rank,output wire value
+);
+    localparam integer FIRST=POSITION>ARRIVALS ? POSITION-ARRIVALS : 0;
+    localparam integer LAST=POSITION>DEPTH ? DEPTH : POSITION;
+    if(FIRST>LAST) assign value=0;
+    else if(ARRIVALS==0) assign value=occupancy[POSITION];
+    else begin : candidates
+        wire [LAST-FIRST:0] terms;
+        for(genvar old_count=FIRST;old_count<=LAST;old_count=old_count+1) begin : count_case
+            WRITE_GUARD product(.A(rank[POSITION-old_count]),.B(!occupancy[old_count]),.Y(terms[old_count-FIRST]));
+        end
+        shama_input_any #(.WIDTH(LAST-FIRST+1)) combine(.bits(terms),.value(value));
+    end
+endmodule
+
+// Monotone controller thresholds avoid waiting for every exact cardinality
+// bit to turn off when a capacity decision only needs "at least this many".
+module shama_input_at_least #(parameter integer WIDTH=1,THRESHOLD=1)(
+    input wire [WIDTH-1:0] bits,output wire value
+);
+    if(THRESHOLD<=0) assign value=1;
+    else if(THRESHOLD>WIDTH) assign value=0;
+    else if(THRESHOLD==1) begin
+        shama_input_any #(.WIDTH(WIDTH)) any_input(.bits(bits),.value(value));
+    end else begin : combine
+        localparam integer LEFT=WIDTH/2,RIGHT=WIDTH-LEFT;
+        localparam integer FIRST=THRESHOLD>RIGHT ? THRESHOLD-RIGHT : 0;
+        localparam integer LAST=THRESHOLD>LEFT ? LEFT : THRESHOLD;
+        wire [LAST-FIRST:0] terms;
+        for(genvar a=FIRST;a<=LAST;a=a+1) begin : split_threshold
+            wire lower,upper;
+            shama_input_at_least #(.WIDTH(LEFT),.THRESHOLD(a)) low(.bits(bits[LEFT-1:0]),.value(lower));
+            shama_input_at_least #(.WIDTH(RIGHT),.THRESHOLD(THRESHOLD-a)) high(.bits(bits[WIDTH-1:LEFT]),.value(upper));
+            if(a==0) assign terms[a-FIRST]=upper;
+            else if(a==THRESHOLD) assign terms[a-FIRST]=lower;
+            else WRITE_GUARD product(.A(lower),.B(!upper),.Y(terms[a-FIRST]));
+        end
+        shama_input_any #(.WIDTH(LAST-FIRST+1)) any_split(.bits(terms),.value(value));
+    end
+endmodule
+
+`include "shama_native_cells.svh"

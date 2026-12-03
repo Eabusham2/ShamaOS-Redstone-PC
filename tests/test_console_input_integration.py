@@ -106,7 +106,7 @@ def measured_console(request, tmp_path_factory):
 
 def run_input_rtl(case, period):
     binary = case["directory"] / f"input-period-{period}.vvp"
-    compiled = subprocess.run(["iverilog", "-g2012", "-s", "console_trace_input_tb",
+    compiled = subprocess.run(["iverilog", "-g2012", "-I", str(ROOT / "rtl"), "-s", "console_trace_input_tb",
         f"-Pconsole_trace_input_tb.RAW_PERIOD={period}", "-o", str(binary),
         str(ROOT / "rtl/shama_input.sv"), str(ROOT / "tests/rtl/console_trace_input_tb.sv")],
         capture_output=True, text=True, timeout=30)

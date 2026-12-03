@@ -1,6 +1,7 @@
 """Replay the actual production JSON and the source against an independent FIFO oracle."""
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -50,10 +51,87 @@ def test_production_mapped_fifo_preserves_controller_snapshots_and_stored_record
                    capture_output=True, text=True, check=True, timeout=60)
     vectors = tmp_path / "vectors.hex"
     edges = write_cases(vectors, DEPTH) + write_snapshot_cases(vectors)
-    for variant, files in (("source", [str(source)]), ("mapped", ["-DSHAMA_INPUT_MAPPED", "mapped.v"])):
-        subprocess.run(["iverilog", "-g2012", "-s", "input_eviction_tb", "-o", variant, *files, str(bench)],
+    for variant, files in (("source", [str(source)]),
+                           ("mapped", ["-DSHAMA_INPUT_MAPPED", "mapped.v", str(ROOT / "rtl/shama_native_cells.svh")])):
+        subprocess.run(["iverilog", "-g2012", "-I", str(ROOT / "rtl"), "-s", "input_eviction_tb", "-o", variant, *files, str(bench)],
                        cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60)
         result = subprocess.run(["vvp", variant, "+VECTORS=vectors.hex"], cwd=tmp_path,
                                 capture_output=True, text=True, timeout=180)
         assert result.returncode == 0, f"{variant}\n{result.stdout}{result.stderr}"
         assert f"FIFO TRANSACTIONS PASS depth={DEPTH} edges={edges}" in result.stdout
+
+
+@pytest.mark.skipif(any(shutil.which(tool) is None for tool in ("yosys", "iverilog", "vvp")),
+                    reason="Yosys and Icarus Verilog required for mapped input timing model")
+def test_mapped_ack_and_key_epoch_settles_within_raw_clock_budget(tmp_path):
+    """A zero-wire gate model is a necessary gate, not native qualification."""
+    synthesize_json([ROOT / "rtl/shama_input.sv"], top="shama_input",
+                    output_json=tmp_path / "input.json", repo_root=ROOT)
+    subprocess.run(["yosys", "-Qq", "-p", f'read_liberty "{ROOT.as_posix()}/synth/redstone.lib"; '
+                    "read_json input.json; write_verilog -noattr mapped.v"], cwd=tmp_path,
+                   capture_output=True, text=True, check=True, timeout=60)
+    mapped = (tmp_path / "mapped.v").read_text()
+    head, logic = mapped.split("module shama_input(", 1)
+    delayed = {2: 0, 3: 0}
+
+    def local_delay(match):
+        lhs, expression = match.groups()
+        if expression.startswith("~("):
+            delay = 3  # Measured local NAND/NOR; external routes are omitted.
+        elif expression.startswith("~"):
+            delay = 2
+        else:
+            return match.group(0)
+        delayed[delay] += 1
+        return lhs.replace("assign ", f"assign #{delay} ") + expression
+
+    logic = re.sub(r"(  assign [^\n=]+= )(.*?;)", local_delay, logic)
+    assert all(delayed.values()), "the production gate assignments were not delayed"
+    assert head.count("IQ <= D;") == 1
+    head = head.replace("IQ <= D;", """begin
+      if (ack_credit_equivalence_witness.timing_epoch && $time - last_d_change < 8)
+        $fatal(1, "raw input setup violation at %m: setup=%0t", $time-last_d_change);
+      if (ack_credit_equivalence_witness.timing_epoch &&
+          $time-last_d_change < ack_credit_equivalence_witness.minimum_setup)
+        ack_credit_equivalence_witness.minimum_setup = $time-last_d_change;
+      last_rise = $time;
+      seen_rise = 1;
+      IQ <= #7 D;
+    end""")
+    head = head.replace("  reg IQ;", """  reg IQ;
+  time last_d_change = 0, last_rise = 0, last_clock_change = 0;
+  reg seen_rise = 0, seen_clock = 0;
+  always @(D) begin
+    if (ack_credit_equivalence_witness.timing_epoch && seen_rise && $time-last_rise < 2)
+      $fatal(1, "raw input hold violation at %m: hold=%0t", $time-last_rise);
+    if (ack_credit_equivalence_witness.timing_epoch && seen_rise &&
+        $time-last_rise < ack_credit_equivalence_witness.minimum_hold)
+      ack_credit_equivalence_witness.minimum_hold = $time-last_rise;
+    last_d_change = $time;
+  end
+  always @(C) begin
+    if (ack_credit_equivalence_witness.timing_epoch && seen_clock && $time-last_clock_change < 12)
+      $fatal(1, "raw input half-period violation at %m");
+    if (ack_credit_equivalence_witness.timing_epoch && seen_clock &&
+        $time-last_clock_change < ack_credit_equivalence_witness.minimum_half_period)
+      ack_credit_equivalence_witness.minimum_half_period = $time-last_clock_change;
+    seen_clock = 1;
+    last_clock_change = $time;
+  end""")
+    native = """
+module CLOCK_OR(input wire A,B,output wire Y);
+  assign #2 Y=A|B;
+endmodule
+module WRITE_GUARD(input wire A,B,output wire Y);
+  assign #2 Y=A&&!B;
+endmodule
+"""
+    (tmp_path / "timed.v").write_text("`timescale 1ns/1ps\n" + head + "module shama_input(" + logic + native)
+    witness = ROOT / "experiments/input_epoch_capture/evidence/ack-credit-equivalence-witness.sv"
+    subprocess.run(["iverilog", "-g2012", "-DSHAMA_INPUT_MAPPED", "-DSHAMA_INPUT_TIMING",
+                    "-s", "ack_credit_equivalence_witness", "-o", "timed", "timed.v", str(witness)],
+                   cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60)
+    result = subprocess.run(["vvp", "timed"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ACK CREDIT WITNESS PASS" in result.stdout
+    assert "RAW INPUT TIMING WITNESS PASS" in result.stdout
