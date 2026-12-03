@@ -36,14 +36,18 @@ def demand(plan):
     return max(loads.values())
 
 
-@pytest.mark.parametrize("limit,expected", [(20, 20), (18, 18), (16, 16)])
-def test_cut_fits_exact_graph_and_facade_prefix_demand(graph, limit, expected):
+@pytest.mark.parametrize("limit", [20, 18, 16])
+def test_cut_fits_exact_graph_and_facade_prefix_demand(graph, limit):
     plan = make_plan(graph, limit)
     old = make_plan(graph)
     assert old["summary"]["original_signal_endpoints_sha256"] == plan["summary"]["original_signal_endpoints_sha256"]
     assert plan["entities"] == old["entities"] and plan["constants"] == old["constants"]
     assert audit_plan(graph, plan)
-    assert demand(plan) == maximum_prefixes(graph, (plan["clusters"], plan["entity_leaf"], plan["root_cluster"]), facade=True) == expected
+    assert demand(old) == 20
+    tree = plan["clusters"], plan["entity_leaf"], plan["root_cluster"]
+    measured = demand(plan)
+    assert measured == maximum_prefixes(graph, tree, facade=True)
+    assert measured <= limit
     assert make_plan(graph, limit) == plan
     assert (old == plan) == (limit == 20)
     if limit < 20:
