@@ -95,6 +95,16 @@ all 32 input patterns, saved-world readback, an isolated cut delivery wire and
 an excessive sampling rate. The complete CPU's placement, timing and footprint
 remain under validation.
 
+Compact routing places staircase columns near their actual terminals and reuses
+delivery lanes across disjoint horizontal spans. Each bank keeps a separate
+trunk band, including after data-only branches move closer to their landings.
+Shared occupancy and headroom checks still cover all banks. Unsuitable layouts
+retry the conservative geometry. A saved two-bank pipeline falls from 11,976
+to 5,952 unique circuit blocks with matching dense/sparse execution and its
+timing failure control. Separate one-, two- and five-bank native cases check
+all 1,024 ten-bit input patterns and isolated severed deliveries. These are
+component measurements; the complete CPU and PC still need their own results.
+
 All components remain above the protected grass surface and inside Minecraft
 coordinates and height. Children are positioned using their actual envelopes;
 there are no fixed-size partition slots. Shell routing receives each child's

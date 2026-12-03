@@ -154,3 +154,14 @@ def test_whole_domain_packing_uses_the_minimum_feasible_banks(counts, limit, exp
     assert pack_prefix_domains(counts, limit, expected) == (assigned, loads)
     with pytest.raises(PlanningError, match="physical prefix banks"):
         pack_prefix_domains(counts, limit, expected - 1)
+
+
+@pytest.mark.parametrize("half_period, success", [(512, True), (8, False)])
+def test_compact_banked_facade_reduces_circuit_and_preserves_native_timing(graph, tmp_path, half_period, success):
+    plan = build_plan(graph, cell_budget=3, boundary_budget=8, domain_budget=5, arity=4,
+                      shared_prefix_budget=12, prefix_banks=None, facade=True)
+    assert max(len(row["terminal_counts"]) for row in plan["prefix_allocation"]["parents"]) == 2
+    conservative = place_with_egress(graph, plan, maximum_y=285, local_data_tracks=True)
+    compact = place_with_egress(graph, plan, maximum_y=285, local_data_tracks=True, compact_routes=True)
+    assert compact.unique_blocks < conservative.unique_blocks
+    check_saved_facade((graph, plan, compact), tmp_path, half_period, success)

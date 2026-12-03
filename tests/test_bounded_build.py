@@ -54,7 +54,8 @@ def saved_pipeline(mapped_pipeline, tmp_path_factory):
     return directory, report
 
 
-def test_standalone_export_emits_three_physically_bounded_banks(tmp_path, monkeypatch):
+@pytest.mark.parametrize("compact", [False, True])
+def test_standalone_export_emits_three_physically_bounded_banks(tmp_path, monkeypatch, compact):
     monkeypatch.setattr(bounded_build, "DEFAULT_SHARED_TERMINALS", 3)
     mapped = tmp_path / "logic.json"
     def gate(a, b, y):
@@ -66,7 +67,8 @@ def test_standalone_export_emits_three_physically_bounded_banks(tmp_path, monkey
     mapped.write_text(json.dumps({"modules": {"logic": {"ports": ports, "cells": cells}}}))
     output = tmp_path / "saved"
     report = build_bounded_partition(mapped, "logic", output, cell_budget=1, boundary_budget=8,
-        domain_budget=3, arity=2, expected_mapped_sha256=hashlib.sha256(mapped.read_bytes()).hexdigest())
+        domain_budget=3, arity=2, compact_routes=compact,
+        expected_mapped_sha256=hashlib.sha256(mapped.read_bytes()).hexdigest())
     assert report["status"] == "generated-and-readback-verified"
     rows = json.loads((output / "plan.json").read_bytes())["prefix_allocation"]["parents"]
     assert max(len(row["terminal_counts"]) for row in rows) == 3

@@ -291,7 +291,7 @@ def _emit(destination: Path, graph: Graph, plan: dict, placed: PlacedCluster, re
 def build_bounded_partition(mapped: str | Path, top: str, destination: str | Path, *,
                             expected_mapped_sha256: str, surface_y: int = -61, maximum_y: int = 285,
                             cell_budget: int = 64, boundary_budget: int = 128,
-                            domain_budget: int = 256, arity: int = 4) -> dict:
+                            domain_budget: int = 256, arity: int = 4, compact_routes: bool = False) -> dict:
     """Plan, place, audit and save every cell of the exact supplied mapped top."""
     mapped, destination = Path(mapped), Path(destination)
     report = _report_start(destination, mapped, top, expected_mapped_sha256)
@@ -309,7 +309,8 @@ def build_bounded_partition(mapped: str | Path, top: str, destination: str | Pat
         report["stage"] = "place-complete-mapped-top"
         _json_write(destination / "build-report.json", report)
         placed = partition_placement.place_partition(graph, plan, surface_y=surface_y,
-                                                      maximum_y=maximum_y, balance_clocks=True)
+                                                      maximum_y=maximum_y, balance_clocks=True,
+                                                      compact_routes=compact_routes)
         return _emit(destination, graph, plan, placed, report, surface_y=surface_y, maximum_y=maximum_y,
                      mapped=mapped, expected=expected_mapped_sha256)
     except Exception as error:
@@ -360,12 +361,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--boundary-budget", type=int, default=128)
     parser.add_argument("--domain-budget", type=int, default=256)
     parser.add_argument("--arity", type=int, default=4)
+    parser.add_argument("--compact-routes", action="store_true", help="use local delivery columns where the contact rows allow them")
     args = parser.parse_args(argv)
     try:
         report = build_bounded_partition(args.mapped, args.top, args.output,
                     expected_mapped_sha256=args.sha256, surface_y=args.surface_y, maximum_y=args.maximum_y,
                     cell_budget=args.cell_budget, boundary_budget=args.boundary_budget,
-                    domain_budget=args.domain_budget, arity=args.arity)
+                    domain_budget=args.domain_budget, arity=args.arity, compact_routes=args.compact_routes)
     except (OSError, ValueError, KeyError, sqlite3.Error, WorldWriteError) as error:
         print(f"Bounded partition build failed: {error}")
         return 1

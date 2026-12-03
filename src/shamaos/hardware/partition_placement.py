@@ -110,6 +110,7 @@ class PlacedCluster:
 class _Context:
     def __init__(self, plan: dict, surface_y: int, maximum_y: int):
         self.plan = plan
+        self.compact_routes = False
         self.entities = {record["id"]: record for record in plan["entities"]}
         self.clusters = {record["id"]: record for record in plan["clusters"]}
         self.signals = {record["bit"]: record for record in plan["signals"]}
@@ -400,17 +401,18 @@ def _parent(context: _Context, cluster_id: int, children: tuple[PlacedCluster, .
         if signature in seen:
             continue
         seen.add(signature)
-        try:
-            placed = _connect_parent(context, cluster_id, packed, maximum_y, packing)
-            placed.packing["rejected_layouts"] = attempts
-            return placed
-        except PlacementError as error:
-            attempts.append({"horizontal_layout": layout, "error": str(error)})
+        for compact_prefixes in ((True, False) if context.compact_routes else (False,)):
+            try:
+                placed = _connect_parent(context, cluster_id, packed, maximum_y, packing, compact_prefixes=compact_prefixes)
+                placed.packing["rejected_layouts"] = attempts
+                return placed
+            except PlacementError as error:
+                attempts.append({"horizontal_layout": layout, "error": str(error)})
     raise PlacementError(f"cluster {cluster_id} has no routed child packing: {attempts}")
 
 
 def _connect_parent(context: _Context, cluster_id: int, children: tuple[PlacedCluster, ...],
-                    maximum_y: int, packing: dict) -> PlacedCluster:
+                    maximum_y: int, packing: dict, *, compact_prefixes=False) -> PlacedCluster:
     child_by_id = {child.cluster_id: child for child in children}
     boxes = [child.bounds for child in children]
     roof = max(box.max.y for box in boxes)
@@ -426,6 +428,10 @@ def _connect_parent(context: _Context, cluster_id: int, children: tuple[PlacedCl
     if context.prefix_options(cluster_id).get("prefix_banks", 1) > 1:
         front_z = max(front_z, max(box.max.z for box in boxes)
             + 6 * sum(context.prefix_parents[cluster_id]["terminal_counts"]) + 64)
+    if compact_prefixes:
+        front = max(box.max.z for box in boxes)
+        if all(box.min.y == context.minimum_y and box.max.z == front for box in boxes):
+            front_z = min(front_z, front + max(32, 2 * (roof - context.minimum_y) + 32))
     external_points = {}
     for index, (link, end) in enumerate(external):
         external_points[link[end]["terminal_id"]] = Vec3(8 * index, context.minimum_y + 1, front_z)
@@ -481,7 +487,7 @@ def _connect_parent(context: _Context, cluster_id: int, children: tuple[PlacedCl
                        for block in physical._iter_local_placements("domain-native")),
             access=access, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
             max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"],
-            **context.prefix_options(cluster_id))
+            compact_prefixes=compact_prefixes, **context.prefix_options(cluster_id))
     except ValueError as error:
         raise PlacementError(f"cluster {cluster_id}, bounded parent escape prefixes: {error}") from error
     for (domain_id, _), tile in zip(physical_domains, tiles):
@@ -515,7 +521,7 @@ def _connect_parent(context: _Context, cluster_id: int, children: tuple[PlacedCl
 
 
 def place_partition(graph: Graph, plan: dict, *, surface_y: int = -61,
-                    maximum_y: int = 319, balance_clocks: bool = True) -> PlacedCluster:
+                    maximum_y: int = 319, balance_clocks: bool = True, compact_routes: bool = False) -> PlacedCluster:
     """Generate a complete bounded hierarchy or fail without dropping hardware."""
     if not plan.get("summary", {}).get("all_signal_records_retained"):
         raise PlacementError("physical placement requires a complete per-signal plan")
@@ -523,6 +529,7 @@ def place_partition(graph: Graph, plan: dict, *, surface_y: int = -61,
     if not -64 <= surface_y < maximum_y <= 319:
         raise PlacementError("invalid above-grass world height limits")
     context = _Context(plan, surface_y, maximum_y)
+    context.compact_routes = compact_routes
 
     def visit(cluster_id, limit):
         cluster = context.clusters[cluster_id]

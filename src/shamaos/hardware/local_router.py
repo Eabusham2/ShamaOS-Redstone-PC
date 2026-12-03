@@ -195,7 +195,7 @@ class _TrackSpan:
     fixed: bool
 
 
-def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_entities):
+def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_entities, *, maximum_z=None):
     """Move data trunks closer to their own landings on the existing plane.
 
     Columns and escape prefixes stay fixed. Each crossing still has four
@@ -213,8 +213,11 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
             endpoints = [tile.escapes[e.pos] for e in (net.source, *net.sinks)]
             columns = [escape.branch_x for escape in endpoints]
             z = tile.track_base_z + 4 * tile.tracks[net.bit]
+            south_limit = min(escape.escape_z for escape in endpoints) - 16
+            if maximum_z is not None:
+                south_limit = min(south_limit, maximum_z)
             spans.append(_TrackSpan(tile, net.bit, min(columns), max(columns), z,
-                min(escape.escape_z for escape in endpoints) - 16, len(endpoints), net.bit in clocks))
+                                    south_limit, len(endpoints), net.bit in clocks))
     if not spans:
         return
     north = min(spans, key=lambda span: (span.z, not span.fixed, span.terminals))
@@ -337,6 +340,27 @@ def _tile_from_escapes(physical: PhysicalNetlist, escapes: Mapping[Vec3,_Escape]
 DEFAULT_SHARED_TERMINALS = 4096
 
 
+def _local_prefix_columns(points, access, branch_y):
+    """Choose separate nearby columns and reuse approach lanes for disjoint stairs."""
+    columns, runs = {}, {}
+    last = None
+    for point in sorted(points):
+        rise = abs(branch_y - 4 - point.y)
+        stair_run = rise + 2 * max(0, (rise + 9) // 10 - 1)
+        column = ((point.x + stair_run + 3) // 4) * 4
+        if last is not None:
+            column = max(column, last + 4)
+        columns[point] = column
+        last = column
+    rows = defaultdict(list)
+    for point in points:
+        rows[access[point], point.z].append(point)
+    for row in rows.values():
+        spans = [(point.x, columns[point], i) for i, point in enumerate(row)]
+        runs.update({row[i]: 6 * (lane + 1) for i, lane in _assign_tracks(spans).items()})
+    return columns, runs
+
+
 def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int, trunk_y: int,
                          obstacles: Iterable[Placement], access: Mapping[Vec3,tuple[str,...]],
                          endpoint_bounds: Mapping[Vec3,Box] | None = None,
@@ -344,13 +368,14 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
                          max_domain_terminals: int = 256,
                          max_shared_terminals: int = DEFAULT_SHARED_TERMINALS,
                          north_lane_limit: int | None = None,
-                         prefix_banks: int = 1, planned_bank_allocation=None) -> tuple[LocalTile,...]:
+                         prefix_banks: int = 1, planned_bank_allocation=None,
+                         compact_prefixes: bool = False) -> tuple[LocalTile,...]:
     """Allocate parent escape prefixes in height order, then route bounded domains.
 
     Prefix scheduling must respect *all* higher terminals before any lower one:
     a low terminal in an earlier domain can otherwise wall off a later domain.
-    No combined PhysicalNetlist is created. Each router retains its own complete
-    bounded netlist, unique branch columns and a separate horizontal track band.
+    Each router retains its own bounded netlist. Compact banks use distinct
+    trunk bands and can share a track across disjoint horizontal wire spans.
     Very large parents explicitly require a banked placement with real delivery
     paths; raising their vertical tier count cannot make them fit safely.
     """
@@ -385,47 +410,72 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
                                                  max_shared_terminals, prefix_banks)
     if planned_bank_allocation is not None and (bank_ids, bank_loads) != planned_bank_allocation:
         raise ValueError("physical graph and facade terminals disagree with their planned prefix banks")
-    if len(bank_loads) > 1:
-        # Horizontal banks require a clear common delivery courtyard.
-        # Neither vertical tiers nor missing access metadata count as another bank.
-        modes = {point: access.get(point) for point in points}
-        if (len({point.y for point in points}) != 1
-                or any(mode not in (("north",), ("south",)) for mode in modes.values())
-                or any(len({point.z for point in points if modes[point] == (mode,)}) > 1
-                       for mode in ("north", "south"))):
-            raise ValueError("horizontal prefix banks need explicit common-height North/South contact rows")
+    common_rows = (access is not None and len({point.y for point in points}) == 1
+                   and all(access.get(point) in (("north",), ("south",)) for point in points)
+                   and all(len({p.z for p in points if access[p] == (mode,)}) <= 1 for mode in ("north", "south")))
+    if len(bank_loads) > 1 and not common_rows:
+        raise ValueError("horizontal prefix banks need explicit common-height North/South contact rows")
+    local_columns = compact_prefixes and common_rows
+    if len(bank_loads) > 1 or local_columns:
+        modes = {point: access[point] for point in points}
         boxes = tuple(obstacle_bounds)
-        vertical = abs(branch_y - 4 - points[0].y)
-        start_x = max([point.x for point in points] + [box.max.x for box in boxes])
-        start_x += vertical + 2 * max(0, (vertical + 9) // 10 - 1) + 8
         reservations = _PrefixReservations(points, obstacles)
-        delivery_runs = {}
-        for mode in (("north",), ("south",)):
-            for index, point in enumerate(sorted(point for point in points if modes[point] == mode)):
-                delivery_runs[point] = 6 * (index + 1)
+        if local_columns:
+            columns, delivery_runs = _local_prefix_columns(points, access, branch_y)
+        else:
+            vertical = abs(branch_y - 4 - points[0].y)
+            stair_run = vertical + 2 * max(0, (vertical + 9) // 10 - 1)
+            start_x = max([point.x for point in points] + [box.max.x for box in boxes]) + stair_run + 8
+            delivery_runs = {}
+            for mode in (("north",), ("south",)):
+                for index, point in enumerate(sorted(point for point in points if modes[point] == mode)):
+                    delivery_runs[point] = 6 * (index + 1)
         escapes = {}
         for bank in range(len(bank_loads)):
-            terminals = sorted(point for index, group in enumerate(owned) if bank_ids[index] == bank for point in group)
-            columns = {point: start_x + 4 * index for index, point in enumerate(terminals)}
+            terminals = sorted(point for i, group in enumerate(owned) if bank_ids[i] == bank for point in group)
+            if not local_columns:
+                columns = {point: start_x + 4 * index for index, point in enumerate(terminals)}
+                start_x += 4 * len(terminals) + 8
             escapes.update(_plan_escapes(terminals, branch_y, access=access, minimum_y=minimum_y,
                 endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
                 north_lane_limit=max(128, len(terminals)) if north_lane_limit is None else north_lane_limit,
                 reservations=reservations, branch_columns=columns, delivery_runs=delivery_runs))
-            start_x += 4 * len(terminals) + 8
     else:
         # A bounded parent can contain more than 128 independent North-facing
-        # exports. Give its declared workload enough search lanes, while leaving
-        # the global/production router's default and analytical bounds unchanged.
-        north_budget=max(128,len(points)) if north_lane_limit is None else north_lane_limit
-        escapes=_plan_escapes(points,branch_y,obstacles,access=access,minimum_y=minimum_y,
-            endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
+        # exports. Give them enough lanes while preserving the global router defaults.
+        north_budget = max(128, len(points)) if north_lane_limit is None else north_lane_limit
+        escapes = _plan_escapes(points, branch_y, obstacles, access=access, minimum_y=minimum_y,
+            endpoint_bounds=endpoint_bounds, obstacle_bounds=obstacle_bounds,
             north_lane_limit=north_budget)
-    tiles=[];maximum_track_z={}
-    for physical,terminals,bank in zip(physicals,owned,bank_ids):
-        tile=_tile_from_escapes(physical,{point:escapes[point] for point in terminals},
-            branch_y=branch_y,trunk_y=trunk_y,maximum_track_z=maximum_track_z.get(bank))
-        tiles.append(tile)
-        maximum_track_z[bank]=tile.track_base_z-8
+    # Local X columns can interleave across banks. Reserve distinct trunk Z
+    # bands and allow disjoint X intervals to reuse tracks within each bank.
+    tiles = [None] * len(physicals)
+    maximum_z = None
+    for bank in range(len(bank_loads)):
+        indices = [i for i in range(len(physicals)) if bank_ids[i] == bank]
+        if local_columns:
+            intervals, identities = [], []
+            landing_z = min(escapes[p].escape_z for i in indices for p in owned[i])
+            for i in indices:
+                for net in physicals[i].nets:
+                    xs = [escapes[e.pos].branch_x for e in (net.source, *net.sinks)]
+                    intervals.append((min(xs), max(xs), len(identities)))
+                    identities.append((i, net.bit))
+            tracks = {identities[key]: track for key, track in _assign_tracks(intervals).items()}
+            last_z = landing_z - 16 if maximum_z is None else min(landing_z - 16, maximum_z)
+            base_z = last_z - 4 * max(tracks.values())
+            for i in indices:
+                tile_tracks = {net.bit: tracks[i, net.bit] for net in physicals[i].nets}
+                tiles[i] = LocalTile(physicals[i], {p: escapes[p] for p in owned[i]},
+                                     tile_tracks, base_z, branch_y, trunk_y)
+            maximum_z = base_z - 8
+        else:
+            maximum_z = None
+            for i in indices:
+                tile = _tile_from_escapes(physicals[i], {p: escapes[p] for p in owned[i]},
+                                          branch_y=branch_y, trunk_y=trunk_y, maximum_track_z=maximum_z)
+                tiles[i] = tile
+                maximum_z = tile.track_base_z - 8
     return tuple(tiles)
 
 

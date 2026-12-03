@@ -183,11 +183,14 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_
         # opposing stairs are checked by the shared escape allocator below.
         apron = max(96, apron)
     conservative_apron = apron
-    if context.compact_routes and not banked:
+    if context.compact_routes:
         # Exterior pins span X. Reserve their actual stair height first;
         # the shared escape and literal-volume guards decide if it suffices.
-        apron = min(apron, max(192, max(child.bounds.max.y for child in children)
-                               - context.minimum_y + 64))
+        height = max(child.bounds.max.y for child in children) - context.minimum_y
+        front = max(child.bounds.max.z for child in children)
+        common_row = all(child.bounds.min.y == context.minimum_y and child.bounds.max.z == front for child in children)
+        required = max(32, 2 * height + 32) if common_row else max(192, height + 64)
+        apron = min(apron, required)
     attempts = []
     remaining = 8
     while remaining:
@@ -332,11 +335,20 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             obstacles=(block for physical in physicals for block in physical._iter_local_placements("domain-native")),
             access=access, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
             max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"],
-            **context.prefix_options(cluster_id))
+            compact_prefixes=context.compact_routes, **context.prefix_options(cluster_id))
     except ValueError as error:
         raise base.PlacementError(f"cluster {cluster_id}, shared graph/facade escape prefixes: {error}") from error
     if context.finalize_tracks is not None:
-        context.finalize_tracks(tiles)
+        options = context.prefix_options(cluster_id)
+        if context.compact_routes and options.get("prefix_banks", 1) > 1:
+            assigned, loads = options["planned_bank_allocation"]
+            previous_north = None
+            for bank in range(len(loads)):
+                group = [tile for tile, owner in zip(tiles, assigned, strict=True) if owner == bank]
+                context.finalize_tracks(group, maximum_z=previous_north)
+                previous_north = min(tile.track_base_z for tile in group) - 8
+        else:
+            context.finalize_tracks(tiles)
     if clock_padding:
         for tile in tiles:
             tile.track_base_z -= clock_padding

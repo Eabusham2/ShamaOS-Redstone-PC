@@ -33,9 +33,11 @@ endmodule
     return build_physical_netlist(mapped,top="local_pipeline",origin=Vec3(128,32,1000))
 
 
+@pytest.mark.parametrize("banks", [1, 2, 5], ids=["one-bank", "two-banks", "five-banks"])
+@pytest.mark.parametrize("compact", [False, True], ids=["conservative", "compact"])
 @pytest.mark.parametrize("severed", [False, True], ids=["connected", "final-repeater-removed"])
-def test_five_prefix_banks_deliver_independent_saved_signals(tmp_path, severed):
-    from shamaos.hardware.local_router import plan_bounded_domains
+def test_prefix_banks_deliver_independent_saved_signals(tmp_path, banks, compact, severed):
+    from shamaos.hardware.local_router import plan_bounded_domains, shorten_data_branches
     from shamaos.hardware.partition_placement import _check_domain_isolation, _literal_states
     from shamaos.mchprs_import import export_world
     from shamaos.model import Placement
@@ -45,10 +47,13 @@ def test_five_prefix_banks_deliver_independent_saved_signals(tmp_path, severed):
 
     runner = _runner("SHAMA_MCHPRS_TERRAIN_RUNNER")
     domains, inputs, outputs, access = [], {}, {}, {}
-    for index in range(5):
+    for index in range(10):
         name = f"b{index}"
-        source = Vec3(index * 12, -52, 0)
-        sink = Vec3((4 - index) * 12, -52, 160)
+        source = Vec3(index * 16, -52, 0)
+        # Reverse the physical order in each group of five. Signals cross
+        # within each group while the groups have disjoint X spans.
+        group, position = divmod(index, 5)
+        sink = Vec3((5 * group + 4 - position) * 16, -52, 160)
         inputs[name], outputs[name] = source, sink
         access[source], access[sink] = ("south",), ("north",)
         net = RoutedNet(index, Endpoint(name, "I", source, True),
@@ -56,26 +61,56 @@ def test_five_prefix_banks_deliver_independent_saved_signals(tmp_path, severed):
         domains.append(PhysicalNetlist(name, Vec3(0, -53, 0), {}, {},
             {"I": (source,)}, {"O": (sink,)}, (net,), (), minimum_build_y=-60))
 
-    # Two contacts fill each small bank. Reversing the sink order forces
-    # physical delivery across the two opposing rows.
+    terminals_per_bank = 2 * len(domains) // banks
+    owners = [index % banks for index in range(len(domains))]
     tiles = plan_bounded_domains(domains, branch_y=-36, trunk_y=-32,
         obstacles=(p for domain in domains for p in domain._iter_local_placements("ports")),
-        access=access, max_domain_terminals=2, max_shared_terminals=2, prefix_banks=5,
-        planned_bank_allocation=([0, 1, 2, 3, 4], [2] * 5))
-    states, branch_columns = {}, []
+        access=access, max_domain_terminals=2, max_shared_terminals=terminals_per_bank,
+        prefix_banks=banks, compact_prefixes=compact,
+        planned_bank_allocation=(owners, [terminals_per_bank] * banks))
+
+    def trunk_z(tile):
+        net, = tile.physical.nets
+        return tile.track_base_z + 4 * tile.tracks[net.bit]
+
+    groups = [[tile for owner, tile in zip(owners, tiles, strict=True) if owner == bank]
+              for bank in range(banks)]
+    columns = sorted(e.branch_x for tile in tiles for e in tile.escapes.values())
+    assert all(b - a >= 3 for a, b in zip(columns, columns[1:]))
+    assert all(sum(len(tile.escapes) for tile in group) == terminals_per_bank for group in groups)
+    before = [trunk_z(tile) for tile in tiles]
+    if compact:
+        # The 12-block rise needs 14 horizontal blocks with its refresh
+        # plateau. Both rows fit within 20 X blocks and two 6-block Z lanes.
+        escapes = [escape for tile in tiles for escape in tile.escapes.values()]
+        assert max(abs(e.branch_x - e.endpoint.x) for e in escapes) <= 20
+        assert max(abs(e.escape_z - e.endpoint.z) for e in escapes) <= 12
+        # Real tracks can be shared by separate domains within one bank. Bank
+        # bands themselves remain distinct even after shortening data branches.
+        assert any(len({trunk_z(tile) for tile in group}) < len(group) for group in groups)
+        maximum_z = None
+        for group in groups:
+            if maximum_z is not None:
+                assert max(map(trunk_z, group)) <= maximum_z
+            shorten_data_branches(group, {0}, set(), maximum_z=maximum_z)
+            if maximum_z is not None:
+                assert max(map(trunk_z, group)) <= maximum_z
+            maximum_z = min(map(trunk_z, group)) - 8
+    else:
+        bands = [[e.branch_x for tile in group for e in tile.escapes.values()] for group in groups]
+        assert all(max(left) < min(right) for left, right in zip(bands, bands[1:]))
+        shorten_data_branches(tiles, {0}, set())
+    assert trunk_z(tiles[0]) == before[0]
+    assert any(trunk_z(tile) > initial for tile, initial in zip(tiles, before, strict=True))
+    states = {}
     for domain, tile in zip(domains, tiles, strict=True):
         net, = domain.nets
         assert set(tile.escapes) == {net.source.pos, net.sinks[0].pos}
-        columns = sorted(escape.branch_x for escape in tile.escapes.values())
-        assert columns[0] < columns[1]
-        branch_columns.append(columns)
         blocks = _literal_states(tile.iter_placements())
         _check_domain_isolation(states, blocks)
         for pos, state in blocks.items():
             assert states.setdefault(pos, state) == state
-    assert all(left[-1] < right[0] for left, right in zip(branch_columns, branch_columns[1:]))
-
-    cut = outputs["b4"].offset(dz=-1)
+    cut = outputs["b9"].offset(dz=-1)
     assert states[cut].name == "minecraft:repeater"
     if severed:
         del states[cut]
@@ -86,24 +121,25 @@ def test_five_prefix_banks_deliver_independent_saved_signals(tmp_path, severed):
         assert writer.validate()["status"] == "passed"
     reopened = NativeWorldReader(world)
     assert all(reopened.get_block(pos) == state for pos, state in states.items())
+    assert reopened.get_block(cut).name == ("minecraft:air" if severed else "minecraft:repeater")
     stream = tmp_path / "world.jsonl"
     export_world(world, stream)
 
     steps = []
-    for mask in range(32):
+    for mask in range(1 << len(inputs)):
         drive = {name: bool(mask & (1 << index)) for index, name in enumerate(inputs)}
         expected = dict(drive)
         if severed:
-            expected["b4"] = False
+            expected["b9"] = False
         steps.append({"drive": drive, "ticks": 180, "expect": expected})
     scenario = {"inputs": {name: _coords(west_driver(pos)) for name, pos in inputs.items()},
                 "outputs": {name: _coords(pos) for name, pos in outputs.items()},
                 "initial_ticks": 90, "steps": steps}
     _run_sparse(runner, stream, scenario, tmp_path)
     if not severed:
-        early = {"drive": {"b4": True}, "ticks": 1, "expect": {"b4": True}}
+        early = {"drive": {"b9": True}, "ticks": 1, "expect": {"b9": True}}
         error = _run_sparse(runner, stream, dict(scenario, steps=[early]), tmp_path, succeeds=False)
-        assert "output=b4" in error
+        assert "output=b9" in error
 
 
 def register_groups(physical):
