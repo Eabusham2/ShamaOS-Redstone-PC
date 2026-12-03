@@ -181,6 +181,10 @@ def _parent(context, cluster_id, children, maximum_y):
     layouts = (("row", 16, 384, None),) if banked else (
         (("compact", 16, 4, 192), ("two-rows", 16, 384, 192), ("row", 16, 4, None), ("row", 64, 384, None))
         if context.compact_routes else (("compact", 16, 4, None), ("row", 16, 4, None), ("row", 64, 384, None)))
+    if banked and context.compact_routes:
+        # A second row shortens trunks between wide children. Its courtyard
+        # gives the rear contacts space to rise above the front child's roof.
+        layouts = (("two-rows", 16, 384, 512), *layouts)
     for layout, horizontal_gap, vertical_gap, row_gap in layouts:
         try:
             packed, packing = base._pack_children(children, minimum_y=context.minimum_y,
@@ -190,6 +194,15 @@ def _parent(context, cluster_id, children, maximum_y):
         except base.PlacementError as error:
             attempts.append({"horizontal_layout": layout, "error": str(error)})
             continue
+        if banked and layout == "two-rows":
+            # Keep the original row when adding the courtyard costs more in Z
+            # than the second row saves in X. Only translated bounds are needed.
+            width = max(c.bounds.max.x for c in packed) - min(c.bounds.min.x for c in packed) + 1
+            depth = max(c.bounds.max.z for c in packed) - min(c.bounds.min.z for c in packed) + 1
+            row_width = sum(((c.bounds.size.x + horizontal_gap + 15) // 16) * 16 for c in children[:-1])
+            row_width += children[-1].bounds.size.x
+            if width + depth >= row_width + max(c.bounds.size.z for c in children):
+                continue
         packing["horizontal_gap"] = horizontal_gap
         signature = tuple((child.cluster_id, child.bounds) for child in packed)
         if signature in seen:

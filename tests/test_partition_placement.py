@@ -109,6 +109,44 @@ def test_parent_clock_reservation_can_grow_past_512_after_front_row_rejection(co
     assert result.packing["rejected_layouts"]
 
 
+@pytest.mark.parametrize("width,compact,obstructed,expected", [
+    (2000, True, False, ["two-rows"]),
+    (2000, True, True, ["two-rows", "row"]),
+    (80, True, False, ["row"]),
+    (2000, False, False, ["row"]),
+])
+def test_banked_facade_tries_a_shorter_courtyard_and_retains_the_row_fallback(
+    monkeypatch, width, compact, obstructed, expected,
+):
+    from types import SimpleNamespace
+    from shamaos.hardware import bounded_facade
+    from shamaos.model import Box
+
+    bounds = Box(Vec3(0, -60, 0), Vec3(width-1, 20, 95))
+    children = tuple(partition_placement.PlacedCluster(i, bounds, (), {}, {}, {}, 0) for i in range(2))
+    context = SimpleNamespace(front_io_row=False, compact_routes=compact, minimum_y=-60,
+                              prefix_options=lambda _: {"prefix_banks": 2}, route_height=lambda _: 18)
+    attempted = []
+
+    def connect(context, cluster_id, packed, maximum_y, packing, *, clock_padding):
+        attempted.append(packing["horizontal_layout"])
+        first, second = (child.bounds for child in packed)
+        if packing["horizontal_layout"] == "two-rows":
+            assert first.min.x == second.min.x
+            assert second.min.z - first.max.z - 1 >= 512
+            if obstructed:
+                raise PlacementError("blocked child access")
+        else:
+            assert first.max.x < second.min.x and first.max.z == second.max.z
+        return replace(packed[0], packing=packing)
+
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    monkeypatch.setattr(bounded_facade, "_match_subtree", lambda *_: {})
+    result = bounded_facade._parent(context, 2, children, 285)
+    assert attempted == expected
+    assert result.packing["horizontal_layout"] == expected[-1]
+
+
 def test_parent_rejects_clock_shortfall_that_padding_cannot_improve(connected_pipeline, monkeypatch):
     from shamaos.hardware import bounded_facade
     from shamaos.hardware.local_router import ClockCapacityError

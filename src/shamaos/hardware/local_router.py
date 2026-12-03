@@ -427,12 +427,15 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
                                                  max_shared_terminals, prefix_banks)
     if planned_bank_allocation is not None and (bank_ids, bank_loads) != planned_bank_allocation:
         raise ValueError("physical graph and facade terminals disagree with their planned prefix banks")
-    common_rows = (access is not None and len({point.y for point in points}) == 1
-                   and all(access.get(point) in (("north",), ("south",)) for point in points)
-                   and all(len({p.z for p in points if access[p] == (mode,)}) <= 1 for mode in ("north", "south")))
-    if len(bank_loads) > 1 and not common_rows:
+    horizontal_contacts = (access is not None and len({point.y for point in points}) == 1
+                           and all(access.get(point) in (("north",), ("south",)) for point in points))
+    common_rows = horizontal_contacts and all(
+        len({p.z for p in points if access[p] == (face,)}) <= 1 for face in ("north", "south"))
+    # Local stair lanes are colored per physical row. One shared reservation
+    # below still checks every row against every other row and child envelope.
+    local_columns = compact_prefixes and (common_rows or (len(bank_loads) > 1 and horizontal_contacts))
+    if len(bank_loads) > 1 and not (common_rows or local_columns):
         raise ValueError("horizontal prefix banks need explicit common-height North/South contact rows")
-    local_columns = compact_prefixes and common_rows
     if len(bank_loads) > 1 or local_columns:
         modes = {point: access[point] for point in points}
         boxes = tuple(obstacle_bounds)

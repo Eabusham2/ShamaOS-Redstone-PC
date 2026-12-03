@@ -33,26 +33,16 @@ endmodule
     return build_physical_netlist(mapped,top="local_pipeline",origin=Vec3(128,32,1000))
 
 
-@pytest.mark.parametrize("banks", [1, 2, 5], ids=["one-bank", "two-banks", "five-banks"])
-@pytest.mark.parametrize("compact", [False, True], ids=["conservative", "compact"])
-@pytest.mark.parametrize("severed", [False, True], ids=["connected", "final-repeater-removed"])
-def test_prefix_banks_deliver_independent_saved_signals(tmp_path, banks, compact, severed):
-    from shamaos.hardware.local_router import plan_bounded_domains, shorten_data_branches
-    from shamaos.hardware.partition_placement import _check_domain_isolation, _literal_states
-    from shamaos.mchprs_import import export_world
-    from shamaos.model import Placement
+def _prefix_domains(south_rows, *, second_height=-52):
     from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
-    from shamaos.worldio import NativeWorldReader, NativeWorldWriter
-    from test_mchprs_sparse_runtime import _coords, _run_sparse, _runner
 
-    runner = _runner("SHAMA_MCHPRS_TERRAIN_RUNNER")
     domains, inputs, outputs, access = [], {}, {}, {}
     for index in range(10):
         name = f"b{index}"
-        source = Vec3(index * 16, -52, 0)
         # Reverse the physical order in each group of five. Signals cross
         # within each group while the groups have disjoint X spans.
         group, position = divmod(index, 5)
+        source = Vec3(index * 16, -52 if group == 0 else second_height, south_rows[group])
         sink = Vec3((5 * group + 4 - position) * 16, -52, 160)
         inputs[name], outputs[name] = source, sink
         access[source], access[sink] = ("south",), ("north",)
@@ -60,11 +50,63 @@ def test_prefix_banks_deliver_independent_saved_signals(tmp_path, banks, compact
                         (Endpoint(name, "O", sink, False),), 0)
         domains.append(PhysicalNetlist(name, Vec3(0, -53, 0), {}, {},
             {"I": (source,)}, {"O": (sink,)}, (net,), (), minimum_build_y=-60))
+    return domains, inputs, outputs, access
+
+
+@pytest.mark.parametrize("banks", [1, 2, 5], ids=["one-bank", "two-banks", "five-banks"])
+@pytest.mark.parametrize("compact", [False, True], ids=["conservative", "compact"])
+@pytest.mark.parametrize("severed", [False, True], ids=["connected", "final-repeater-removed"])
+def test_prefix_banks_deliver_independent_saved_signals(tmp_path, banks, compact, severed):
+    _check_saved_prefix_banks(tmp_path, banks, compact, severed, south_rows=(0, 0))
+
+
+@pytest.mark.parametrize("severed", [False, True], ids=["connected", "final-repeater-removed"])
+def test_compact_banks_deliver_from_two_south_rows(tmp_path, severed):
+    _check_saved_prefix_banks(tmp_path, banks=5, compact=True, severed=severed, south_rows=(0, 32))
+
+
+@pytest.mark.parametrize("fault", ["conservative", "unequal-height", "side-access", "ambiguous-access", "missing-access"])
+def test_staggered_bank_contacts_require_compact_explicit_parallel_faces(fault):
+    from shamaos.hardware.local_router import plan_bounded_domains
+
+    domains, inputs, _, access = _prefix_domains((0, 32), second_height=-51 if fault == "unequal-height" else -52)
+    if fault == "side-access":
+        access[inputs["b5"]] = ("west",)
+    elif fault == "ambiguous-access":
+        access[inputs["b5"]] = ("south", "north")
+    elif fault == "missing-access":
+        del access[inputs["b5"]]
+    with pytest.raises(ValueError, match="prefix banks|contact row"):
+        plan_bounded_domains(domains, branch_y=-36, trunk_y=-32, obstacles=(), access=access,
+            max_domain_terminals=2, max_shared_terminals=4, prefix_banks=5,
+            compact_prefixes=fault != "conservative")
+
+
+def _check_saved_prefix_banks(tmp_path, banks, compact, severed, south_rows):
+    from shamaos.hardware.local_router import plan_bounded_domains, shorten_data_branches
+    from shamaos.hardware.partition_placement import _check_domain_isolation, _literal_states
+    from shamaos.mchprs_import import export_world
+    from shamaos.model import Box, Placement
+    from shamaos.worldio import NativeWorldReader, NativeWorldWriter
+    from test_mchprs_sparse_runtime import _coords, _run_sparse, _runner
+
+    runner = _runner("SHAMA_MCHPRS_TERRAIN_RUNNER")
+    domains, inputs, outputs, access = _prefix_domains(south_rows)
+    # Give each staggered child its own physical keepout. Its five contacts
+    # leave the south face toward a single north-facing row of ten exports.
+    child_bounds, endpoint_bounds = [], {}
+    if south_rows[0] != south_rows[1]:
+        for group, south in enumerate(south_rows):
+            contacts = [inputs[f"b{i}"] for i in range(group * 5, group * 5 + 5)]
+            bounds = Box(Vec3(contacts[0].x, -53, south - 16), Vec3(contacts[-1].x, -44, south))
+            child_bounds.append(bounds)
+            endpoint_bounds.update(dict.fromkeys(contacts, bounds))
 
     terminals_per_bank = 2 * len(domains) // banks
     owners = [index % banks for index in range(len(domains))]
     tiles = plan_bounded_domains(domains, branch_y=-36, trunk_y=-32,
         obstacles=(p for domain in domains for p in domain._iter_local_placements("ports")),
+        endpoint_bounds=endpoint_bounds, obstacle_bounds=child_bounds,
         access=access, max_domain_terminals=2, max_shared_terminals=terminals_per_bank,
         prefix_banks=banks, compact_prefixes=compact,
         planned_bank_allocation=(owners, [terminals_per_bank] * banks))
