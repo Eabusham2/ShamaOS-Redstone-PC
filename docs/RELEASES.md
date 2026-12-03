@@ -21,7 +21,7 @@ into a verified playable computer.
    CI run. All four OS/Python jobs, every physical partition (currently thirteen,
    including the combined clock-control island), behavioral and
    actual-redstone tests, world backend, RTL and full synthesis must be green.
-   Both regression partitions and their exhaustive-coverage aggregate are
+   All three regression partitions and their exhaustive-coverage aggregate are
    required; the aggregate preserves the original combined JUnit artifact.
 2. Download **all** original CI artifacts. Ordinary unique names are retained.
    Reruns with the same logical name use stable GitHub artifact-ID suffixes, so

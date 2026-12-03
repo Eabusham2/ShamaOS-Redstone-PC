@@ -225,7 +225,10 @@ jobs:
     # The old system batch already took 69.8 minutes. Balance its
     # lifecycle and remaining cases before adding more complete-system tests.
     # Every job collects the same suite; the aggregate proves exact coverage.
-    timeout-minutes: 75
+    # Five lifecycle cases retain their 20-minute process limits. The measured
+    # 75-minute job timeout interrupted the fifth case after four passed.
+    # Allow their full 100-minute envelope plus setup and artifact overhead.
+    timeout-minutes: ${{ matrix.partition == 'system-lifecycle' && 110 || 75 }}
     strategy:
       fail-fast: false
       matrix:
