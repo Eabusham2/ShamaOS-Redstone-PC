@@ -1,4 +1,5 @@
 """The compact host inventory must preserve the existing literal route guards."""
+from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
@@ -8,7 +9,9 @@ from shamaos.hardware.packed_parent_union import (
     PackedParentUnion, coordinate_from_key, coordinate_key,
 )
 from shamaos.hardware import partition_placement as reference
-from shamaos.hardware.memory import DUST, SUPPORT
+from shamaos.hardware import packed_parent_union as packed
+from shamaos.hardware.external_router import _trunk, _wire_x, _wire_z
+from shamaos.hardware.memory import DUST, SUPPORT, repeater
 from shamaos.hardware.partition_planner import Graph, build_plan
 from shamaos.model import BlockState, Box, Placement, Vec3
 from test_port_egress_placement import facade_pipeline
@@ -201,3 +204,176 @@ def test_page_envelope_checks_state_and_exact_clipped_rectangle():
         union = PackedParentUnion([box], shared)
         with pytest.raises(reference.PlacementError, match="child envelope"):
             union.add_domain(_blocks((intruder, SUPPORT)))
+
+
+def _inventory_literals(operations):
+    """Expand the bulk descriptors through the ordinary physical emitters."""
+    for operation in operations:
+        if isinstance(operation, Placement):
+            yield operation
+            continue
+        if isinstance(operation, packed._AxisWire):
+            method = _wire_x if operation.axis == "x" else _wire_z
+            placements = method(operation.start, operation.end,
+                signal_forward=operation.signal_forward, component=operation.component,
+                include_start=operation.include_start, include_end=operation.include_end)
+        else:
+            assert isinstance(operation, packed._TrunkWire)
+            placements = _trunk(operation.source, operation.sinks,
+                component=operation.component, toward_source=operation.toward_source)
+        overrides = operation.overrides.points if operation.overrides is not None else {}
+        for placement in placements:
+            state = overrides.get(placement.pos)
+            yield placement if state is None else replace(placement, block=state)
+
+
+def _assert_same_pages(before, after):
+    assert before._pages.keys() == after._pages.keys()
+    for key, expected in before._pages.items():
+        actual = after._pages[key]
+        assert (expected.states, expected.occupied, expected.active, expected.climbing) == (
+            actual.states, actual.occupied, actual.active, actual.climbing)
+
+
+@pytest.mark.parametrize("axis,direction,start", tuple(product(("x", "z"), (-1, 1), (-33, 31, 2**60))))
+def test_bulk_axes_preserve_literal_states_page_edges_and_endpoint_flags(monkeypatch, axis, direction, start):
+    monkeypatch.setattr(packed, "_tile_inventory", iter)
+    point = Vec3(start, 8, -33) if axis == "x" else Vec3(-33, 8, start)
+    anchor = Placement(Vec3(0, -63, 0), SUPPORT, "nonempty-envelope")
+    for length, include_start, include_end, forward in product(
+            (0, 1, 2, 9, 10, 11, 31, 32, 33, 65), (False, True), (False, True), (False, True)):
+        end = point.offset(dx=direction * length) if axis == "x" else point.offset(dz=direction * length)
+        operation = packed._AxisWire(point, end, axis, forward, "bulk-axis", include_start, include_end)
+        before, after = PackedParentUnion(), PackedParentUnion()
+        before.add_domain(_inventory_literals([anchor, operation]))
+        after.add_tile([anchor, operation])
+        assert before.finish(minimum_y=-64, maximum_y=319) == after.finish(minimum_y=-64, maximum_y=319)
+        _assert_same_pages(before, after)
+
+
+@pytest.mark.parametrize("toward_source", [False, True])
+@pytest.mark.parametrize("offsets", [(0,), (-1, 1), (-65, -64, -32, -31, -1, 0, 1, 2, 32, 33, 65)])
+def test_bulk_trunks_preserve_junction_diodes_and_sparse_overrides(monkeypatch, toward_source, offsets):
+    monkeypatch.setattr(packed, "_tile_inventory", iter)
+    point = Vec3(-33, 8, 31)
+    overrides = packed._RouteOverrides({point: repeater("north", delay=4),
+        point.offset(dy=-1): DUST, point.offset(dx=1): None,
+        point.offset(dx=32): BlockState.of("minecraft:redstone_wire", east="up")})
+    operation = packed._TrunkWire(point, tuple(point.offset(dx=offset) for offset in offsets),
+        "bulk-trunk", toward_source, overrides)
+    before, after = PackedParentUnion(), PackedParentUnion()
+    before.add_domain(_inventory_literals([operation]))
+    after.add_tile([operation])
+    assert before.finish(minimum_y=-64, maximum_y=319) == after.finish(minimum_y=-64, maximum_y=319)
+    _assert_same_pages(before, after)
+
+
+@pytest.mark.parametrize("axis,direction", tuple(product(("x", "z"), (-1, 1))))
+def test_bulk_axis_overrides_preserve_support_climbing_and_none_sentinels(monkeypatch, axis, direction):
+    monkeypatch.setattr(packed, "_tile_inventory", iter)
+    point = Vec3(31, 8, -33)
+    end = point.offset(dx=direction * 94) if axis == "x" else point.offset(dz=direction * 94)
+    overrides = packed._RouteOverrides({point: None, point.offset(dy=-1): None,
+        end: BlockState.of("minecraft:redstone_wire", north="up"),
+        end.offset(dy=-1): BlockState.of("minecraft:gold_block")})
+    operation = packed._AxisWire(point, end, axis, True, "bulk-overrides", overrides=overrides)
+    before, after = PackedParentUnion(), PackedParentUnion()
+    before.add_domain(_inventory_literals([operation]))
+    after.add_tile([operation])
+    assert before.finish(minimum_y=-64, maximum_y=319) == after.finish(minimum_y=-64, maximum_y=319)
+    _assert_same_pages(before, after)
+
+
+@pytest.mark.parametrize("kind", ["adjacent", "headroom", "reverse-headroom", "conflict", "child", "height"])
+def test_bulk_tile_rejections_retain_all_literal_guards(monkeypatch, kind):
+    monkeypatch.setattr(packed, "_tile_inventory", iter)
+    point = Vec3(31, 8, -33)
+    rising = BlockState.of("minecraft:redstone_wire", east="up")
+    overrides = packed._RouteOverrides({point.offset(dx=32): rising})
+    operation = packed._AxisWire(point, point.offset(dx=94), "x", True, "bulk-negative", overrides=overrides)
+    domains, boxes, maximum_y = [[operation]], (), 319
+    if kind == "adjacent":
+        domains.append(_blocks((point.offset(dx=31, dy=1, dz=1), DUST)))
+        message = "adjacent active"
+    elif kind in ("headroom", "reverse-headroom"):
+        domains.append(_blocks((point.offset(dx=32, dy=1), SUPPORT)))
+        if kind == "reverse-headroom":
+            domains.reverse()
+        message = "headroom"
+    elif kind == "conflict":
+        domains[0].extend(_blocks((point.offset(dx=33), SUPPORT)))
+        message = "incompatible parent"
+    elif kind == "child":
+        boxes = (Box(point.offset(dx=31, dy=-1), point.offset(dx=33)),)
+        message = "child envelope"
+    else:
+        maximum_y = 7
+        message = "height envelope"
+    for bulk in (False, True):
+        union = PackedParentUnion(boxes)
+        with pytest.raises(reference.PlacementError, match=message):
+            for domain in domains:
+                if bulk:
+                    union.add_tile(domain)
+                else:
+                    union.add_domain(_inventory_literals(domain))
+            union.finish(minimum_y=-64, maximum_y=maximum_y)
+        with pytest.raises(reference.PlacementError, match="cannot be reused"):
+            union.add_tile([])
+
+
+def test_bulk_shared_contacts_and_repeated_emissions_keep_exact_counts(monkeypatch):
+    monkeypatch.setattr(packed, "_tile_inventory", iter)
+    point = Vec3(-33, 8, 31)
+    support = point.offset(dy=-1)
+    box = Box(support, point)
+    shared = {point: DUST, support: SUPPORT}
+    operation = packed._AxisWire(point, point.offset(dx=94), "x", True, "bulk-duplicates")
+    before, after = PackedParentUnion((box, box), shared), PackedParentUnion((box, box), shared)
+    for domain in ([operation, operation], _blocks((support, SUPPORT))):
+        before.add_domain(_inventory_literals(domain))
+        after.add_tile(domain)
+    expected, actual = before.finish(minimum_y=-64, maximum_y=319), after.finish(minimum_y=-64, maximum_y=319)
+    assert actual == expected
+    assert (actual.unique_blocks, actual.child_duplicates, actual.emitted_operations) == (190, 2, 381)
+    _assert_same_pages(before, after)
+
+
+def test_interrupted_bulk_tile_cannot_expose_or_reuse_partial_pages(monkeypatch):
+    def interrupted(_):
+        yield packed._AxisWire(Vec3(-33, 8, 31), Vec3(65, 8, 31), "x", True, "interrupted")
+        raise RuntimeError("interrupted inventory")
+    monkeypatch.setattr(packed, "_tile_inventory", interrupted)
+    union = PackedParentUnion()
+    with pytest.raises(RuntimeError, match="interrupted inventory"):
+        union.add_tile(None)
+    assert not union._pages
+    for action in (lambda: union.add_tile(None), lambda: union.add_domain([]),
+                   lambda: union.finish(minimum_y=-64, maximum_y=319), lambda: list(union.iter_states())):
+        with pytest.raises(reference.PlacementError, match="cannot be reused"):
+            action()
+
+
+def test_every_small_facade_tile_has_identical_ordered_literals_and_bulk_inventory(facade_pipeline):
+    _, _, placed = facade_pipeline
+    pending, checked, native = [placed], 0, 0
+    while pending:
+        cluster = pending.pop()
+        pending.extend(cluster.children)
+        boxes = tuple(child.bounds for child in cluster.children)
+        records = [record for record in (*cluster.shared_contacts.values(), *cluster.facade_contacts.values())
+                   if record["parent_cluster"] == cluster.cluster_id]
+        shared = {record["position"]: DUST for record in records}
+        shared.update({point.offset(dy=-1): SUPPORT for point in tuple(shared)})
+        before, after = PackedParentUnion(boxes, shared), PackedParentUnion(boxes, shared)
+        for tile in (*cluster.modules.values(), *cluster.facade_modules.values()):
+            literal = list(tile.iter_placements())
+            assert literal == list(_inventory_literals(packed._tile_inventory(tile)))
+            before.add_domain(literal)
+            after.add_tile(tile)
+            _assert_same_pages(before, after)
+            checked += 1
+            native += bool(tile.physical.cell_types)
+        assert before.finish(minimum_y=-64, maximum_y=319) == after.finish(minimum_y=-64, maximum_y=319)
+    assert checked >= 5
+    assert native >= 3

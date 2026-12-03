@@ -426,7 +426,7 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             {key: tile for key, tile in zip(keys, tiles, strict=True) if key[0] == "domain"})
     parent_union = PackedParentUnion(boxes, expected_shared)
     for key, tile in zip(keys, tiles, strict=True):
-        parent_union.add_domain(tile.iter_placements())
+        parent_union.add_tile(tile)
         (facade_modules if key[0] == "egress" else modules)[key] = tile
     union = parent_union.finish(minimum_y=context.minimum_y, maximum_y=maximum_y)
     bounds = union.bounds

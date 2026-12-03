@@ -6,12 +6,16 @@ The physical emitter and its block states are independent of this inventory.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Iterable, Iterator, Mapping
 
-from shamaos.hardware.memory import SUPPORT
+from shamaos.hardware.memory import DUST, SUPPORT, repeater
+from shamaos.hardware.routing import iter_stair
 from shamaos.hardware.partition_placement import PlacementError
 from shamaos.model import BlockState, Box, Placement, Vec3
+
+if TYPE_CHECKING:
+    from shamaos.hardware.local_router import LocalTile
 
 
 _XZ_OFFSET = 1 << 25
@@ -101,6 +105,163 @@ def _child_mask(key, boxes):
     return mask
 
 
+_REPEATERS = {direction: repeater(direction) for direction in ('east', 'west', 'north', 'south')}
+_PERIOD_X = tuple(sum(1 << i for i in range(phase, 32, 10)) for phase in range(10))
+_PERIOD_Z = tuple(sum(1 << (i * 32) for i in range(phase, 32, 10)) for phase in range(10))
+_Z_BITS = tuple(((1 << (count * 32)) - 1) // ((1 << 32) - 1) for count in range(33))
+
+
+class _RouteOverrides:
+    def __init__(self, points):
+        self.points, self.pages = points, {}
+        for point, state in points.items():
+            if state is None:
+                continue
+            key = point.x // 32, point.y, point.z // 32
+            states = self.pages.setdefault(key, {})
+            states[state] = states.get(state, 0) | (1 << ((point.z & 31) * 32 + (point.x & 31)))
+
+
+@dataclass
+class _AxisWire:
+    start: Vec3
+    end: Vec3
+    axis: str
+    signal_forward: bool
+    component: str
+    include_start: bool = True
+    include_end: bool = True
+    overrides: _RouteOverrides | None = None
+
+    def parameters(self):
+        if self.axis not in ('x', 'z'):
+            raise ValueError('axis must be x or z')
+        if not isinstance(self.start.y, int):
+            raise TypeError('literal parent geometry requires integer coordinates')
+        a, b = getattr(self.start, self.axis), getattr(self.end, self.axis)
+        if self.start.y != self.end.y or (self.start.z != self.end.z if self.axis == 'x' else self.start.x != self.end.x):
+            raise ValueError('axis wire coordinates do not share a plane')
+        length, step = abs(b - a), 1 if b >= a else -1
+        first, last = (0 if self.include_start else 1), length - (not self.include_end)
+        positive = (step > 0) == self.signal_forward
+        direction = ('east' if positive else 'west') if self.axis == 'x' else ('south' if positive else 'north')
+        return a, b, length, step, first, last, _REPEATERS[direction]
+
+
+@dataclass
+class _TrunkWire:
+    source: Vec3
+    sinks: tuple[Vec3, ...]
+    component: str
+    toward_source: bool = False
+    overrides: _RouteOverrides | None = None
+
+    def parameters(self):
+        source, sinks = self.source, self.sinks
+        if not isinstance(source.y, int):
+            raise TypeError('literal parent geometry requires integer coordinates')
+        if any(point.y != source.y or point.z != source.z for point in sinks):
+            raise ValueError('trunk points must share Y/Z')
+        xs = [source.x, *(point.x for point in sinks)]
+        lo, hi = min(xs), max(xs)
+        endpoints, repeaters = set(xs), {}
+        x = source.x + 1
+        while x < hi:
+            while x in endpoints and x < hi:
+                x += 1
+            if x < hi:
+                repeaters[x] = _REPEATERS['west' if self.toward_source else 'east']
+                x += 10
+        x = source.x - 1
+        while x > lo:
+            while x in endpoints and x > lo:
+                x -= 1
+            if x > lo:
+                repeaters[x] = _REPEATERS['east' if self.toward_source else 'west']
+                x -= 10
+        for sink in sinks:
+            if sink.x != source.x:
+                x = sink.x - (1 if sink.x > source.x else -1)
+                if x not in endpoints:
+                    direction = 'east' if sink.x > source.x else 'west'
+                    if self.toward_source:
+                        direction = 'west' if direction == 'east' else 'east'
+                    repeaters[x] = _REPEATERS[direction]
+        return lo, hi, repeaters
+
+
+def _axis_inventory(start, end, axis, signal_forward, component, include_start=True, include_end=True):
+    yield _AxisWire(start, end, axis, signal_forward, component, include_start, include_end)
+
+
+def _endpoint_inventory(endpoint, escape_z, branch_x, branch_y, track_z, *, source,
+                        component, escape_x=None, wall_lead_z=None, branch_direction=-1):
+    landing = Vec3(branch_x, branch_y - 4, escape_z)
+    plateau = Vec3(branch_x, branch_y - 4, escape_z + branch_direction * 2)
+    high = Vec3(branch_x, branch_y, escape_z + branch_direction * 6)
+    track = Vec3(branch_x, branch_y, track_z)
+
+    def lower(forward):
+        if wall_lead_z is not None:
+            local = Vec3(endpoint.x, endpoint.y, wall_lead_z)
+            corner = Vec3(branch_x, endpoint.y, wall_lead_z)
+            yield from _axis_inventory(endpoint, local, 'z', forward, component, include_end=False)
+            yield from _axis_inventory(local, corner, 'x', forward, component, include_end=False)
+            yield from iter_stair(corner, landing, axis='z', signal_forward=forward, component=component)
+        elif escape_x is None:
+            local = Vec3(endpoint.x, endpoint.y, escape_z)
+            yield from _axis_inventory(endpoint, local, 'z', forward, component, include_end=False)
+            yield from iter_stair(local, landing, axis='x', signal_forward=forward, component=component)
+        else:
+            local = Vec3(escape_x, endpoint.y, endpoint.z)
+            corner = Vec3(escape_x, branch_y - 4, escape_z)
+            yield from _axis_inventory(endpoint, local, 'x', forward, component, include_end=False)
+            yield from iter_stair(local, corner, axis='z', signal_forward=forward, component=component)
+            yield from _axis_inventory(corner, landing, 'x', forward, component, include_start=False)
+
+    if source:
+        yield from lower(True)
+        yield from _axis_inventory(landing, plateau, 'z', True, component, False, False)
+        yield from iter_stair(plateau, high, axis='z', signal_forward=True, component=component)
+        yield from _axis_inventory(high, track, 'z', True, component, False, False)
+    else:
+        yield from _axis_inventory(track, high, 'z', True, component, False, False)
+        yield from iter_stair(high, plateau, axis='z', signal_forward=True, component=component)
+        yield from _axis_inventory(plateau, landing, 'z', True, component, False, False)
+        yield from lower(False)
+
+
+def _tile_inventory(tile: LocalTile):
+    yield from tile.physical._iter_local_placements('local-tile')
+    overrides = _RouteOverrides(tile.overrides)
+    for net in tile.physical.nets:
+        track_z = tile.track_base_z + tile.tracks[net.bit] * 4
+        component = f'local-tile:net-{net.bit}'
+        source_trunk = Vec3(tile.escapes[net.source.pos].branch_x, tile.trunk_y, track_z)
+        sinks = []
+        for endpoint in (net.source, *net.sinks):
+            source = endpoint == net.source
+            escape = tile.escapes[endpoint.pos]
+            branch = Vec3(escape.branch_x, tile.branch_y, track_z + 4)
+            trunk = Vec3(escape.branch_x, tile.trunk_y, track_z)
+            for operation in _endpoint_inventory(endpoint.pos, escape.escape_z, escape.branch_x,
+                    tile.branch_y, branch.z, source=source, component=component,
+                    escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z):
+                if isinstance(operation, _AxisWire):
+                    operation.overrides = overrides
+                    yield operation
+                else:
+                    state = tile.overrides.get(operation.pos)
+                    yield operation if state is None else replace(operation, block=state)
+            transitions = iter_stair(branch, trunk, axis='z', signal_forward=True, component=component) if source else iter_stair(trunk, branch, axis='z', signal_forward=True, component=component)
+            for operation in transitions:
+                state = tile.overrides.get(operation.pos)
+                yield operation if state is None else replace(operation, block=state)
+            if not source:
+                sinks.append(trunk)
+        yield _TrunkWire(source_trunk, tuple(sinks), component, overrides=overrides)
+
+
 @dataclass(frozen=True)
 class ParentUnionSummary:
     unique_blocks: int
@@ -155,6 +316,111 @@ class PackedParentUnion:
             self._failed = True
             raise
 
+    def add_tile(self, tile: LocalTile) -> None:
+        """Check a tile using exact flat-wire masks and ordinary stair literals."""
+        self._require_usable(writing=True)
+        try:
+            self._add_tile(tile)
+        except BaseException:
+            self._failed = True
+            raise
+
+    def _add_mask(self, pages, key, state, mask):
+        if not mask:
+            return
+        page = pages.get(key)
+        if page is None:
+            pages[key] = page = _Page()
+        same = page.states.get(state, 0)
+        conflict = mask & page.occupied & ~same
+        if conflict:
+            raise PlacementError(f'incompatible parent blocks at {_position(key, conflict)}')
+        page.states[state] = same | mask
+        page.occupied |= mask
+
+    def _add_mask_overrides(self, pages, key, state, mask, overrides):
+        overlay = overrides.pages.get(key, {}) if overrides is not None else {}
+        covered = 0
+        for replacement, positions in overlay.items():
+            selected = positions & mask
+            if selected:
+                self._add_mask(pages, key, replacement, selected)
+                covered |= selected
+        self._add_mask(pages, key, state, mask & ~covered)
+
+    def _add_axis(self, pages, operation):
+        a, b, length, step, first, last, diode = operation.parameters()
+        if first > last:
+            return
+        lo, hi = sorted((a + step * first, a + step * last))
+        point, axis = operation.start, operation.axis
+        self._operations += 2 * (last - first + 1)
+        self._extend(lo if axis == 'x' else point.x, point.y - 1, lo if axis == 'z' else point.z)
+        self._extend(hi if axis == 'x' else point.x, point.y, hi if axis == 'z' else point.z)
+        for page_coordinate in range(lo // 32, hi // 32 + 1):
+            base = page_coordinate * 32
+            low, high = max(lo - base, 0), min(hi - base, 31)
+            if axis == 'x':
+                full = ((1 << (high - low + 1)) - 1) << (low + (point.z & 31) * 32)
+                repeaters = _PERIOD_X[(a - base) % 10] << ((point.z & 31) * 32)
+                bit_at = lambda coordinate: 1 << (coordinate - base + (point.z & 31) * 32)
+                key = page_coordinate, point.y, point.z // 32
+            else:
+                full = _Z_BITS[high - low + 1] << (low * 32 + (point.x & 31))
+                repeaters = _PERIOD_Z[(a - base) % 10] << (point.x & 31)
+                bit_at = lambda coordinate: 1 << ((coordinate - base) * 32 + (point.x & 31))
+                key = point.x // 32, point.y, page_coordinate
+            repeaters &= full
+            for endpoint in (a, b):
+                if base + low <= endpoint <= base + high:
+                    repeaters &= ~bit_at(endpoint)
+            if length >= 2:
+                for coordinate in (a + step, b - step):
+                    if base + low <= coordinate <= base + high:
+                        repeaters |= bit_at(coordinate)
+            self._add_mask_overrides(pages, (key[0], point.y - 1, key[2]), SUPPORT, full, operation.overrides)
+            self._add_mask_overrides(pages, key, DUST, full & ~repeaters, operation.overrides)
+            self._add_mask_overrides(pages, key, diode, repeaters, operation.overrides)
+
+    def _add_trunk(self, pages, operation):
+        lo, hi, repeaters = operation.parameters()
+        point = operation.source
+        self._operations += 2 * (hi - lo + 1)
+        self._extend(lo, point.y - 1, point.z)
+        self._extend(hi, point.y, point.z)
+        repeater_pages = {}
+        for x, state in repeaters.items():
+            states = repeater_pages.setdefault(x // 32, {})
+            states[state] = states.get(state, 0) | (1 << ((point.z & 31) * 32 + (x & 31)))
+        for page_x in range(lo // 32, hi // 32 + 1):
+            low, high = max(lo - page_x * 32, 0), min(hi - page_x * 32, 31)
+            full = ((1 << (high - low + 1)) - 1) << (low + (point.z & 31) * 32)
+            key = page_x, point.y, point.z // 32
+            self._add_mask_overrides(pages, (page_x, point.y - 1, key[2]), SUPPORT, full, operation.overrides)
+            states = repeater_pages.get(page_x, {})
+            active = 0
+            for state, mask in states.items():
+                self._add_mask_overrides(pages, key, state, mask, operation.overrides)
+                active |= mask
+            self._add_mask_overrides(pages, key, DUST, full & ~active, operation.overrides)
+
+    def _add_tile(self, tile):
+        current = {}
+        for operation in _tile_inventory(tile):
+            if isinstance(operation, _AxisWire):
+                self._add_axis(current, operation)
+            elif isinstance(operation, _TrunkWire):
+                self._add_trunk(current, operation)
+            else:
+                self._operations += 1
+                point, state = operation.pos, operation.block
+                x, y, z = point.x, point.y, point.z
+                if not isinstance(y, int):
+                    raise TypeError('literal parent geometry requires integer coordinates')
+                self._add_mask(current, (x // 32, y, z // 32), state, 1 << ((z & 31) * 32 + (x & 31)))
+                self._extend(x, y, z)
+        self._merge_pages(current)
+
     def _add_domain(self, placements):
         current = {}
         for placement in placements:
@@ -176,7 +442,9 @@ class PackedParentUnion:
             page.states[state] = same | bit
             page.occupied |= bit
             self._extend(x, y, z)
+        self._merge_pages(current)
 
+    def _merge_pages(self, current):
         for key, page in current.items():
             page.active = page.occupied & ~page.states.get(SUPPORT, 0)
             for state, mask in page.states.items():
