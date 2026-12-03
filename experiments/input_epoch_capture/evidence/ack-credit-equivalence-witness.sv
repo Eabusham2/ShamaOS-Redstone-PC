@@ -42,8 +42,9 @@ module ack_credit_equivalence_witness;
             // its eight-tick setup and has seven ticks of clock-to-Q delay.
             if (timing_epoch) begin
                 #70; clk = 1; #35; clk = 0;
-                // A second edge one raw period later checks the Q7 feedback,
-                // held-key history and held ACK without a long settle gap.
+                // The second edge processes the captured epoch. A third
+                // edge checks its Q7 feedback, held-key history and held ACK.
+                #35; clk = 1; #35; clk = 0;
                 #35; clk = 1; #35; clk = 0; #300;
                 timing_epoch = 0;
             end else begin
@@ -72,6 +73,7 @@ module ack_credit_equivalence_witness;
         timing_epoch = 1;
         kb_rows = 1; kb_cols = 2; ack_data = 26'h4101; ack = 1; tick;
         kb_rows = 0; kb_cols = 0; ack = 2; tick;
+        tick; // The later ACK must traverse its capture epoch too.
         if (count[0] !== 16 || count[1] !== 15 || overflow !== 2 ||
             tail[0] !== 26'h4201 || tail[1] !== 26'h0000)
             $fatal(1, "counts=%d/%d overflow=%b tails=%h/%h",

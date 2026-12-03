@@ -11,24 +11,60 @@ module tb_input;
     shama_input #(.FIFO_DEPTH(4)) dut(.*);
 
     task automatic keypress(input [7:0] rows,cols);
+        logic [7:0] before_count;
+        logic before_shift,before_overflow;
         begin
-            @(negedge clk);kb_rows=rows;kb_cols=cols;
+            @(negedge clk);
+            before_count=queued_count;before_shift=keyboard_shift;before_overflow=input_overflow;
+            kb_rows=rows;kb_cols=cols;
             @(negedge clk);kb_rows=0;kb_cols=0;
+            if(queued_count!==before_count || keyboard_shift!==before_shift || input_overflow!==before_overflow)
+                $fatal(1,"key changed state before its captured epoch");
+            @(negedge clk); // The captured press reaches admission one epoch later.
+            if(rows!=0 && (rows&(rows-1))==0 && cols!=0 && (cols&(cols-1))==0) begin
+                if(rows==8'h80 && cols==8'h80) begin
+                    if(queued_count!==before_count || keyboard_shift!==!before_shift)
+                        $fatal(1,"captured Shift was lost or queued");
+                end else if(before_count<4) begin
+                    if(queued_count!==before_count+1 || keyboard_shift!==before_shift)
+                        $fatal(1,"captured key did not arrive exactly once");
+                end else if(queued_count!==before_count || !input_overflow)
+                    $fatal(1,"captured key did not preserve full capacity");
+            end else if(queued_count!==before_count || keyboard_shift!==before_shift)
+                $fatal(1,"captured malformed chord changed state");
         end
     endtask
     task automatic expect_event(input [7:0] code,key);
+        logic [7:0] before_count;
+        logic [25:0] before_head;
         begin
             @(negedge clk);
             if(!event_valid || event_code!==code || key_code!==key) begin
                 $display("expected event %h/%h got %h/%h valid=%b count=%d",code,key,event_code,key_code,event_valid,queued_count);
                 $fatal(1);
             end
-            event_ack_data={controller_latched,key_code,event_code};event_ack=1;
+            before_count=queued_count;before_head={controller_latched,key_code,event_code};
+            event_ack_data=before_head;event_ack=1;
             @(negedge clk);event_ack=0;
+            if(queued_count!==before_count || {controller_latched,key_code,event_code}!==before_head)
+                $fatal(1,"ACK changed the head before its captured epoch");
+            @(negedge clk); // Observe the ACK after its physical capture epoch.
+            if(queued_count!==before_count-1)
+                $fatal(1,"captured ACK did not remove exactly one record");
         end
     endtask
     initial begin
         repeat(3) @(negedge clk);rst=0;
+        // The interface has one real capture epoch, with no loss of a
+        // one-edge press and no immediate update from an asynchronous pin.
+        @(negedge clk);controller=1;
+        @(negedge clk);
+        if(queued_count!=0) $fatal(1,"input bypassed the capture epoch");
+        controller=0;
+        @(negedge clk);
+        if(queued_count!=1 || event_code!=8'h10)
+            $fatal(1,"captured one-edge controller press was lost");
+        expect_event(8'h10,0);
         // Busy CPU: two short presses survive until acknowledged.
         keypress(8'h01,8'h01); // A
         keypress(8'h01,8'h02); // B

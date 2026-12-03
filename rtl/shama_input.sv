@@ -26,6 +26,17 @@ module shama_input #(
     localparam integer PTR_BITS = (FIFO_DEPTH <= 2) ? 1 : $clog2(FIFO_DEPTH);
     logic [25:0] fifo [0:FIFO_DEPTH-1];
     logic [PTR_BITS-1:0] selected_index;
+    // One physical raw-clock epoch separates asynchronous pins from history
+    // and admission. A kept press cannot update history before its event has
+    // had a complete raw period to settle. ACK and all26 payload bits share
+    // that epoch. Reset flushes the captured epoch as well as the queue.
+    logic [52:0] capture_epoch;
+    wire [7:0] sampled_rows=capture_epoch[7:0];
+    wire [7:0] sampled_cols=capture_epoch[15:8];
+    wire [9:0] sampled_controller=capture_epoch[25:16];
+    wire sampled_ack=capture_epoch[26];
+    wire [25:0] sampled_ack_data=capture_epoch[52:27];
+
     // Occupancy stays decoded on the raw recurrence. The public binary count
     // is an observation; it does not feed another arithmetic/decode chain.
     // All literal DFFs load low: the complemented empty bit makes that native
@@ -113,11 +124,11 @@ module shama_input #(
             for(genvar column=0;column<8;column=column+1) begin : matrix_column
                 localparam [7:0] PLAIN=keymap(row,column,1'b0);
                 localparam [7:0] SHIFTED=keymap(row,column,1'b1);
-                assign plain_columns[column]=kb_cols[column] && PLAIN[bit_index];
-                assign shifted_columns[column]=kb_cols[column] && SHIFTED[bit_index];
+                assign plain_columns[column]=sampled_cols[column] && PLAIN[bit_index];
+                assign shifted_columns[column]=sampled_cols[column] && SHIFTED[bit_index];
             end
-            assign plain_rows[row][bit_index]=kb_rows[row] && (|plain_columns);
-            assign shifted_rows[row][bit_index]=kb_rows[row] && (|shifted_columns);
+            assign plain_rows[row][bit_index]=sampled_rows[row] && (|plain_columns);
+            assign shifted_rows[row][bit_index]=sampled_rows[row] && (|shifted_columns);
         end
     end
     for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : matrix_byte
@@ -151,20 +162,20 @@ module shama_input #(
     endfunction
 
     wire [8:0] row_cardinality,col_cardinality;
-    shama_input_cardinality #(.WIDTH(8)) valid_row(.bits(kb_rows),.counts(row_cardinality));
-    shama_input_cardinality #(.WIDTH(8)) valid_column(.bits(kb_cols),.counts(col_cardinality));
+    shama_input_cardinality #(.WIDTH(8)) valid_row(.bits(sampled_rows),.counts(row_cardinality));
+    shama_input_cardinality #(.WIDTH(8)) valid_column(.bits(sampled_cols),.counts(col_cardinality));
     always_comb begin
         // The keyboard matrix is single-key: reject ambiguous chords instead of
         // inventing the row/column intersection of two keys.
         pending_key_valid=row_cardinality[1] && col_cardinality[1];
         pending_key=keyboard_shift ? shifted_key : plain_key;
-        shift_edge=pending_key_valid && kb_rows[7] && kb_cols[7] &&
-            (kb_rows!=prev_rows || kb_cols!=prev_cols);
+        shift_edge=pending_key_valid && sampled_rows[7] && sampled_cols[7] &&
+            (sampled_rows!=prev_rows || sampled_cols!=prev_cols);
         // Every valid matrix position except Shift maps to a nonzero byte.
         // Admission need not wait for the ASCII/punctuation data decoder.
-        key_edge=pending_key_valid && !(kb_rows[7] && kb_cols[7]) &&
-            (kb_rows!=prev_rows || kb_cols!=prev_cols);
-        controller_edges=controller & ~prev_controller;
+        key_edge=pending_key_valid && !(sampled_rows[7] && sampled_cols[7]) &&
+            (sampled_rows!=prev_rows || sampled_cols!=prev_cols);
+        controller_edges=sampled_controller & ~prev_controller;
         selected_index=0;
         // Universal buttons must remain usable behind unconsumed typing in a
         // halted/nonpolling program. Select the oldest queued universal event;
@@ -175,7 +186,7 @@ module shama_input #(
         event_valid=occupied[0];
         event_code=event_valid ? fifo[selected_index][7:0] : 8'h00;
         key_code=event_valid ? fifo[selected_index][15:8] : 8'h00;
-        controller_latched=event_valid ? fifo[selected_index][25:16] : controller;
+        controller_latched=event_valid ? fifo[selected_index][25:16] : sampled_controller;
         queued_count=count;
     end
 
@@ -183,7 +194,7 @@ module shama_input #(
     // occupied record with the captured payload. If more universal events
     // arrive than will fit, one may displace the newest surviving ordinary
     // record. Arriving universal records never enter the eviction scan.
-    wire ack_rise=event_ack && !prev_event_ack;
+    wire ack_rise=sampled_ack && !prev_event_ack;
     wire [FIFO_DEPTH-1:0] ack_matches,ordinary_survivor;
     wire [FIFO_DEPTH:0] ack_prefix,evict_prefix,ordinary_suffix;
     assign ack_prefix[0]=0;
@@ -222,11 +233,14 @@ module shama_input #(
         shama_input_any #(.WIDTH(LAST-FIRST+1)) combine(.bits(terms),.value(population[total]));
     end
     wire [FIFO_DEPTH:0] count_same,count_add,count_remove;
+    wire same_loss,added_loss,removed_loss,full_with_key;
     for(genvar occupancy=0;occupancy<=FIFO_DEPTH;occupancy=occupancy+1) begin : count_outcome
         if(occupancy==FIFO_DEPTH) begin
-            assign count_same[occupancy]=|population[FIFO_DEPTH+10:FIFO_DEPTH];
-            assign count_add[occupancy]=|population[FIFO_DEPTH+10:FIFO_DEPTH-1];
-            assign count_remove[occupancy]=|population[FIFO_DEPTH+10:FIFO_DEPTH+1];
+            // Saturation is a threshold. Keep a full queue asserted while
+            // exact-cardinality bits change between two full outcomes.
+            assign count_same[occupancy]=added_loss;
+            assign count_add[occupancy]=full_with_key;
+            assign count_remove[occupancy]=same_loss;
         end else begin
             assign count_same[occupancy]=population[occupancy];
             if(occupancy>0) assign count_add[occupancy]=population[occupancy-1];
@@ -245,9 +259,14 @@ module shama_input #(
         shama_input_at_least #(.WIDTH(10),.THRESHOLD(threshold)) threshold_met(
             .bits(arrivals[9:0]),.value(controller_at_least[threshold]));
     end
-    wire [FIFO_DEPTH:0] unchanged_loss,extra_key_loss,credited_loss;
+    wire [FIFO_DEPTH:0] unchanged_loss,extra_key_loss,credited_loss,full_key_terms;
     for(genvar occupancy=0;occupancy<=FIFO_DEPTH;occupancy=occupancy+1) begin : overflow_capacity
         localparam integer FREE=FIFO_DEPTH-occupancy;
+        if(FREE<=1) assign full_key_terms[occupancy]=old_count[occupancy];
+        else if(FREE<=11) begin
+            WRITE_GUARD active_count(.A(controller_at_least[FREE-1]),
+                .B(!old_count[occupancy]),.Y(full_key_terms[occupancy]));
+        end else assign full_key_terms[occupancy]=0;
         if(FREE<=10) begin
             WRITE_GUARD active_count(.A(controller_at_least[FREE]),
                 .B(!old_count[occupancy]),.Y(extra_key_loss[occupancy]));
@@ -264,7 +283,9 @@ module shama_input #(
     localparam [FIFO_DEPTH:0] ADD_MASK={(FIFO_DEPTH+1){1'b1}} << (FIFO_DEPTH>10 ? FIFO_DEPTH-10 : 0);
     localparam [FIFO_DEPTH:0] SAME_MASK={(FIFO_DEPTH+1){1'b1}} << (FIFO_DEPTH>9 ? FIFO_DEPTH-9 : 0);
     localparam [FIFO_DEPTH:0] REMOVE_MASK={(FIFO_DEPTH+1){1'b1}} << (FIFO_DEPTH>8 ? FIFO_DEPTH-8 : 0);
-    wire same_loss,added_loss,removed_loss;
+    localparam [FIFO_DEPTH:0] KEY_FULL_MASK={(FIFO_DEPTH+1){1'b1}} << (FIFO_DEPTH>11 ? FIFO_DEPTH-11 : 0);
+    shama_input_masked_any #(.WIDTH(FIFO_DEPTH+1),.MASK(KEY_FULL_MASK)) key_fills_queue(
+        .bits(full_key_terms),.value(full_with_key));
     shama_input_masked_any #(.WIDTH(FIFO_DEPTH+1),.MASK(SAME_MASK)) unchanged_losses(
         .bits(unchanged_loss),.value(same_loss));
     shama_input_masked_any #(.WIDTH(FIFO_DEPTH+1),.MASK(ADD_MASK)) key_losses(
@@ -324,7 +345,7 @@ module shama_input #(
     wire [25:0] next_record [0:FIFO_DEPTH-1];
     wire [25:0] reset_record [0:FIFO_DEPTH-1];
     for(genvar slot=0;slot<FIFO_DEPTH;slot=slot+1) begin : fifo_lane
-        wire [25:0] ack_difference=fifo[slot] ^ event_ack_data;
+        wire [25:0] ack_difference=fifo[slot] ^ sampled_ack_data;
         wire ack_mismatch;
         shama_input_any #(.WIDTH(26)) compare_payload(.bits(ack_difference),.value(ack_mismatch));
         WRITE_GUARD occupied_match(.A(occupied[slot]),.B(ack_mismatch),.Y(ack_matches[slot]));
@@ -364,7 +385,9 @@ module shama_input #(
                 WRITE_GUARD unchanged(.A(without_credit),.B(!no_removal),.Y(choices[0]));
                 WRITE_GUARD removed_one(.A(one_credit),.B(!one_removal),.Y(choices[1]));
                 WRITE_GUARD removed_two(.A(two_credits),.B(!two_removals),.Y(choices[2]));
-                shama_input_any #(.WIDTH(3)) choose(.bits(choices),.value(selected));
+                // Two removals wait for both payload match and eviction.
+                // Give that late case the shallow branch of the OR join.
+                shama_input_any #(.WIDTH(3)) choose(.bits({choices[1:0],choices[2]}),.value(selected));
             end else begin : ordinary_control
                 // Eviction is possible only after urgent arrivals exhaust
                 // the available credits. It can never admit a later ordinary
@@ -388,7 +411,7 @@ module shama_input #(
         for(genvar bit_index=0;bit_index<10;bit_index=bit_index+1) begin : snapshot_bit
             // Destination selection is the late factor. Keep it on A so a
             // completed admission does not wait for another inverter.
-            WRITE_GUARD snapshot(.A(any_write),.B(!controller[bit_index]),.Y(appended_record[16+bit_index]));
+            WRITE_GUARD snapshot(.A(any_write),.B(!sampled_controller[bit_index]),.Y(appended_record[16+bit_index]));
         end
         for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : key_bit
             WRITE_GUARD key_value(.A(pending_key[bit_index]),.B(!write_arrival[10]),.Y(appended_record[8+bit_index]));
@@ -403,6 +426,7 @@ module shama_input #(
     end
 
     always_ff @(posedge clk) begin : queue_update
+        capture_epoch<=rst ? 53'b0 : {event_ack_data,event_ack,controller,kb_cols,kb_rows};
         for(integer k=0;k<FIFO_DEPTH;k=k+1) fifo[k]<=reset_record[k];
         input_overflow<=next_overflow;
         if(rst) begin
@@ -411,8 +435,8 @@ module shama_input #(
         end else begin
             if(shift_edge) keyboard_shift<=!keyboard_shift;
             count_storage<={next_count[FIFO_DEPTH:1],!next_count[0]};
-            prev_rows<=kb_rows;prev_cols<=kb_cols;prev_controller<=controller;
-            prev_event_ack<=event_ack;
+            prev_rows<=sampled_rows;prev_cols<=sampled_cols;prev_controller<=sampled_controller;
+            prev_event_ack<=sampled_ack;
         end
     end
 endmodule

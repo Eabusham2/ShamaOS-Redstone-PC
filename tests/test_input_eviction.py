@@ -1,4 +1,4 @@
-"""Independent chronological model of simultaneous admission, ACK and eviction."""
+"""Chronological FIFO oracle behind its declared one-raw-epoch capture bank."""
 from pathlib import Path
 import random
 import shutil
@@ -27,10 +27,17 @@ class Queue:
         self.edges = 0
 
     def edge(self, *, reset=False, rows=0, cols=0, controller=0, ack=False, payload=0):
+        # Keep the chronological algorithm independent of the RTL capture
+        # implementation. The physical FIFO exposes the prior logical epoch;
+        # reset flushes both that epoch and the capture bank immediately.
+        visible_records = list(self.records)
+        visible_shift, visible_overflow = self.shift, self.overflow
         if reset:
             self.records.clear()
             self.shift = self.overflow = self.prev_ack = False
             self.prev_controller = self.prev_rows = self.prev_cols = 0
+            visible_records = []
+            visible_shift = visible_overflow = False
         else:
             if ack and not self.prev_ack and payload in self.records:
                 self.records.remove(payload)  # Oldest identical payload only.
@@ -58,11 +65,13 @@ class Queue:
             self.prev_rows, self.prev_cols = rows, cols
             self.prev_ack, self.prev_controller = ack, controller
 
-        head = next((record for record in self.records if universal(record)),
-                    self.records[0] if self.records else controller << 16)
-        observed = (self.shift << 36 | len(self.records) << 28 | self.overflow << 27 |
-                    head << 1 | bool(self.records))
-        for slot, record in enumerate(self.records):
+        # Empty status reports the newly captured controller level; stored
+        # records and modifier/overflow state belong to the prior epoch.
+        head = next((record for record in visible_records if universal(record)),
+                    visible_records[0] if visible_records else (0 if reset else controller << 16))
+        observed = (visible_shift << 36 | len(visible_records) << 28 | visible_overflow << 27 |
+                    head << 1 | bool(visible_records))
+        for slot, record in enumerate(visible_records):
             observed |= record << (37 + 26 * slot)
         pins = (int(reset) << 53 | rows << 45 | cols << 37 | controller << 27 | int(ack) << 26 | payload)
         self.stream.write(f"{pins:x} {observed:x}\n")
@@ -89,6 +98,7 @@ def write_cases(path, depth):
         queue.edge(controller=0x300)
         assert [r & 255 for r in queue.records if universal(r)] == ([0x18] if depth == 1 else [0x18, 0x19])
         assert queue.overflow
+        queue.edge()  # Observe that complete captured transaction before reset.
 
         # Occupied ordinary/universal records in different positions, with
         # an optional exact ACK before each possible subset of urgent edges.
@@ -133,6 +143,7 @@ def write_cases(path, depth):
                                       (1 << rand.randrange(8), 1 << rand.randrange(8))])
             queue.edge(reset=rand.randrange(127) == 0, rows=rows, cols=cols,
                        controller=rand.randrange(1024), ack=bool(rand.randrange(2)), payload=payload)
+        queue.edge()  # The final wire transaction must also reach the FIFO.
     return queue.edges
 
 

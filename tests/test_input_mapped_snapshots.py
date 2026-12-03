@@ -14,6 +14,39 @@ ROOT = Path(__file__).resolve().parents[1]
 DEPTH = 16
 
 
+def assert_raw_capture_boundary(module):
+    """Every raw data bit first reaches its own real register on the raw clock."""
+    raw_bits = [bit for name in ("kb_rows", "kb_cols", "controller", "event_ack", "event_ack_data")
+                for bit in module["ports"][name]["bits"]]
+    outputs = {bit for port in module["ports"].values() if port["direction"] == "output"
+               for bit in port["bits"]}
+    consumers = {}
+    for name, cell in module["cells"].items():
+        for pin, bits in cell["connections"].items():
+            if pin not in ("Q", "Y"):
+                for bit in bits:
+                    consumers.setdefault(bit, []).append((name, pin))
+    frontier = set()
+    for raw_bit in raw_bits:
+        pending, seen, first_registers = [raw_bit], set(), set()
+        while pending:
+            bit = pending.pop()
+            if bit in seen:
+                continue
+            seen.add(bit)
+            assert bit not in outputs, "raw input bypasses capture to a public output"
+            for name, pin in consumers.get(bit, ()):
+                cell = module["cells"][name]
+                if cell["type"] == "DFF":
+                    assert pin == "D" and cell["connections"]["C"] == module["ports"]["clk"]["bits"]
+                    first_registers.add(name)
+                else:
+                    pending.extend(cell["connections"]["Y"])
+        assert len(first_registers) == 1, "raw input reaches history/admission before capture"
+        frontier.update(first_registers)
+    assert len(raw_bits) == len(frontier) == 53, "the complete input/ACK bundle needs independent capture storage"
+
+
 def write_snapshot_cases(vectors):
     # Each controller snapshot persists after physical release and can be ACKed
     # by its full payload. Include the reset-reachable sixteen-A/Editor witness.
@@ -39,6 +72,7 @@ def test_production_mapped_fifo_preserves_controller_snapshots_and_stored_record
     bench = ROOT / "tests/rtl/input_eviction_tb.sv"
     mapped = synthesize_json([source], top="shama_input", output_json=tmp_path / "input.json", repo_root=ROOT)
     module = json.loads(mapped.read_bytes())["modules"]["shama_input"]
+    assert_raw_capture_boundary(module)
     names = [f"fifo[{i}]" for i in range(DEPTH)]
     assert all(len(module["netnames"][name]["bits"]) == 26 for name in names)
     probes = [f"assign observed[{37 + 26 * i}+:26]=dut.\\{name} ;" for i, name in enumerate(names)]

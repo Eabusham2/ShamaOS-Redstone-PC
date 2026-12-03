@@ -85,8 +85,14 @@ Tab `09`, Escape `1B` and Delete `7F`.
 
 ## Event buffering and overflow
 
-The default FIFO holds **16 events**. Input is sampled on the raw clock, so
-presses can remain queued while the slower core is executing. One acknowledgement
+The default FIFO holds **16 events**. A physical 53-bit capture bank samples
+the keyboard rows, columns, controller, acknowledgement and its complete payload
+on each raw edge. History and admission consume that captured epoch at the next
+raw edge: queue updates have **one raw epoch of interface latency**. The bank
+still accepts a complete new epoch on every edge, including all eleven
+simultaneous arrivals. Reset flushes both the queue and the captured epoch.
+With an empty queue, controller status reports the most recent captured level.
+Presses can remain queued while the slower core is executing. One acknowledgement
 pops one event even when its assertion spans several raw clocks. This prevents a
 slow CPU acknowledgement from draining several pending keys.
 The acknowledgement carries the consumed event snapshot, so a newly arriving
@@ -98,7 +104,7 @@ universal event ahead of ordinary typing so a nonpolling app remains escapable.
 Simultaneous fresh controller presses enter in Editor, Files, Exit, Home, Up,
 Down, Left, Right, A, B order, followed by a keyboard character.
 
-On each raw edge, a rising acknowledgement first removes the oldest exact
+On each raw edge, a rising acknowledgement from the prior captured epoch first removes the oldest exact
 26-bit payload match. The queue then uses its free slots in the priority order
 above. When a universal action would overflow, the first such action on that
 edge can displace the newest surviving ordinary record and append after the
@@ -130,8 +136,9 @@ local timing does not establish timing closure for the complete routed machine.
 
 The full mapped input FIFO has not passed that 70-tick period. Source-RTL and
 zero-delay mapped transactions pass, but native gate propagation can miss a
-queue update before the next edge. Capturing short physical presses while
-preserving their ordered snapshots is an open implementation task. Increasing
+queue update before the next edge. The capture bank addresses a measured race
+between direct history sampling and delayed event admission; it does not qualify
+the complete input routes or arbitrary skew within the ACK/payload bundle. Increasing
 the server tick rate does not shorten this delay measured in redstone ticks.
 
 A real stone-button press lasts 10 redstone ticks. Physical delay lines stretch
