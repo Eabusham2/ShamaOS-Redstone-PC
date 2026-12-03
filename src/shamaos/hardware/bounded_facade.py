@@ -181,6 +181,17 @@ def _parent(context, cluster_id, children, maximum_y):
     layouts = (("row", 16, 384, None),) if banked else (
         (("compact", 16, 4, 192), ("two-rows", 16, 384, 192), ("row", 16, 4, None), ("row", 64, 384, None))
         if context.compact_routes else (("compact", 16, 4, None), ("row", 16, 4, None), ("row", 64, 384, None)))
+    if not banked and context.compact_routes:
+        port_only = all(getattr(child, "exposed_ports", None) for child in children) and not any(
+            tile.physical.cell_types for child in children for tile in child.all_modules().values())
+        if port_only:
+            # Keep dense original-port groups in flat rows before adding depth.
+            layouts = (("row", 16, 384, None), ("row", 64, 384, None),
+                       ("two-rows", 16, 384, 2048), ("compact", 16, 4, 192))
+        elif max(child.bounds.size.x for child in children) >= 1024:
+            # A 192-block courtyard can expand tiny circuits. Prefer it only
+            # for wide logic children while retaining their compact fallback.
+            layouts = (("two-rows", 16, 384, 192), *(item for item in layouts if item[0] != "two-rows"))
     if banked and context.compact_routes:
         # A second row shortens trunks between wide children. Its courtyard
         # gives the rear contacts space to rise above the front child's roof.

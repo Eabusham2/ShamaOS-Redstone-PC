@@ -60,13 +60,15 @@ def test_prefix_banks_deliver_independent_saved_signals(tmp_path, banks, compact
     _check_saved_prefix_banks(tmp_path, banks, compact, severed, south_rows=(0, 0))
 
 
+@pytest.mark.parametrize("banks", [1, 2, 5], ids=["one-bank", "two-banks", "five-banks"])
 @pytest.mark.parametrize("severed", [False, True], ids=["connected", "final-repeater-removed"])
-def test_compact_banks_deliver_from_two_south_rows(tmp_path, severed):
-    _check_saved_prefix_banks(tmp_path, banks=5, compact=True, severed=severed, south_rows=(0, 32))
+def test_compact_banks_deliver_from_two_south_rows(tmp_path, banks, severed):
+    _check_saved_prefix_banks(tmp_path, banks=banks, compact=True, severed=severed, south_rows=(0, 32))
 
 
 @pytest.mark.parametrize("fault", ["conservative", "unequal-height", "side-access", "ambiguous-access", "missing-access"])
-def test_staggered_bank_contacts_require_compact_explicit_parallel_faces(fault):
+@pytest.mark.parametrize("banks", [2, 5], ids=["two-banks", "five-banks"])
+def test_staggered_bank_contacts_require_compact_explicit_parallel_faces(fault, banks):
     from shamaos.hardware.local_router import plan_bounded_domains
 
     domains, inputs, _, access = _prefix_domains((0, 32), second_height=-51 if fault == "unequal-height" else -52)
@@ -78,7 +80,7 @@ def test_staggered_bank_contacts_require_compact_explicit_parallel_faces(fault):
         del access[inputs["b5"]]
     with pytest.raises(ValueError, match="prefix banks|contact row"):
         plan_bounded_domains(domains, branch_y=-36, trunk_y=-32, obstacles=(), access=access,
-            max_domain_terminals=2, max_shared_terminals=4, prefix_banks=5,
+            max_domain_terminals=2, max_shared_terminals=20 // banks, prefix_banks=banks,
             compact_prefixes=fault != "conservative")
 
 

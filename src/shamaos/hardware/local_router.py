@@ -433,7 +433,7 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
         len({p.z for p in points if access[p] == (face,)}) <= 1 for face in ("north", "south"))
     # Local stair lanes are colored per physical row. One shared reservation
     # below still checks every row against every other row and child envelope.
-    local_columns = compact_prefixes and (common_rows or (len(bank_loads) > 1 and horizontal_contacts))
+    local_columns = compact_prefixes and horizontal_contacts
     if len(bank_loads) > 1 and not (common_rows or local_columns):
         raise ValueError("horizontal prefix banks need explicit common-height North/South contact rows")
     if len(bank_loads) > 1 or local_columns:

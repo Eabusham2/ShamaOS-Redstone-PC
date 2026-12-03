@@ -147,6 +147,84 @@ def test_banked_facade_tries_a_shorter_courtyard_and_retains_the_row_fallback(
     assert result.packing["horizontal_layout"] == expected[-1]
 
 
+def _layout_policy_children(width, *, native, exposed):
+    from shamaos.hardware.bounded_facade import EgressCluster
+    from shamaos.hardware.local_router import LocalTile
+    from shamaos.model import Box
+    from shamaos.synthesis import PhysicalNetlist
+
+    children = []
+    for index in range(2):
+        point = Vec3(0, -59, 95)
+        physical = PhysicalNetlist(f"layout-policy-{index}", Vec3(0, -60, 0),
+            {"gate": Vec3(0, -60, 0)} if native else {}, {"gate": "AND"} if native else {},
+            {}, {}, (), (), minimum_build_y=-60)
+        modules = {("leaf", index): LocalTile(physical, {}, {}, 0, 24, 28)} if native else {}
+        ports = {index: point} if exposed else {}
+        children.append(EgressCluster(index, Box(Vec3(0, -60, 0), Vec3(width - 1, 20, 95)),
+            (), modules, {}, ports, 0, exposed_ports=dict(ports)))
+    return tuple(children)
+
+
+@pytest.mark.parametrize("width,compact,obstructed,expected", [
+    (80, True, False, ["compact"]),
+    (1023, True, False, ["compact"]),
+    (1024, True, False, ["two-rows"]),
+    (2000, True, True, ["two-rows", "compact"]),
+    (2000, False, False, ["compact"]),
+])
+@pytest.mark.parametrize("exposed", [False, True], ids=["logic-only", "logic-and-original-ports"])
+def test_unbanked_logic_keeps_small_compact_layouts_and_wide_shallow_fallback(
+    monkeypatch, width, compact, obstructed, expected, exposed,
+):
+    from types import SimpleNamespace
+    from shamaos.hardware import bounded_facade
+
+    children = _layout_policy_children(width, native=True, exposed=exposed)
+    context = SimpleNamespace(front_io_row=False, compact_routes=compact, minimum_y=-60,
+                              prefix_options=lambda _: {"prefix_banks": 1}, route_height=lambda _: 18)
+    attempted = []
+
+    def connect(context, cluster_id, packed, maximum_y, packing, *, clock_padding):
+        attempted.append(packing["horizontal_layout"])
+        if packing["horizontal_layout"] == "two-rows":
+            assert packing["row_gap"] == 192
+            assert packing["vertical_tiers"] == 1
+            if obstructed:
+                raise PlacementError("blocked shallow courtyard")
+        return replace(packed[0], packing=packing)
+
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    monkeypatch.setattr(bounded_facade, "_match_subtree", lambda *_: {})
+    result = bounded_facade._parent(context, 2, children, 285)
+    assert attempted == expected
+    assert result.packing["horizontal_layout"] == expected[-1]
+
+
+@pytest.mark.parametrize("rejections", [0, 1, 2, 3])
+def test_compact_original_port_only_groups_try_flat_rows_before_depth(monkeypatch, rejections):
+    from types import SimpleNamespace
+    from shamaos.hardware import bounded_facade
+
+    children = _layout_policy_children(80, native=False, exposed=True)
+    context = SimpleNamespace(front_io_row=False, compact_routes=True, minimum_y=-60,
+                              prefix_options=lambda _: {"prefix_banks": 1}, route_height=lambda _: 18)
+    attempted = []
+
+    def connect(context, cluster_id, packed, maximum_y, packing, *, clock_padding):
+        attempted.append((packing["horizontal_layout"], packing["horizontal_gap"]))
+        if packing["horizontal_layout"] == "two-rows":
+            assert packing["row_gap"] == 2048
+        if len(attempted) <= rejections:
+            raise PlacementError("blocked original-port approach")
+        return replace(packed[0], packing=packing)
+
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    monkeypatch.setattr(bounded_facade, "_match_subtree", lambda *_: {})
+    bounded_facade._parent(context, 2, children, 285)
+    assert attempted == [("row", 16), ("row", 64), ("two-rows", 16), ("compact", 16)][:rejections + 1]
+
+
 def test_parent_rejects_clock_shortfall_that_padding_cannot_improve(connected_pipeline, monkeypatch):
     from shamaos.hardware import bounded_facade
     from shamaos.hardware.local_router import ClockCapacityError
