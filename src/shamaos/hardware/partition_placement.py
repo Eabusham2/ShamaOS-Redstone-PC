@@ -575,11 +575,15 @@ def balance_partition_clocks(plan: dict, placed: PlacedCluster, *, subtree: bool
     capacity is an error, and matching remains planning data until real runtime
     verifies every transfer and the too-fast negative control.
     """
-    modules = placed.all_modules()
+    return _balance_clock_modules(plan, placed.all_modules(), subtree=subtree)
+
+
+def _balance_clock_modules(plan: dict, modules: Mapping, *, subtree: bool = False,
+                           entities: Mapping | None = None) -> dict:
     saved = {key: (dict(tile.overrides), deepcopy(tile.clock_delays), deepcopy(tile._balanced_positions))
              for key, tile in modules.items()}
     try:
-        return _balance_partition_clocks(plan, placed, subtree=subtree)
+        return _balance_partition_clock_modules(plan, modules, subtree=subtree, entities=entities)
     except (ValueError, KeyError, StopIteration):
         for key, tile in modules.items():
             tile.overrides, tile.clock_delays, tile._balanced_positions = saved[key]
@@ -587,8 +591,13 @@ def balance_partition_clocks(plan: dict, placed: PlacedCluster, *, subtree: bool
 
 
 def _balance_partition_clocks(plan: dict, placed: PlacedCluster, *, subtree: bool = False) -> dict:
-    modules = placed.all_modules()
-    entities = {entity["id"]: entity for entity in plan["entities"]}
+    return _balance_partition_clock_modules(plan, placed.all_modules(), subtree=subtree)
+
+
+def _balance_partition_clock_modules(plan: dict, modules: Mapping, *, subtree: bool = False,
+                                      entities: Mapping | None = None) -> dict:
+    if entities is None:
+        entities = {entity["id"]: entity for entity in plan["entities"]}
     reports = {}
     for signal in plan["signals"]:
         clock_sinks = [sink for sink in signal["sinks"] if sink["pin"] == "C"

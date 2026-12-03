@@ -9,11 +9,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from collections import defaultdict
+from copy import deepcopy
 from functools import partial
 
 from .packed_parent_union import PackedParentUnion
 from shamaos.hardware import partition_placement as base
-from shamaos.hardware.local_router import LocalTile, shorten_data_branches
+from shamaos.hardware.local_router import ClockCapacityError, LocalTile, shorten_data_branches
 from shamaos.hardware.memory import DUST, SUPPORT
 from shamaos.hardware.partition_planner import Graph, audit_plan
 from shamaos.model import Vec3
@@ -60,12 +61,20 @@ class _Context(base._Context):
         self.compact_routes = False
         self.finalize_tracks = None
         self.clock_sinks_by_leaf = defaultdict(lambda: defaultdict(list))
+        self.clock_signals = {}
+        self.clock_links_by_cluster = defaultdict(list)
         for signal in plan["signals"]:
             for sink in signal["sinks"]:
                 entity = self.entities[sink["entity"]]
                 if (sink["pin"] == "C" and entity["kind"] == "cell"
                         and base.template_for(entity["cell_type"]).edge_triggered):
                     self.clock_sinks_by_leaf[plan["entity_leaf"][sink["entity"]]][signal["bit"]].append(sink)
+                    self.clock_signals[signal["bit"]] = signal
+        for signal in self.clock_signals.values():
+            for record in signal["boundary_links"]:
+                link = self.links[record["id"]]
+                for end in ("source", "sink"):
+                    self.clock_links_by_cluster[link[end]["cluster"]].append(link)
         allocation = plan.get("prefix_allocation")
         if allocation is not None and not allocation["facade"]:
             raise base.PlacementError("original-I/O placement needs prefix banks that count its actual facade terminals")
@@ -114,11 +123,45 @@ def _match_subtree(context, placed):
         pending.extend(cluster.children)
         for bit, endpoints in context.clock_sinks_by_leaf.get(cluster.cluster_id, {}).items():
             sinks[bit].extend(endpoints)
-        for link in context.links_by_cluster[cluster.cluster_id]:
+        for link in context.clock_links_by_cluster[cluster.cluster_id]:
             links[link["bit"]][link["id"]] = link
-    signals = [dict(context.signals[bit], sinks=endpoints, boundary_links=list(links[bit].values()))
+    signals = [dict(context.clock_signals[bit], sinks=endpoints, boundary_links=list(links[bit].values()))
                for bit, endpoints in sinks.items()]
-    return base.balance_partition_clocks(dict(context.plan, signals=signals), placed, subtree=True)
+    return base._balance_clock_modules(dict(context.plan, signals=signals), placed.all_modules(),
+        subtree=True, entities=context.entities)
+
+
+def _check_parent_clock_capacity(context, cluster_id, children, parent_modules):
+    """Reject insufficient real branches before streaming their literal volume.
+
+    Matching runs on private copies of the override inventories. A rejected
+    route/apron must never change an already accepted child's clock plan.
+    Accepted candidates still pass the full literal union and final matcher.
+    """
+    modules = dict(parent_modules)
+    sinks, links, pending = defaultdict(list), defaultdict(dict), list(children)
+    cluster_ids = [cluster_id]
+    while pending:
+        cluster = pending.pop()
+        pending.extend(cluster.children)
+        if modules.keys() & cluster.modules.keys():
+            raise base.PlacementError("a physical module occurs more than once in the hierarchy")
+        modules.update(cluster.modules)
+        cluster_ids.append(cluster.cluster_id)
+    for cid in cluster_ids:
+        for bit, endpoints in context.clock_sinks_by_leaf.get(cid, {}).items():
+            sinks[bit].extend(endpoints)
+        for link in context.clock_links_by_cluster[cid]:
+            links[link["bit"]][link["id"]] = link
+    if not sinks:
+        return {}
+    signals = [dict(context.clock_signals[bit], sinks=endpoints, boundary_links=list(links[bit].values()))
+               for bit, endpoints in sinks.items()]
+    copies = {key: replace(tile, overrides=dict(tile.overrides),
+        clock_delays=deepcopy(tile.clock_delays), _balanced_positions=deepcopy(tile._balanced_positions))
+        for key, tile in modules.items()}
+    return base._balance_partition_clock_modules(dict(context.plan, signals=signals), copies,
+        subtree=True, entities=context.entities)
 
 
 def _parent(context, cluster_id, children, maximum_y):
@@ -130,7 +173,7 @@ def _parent(context, cluster_id, children, maximum_y):
             packing = {"horizontal_layout": "front-io-row", "io_row_clearance": 64}
             try:
                 return _connect_parent(context, cluster_id, front_row, maximum_y, packing)
-            except base.PlacementError as error:
+            except (base.PlacementError, ClockCapacityError) as error:
                 attempts.append({"horizontal_layout": "front-io-row", "error": str(error)})
     # Facades may need a clear corridor from every child's south face.
     # Fall back to one row with no vertical stacking when the dense options
@@ -152,7 +195,8 @@ def _parent(context, cluster_id, children, maximum_y):
         if signature in seen:
             continue
         seen.add(signature)
-        for padding in ((0, 32, 64, 128, 256, 512) if context.compact_routes else (0,)):
+        padding, shortfalls = 0, {}
+        while True:
             try:
                 result = _connect_parent(context, cluster_id, packed, maximum_y, dict(packing), clock_padding=padding)
                 if context.compact_routes:
@@ -163,8 +207,17 @@ def _parent(context, cluster_id, children, maximum_y):
                 return result
             except ValueError as error:
                 attempts.append({"horizontal_layout": layout, "clock_padding_blocks": padding, "error": str(error)})
-                if "private branch capacity" not in str(error):
+                if not context.compact_routes or not isinstance(error, ClockCapacityError):
                     break
+                identity = (error.tile, error.bit, error.sink.name, error.sink.pin)
+                previous = shortfalls.get(identity)
+                if previous is not None and error.remaining_delay >= previous:
+                    break
+                shortfalls[identity] = error.remaining_delay
+                # An added private flat position offers at least three delay
+                # ticks after its ordinary repeater cost. Reserve actual wire
+                # in 32-block groups, then recheck every clock and literal gate.
+                padding += 32 * max(1, (error.remaining_delay + 95) // 96)
     raise base.PlacementError(f"cluster {cluster_id} has no routed packing with original-I/O egress: {attempts}")
 
 
@@ -355,6 +408,9 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
     expected_shared = {record["position"]: DUST for record in (*shared.values(), *facade_shared.values())}
     expected_shared.update({point.offset(dy=-1): SUPPORT for point in tuple(expected_shared)})
     modules, facade_modules = {}, {}
+    if context.compact_routes:
+        _check_parent_clock_capacity(context, cluster_id, children,
+            {key: tile for key, tile in zip(keys, tiles, strict=True) if key[0] == "domain"})
     parent_union = PackedParentUnion(boxes, expected_shared)
     for key, tile in zip(keys, tiles, strict=True):
         parent_union.add_domain(tile.iter_placements())

@@ -196,8 +196,11 @@ def test_local_tracks_are_emitted_reuse_and_clock_matching_keeps_the_footprint(p
     assert tile.overrides==old_overrides
     clock=next(net for net in tile.physical.nets if net.bit in tile.clock_delays)
     clocks=[sink for sink in clock.sinks if sink.pin=="C"]
-    with pytest.raises(ValueError,match="private branch capacity"):
+    with pytest.raises(ValueError,match="private branch capacity") as failure:
         tile.balance_net(clock.bit,{sink.pos:(100000 if index==0 else 0) for index,sink in enumerate(clocks)})
+    assert failure.value.remaining_delay > 0
+    assert failure.value.tile == tile.physical.top
+    assert failure.value.bit == clock.bit
     assert tile.overrides==old_overrides
 
 

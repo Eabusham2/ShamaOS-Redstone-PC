@@ -1,5 +1,6 @@
 """Connected placement proofs; the complete production system is a later gate."""
 from dataclasses import replace
+from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -54,6 +55,80 @@ def test_two_level_partition_preserves_all_native_pins_contacts_constants_and_po
     assert balance_partition_clocks(plan, placed)[2]["clock_leaves"] == 2
     # All original port bits remain physical, including unconnected constants.
     assert len(placed.ports) == 6
+
+
+def test_rejected_parent_clock_probe_preserves_accepted_child_matching(connected_pipeline):
+    from shamaos.hardware import bounded_facade
+    from shamaos.hardware.local_router import ClockCapacityError
+
+    _, plan, placed = connected_pipeline
+    modules = placed.all_modules()
+    inventories = lambda: {key: deepcopy((tile.overrides, tile.clock_delays, tile._balanced_positions))
+                           for key, tile in modules.items()}
+    expected = inventories()
+    tile = next(tile for tile in modules.values() if any(
+        sink.pin == "C" for net in tile.physical.nets for sink in net.sinks))
+    old_z = tile.track_base_z
+    try:
+        # Real extra wire in one child's clock tail exceeds its ancestor's
+        # private matching space. This is a negative clock-planning fixture.
+        tile.track_base_z -= 10000
+        context = bounded_facade._Context(plan, -61, 319)
+        with pytest.raises(ClockCapacityError):
+            bounded_facade._check_parent_clock_capacity(context, placed.cluster_id,
+                placed.children, placed.modules)
+        assert inventories() == expected
+    finally:
+        tile.track_base_z = old_z
+
+
+@pytest.mark.parametrize("front_io", [False, True])
+def test_parent_clock_reservation_can_grow_past_512_after_front_row_rejection(connected_pipeline, monkeypatch, front_io):
+    from shamaos.hardware import bounded_facade
+    from shamaos.hardware.local_router import ClockCapacityError
+
+    _, plan, placed = connected_pipeline
+    context = bounded_facade._Context(plan, -61, 319)
+    context.compact_routes, context.front_io_row = True, front_io
+    sink = next(sink for tile in placed.all_modules().values()
+                for net in tile.physical.nets for sink in net.sinks if sink.pin == "C")
+    attempts = []
+
+    def connect(context, cluster_id, children, maximum_y, packing, *, clock_padding=0):
+        attempts.append((packing["horizontal_layout"], clock_padding))
+        if clock_padding < 640:
+            raise ClockCapacityError("test-clock", 2, sink, 1920 - 3 * clock_padding)
+        return replace(placed, packing=dict(packing))
+
+    monkeypatch.setattr(bounded_facade, "_front_io_row", lambda context, children: children)
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    result = bounded_facade._parent(context, plan["root_cluster"], placed.children, 319)
+    assert result.packing["clock_padding_blocks"] >= 640
+    assert any(padding >= 640 for _, padding in attempts)
+    assert (attempts[0][0] == "front-io-row") == front_io
+    assert result.packing["rejected_layouts"]
+
+
+def test_parent_rejects_clock_shortfall_that_padding_cannot_improve(connected_pipeline, monkeypatch):
+    from shamaos.hardware import bounded_facade
+    from shamaos.hardware.local_router import ClockCapacityError
+
+    _, plan, placed = connected_pipeline
+    context = bounded_facade._Context(plan, -61, 319)
+    context.compact_routes = True
+    sink = next(sink for tile in placed.all_modules().values()
+                for net in tile.physical.nets for sink in net.sinks if sink.pin == "C")
+    attempts = []
+
+    def connect(context, cluster_id, children, maximum_y, packing, *, clock_padding=0):
+        attempts.append(clock_padding)
+        raise ClockCapacityError("unchanged-child-clock", 2, sink, 512)
+
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    with pytest.raises(PlacementError, match="private branch capacity"):
+        bounded_facade._parent(context, plan["root_cluster"], placed.children, 319)
+    assert 0 < max(attempts)
+    assert len(attempts) < 16
 
 
 def test_tighter_native_row_falls_back_with_the_same_wiring(connected_pipeline, monkeypatch):

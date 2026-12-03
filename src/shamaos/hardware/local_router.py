@@ -25,6 +25,13 @@ from ..model import BlockState, Box, Placement, Vec3
 from ..synthesis import Endpoint, PhysicalNetlist, RoutedNet, _assign_tracks
 
 
+class ClockCapacityError(ValueError):
+    def __init__(self, tile: str, bit: int, sink: Endpoint, remaining_delay: int):
+        self.tile, self.bit, self.sink = tile, bit, sink
+        self.remaining_delay = remaining_delay
+        super().__init__(f"clock leaf {sink.name} needs {remaining_delay} additional delay ticks beyond its private branch capacity")
+
+
 def connected_order(physical: PhysicalNetlist) -> list[str]:
     """Deterministic small-tile affinity order, ignoring global fanout nets."""
     adjacency={name:defaultdict(float) for name in physical.cell_types}
@@ -130,7 +137,7 @@ class LocalTile:
                     updates[p.pos]=repeater("south",delay=current+extra)
                     remaining-=extra
             if remaining:
-                raise ValueError(f"clock leaf {sink.name} needs {remaining} additional delay ticks beyond its private branch capacity")
+                raise ClockCapacityError(self.physical.top, bit, sink, remaining)
         for point in self._balanced_positions.get(bit,()):
             self.overrides.pop(point,None)
         self.overrides.update(updates)
@@ -162,7 +169,8 @@ class LocalTile:
     def iter_placements(self) -> Iterator[Placement]:
         yield from self.physical._iter_local_placements("local-tile")
         for p in self.iter_routes():
-            yield replace(p,block=self.overrides.get(p.pos,p.block))
+            block = self.overrides.get(p.pos)
+            yield p if block is None else replace(p, block=block)
 
     def report(self, placements: Sequence[Placement] | None = None) -> dict:
         if placements is None:
