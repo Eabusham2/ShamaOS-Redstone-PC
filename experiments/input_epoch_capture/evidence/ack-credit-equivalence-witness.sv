@@ -86,12 +86,13 @@ module ack_credit_equivalence_witness;
             $fatal(1,"raw full burst count=%d first=%h key=%h",count[0],first[0],key_slot[0]);
         $display("RAW INPUT ELEVEN EVENT BURST PASS");
 
-        // ACK credit and urgent replacement must use the same old queue.
-        rst=1;controller=0;kb_rows=0;kb_cols=0;tick;rst=0;tick;
+        // ACK credit and urgent replacement must use the same old queue,
+        // including a complete payload change in that urgent raw epoch.
+        rst=1;ack_data=26'h3ffffff;controller=0;kb_rows=0;kb_cols=0;tick;rst=0;tick;
         repeat(16) begin
             kb_rows=1;kb_cols=1;tick;kb_rows=0;kb_cols=0;tick;
         end
-        timing_epoch=1;ack=1;controller=10'h300;tick;
+        timing_epoch=1;ack_data=26'h4101;ack=1;controller=10'h300;tick;
         if(count[0]!==16 || overflow[0]!==1 || first[0]!==26'h4101 ||
            near_tail[0]!==26'h3000018 || tail[0]!==26'h3000019 ||
            count[1]!==16 || overflow[1]!==1 || first[1]!==26'h4101 ||

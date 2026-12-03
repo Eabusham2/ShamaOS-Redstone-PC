@@ -351,18 +351,29 @@ module shama_input #(
 
         (* keep *) wire [10:0] write_arrival;
         for(genvar arrival=0;arrival<11;arrival=arrival+1) begin : append_choice
-            wire without_credit,one_credit,two_credits,selected;
-            wire [2:0] choices;
+            wire without_credit,one_credit,selected;
             shama_input_destination #(.DEPTH(FIFO_DEPTH),.ARRIVALS(arrival),.POSITION(slot))
                 ordinary(.occupancy(old_count),.rank(prior_arrivals[arrival][arrival:0]),.value(without_credit));
             shama_input_destination #(.DEPTH(FIFO_DEPTH),.ARRIVALS(arrival),.POSITION(slot+1))
                 ack_credit(.occupancy(old_count),.rank(prior_arrivals[arrival][arrival:0]),.value(one_credit));
-            shama_input_destination #(.DEPTH(FIFO_DEPTH),.ARRIVALS(arrival),.POSITION(slot+2))
-                two_credits_case(.occupancy(old_count),.rank(prior_arrivals[arrival][arrival:0]),.value(two_credits));
-            WRITE_GUARD unchanged(.A(without_credit),.B(!no_removal),.Y(choices[0]));
-            WRITE_GUARD removed_one(.A(one_credit),.B(!one_removal),.Y(choices[1]));
-            WRITE_GUARD removed_two(.A(two_credits),.B(!two_removals),.Y(choices[2]));
-            shama_input_any #(.WIDTH(3)) choose(.bits(choices),.value(selected));
+            if(arrival<4) begin : urgent_control
+                wire two_credits;
+                wire [2:0] choices;
+                shama_input_destination #(.DEPTH(FIFO_DEPTH),.ARRIVALS(arrival),.POSITION(slot+2))
+                    two_credits_case(.occupancy(old_count),.rank(prior_arrivals[arrival][arrival:0]),.value(two_credits));
+                WRITE_GUARD unchanged(.A(without_credit),.B(!no_removal),.Y(choices[0]));
+                WRITE_GUARD removed_one(.A(one_credit),.B(!one_removal),.Y(choices[1]));
+                WRITE_GUARD removed_two(.A(two_credits),.B(!two_removals),.Y(choices[2]));
+                shama_input_any #(.WIDTH(3)) choose(.bits(choices),.value(selected));
+            end else begin : ordinary_control
+                // Eviction is possible only after urgent arrivals exhaust
+                // the available credits. It can never admit a later ordinary
+                // control or key, so these destinations use ACK credit alone.
+                wire [1:0] choices;
+                WRITE_GUARD unchanged(.A(without_credit),.B(pop),.Y(choices[0]));
+                WRITE_GUARD acked(.A(one_credit),.B(!pop),.Y(choices[1]));
+                CLOCK_OR choose(.A(choices[0]),.B(choices[1]),.Y(selected));
+            end
             WRITE_GUARD arriving(.A(selected),.B(!arrivals[arrival]),.Y(write_arrival[arrival]));
         end
         wire [7:0] appended_code;
