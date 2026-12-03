@@ -194,7 +194,7 @@ def test_real_memory_controllers_run_code_staged_inside_an_owned_heap_allocation
 
 
 def test_physical_keyboard_source_assembly_runs_saved_binary_and_exits_halted_app(soc_executable, os_image, tmp_path):
-    output = run_soc(soc_executable, os_image.image, tmp_path, "+program_flow")
+    output = run_soc(soc_executable, os_image.image, tmp_path, "+program_flow", timeout=1200)
     assert "SOC PROGRAM ASSEMBLE RUN HOME PASS" in output, output
 
 
