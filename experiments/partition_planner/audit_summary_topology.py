@@ -81,7 +81,7 @@ def audit_summary(graph, plan):
     topology_hash, endpoint_hash = hashlib.sha256(), hashlib.sha256()
     total_sinks = total_clocks = total_links = fanout_branches = maximum_branch = 0
     clock_entities = {entity["id"] for entity in graph.entities if entity["kind"] == "cell"
-                      and template_for(entity["cell_type"]).cell_type == "DFF"}
+                      and template_for(entity["cell_type"]).edge_triggered}
     for bit, signal in graph.signals.items():
         source_leaf = entity_leaf[signal.source.entity]
         sink_leaves = {entity_leaf[sink.entity] for sink in signal.sinks}

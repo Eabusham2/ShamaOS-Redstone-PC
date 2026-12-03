@@ -107,6 +107,19 @@ def test_bad_directions_rejected_before_and_after_lowering(tmp_path, raw):
     assert not output.exists()
 
 
+def test_clock_receipt_depth_follows_c_to_y_and_stops_at_stored_q():
+    module = {"ports": {
+        "clock": {"direction": "input", "bits": [2]}, "data": {"direction": "input", "bits": [3]},
+        "result": {"direction": "output", "bits": [7, 8]}}, "cells": {
+        "invert": cell("$_NOT_", A=2, Y=4),
+        "receipt": cell("DFF_CLOCK_RECEIPT", C=4, D=3, Q=5, Y=6),
+        "from_q": cell("$_NOT_", A=5, Y=7), "from_return": cell("$_NOT_", A=6, Y=8)}}
+    stats = measurement.logical_stats(module)
+    assert stats["maximum_endpoint_unit_gate_depth"] == 3
+    module["ports"]["result"]["bits"] = [7]
+    assert measurement.logical_stats(module)["maximum_endpoint_unit_gate_depth"] == 1
+
+
 def test_changed_prepared_source_rejected_before_synthesis(tmp_path, monkeypatch):
     (tmp_path / "source.sv").write_text("first")
     expected = measurement.sha(tmp_path / "source.sv")

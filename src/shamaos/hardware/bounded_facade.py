@@ -64,7 +64,7 @@ class _Context(base._Context):
             for sink in signal["sinks"]:
                 entity = self.entities[sink["entity"]]
                 if (sink["pin"] == "C" and entity["kind"] == "cell"
-                        and base.template_for(entity["cell_type"]).cell_type == "DFF"):
+                        and base.template_for(entity["cell_type"]).edge_triggered):
                     self.clock_sinks_by_leaf[plan["entity_leaf"][sink["entity"]]][signal["bit"]].append(sink)
         allocation = plan.get("prefix_allocation")
         if allocation is not None and not allocation["facade"]:

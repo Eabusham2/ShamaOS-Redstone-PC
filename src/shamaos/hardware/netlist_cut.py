@@ -10,13 +10,16 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import Iterable
 
+from .logic import TEMPLATES
+
 
 def _directions(cell: dict) -> dict:
     directions = cell.get("port_directions")
-    if cell["type"] == "DFF":
-        # The production technology map emits this primitive directly. Yosys
-        # can omit directions even when its Q drives a different cut.
-        expected = {"C": "input", "D": "input", "Q": "output"}
+    native = TEMPLATES.get(cell["type"])
+    if native is not None and native.edge_triggered:
+        # Native register mappings can lack direction metadata. The receipt
+        # variant has two independent outputs, stored Q and returned clock Y.
+        expected = {pin: "output" if pin in ("Q", "Y") else "input" for pin in native.pins}
         if (cell["connections"].keys() != expected.keys()
                 or any(len(bits) != 1 for bits in cell["connections"].values())
                 or (directions is not None and directions != expected)):

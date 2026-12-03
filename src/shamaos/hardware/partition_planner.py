@@ -352,7 +352,7 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
                 domain["segments"].append(segment)
             segments.append((cid, domain["id"], predecessors[cid], outputs))
         clock_uses = sum(sink.entity < graph.cell_count and sink.pin == "C" and
-                         template_for(graph.entities[sink.entity]["cell_type"]).cell_type == "DFF"
+                         template_for(graph.entities[sink.entity]["cell_type"]).edge_triggered
                          for sink in signal.sinks)
         domain_by_cluster = {cid: did for cid, did, _, _ in segments}
         boundary_links = []
@@ -520,7 +520,7 @@ def audit_plan(graph: Graph, plan: dict):
         if record["source"] != original.source.record() or record["sinks"] != [sink.record() for sink in original.sinks]:
             raise PlanningError("plan changed an original driver or sink identity")
         actual_clock_leaves = sum(sink.entity < graph.cell_count and sink.pin == "C" and
-                                  template_for(graph.entities[sink.entity]["cell_type"]).cell_type == "DFF"
+                                  template_for(graph.entities[sink.entity]["cell_type"]).edge_triggered
                                   for sink in original.sinks)
         if record["clock_leaf_uses"] != actual_clock_leaves:
             raise PlanningError("signal misreports its original clock leaf count")

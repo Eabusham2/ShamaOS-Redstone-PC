@@ -110,6 +110,8 @@ def retain_native_mapping(raw_path: Path, mapped_path: Path, *, yosys, liberty):
         "CLOCK_OR": standard_ports,
         "CLOCK_GUARD": standard_ports,
         "CLOCK_GUARD_ACK": standard_ports | {"Q": ("output", 1)},
+        "DFF_CLOCK_RECEIPT": {"C": ("input", 1), "D": ("input", 1),
+                              "Q": ("output", 1), "Y": ("output", 1)},
     }
     if set(modules) - native_definitions.keys() != {TOP}:
         raise ValueError("current cache must flatten to its single complete mapped top")
@@ -125,7 +127,7 @@ def retain_native_mapping(raw_path: Path, mapped_path: Path, *, yosys, liberty):
             raise ValueError(f"unexpected native {name} definition")
     if any(cell["type"] in native_definitions and cell["type"] != "WRITE_GUARD"
            for cell in modules[TOP].get("cells", {}).values()):
-        raise ValueError("the current cache unexpectedly instantiates a startup-only native cell")
+        raise ValueError("the current cache unexpectedly instantiates a clock-control native cell")
     metadata = {module: [name for name, cell in value.get("cells", {}).items()
                         if cell["type"] == "$scopeinfo"] for module, value in raw["modules"].items() if module == TOP}
     for module, names in metadata.items():

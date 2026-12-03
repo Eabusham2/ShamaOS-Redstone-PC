@@ -190,9 +190,14 @@ def _strict_shell(path, top, partitions):
         control = cells.get("u_clock_control", {}).get("connections", {})
         register = cells.get("bus_owner_receipt", {})
         pins = register.get("connections", {})
-        owner_bits = module.get("netnames", {}).get("bus_owner", {}).get("bits", [])
-        if (register.get("type") != "DFF_CLOCK_RECEIPT" or not owner_bits
-                or pins.get("Q") != owner_bits[:1]
+        nets = module.get("netnames", {})
+        owner_bits = nets.get("bus_owner", {}).get("bits", [])
+        next_bits = nets.get("bus_owner_next", {}).get("bits", [])
+        cpu_clock = cells.get("u_cpu", {}).get("connections", {}).get("clk")
+        if (register.get("type") != "DFF_CLOCK_RECEIPT" or len(owner_bits) != 3
+                or len(next_bits) != 3 or pins.get("D") != next_bits[:1]
+                or pins.get("Q") != owner_bits[:1] or pins.get("D") == pins.get("Q")
+                or pins.get("C") != cpu_clock
                 or pins.get("C") != control.get("core_clk")
                 or pins.get("Y") != control.get("core_clk_received")
                 or pins.get("C") == pins.get("Y")):

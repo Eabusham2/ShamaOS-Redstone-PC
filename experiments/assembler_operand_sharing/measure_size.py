@@ -138,30 +138,34 @@ def logical_stats(module: dict) -> dict[str, object]:
         connections = cell["connections"]
         assert set(connections) == set(template.pins), ("cell pin mismatch", name)
         assert all(len(bits) == 1 for bits in connections.values()), ("nonscalar native cell", name)
-        sequential = template.cell_type == "DFF"
-        output_pin = "Q" if sequential else "Y"
-        output = connections[output_pin][0]
-        assert isinstance(output, int) and not driver[output], ("multiple/constant output driver", name)
-        driver[output] = 1 if sequential else 2
-        if sequential:
-            roots.append(output)
+        inputs = [pin for pin in connections if pin not in ("Q", "Y")]
+        for pin in inputs:
+            sink(connections[pin][0], clock=template.edge_triggered and pin == "C")
+        if template.edge_triggered:
+            q_bit = connections["Q"][0]
+            assert isinstance(q_bit, int) and not driver[q_bit], ("multiple/constant output driver", name)
+            driver[q_bit] = 1
+            roots.append(q_bit)
             if isinstance(connections["D"][0], int):
                 endpoints.append(connections["D"][0])
+            if "Y" not in connections:
+                continue
+            # Stored Q breaks the data path. The isolated clock tap reproduces C.
+            inputs = ["C"]
         else:
-            combinational_outputs += 1
-        for pin, values in connections.items():
-            if pin == output_pin:
-                continue
-            bit = values[0]
-            sink(bit, clock=sequential and pin == "C")
-            if sequential:
-                continue
+            assert "Q" not in connections, ("unsupported stateful cell in assembler timing", name)
+        output = connections["Y"][0]
+        assert isinstance(output, int) and not driver[output], ("multiple/constant output driver", name)
+        driver[output] = 2
+        combinational_outputs += 1
+        for pin in inputs:
+            bit = connections[pin][0]
             if isinstance(bit, int):
                 waiting[output] += 1
                 targets.append(output)
                 links.append(head[bit])
                 head[bit] = len(targets) - 1
-        if not sequential and waiting[output] == 0:
+        if waiting[output] == 0:
             depth[output] = 1
             roots.append(output)
     assert all(driver[bit] for bit, count in enumerate(all_fanout) if count), "undriven net"

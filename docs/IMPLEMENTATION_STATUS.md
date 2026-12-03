@@ -21,6 +21,15 @@ calls reduce Editor to 3,484 executable bytes and Files to 3,364 bytes. Their
 fixed RAM peaks are 69,244 and 3,588 bytes. All nine apps, the complete source
 and assembly limits, and the installed memory capacities remain in place.
 
+The top-level clock return now comes from the actual clock contact of the
+bus-arbitration register. Its stored Q retains the arbitration state, and a
+separate isolated repeater returns the delivered clock. The native cell adds
+eight blocks inside the existing 17×12 footprint. Saved-world positive and
+cut-delivery controls check register captures and returned edges. The generic
+planner, clock matcher, cut extractor and resource audits account for both
+outputs. The complete system's distribution skew and reset timing still need
+the assembled-machine run.
+
 The clock, startup and STEP path is now one source-bound physical island in
 both generator backends and CI. It contains four separately mapped children
 and four native wrapper cells: **644 mapped cells, 728 physical native cells

@@ -74,10 +74,11 @@ module shama_soc #(
         INPUT_END  = 32'h02001fff;
 
     logic rst, core_clk;
+    wire core_clk_received;
     wire [63:0] time_counter;
     shama_clock_control #(.CORE_DIV_BIT(CORE_DIV_BIT)) u_clock_control(
         .clk, .power_switch, .reset_button, .pause_switch, .step_button,
-        .shutdown_ready, .core_clk_received(core_clk),
+        .shutdown_ready, .core_clk_received,
         .clock_hold, .core_clk, .rst, .time_counter
     );
 
@@ -369,13 +370,22 @@ module shama_soc #(
             default:begin bus_active=0;bus_complete=0;end
         endcase
     end
-    always_ff @(posedge core_clk) begin
-        if(rst) bus_owner<=0;
-        else if(bus_active) begin
-            if(bus_complete) bus_owner<=0;
-            else bus_owner<=bus_choice;
+    (* keep *) logic [2:0] bus_owner_next;
+    logic [1:0] bus_owner_high;
+    always_comb begin
+        bus_owner_next = bus_owner;
+        if (rst) bus_owner_next = 0;
+        else if (bus_active) begin
+            if (bus_complete) bus_owner_next = 0;
+            else bus_owner_next = bus_choice;
         end
     end
+    always_ff @(posedge core_clk)
+        bus_owner_high <= bus_owner_next[2:1];
+    assign bus_owner[2:1] = bus_owner_high;
+    DFF_CLOCK_RECEIPT bus_owner_receipt(
+        .C(core_clk), .D(bus_owner_next[0]), .Q(bus_owner[0]), .Y(core_clk_received)
+    );
 
     // Immutable bootstrap ROM consists of actual synthesized gates. The fast
     // memory is deliberately reusable/erasable, so it cannot also be the only

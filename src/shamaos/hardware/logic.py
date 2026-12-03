@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Iterator
 
 from ..model import BlockState, Placement, Vec3
@@ -23,6 +23,7 @@ class LogicTemplate:
     minimum_clock_half_period: int = 0
     setup_ticks: int = 0
     hold_ticks: int = 0
+    edge_triggered: bool = False
 
 
 def _place(origin: Vec3, dx: int, dy: int, dz: int, block: BlockState, component: str) -> Placement:
@@ -222,6 +223,14 @@ def emit_dff(origin: Vec3, component: str) -> Iterator[Placement]:
             yield from _dust(origin, 16, z, component)
 
 
+def emit_dff_clock_receipt(origin: Vec3, component: str) -> Iterator[Placement]:
+    """Tap C through one east-facing repeater within the existing DFF footprint."""
+    yield from emit_dff(origin, component)
+    yield from _repeater(origin, 7, 0, "east", component)
+    for x in range(8, 11):
+        yield from _dust(origin, x, 0, component)
+
+
 TEMPLATES: dict[str, LogicTemplate] = {
     "BUF": LogicTemplate("BUF", 4, 2, {"A": Vec3(0, 1, 0), "Y": Vec3(3, 1, 0)}, emit_buf),
     "NOT": LogicTemplate("NOT", 5, 2, {"A": Vec3(0, 1, 0), "Y": Vec3(4, 1, 0)}, emit_not),
@@ -238,9 +247,14 @@ TEMPLATES: dict[str, LogicTemplate] = {
         {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(14, 1, 0)}, emit_write_guard),
     "DFF": LogicTemplate(
         "DFF", 17, 12, {"D": Vec3(0, 1, 0), "C": Vec3(6, 1, 0), "Q": Vec3(16, 1, 0)}, emit_dff,
-        minimum_clock_half_period=12, setup_ticks=8, hold_ticks=2,
+        minimum_clock_half_period=12, setup_ticks=8, hold_ticks=2, edge_triggered=True,
     ),
 }
+
+TEMPLATES["DFF_CLOCK_RECEIPT"] = replace(
+    TEMPLATES["DFF"], cell_type="DFF_CLOCK_RECEIPT",
+    pins={**TEMPLATES["DFF"].pins, "Y": Vec3(10, 1, 0)}, emitter=emit_dff_clock_receipt,
+)
 
 
 def normalize_cell_type(cell_type: str) -> str:

@@ -83,7 +83,7 @@ class LocalTile:
         for net in self.physical.nets:
             clocks=[sink for sink in net.sinks if sink.pin=="C"
                     and sink.name in self.physical.cell_types
-                    and template_for(self.physical.cell_types[sink.name]).cell_type=="DFF"]
+                    and template_for(self.physical.cell_types[sink.name]).edge_triggered]
             if not clocks:continue
             self.balance_net(net.bit,{sink.pos:0 for sink in clocks})
 
@@ -552,7 +552,7 @@ def audit_hierarchy(original: PhysicalNetlist, hierarchy: TileHierarchy) -> dict
         raise ValueError("hierarchy changed or dropped a constant terminal")
     return {"cells":len(owners),"signal_sink_uses":len(expected),"constant_one_terminals":len(constants),
             "clock_leaf_uses":sum(sink.pin=="C" and sink.name in original.cell_types and
-                                  template_for(original.cell_types[sink.name]).cell_type=="DFF"
+                                  template_for(original.cell_types[sink.name]).edge_triggered
                                   for net in original.nets for sink in net.sinks),
             "original_port_bits":sum(len(pins) for ports in (original.input_ports,original.output_ports)
                                      for pins in ports.values()),
@@ -596,7 +596,7 @@ def stack_tiles(physical: PhysicalNetlist, groups: Sequence[Iterable[str]], *,
     for net in physical.nets:
         clock_groups={owned[sink.name] for sink in net.sinks
                       if sink.name in owned and sink.pin=="C"
-                      and template_for(physical.cell_types[sink.name]).cell_type=="DFF"}
+                      and template_for(physical.cell_types[sink.name]).edge_triggered}
         source_group=owned.get(net.source.name)
         if source_group in clock_groups and len(clock_groups)>1:
             raise ValueError("internally generated clock has local and cross-tile leaves; global clock closure is required")

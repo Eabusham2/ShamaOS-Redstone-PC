@@ -165,7 +165,7 @@ def test_short_native_probe_includes_reset_boundary_reads_write_and_readback(cap
     assert summary["final_words"][min(4096, capacity - 4) // 4] == 0xC33CA55A
 
 
-@pytest.mark.parametrize("fault", ["aliased-pins", "implementation", "unknown-module", "missing-ack", "active-startup"])
+@pytest.mark.parametrize("fault", ["aliased-pins", "implementation", "unknown-module", "missing-ack", "active-startup", "active-receipt", "wrong-receipt-pin"])
 def test_current_cache_rejects_unexpected_shared_cell_definitions(tmp_path, fault):
     definition = {
         "attributes": {"blackbox": "1"},
@@ -182,8 +182,14 @@ def test_current_cache_rejects_unexpected_shared_cell_definitions(tmp_path, faul
         name = "UNRELATED"
     elif fault == "missing-ack":
         name = "CLOCK_GUARD_ACK"
+    elif fault in {"active-receipt", "wrong-receipt-pin"}:
+        name = "DFF_CLOCK_RECEIPT"
+        definition["ports"] = {pin: {"direction": direction, "bits": [bit]} for bit, (pin, direction)
+                               in enumerate((("C", "input"), ("D", "input"), ("Q", "output"), ("Y", "output")), 2)}
+        if fault == "wrong-receipt-pin":
+            definition["ports"]["Y"]["direction"] = "input"
     path = tmp_path / "unexpected-definition.json"
-    cells = {"unexpected": {"type": name}} if fault == "active-startup" else {}
+    cells = {"unexpected": {"type": name}} if fault in {"active-startup", "active-receipt"} else {}
     path.write_text(json.dumps({"modules": {current_fixture.TOP: {"cells": cells}, name: definition}}))
-    with pytest.raises(ValueError, match="unexpected native|single complete mapped top|startup-only"):
+    with pytest.raises(ValueError, match="unexpected native|single complete mapped top|clock-control native"):
         current_fixture.retain_native_mapping(path, tmp_path / "mapped.json", yosys="never-run", liberty=tmp_path / "unused.lib")

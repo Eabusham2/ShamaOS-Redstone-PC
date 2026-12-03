@@ -76,7 +76,7 @@ def diagnose_clock_capacity(plan, placed):
     for signal in plan["signals"]:
         clock_sinks = [sink for sink in signal["sinks"] if sink["pin"] == "C"
             and entities[sink["entity"]]["kind"] == "cell"
-            and template_for(entities[sink["entity"]]["cell_type"]).cell_type == "DFF"]
+            and template_for(entities[sink["entity"]]["cell_type"]).edge_triggered]
         if not clock_sinks:
             continue
         bit = signal["bit"]
@@ -98,7 +98,7 @@ def diagnose_clock_capacity(plan, placed):
                     delay = tail(endpoint_key(links[sink.pin]["sink"]))
                     if delay is not None:
                         tails[sink.pos] = delay
-                elif sink.name in tile.physical.cell_types and sink.pin == "C" and template_for(tile.physical.cell_types[sink.name]).cell_type == "DFF":
+                elif sink.name in tile.physical.cell_types and sink.pin == "C" and template_for(tile.physical.cell_types[sink.name]).edge_triggered:
                     tails[sink.pos] = 0
             if not tails:
                 completed[key] = None

@@ -265,9 +265,14 @@ def test_actual_mapped_three_tier_register_transfers_and_timing_negative_control
         assert report["failed_register_transfers"], report
 
 
-def test_cut_recognizes_directionless_production_dff_on_either_side_of_boundary():
-    register = {"type": "DFF", "connections": {"C": [3], "D": [4], "Q": [5]}}
-    module = {"ports": {"result": {"direction": "output", "bits": [5]}},
+@pytest.mark.parametrize("kind", ["DFF", "DFF_CLOCK_RECEIPT"])
+def test_cut_recognizes_directionless_production_dff_on_either_side_of_boundary(kind):
+    register = {"type": kind, "connections": {"C": [3], "D": [4], "Q": [5]}}
+    out = [5]
+    if kind == "DFF_CLOCK_RECEIPT":
+        register["connections"]["Y"] = [6]
+        out.append(6)
+    module = {"ports": {"result": {"direction": "output", "bits": out}},
               "cells": {"gate": scalar_cell("$_NOT_", A=2, Y=4), "register": register}}
     gate = mapped_cell_cut(module, ["gate"], name="cut")["cut_boundary"]
     assert gate["outgoing"]["4"]["outside_consumers"] == [{"cell": "register", "pin": "D", "index": 0}]
@@ -276,6 +281,8 @@ def test_cut_recognizes_directionless_production_dff_on_either_side_of_boundary(
     assert cut["cut_boundary"]["incoming"]["3"]["selected_consumers"][0]["pin"] == "C"
     assert cut["cut_boundary"]["incoming"]["4"]["selected_consumers"][0]["pin"] == "D"
     assert cut["cut_boundary"]["outgoing"]["5"]["selected_driver"]["pin"] == "Q"
+    if kind == "DFF_CLOCK_RECEIPT":
+        assert cut["cut_boundary"]["outgoing"]["6"]["selected_driver"]["pin"] == "Y"
 
 
 @pytest.mark.parametrize("bad", [

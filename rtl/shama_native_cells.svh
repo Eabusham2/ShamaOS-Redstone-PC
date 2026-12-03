@@ -47,4 +47,16 @@ module CLOCK_GUARD_ACK(input wire A, B, output wire Y, Q);
 `endif
 endmodule
 
+// A real bus-arbitration register returns the edge that reached its C pin.
+// The physical Y contact is isolated by a repeater driven by that same dust.
+`ifdef SYNTHESIS
+(* blackbox *)
+`endif
+module DFF_CLOCK_RECEIPT(input wire C, D, output reg Q, output wire Y);
+`ifndef SYNTHESIS
+    always @(posedge C) Q <= D;
+    assign Y = C;
+`endif
+endmodule
+
 `endif
