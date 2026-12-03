@@ -19,6 +19,7 @@ SYSTEM_FILE = "tests/test_soc_integration.py"
 EXCLUDED_FILE = "tests/test_world_blockstates.py"
 LIFECYCLE_TESTS = frozenset({
     "test_boot_edit_dirty_close_shutdown_reboot_and_explorer_handoff",
+    "test_maximum_flash_source_assembles_saves_restores_and_closes",
     "test_real_memory_controllers_boot_save_reboot_and_explorer_handoff",
     "test_real_memory_controllers_assemble_typed_source_and_run_saved_binary",
     "test_physical_keyboard_source_assembly_runs_saved_binary_and_exits_halted_app",

@@ -27,6 +27,9 @@ from shamaos.synthesis import MacroInstance, PhysicalNetlist, build_physical_net
 from shamaos.worldio import validate_position
 
 
+SHELL_BRANCH_CLEARANCE = 14
+
+
 def _sha(path):
     with Path(path).open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
@@ -182,6 +185,18 @@ def _strict_shell(path, top, partitions):
     raw = json.loads(Path(path).read_text(), object_pairs_hook=unique)
     module = raw["modules"][top]
     _expand_sequential_cells(module)
+    if top == "shama_soc" and "u_clock_control" in partitions:
+        cells = module.get("cells", {})
+        control = cells.get("u_clock_control", {}).get("connections", {})
+        register = cells.get("bus_owner_receipt", {})
+        pins = register.get("connections", {})
+        owner_bits = module.get("netnames", {}).get("bus_owner", {}).get("bits", [])
+        if (register.get("type") != "DFF_CLOCK_RECEIPT" or not owner_bits
+                or pins.get("Q") != owner_bits[:1]
+                or pins.get("C") != control.get("core_clk")
+                or pins.get("Y") != control.get("core_clk_received")
+                or pins.get("C") == pins.get("Y")):
+            raise ValueError("shell must return its core clock from the actual bus-owner register")
     claimed = set()
     for name, cell in module.get("cells", {}).items():
         key = name.lstrip("\\")
@@ -319,7 +334,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     if len({part.surface_y for part in partitions.values()}) != 1:
         raise ValueError("complete system partitions must share one protected grass surface")
     minimum = max(part.surface_y + 1 for part in partitions.values())
-    if shell_origin.y < minimum or branch_y < max(p.bounds.max.y for p in partitions.values()) + 14 or trunk_y <= branch_y or trunk_y > maximum_y:
+    required_branch_y = max(p.bounds.max.y for p in partitions.values()) + SHELL_BRANCH_CLEARANCE
+    if shell_origin.y < minimum or not required_branch_y <= branch_y < trunk_y <= maximum_y:
         raise ValueError("shell routing planes do not clear every bounded partition above grass")
     boxes = [part.bounds for part in partitions.values()]
     if any(first.intersects(second) for i, first in enumerate(boxes) for second in boxes[i+1:]):
@@ -586,7 +602,9 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
         raise ValueError("bounded cache_compaction must be zero or one")
     if settings["local_data_tracks"] not in (0, 1):
         raise ValueError("bounded local_data_tracks must be zero or one")
-    if minimum_build_y < -63 or settings["maximum_partition_y"] <= minimum_build_y:
+    # Give the packer the usable roof before it chooses whether to stack children.
+    partition_roof = min(settings["maximum_partition_y"], settings["shell_branch_y"] - SHELL_BRANCH_CLEARANCE)
+    if minimum_build_y < -63 or partition_roof <= minimum_build_y:
         raise ValueError("bounded logic has no above-grass placement envelope")
     artifacts = tuple(partition_artifacts)
     names = [name for name, _, _ in artifacts]
@@ -602,7 +620,7 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
             from .hardware.raw_counter import place_raw_counter, place_counter_release
             from .system_build import clock_control_artifacts
 
-            kwargs = dict(surface_y=minimum_build_y-1, maximum_y=settings["maximum_partition_y"])
+            kwargs = dict(surface_y=minimum_build_y-1, maximum_y=partition_roof)
             if top == "shama_clock_control":
                 part = place_clock_control(path, clock_control_artifacts(path), **kwargs)
             else:
@@ -623,25 +641,24 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
                            ("u_step", "shama_step_control"): place_step_control}.get((name, top))
         if control_factory is not None:
             control = control_factory(path, surface_y=minimum_build_y-1,
-                                      maximum_y=settings["maximum_partition_y"])
+                                      maximum_y=partition_roof)
             graph, plan, placed = control.graph, control.plan, control.placed
             implementation = type(control)
         elif policy is not None:
             if (settings["cell_budget"], settings["boundary_budget"], settings["arity"]) != (64, 128, 4):
                 raise ValueError("compact cache policy requires cell/boundary/arity 64/128/4; use cache_compaction=0 for a different unverified layout")
             plan, placed = place_compact_cache(graph, surface_y=minimum_build_y-1,
-                                               maximum_y=settings["maximum_partition_y"])
+                                               maximum_y=partition_roof)
         else:
             plan = build_plan(graph, cell_budget=settings["cell_budget"], boundary_budget=settings["boundary_budget"],
                               domain_budget=settings["domain_budget"], arity=settings["arity"],
                               shared_prefix_budget=DEFAULT_SHARED_TERMINALS, prefix_banks=2,
                               ports_at_root=True, facade=True)
             placed = place_with_egress(graph, plan, surface_y=minimum_build_y-1,
-                maximum_y=settings["maximum_partition_y"], local_data_tracks=bool(settings["local_data_tracks"]),
+                maximum_y=partition_roof, local_data_tracks=bool(settings["local_data_tracks"]),
                 compact_routes=True)
         offset = Vec3(right-placed.bounds.max.x, minimum_build_y-placed.bounds.min.y, front-placed.bounds.max.z)
-        part = implementation(graph, plan, placed.translated(offset), minimum_build_y-1,
-                              settings["maximum_partition_y"])
+        part = implementation(graph, plan, placed.translated(offset), minimum_build_y-1, partition_roof)
         part.audit()
         partitions[name] = part
         right = part.bounds.min.x - settings["component_gap"]
