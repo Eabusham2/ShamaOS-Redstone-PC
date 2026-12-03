@@ -76,8 +76,8 @@ row-select wires.
 Large GPU state is external VRAM. The production 320×180 panel stands in the
 X/Y plane, with three-block column pitch, two-block row pitch and a latch per
 pixel. It receives 320 parallel data bits and 180 one-hot row selects. Alternating
-physical row polarity is corrected once in the serial display-bridge load path,
-before the row buffer, rather than adding 320 parallel output inversions. The
+physical row polarity is corrected on each 32-pixel transfer into the display
+bridge. Ten transfers fill one production row. The
 logical framebuffer remains 320×180. Its physical pixel spacing stretches the
 image horizontally; console viewing and routed timing have their own acceptance
 checks. Horizontal panels remain supported as isolated fixture geometry, but

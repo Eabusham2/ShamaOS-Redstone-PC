@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture(scope="module")
 def presents(tmp_path_factory):
     if not shutil.which("iverilog") or not shutil.which("vvp"):
-        pytest.skip("Icarus Verilog required for serial GPU title presentations")
+        pytest.skip("Icarus Verilog required for GPU title presentations")
     output = tmp_path_factory.mktemp("kernel-title-rtl") / "render"
     sources = ["shama_kernel_accel.sv", "shama_gpu.sv", "shama_font5x7.sv", "tb_kernel_title_crop.sv"]
     subprocess.run(["iverilog", "-g2012", "-I" + str(ROOT / "rtl"), "-s", "tb_kernel_title_crop",

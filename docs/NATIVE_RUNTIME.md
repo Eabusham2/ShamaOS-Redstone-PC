@@ -100,7 +100,7 @@ scenario uses the upright 320×180 panel mapping and requires each monitored
 lamp to exist and start dark in the saved world. Live status counters lie
 outside this crop.
 
-The kernel/GPU test bench checks the crop against accepted serial display
+The kernel/GPU test bench checks the crop against accepted display-word
 transfers, including a Desktop status refresh and a different Editor menu
 selection. The sparse engine tests use static saved lamp fixtures to check
 that a stale Desktop, the wrong Editor item or a lit border fails the

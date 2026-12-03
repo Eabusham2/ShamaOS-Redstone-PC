@@ -113,7 +113,7 @@ def gpu_binary(tmp_path_factory):
     return build
 
 
-def run(gpu_binary, tmp_path, scenario, depth=4, queue_stall=False, direct_stall=False, bridge=False, capture_rows=False):
+def run(gpu_binary, tmp_path, scenario, depth=4, queue_stall=False, direct_stall=False, bridge=False, capture_rows=False, drain_delay=0):
     binary = gpu_binary(scenario.gpu.front.width, scenario.gpu.front.height, depth, bridge)
     command_file = tmp_path / 'commands.hex'
     expected_file = tmp_path / 'expected.hex'
@@ -124,6 +124,7 @@ def run(gpu_binary, tmp_path, scenario, depth=4, queue_stall=False, direct_stall
         f'+COUNT={len(scenario.records)}', f'+EXPECT_COUNT={scenario.checks}',
         f'+QUEUE_STALL={int(queue_stall)}', f'+DIRECT_STALL={int(direct_stall)}',
         f'+CAPTURE_ROWS={int(capture_rows)}',
+        f'+DRAIN_DELAY={drain_delay}',
     ], capture_output=True, text=True, timeout=45)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'GPU DIFFERENTIAL PASS' in result.stdout
@@ -278,7 +279,8 @@ def test_notice_presentation_retains_pending_cursor_rows_outside_warning(gpu_bin
     run(gpu_binary, tmp_path, s)
 
 
-def test_dirty_rows_swaps_and_cursor_are_visible_without_changing_vram(gpu_binary, tmp_path):
+@pytest.mark.parametrize('bridge', [False, True], ids=['direct-scanout', 'upright-bridge'])
+def test_dirty_rows_swaps_and_cursor_are_visible_without_changing_vram(gpu_binary, tmp_path, bridge):
     s = Scenario()
     s.command(G.CLEAR, 0).command(G.SWAP_BUFFER).command(G.COPY_BUFFER).check()
     s.command(G.SET_PIXEL, 30, 21).command(G.PUSH_DIRTY).check()
@@ -295,7 +297,7 @@ def test_dirty_rows_swaps_and_cursor_are_visible_without_changing_vram(gpu_binar
     s.command(G.SET_CURSOR, 0, 0, 1).command(G.PUSH_DIRTY).check()
     s.command(G.SET_CURSOR, 0, 0, 0).command(G.PUSH_DIRTY).check()
     assert not any(s.gpu.display._rows)
-    run(gpu_binary, tmp_path, s)
+    run(gpu_binary, tmp_path, s, bridge=bridge, drain_delay=31)
 
 
 @pytest.mark.parametrize('depth', [1, 4])
@@ -343,9 +345,46 @@ def test_malformed_commands_fail_atomically_and_leave_queue_live(gpu_binary, tmp
     run(gpu_binary, tmp_path, s)
 
 
-def test_native_resolution_presentation_includes_last_pixel(gpu_binary, tmp_path):
+@pytest.mark.parametrize('bridge', [False, True], ids=['delayed-direct-scanout', 'upright-bridge'])
+def test_native_resolution_presentation_includes_last_pixel(gpu_binary, tmp_path, bridge):
     s = Scenario(320, 180)
-    s.command(G.CLEAR, 0).command(G.SET_PIXEL, 319, 179).command(G.SWAP_BUFFER).check()
-    s.command(G.COPY_BUFFER).command(G.SET_CURSOR, 319, 179, 3).command(G.PUSH_DIRTY).check()
+    s.command(G.CLEAR, 0).command(G.SET_PIXEL, 319, 179).command(G.SWAP_BUFFER).command(G.FENCE).check()
+    s.command(G.COPY_BUFFER).command(G.SET_CURSOR, 319, 179, 3).command(G.PUSH_DIRTY).command(G.FENCE).check()
     assert s.gpu.front.get(319, 179) == 1 and s.gpu.display.get(319, 179) == 0
-    run(gpu_binary, tmp_path, s)
+    run(gpu_binary, tmp_path, s, bridge=bridge, drain_delay=31)
+
+
+@pytest.mark.parametrize('bridge', [False, True], ids=['delayed-direct-scanout', 'upright-bridge'])
+def test_cursor_crosses_word_boundary_on_stalled_scanout(gpu_binary, tmp_path, bridge):
+    s = Scenario(64, 9).seed_back(871)
+    s.command(G.SWAP_BUFFER).check()
+    s.command(G.SET_CURSOR, 31, 4, 1).command(G.PUSH_DIRTY).check()
+    s.command(G.SET_CURSOR, 32, 5, 1).command(G.PUSH_DIRTY).check()
+    s.command(G.SET_CURSOR, 32, 5, 0).command(G.PUSH_DIRTY).check()
+    run(gpu_binary, tmp_path, s, bridge=bridge, drain_delay=31)
+
+
+@pytest.mark.parametrize('width,height', [(1, 1), (1, 5), (32, 1), (37, 1)])
+def test_scanout_drains_single_pixel_word_and_unaligned_rows(gpu_binary, tmp_path, width, height):
+    s = Scenario(width, height).seed_back(1021)
+    s.command(G.SWAP_BUFFER).command(G.FENCE).check()
+    s.command(G.SET_CURSOR, width - 1, height - 1, 3).command(G.PUSH_DIRTY).command(G.FENCE).check()
+    for bridge in (False, True):
+        run(gpu_binary, tmp_path, s, bridge=bridge, drain_delay=31)
+
+
+def test_full_frame_word_scanout_with_real_vram_adapter(tmp_path):
+    if not shutil.which('iverilog') or not shutil.which('vvp'):
+        pytest.skip('Icarus Verilog required for physical VRAM adapter and scanout RTL')
+    rtl = ROOT / 'rtl'
+    binary = tmp_path / 'frame-scanout.vvp'
+    sources = ['shama_font5x7.sv', 'shama_gpu.sv', 'shama_memory_adapter.sv',
+               'shama_display_bridge.sv', 'tb_display_bridge.sv']
+    build = subprocess.run(['iverilog', '-g2012', '-I', str(rtl), '-s', 'tb_frame_scanout',
+                            '-o', str(binary), *(str(rtl / name) for name in sources)],
+                           capture_output=True, text=True, timeout=30)
+    assert build.returncode == 0, build.stderr
+    for options in ([], ['+STALL_PANEL'], ['+STALL_FINAL_ROW'], ['+STALL_PANEL', '+STALL_FINAL_ROW']):
+        result = subprocess.run(['vvp', str(binary), *options], capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert 'FULL FRAME SCANOUT PASS reads=1800 beats=1800 rows=180' in result.stdout

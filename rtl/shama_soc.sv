@@ -141,7 +141,8 @@ module shama_soc #(
     logic [11:0] gpu_mmio_addr;
     logic [31:0] gpu_mmio_wdata,gpu_mmio_rdata;
     logic [3:0] gpu_mmio_wstrb;
-    logic gpu_disp_valid,gpu_disp_bit,gpu_disp_ready;
+    logic gpu_disp_valid,gpu_disp_ready,gpu_disp_drained;
+    logic [31:0] gpu_disp_data;
     logic [15:0] gpu_disp_index;
     logic gpu_busy;
     logic gpu_capacity_fault,clear_gpu_capacity_fault;
@@ -161,7 +162,7 @@ module shama_soc #(
         .vram_wdata(gpu_vram_wdata),.vram_wstrb(gpu_vram_wstrb),
         .vram_ready(gpu_vram_ready),.vram_rdata(gpu_vram_rdata),
         .disp_valid(gpu_disp_valid),.disp_index(gpu_disp_index),
-        .disp_bit(gpu_disp_bit),.disp_ready(gpu_disp_ready),.busy(gpu_busy),
+        .disp_data(gpu_disp_data),.disp_ready(gpu_disp_ready),.disp_drained(gpu_disp_drained),.busy(gpu_busy),
         .capacity_fault(gpu_capacity_fault),.clear_capacity_fault(clear_gpu_capacity_fault)
     );
 
@@ -169,8 +170,9 @@ module shama_soc #(
         .clk(core_clk),.rst,
         .pixel_valid(gpu_disp_valid),
         .pixel_index(gpu_disp_index),
-        .pixel_bit(gpu_disp_bit),
+        .pixel_data(gpu_disp_data),
         .pixel_ready(gpu_disp_ready),
+        .pixel_drained(gpu_disp_drained),
         .row_data(display_row_data),
         .row_index(display_row_index),
         .row_commit(display_row_commit),

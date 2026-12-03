@@ -341,7 +341,7 @@ def _iter_upright_lamp_panel(origin: Vec3, spec: LampPanelSpec, *, component: st
     """Three-X by two-Y locked-repeater pixels, viewed from the north.
 
     The data torch towers invert alternate physical rows. The display bridge
-    compensates each serial pixel before buffering; row zero is the top row.
+    compensates each incoming scanout word before buffering. Row zero is the top row.
     Only the two identical bus/tap overlaps in the measured prototype are
     omitted here, so emission needs no full-panel duplicate-position cache.
     """

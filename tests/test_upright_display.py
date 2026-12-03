@@ -113,7 +113,7 @@ def gpu_bridge_updates(gpu_binary, tmp_path_factory):
     return spec, list(zip(commits[180:], logical_updates))
 
 
-def test_gpu_bridge_serial_encoding_preserves_dirty_rows_and_backpressure(gpu_bridge_updates):
+def test_gpu_bridge_word_encoding_preserves_dirty_rows_and_backpressure(gpu_bridge_updates):
     _, updates = gpu_bridge_updates
     assert len(updates) == 24
 

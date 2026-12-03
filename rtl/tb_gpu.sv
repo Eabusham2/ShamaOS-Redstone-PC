@@ -15,7 +15,7 @@ module tb_gpu;
 
     logic disp_valid;
     logic [15:0] disp_index;
-    logic disp_bit;
+    logic disp_data;
     logic disp_ready=1;
 
     always #5 clk=~clk;
@@ -25,7 +25,8 @@ module tb_gpu;
         .mmio_valid(mmio_valid),.mmio_we(mmio_we),.mmio_addr(mmio_addr),
         .mmio_wdata(mmio_wdata),.mmio_wstrb(mmio_wstrb),.mmio_ready(mmio_ready),.mmio_rdata(mmio_rdata),
         .vram_valid,.vram_we,.vram_addr,.vram_wdata,.vram_wstrb,.vram_ready,.vram_rdata,
-        .disp_valid(disp_valid),.disp_index(disp_index),.disp_bit(disp_bit),.disp_ready(disp_ready)
+        .disp_valid(disp_valid),.disp_index(disp_index),.disp_data(disp_data),.disp_ready(disp_ready),
+        .disp_drained(1'b1)
     );
 
     always_comb begin
@@ -67,8 +68,8 @@ module tb_gpu;
     logic saw_pixel;
 
     always @(posedge clk) begin
-        if(!rst && disp_valid) begin
-            if(disp_index==16'd35 && disp_bit==1'b1)
+        if(!rst && disp_valid && disp_ready) begin
+            if(disp_index==16'd35 && disp_data==1'b1)
                 saw_pixel<=1'b1;
         end
     end

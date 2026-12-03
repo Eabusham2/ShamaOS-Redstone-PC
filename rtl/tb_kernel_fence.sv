@@ -38,7 +38,8 @@ module tb_kernel_fence;
     wire [31:0] mmio_rdata;
     assign gpu_ready=!raw_mode && mmio_ready;
     assign gpu_rdata=mmio_rdata;
-    wire vram_valid,vram_we,disp_valid,disp_bit;
+    wire vram_valid,vram_we,disp_valid;
+    wire [31:0] disp_data;
     wire [14:0] vram_addr;
     wire [31:0] vram_wdata;
     wire [3:0] vram_wstrb;
@@ -53,7 +54,7 @@ module tb_kernel_fence;
         .mmio_addr(raw_mode?raw_addr:gpu_addr),.mmio_wdata(raw_mode?raw_data:gpu_wdata),
         .mmio_wstrb(raw_mode?4'hf:gpu_wstrb),.mmio_ready,.mmio_rdata,
         .vram_valid,.vram_we,.vram_addr,.vram_wdata,.vram_wstrb,.vram_ready,
-        .vram_rdata(memory[vram_addr>>2]),.disp_valid,.disp_index,.disp_bit,.disp_ready,.busy(gpu_busy),
+        .vram_rdata(memory[vram_addr>>2]),.disp_valid,.disp_index,.disp_data,.disp_ready,.disp_drained(1'b1),.busy(gpu_busy),
         .capacity_fault(gpu_capacity_fault),.clear_capacity_fault(clear_gpu_capacity_fault)
     );
     always @(posedge clk) begin
@@ -63,8 +64,9 @@ module tb_kernel_fence;
             for(integer b=0;b<4;b=b+1)
                 if(vram_wstrb[b]) memory[vram_addr>>2][b*8+:8]<=vram_wdata[b*8+:8];
         if(disp_valid && disp_ready) begin
-            screen[disp_index]<=disp_bit;
-            updates<=updates+1;
+            for(integer lane=0;lane<32;lane=lane+1)
+                screen[disp_index+lane]<=disp_data[lane];
+            updates<=updates+32;
         end
     end
     task automatic write_mmio(input [11:0] address,input [31:0] value);

@@ -213,13 +213,37 @@ reduction in native screen chunks; the external interconnect has its own
 footprint. The visible face is 958×359 blocks and the full circuit bounds are
 (489,−60,512)..(1808,304,529) in the default classic-superflat world.
 
+The internal scanout link transfers a beat when the GPU asserts valid and the
+display bridge asserts ready. The index addresses the beat's first pixel.
+When the row width is divisible by 32, the payload holds one packed VRAM word
+with the leftmost pixel in bit zero. Ten beats fill a production row. Widths
+such as 37 use single-pixel beats because packed VRAM words can span two rows.
+The GPU holds the index and payload stable while the bridge stalls. Words that
+intersect the cursor or warning overlay pass through the shared pixel and font
+logic before transmission. Composition modifies only the fetched copy of the
+front-buffer word.
+
+The consumer also supplies an explicit drained signal. Ready allows the next
+beat; drained confirms that every accepted beat has finished presentation.
+The bridge keeps drained low while assembling a row, waiting for panel ready,
+or issuing its registered row commit. A presentation keeps the GPU busy until
+drained, so a queued FENCE cannot complete while the final panel row is pending.
+Standalone consumers that present each accepted beat immediately drive drained
+high explicitly; a buffered consumer must report its own retirement state.
+
+With all 180 rows dirty, overlays off and the panel ready, the production RTL
+uses 10,983 core cycles from the first row search through return to idle. The
+GPU spends 9,000 cycles on 1,800 VRAM reads, 1,800 transferring their data, and
+181 checking rows, plus two cycles to retire the final row commit. The previous
+single-pixel transfer took 66,781 cycles under the same conditions. Drawing,
+command dispatch and physical route delays are outside this count.
+
 Logical row 0 maps to the top of the face. Alternating stages in the vertical
-column torch tower invert alternate physical rows. The display bridge applies
-one XOR to the incoming serial pixel before it enters the row buffer. For the
-180-row production panel, logical odd rows are inverted on the wire. Row
-selection and VRAM bit order stay unchanged. Encoding follows the actual pixel
-address, including after skipped clean rows, and remains stable under row-ready
-backpressure. `UPRIGHT_PANEL=1` is the bridge module default itself, so the
+column torch tower invert alternate physical rows. The bridge encodes the
+incoming beat using its addressed row, including after skipped clean rows.
+For the 180-row production panel, it inverts every bit of logical odd rows.
+The completed 320-bit row and its index remain stable until the panel accepts
+the commit. `UPRIGHT_PANEL=1` is the bridge module default itself, so the
 separately synthesized bridge partition and its unparameterized SoC instance
 agree. Complete-system generation requires upright mode; the horizontal panel
 API remains available for standalone regression fixtures.

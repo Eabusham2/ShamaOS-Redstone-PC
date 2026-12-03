@@ -1,7 +1,8 @@
 module shama_gpu #(
     parameter integer WIDTH = 320,
     parameter integer HEIGHT = 180,
-    parameter integer QUEUE_DEPTH = 256
+    parameter integer QUEUE_DEPTH = 256,
+    localparam integer SCAN_BITS = (WIDTH % 32 == 0) ? 32 : 1
 )(
     input  logic        clk,
     input  logic        rst,
@@ -24,8 +25,9 @@ module shama_gpu #(
 
     output logic        disp_valid,
     output logic [15:0] disp_index,
-    output logic        disp_bit,
+    output logic [SCAN_BITS-1:0] disp_data,
     input  logic        disp_ready,
+    input  logic        disp_drained,
     output logic        busy,
     output logic        capacity_fault,
     input  logic        clear_capacity_fault
@@ -78,7 +80,7 @@ module shama_gpu #(
         ST_SCROLL_WORD_PREP, ST_SCROLL_WORD_LO, ST_SCROLL_WORD_HI, ST_SCROLL_WORD_WRITE,
         ST_SCROLL_SRC_READ, ST_SCROLL_DST_PIXEL, ST_SCROLL_ADV, ST_SCROLL_STEP,
 
-        ST_PUSH_READ, ST_PUSH_BITS, ST_PUSH_FIND
+        ST_PUSH_READ, ST_PUSH_SEND, ST_PUSH_FIND, ST_PUSH_COMPOSE
     } state_t;
 
     localparam [2:0]
@@ -171,9 +173,12 @@ module shama_gpu #(
 
     // Display push.
     integer push_word_index;
-    logic [5:0] push_bit_index;
+    logic [4:0] push_bit_index;
     logic [31:0] push_word;
+    localparam integer ROW_WORDS = WIDTH / 32;
+    logic [(ROW_WORDS > 1 ? $clog2(ROW_WORDS) : 1)-1:0] push_word_column;
     integer scan_x,scan_y;
+    logic visible_pixel, word_has_overlay;
 
     logic [7:0] font_char;
     logic [2:0] font_row;
@@ -305,11 +310,17 @@ module shama_gpu #(
         vram_wdata=32'd0;
         vram_wstrb=4'b1111;
 
-        disp_valid=1'b0;
-        disp_index=(push_word_index*32+push_bit_index);
-        disp_bit=push_word[push_bit_index];
-        scan_x=(push_word_index*32+push_bit_index)%WIDTH;
-        scan_y=(push_word_index*32+push_bit_index)/WIDTH;
+        disp_valid=(state==ST_PUSH_SEND);
+        disp_index=push_word_index*32 + (SCAN_BITS==32 ? 0 : push_bit_index);
+        scan_x=(SCAN_BITS==32) ? push_word_column*32+push_bit_index : disp_index%WIDTH;
+        scan_y=push_row;
+        // During a word read push_bit_index is zero. Only words intersecting
+        // a visible overlay need to visit the existing pixel/font compositor.
+        word_has_overlay=(cursor_enabled && in_screen(cursor_x,cursor_y) &&
+                          scan_y>=cursor_y-2 && scan_y<=cursor_y+2 &&
+                          scan_x+31>=cursor_x-2 && scan_x<=cursor_x+2) ||
+                         (notice_code!=0 && scan_y>=NOTICE_Y && scan_y<NOTICE_Y+72 &&
+                          scan_x+31>=NOTICE_X && scan_x<NOTICE_X+272);
 
         font_char=(state==ST_TEXT_PIXEL || state==ST_TEXT_ADV)
             ? text_char : char_code;
@@ -325,7 +336,7 @@ module shama_gpu #(
                      scan_y>=NOTICE_Y+8 && scan_y<NOTICE_Y+8+48 &&
                      notice_text_y[3:0]<7 && notice_column<5;
         notice_line=notice_message(notice_code,notice_text_y[5:4]);
-        if(state==ST_PUSH_BITS && notice_glyph) begin
+        if((state==ST_PUSH_COMPOSE || (SCAN_BITS==1 && state==ST_PUSH_SEND)) && notice_glyph) begin
             font_char=notice_line[(31-notice_character)*8 +:8];
             font_row=notice_text_y[2:0];
         end
@@ -441,23 +452,16 @@ module shama_gpu #(
             endcase
         end
 
-        if(state==ST_PUSH_BITS && push_word_index<FRAME_WORDS) begin
-            if(push_word_index*32+push_bit_index<PIXELS) begin
-                disp_valid=1'b1;
-                disp_index=push_word_index*32+push_bit_index;
-                disp_bit=push_word[push_bit_index];
-                if(cursor_enabled && in_screen(cursor_x,cursor_y) &&
-                   ((cursor_single && scan_y==cursor_y && scan_x==cursor_x) ||
-                    (!cursor_single && ((scan_y==cursor_y &&
-                     (scan_x>=cursor_x-2 && scan_x<=cursor_x+2)) ||
-                    (scan_x==cursor_x &&
-                     (scan_y>=cursor_y-2 && scan_y<=cursor_y+2))))))
-                    disp_bit=~push_word[push_bit_index];
-                if(notice_code!=0 && scan_x>=NOTICE_X && scan_x<NOTICE_X+272 &&
-                   scan_y>=NOTICE_Y && scan_y<NOTICE_Y+72)
-                    disp_bit=notice_glyph?font_bits[4-notice_column]:1'b0;
-            end
-        end
+        visible_pixel=push_word[push_bit_index];
+        if(cursor_enabled && in_screen(cursor_x,cursor_y) &&
+           ((cursor_single && scan_y==cursor_y && scan_x==cursor_x) ||
+            (!cursor_single && ((scan_y==cursor_y && scan_x>=cursor_x-2 && scan_x<=cursor_x+2) ||
+                                (scan_x==cursor_x && scan_y>=cursor_y-2 && scan_y<=cursor_y+2)))))
+            visible_pixel=~visible_pixel;
+        if(notice_code!=0 && scan_x>=NOTICE_X && scan_x<NOTICE_X+272 &&
+           scan_y>=NOTICE_Y && scan_y<NOTICE_Y+72)
+            visible_pixel=notice_glyph?font_bits[4-notice_column]:1'b0;
+        disp_data=(SCAN_BITS==32) ? push_word : visible_pixel;
     end
 
     task automatic start_pixel(
@@ -516,7 +520,7 @@ module shama_gpu #(
             scroll_dx<=0;scroll_dy<=0;scroll_index<=0;scroll_sx<=0;scroll_sy<=0;scroll_source_bit<=0;
             scroll_delta<=0;scroll_row<=0;scroll_column<=0;scroll_source_word<=0;scroll_descending<=0;
             scroll_shift<=0;scroll_high_word<=0;scroll_word_mask<=0;
-            push_word_index<=0;push_bit_index<=0;push_word<=0;
+            push_word_index<=0;push_bit_index<=0;push_word<=0;push_word_column<=0;
         end else begin
             if(clear_capacity_fault) capacity_fault<=0;
             // Register MMIO writes.
@@ -955,25 +959,41 @@ module shama_gpu #(
                 end
 
                 ST_PUSH_FIND:begin
-                    if(push_row>=HEIGHT) state<=ST_IDLE;
+                    // Accepting the last beat can leave a completed row in
+                    // the consumer. Keep busy (and queued fences) behind its
+                    // explicit retirement indication, independently of ready.
+                    if(push_row>=HEIGHT) begin
+                        if(disp_drained) state<=ST_IDLE;
+                    end
                     else if(!present_rows[push_row]) push_row<=push_row+1;
                     else begin
                         push_word_index<=(push_row*WIDTH)/32;
                         push_bit_index<=(push_row*WIDTH)%32;
+                        push_word_column<=0;
                         presented_rows<=presented_rows+1'b1;
                         state<=ST_PUSH_READ;
                     end
                 end
                 ST_PUSH_READ:if(vram_ready) begin
-                    push_word<=vram_rdata;state<=ST_PUSH_BITS;
+                    push_word<=vram_rdata;
+                    state<=(SCAN_BITS==32 && word_has_overlay) ? ST_PUSH_COMPOSE : ST_PUSH_SEND;
                 end
-                ST_PUSH_BITS:if(disp_ready) begin
-                    if(push_word_index*32+push_bit_index+1>=(push_row+1)*WIDTH) begin
+                ST_PUSH_COMPOSE:begin
+                    // The front buffer stays immutable. Each bit reads its
+                    // original value before the overlay updates this copy.
+                    push_word[push_bit_index]<=visible_pixel;
+                    push_bit_index<=push_bit_index+1'b1;
+                    if(push_bit_index==31) state<=ST_PUSH_SEND;
+                end
+                ST_PUSH_SEND:if(disp_ready) begin
+                    if((SCAN_BITS==32) ? (push_word_column==ROW_WORDS-1) :
+                            (push_word_index*32+push_bit_index+1>=(push_row+1)*WIDTH)) begin
                         present_rows[push_row]<=0;push_row<=push_row+1;state<=ST_PUSH_FIND;
-                    end else if(push_bit_index==31) begin
-                            push_word_index<=push_word_index+1;
-                            push_bit_index<=0;
-                            state<=ST_PUSH_READ;
+                    end else if(SCAN_BITS==32 || push_bit_index==31) begin
+                        push_word_index<=push_word_index+1;
+                        push_word_column<=push_word_column+1'b1;
+                        push_bit_index<=0;
+                        state<=ST_PUSH_READ;
                     end else push_bit_index<=push_bit_index+1'b1;
                 end
 

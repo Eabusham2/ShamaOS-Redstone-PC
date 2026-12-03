@@ -32,7 +32,8 @@ module tb_kernel_popup;
         .fs_valid,.fs_id,.fs_args,.fs_ready(1'b0),.fs_ret(64'd0),
         .asm_valid,.asm_args,.asm_ready(1'b0),.asm_ret(64'd0)
     );
-    wire vram_valid,vram_we,disp_valid,disp_bit;
+    wire vram_valid,vram_we,disp_valid;
+    wire [31:0] disp_data;
     wire [14:0] vram_addr;
     wire [31:0] vram_wdata;
     wire [3:0] vram_wstrb;
@@ -49,7 +50,7 @@ module tb_kernel_popup;
         .mmio_addr(setup_owner?setup_addr:gpu_addr),.mmio_wdata(setup_owner?setup_data:gpu_wdata),
         .mmio_wstrb(setup_owner?4'hf:gpu_wstrb),.mmio_ready(mmio_ready),.mmio_rdata(gpu_rdata),
         .vram_valid,.vram_we,.vram_addr,.vram_wdata,.vram_wstrb,.vram_ready,
-        .vram_rdata(memory[vram_addr>>2]),.disp_valid,.disp_index,.disp_bit,.disp_ready,
+        .vram_rdata(memory[vram_addr>>2]),.disp_valid,.disp_index,.disp_data,.disp_ready,.disp_drained(1'b1),
         .busy(gpu_busy),.capacity_fault(gpu_capacity_fault),.clear_capacity_fault(1'b0)
     );
     assign gpu_ready=mmio_ready && !setup_owner;
@@ -63,7 +64,11 @@ module tb_kernel_popup;
             for(integer lane=0;lane<4;lane=lane+1)
                 if(vram_wstrb[lane]) memory[vram_addr>>2][lane*8+:8]<=vram_wdata[lane*8+:8];
         end
-        if(disp_valid && disp_ready) begin screen[disp_index]<=disp_bit;updates<=updates+1;end
+        if(disp_valid && disp_ready) begin
+            for(integer lane=0;lane<32;lane=lane+1)
+                screen[disp_index+lane]<=disp_data[lane];
+            updates<=updates+32;
+        end
     end
     task automatic mmio_write(input [11:0] address,input [31:0] data);
         begin

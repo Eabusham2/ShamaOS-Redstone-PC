@@ -1,5 +1,5 @@
 // Observe the shipped kernel, 320x180 GPU and resident font on accepted
-// serial display transfers. The initial blank is the saved lamp state.
+// display-word transfers. The initial blank is the saved lamp state.
 module tb_kernel_title_crop;
     localparam WIDTH=320, HEIGHT=180;
     logic clk=0, rst=1, req_valid=0;
@@ -17,7 +17,8 @@ module tb_kernel_title_crop;
         .gpu_valid, .gpu_we, .gpu_addr, .gpu_wdata, .gpu_wstrb, .gpu_ready, .gpu_rdata,
         .fs_ready(1'b0), .fs_ret(64'd0), .asm_ready(1'b0), .asm_ret(64'd0)
     );
-    wire vram_valid, vram_we, disp_valid, disp_bit;
+    wire vram_valid, vram_we, disp_valid;
+    wire [31:0] disp_data;
     wire [14:0] vram_addr;
     wire [31:0] vram_wdata;
     wire [3:0] vram_wstrb;
@@ -31,7 +32,7 @@ module tb_kernel_title_crop;
         .clk, .rst, .mmio_valid(gpu_valid), .mmio_we(gpu_we), .mmio_addr(gpu_addr),
         .mmio_wdata(gpu_wdata), .mmio_wstrb(gpu_wstrb), .mmio_ready(gpu_ready), .mmio_rdata(gpu_rdata),
         .vram_valid, .vram_we, .vram_addr, .vram_wdata, .vram_wstrb, .vram_ready(vram_valid),
-        .vram_rdata(memory[vram_addr>>2]), .disp_valid, .disp_index, .disp_bit, .disp_ready,
+        .vram_rdata(memory[vram_addr>>2]), .disp_valid, .disp_index, .disp_data, .disp_ready, .disp_drained(1'b1),
         .busy(gpu_busy), .capacity_fault(gpu_capacity_fault), .clear_capacity_fault(1'b0)
     );
     always @(posedge clk) begin
@@ -44,10 +45,12 @@ module tb_kernel_title_crop;
             end
         end
         if(disp_valid && disp_ready) begin
-            if(disp_index>=WIDTH*HEIGHT) $fatal(1,"presented pixel outside display");
-            screen[disp_index]<=disp_bit;
-            received[disp_index]<=1;
-            updates<=updates+1;
+            if(disp_index%32!=0 || disp_index+32>WIDTH*HEIGHT) $fatal(1,"invalid display-word index");
+            for(integer lane=0;lane<32;lane=lane+1) begin
+                screen[disp_index+lane]<=disp_data[lane];
+                received[disp_index+lane]<=1;
+            end
+            updates<=updates+32;
         end
     end
     task automatic view(input [11:0] id, input [31:0] arg1, input [31:0] arg2);
@@ -62,7 +65,7 @@ module tb_kernel_title_crop;
             for(integer y=3; y<=11; y=y+1) begin
                 $write("TITLE %0d %0d ",frame,y);
                 for(integer x=3; x<=196; x=x+1) begin
-                    if(frame>0 && !received[y*WIDTH+x]) $fatal(1,"missing serial transfer at (%0d,%0d)",x,y);
+                    if(frame>0 && !received[y*WIDTH+x]) $fatal(1,"missing display transfer at (%0d,%0d)",x,y);
                     $write("%b",screen[y*WIDTH+x]);
                 end
                 $display("");

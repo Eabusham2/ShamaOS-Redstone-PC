@@ -5,6 +5,9 @@ module tb_gpu_cases #(
     parameter bit USE_UPRIGHT_BRIDGE=0
 );
     localparam integer PIXELS=WIDTH*HEIGHT;
+    localparam integer INDEX_BITS=(PIXELS>1)?$clog2(PIXELS):1;
+    localparam integer ROW_BITS=(HEIGHT>1)?$clog2(HEIGHT):1;
+    localparam integer SCAN_BITS=(WIDTH%32==0)?32:1;
     localparam integer FRAME_WORDS=(PIXELS+31)/32;
     localparam integer EXPECT_STRIDE=6+PIXELS;
     reg clk=0,rst=1;
@@ -18,29 +21,32 @@ module tb_gpu_cases #(
     wire [14:0] vram_addr;
     wire [31:0] vram_wdata;
     wire [3:0] vram_wstrb;
-    wire disp_valid,disp_bit,busy;
+    wire disp_valid,busy;
+    wire [SCAN_BITS-1:0] disp_data;
     wire capacity_fault;
     reg clear_capacity_fault=0;
     wire [15:0] disp_index;
     integer cycle=0;
     wire vram_ready=vram_valid && (cycle%5!=1) && (cycle%5!=2);
-    wire disp_ready;
+    wire disp_ready,disp_drained;
     wire bridge_ready;
     wire [WIDTH-1:0] bridge_data;
-    wire [$clog2(HEIGHT)-1:0] bridge_row;
+    wire [ROW_BITS-1:0] bridge_row;
     wire bridge_commit;
     wire row_ready=(cycle%19>=6);
     integer bridge_col;
     integer capture_rows=0;
+    integer drain_delay=0,retire_cycle=0,drain_waits=0;
     generate if(USE_UPRIGHT_BRIDGE) begin: upright
         shama_display_bridge #(.WIDTH(WIDTH),.HEIGHT(HEIGHT)) bridge(
-            .clk,.rst,.pixel_valid(disp_valid),.pixel_index(disp_index[$clog2(PIXELS)-1:0]),
-            .pixel_bit(disp_bit),.pixel_ready(bridge_ready),.row_data(bridge_data),
+            .clk,.rst,.pixel_valid(disp_valid),.pixel_index(disp_index[INDEX_BITS-1:0]),
+            .pixel_data(disp_data),.pixel_ready(bridge_ready),.pixel_drained(disp_drained),.row_data(bridge_data),
             .row_index(bridge_row),.row_commit(bridge_commit),.row_ready
         );
         assign disp_ready=bridge_ready;
     end else begin
         assign disp_ready=(cycle%7!=2) && (cycle%7!=3);
+        assign disp_drained=cycle>=retire_cycle;
         assign bridge_ready=1'b1;
         assign bridge_commit=1'b0;
         assign bridge_data='0;
@@ -63,7 +69,7 @@ module tb_gpu_cases #(
     reg [31:0] held_vram_data;
     reg [3:0] held_vram_strobes;
     reg [15:0] held_disp_index;
-    reg held_disp_bit;
+    reg [SCAN_BITS-1:0] held_disp_data;
 
     always #5 clk=~clk;
     shama_gpu #(.WIDTH(WIDTH),.HEIGHT(HEIGHT),.QUEUE_DEPTH(QUEUE_DEPTH)) dut(.*);
@@ -71,12 +77,16 @@ module tb_gpu_cases #(
     always @(posedge clk) begin
         cycle<=cycle+1;
         if(!rst) begin
+            if(!busy && !disp_drained)
+                $fatal(1,"GPU returned idle before display retirement");
+            if(busy && disp_ready && !disp_drained && dut.push_row>=HEIGHT)
+                drain_waits<=drain_waits+1;
             if(vram_stalled && (!vram_valid || vram_addr!==held_vram_addr || vram_we!==held_vram_we ||
                                (vram_we && (vram_wdata!==held_vram_data || vram_wstrb!==held_vram_strobes))))
                 $fatal(1,"VRAM request changed while stalled old=%h/%b/%h/%h new=%h/%b/%h/%h valid=%b state=%d q=%d mmio=%h/%b",
                     held_vram_addr,held_vram_we,held_vram_data,held_vram_strobes,vram_addr,vram_we,vram_wdata,vram_wstrb,
                     vram_valid,dut.state,dut.q_count,mmio_addr,mmio_valid);
-            if(display_stalled && (!disp_valid || disp_index!==held_disp_index || disp_bit!==held_disp_bit))
+            if(display_stalled && (!disp_valid || disp_index!==held_disp_index || disp_data!==held_disp_data))
                 $fatal(1,"display request changed while stalled");
             if(vram_valid) begin
                 if(vram_addr>=FRAME_WORDS*8+1280 || vram_addr>=16384)
@@ -86,9 +96,13 @@ module tb_gpu_cases #(
                     for(k=0;k<4;k=k+1) if(vram_wstrb[k]) mem[vram_addr+k]<=vram_wdata[k*8 +: 8];
             end
             if(disp_valid && disp_ready) begin
-                if(disp_index>=PIXELS) $fatal(1,"out-of-bounds display index %d",disp_index);
-                if(!USE_UPRIGHT_BRIDGE) screen[disp_index]<=disp_bit;
-                display_updates<=display_updates+1;
+                retire_cycle<=cycle+drain_delay;
+                if(disp_index%SCAN_BITS!=0 || disp_index+SCAN_BITS>PIXELS)
+                    $fatal(1,"invalid display transfer at pixel %0d",disp_index);
+                if(!USE_UPRIGHT_BRIDGE)
+                    for(integer lane=0;lane<SCAN_BITS;lane=lane+1)
+                        screen[disp_index+lane]<=disp_data[lane];
+                display_updates<=display_updates+SCAN_BITS;
             end
             if(USE_UPRIGHT_BRIDGE && bridge_commit) begin
                 for(bridge_col=0;bridge_col<WIDTH;bridge_col=bridge_col+1)
@@ -104,7 +118,7 @@ module tb_gpu_cases #(
         held_vram_addr<=vram_addr;held_vram_we<=vram_we;
         held_vram_data<=vram_wdata;held_vram_strobes<=vram_wstrb;
         display_stalled<=!rst && disp_valid && !disp_ready;
-        held_disp_index<=disp_index;held_disp_bit<=disp_bit;
+        held_disp_index<=disp_index;held_disp_data<=disp_data;
     end
 
     task write_mmio(input [11:0] addr,input [31:0] data,input [3:0] strobes);
@@ -136,7 +150,7 @@ module tb_gpu_cases #(
             watchdog=0;
             while(busy && watchdog<2000000) begin @(negedge clk);watchdog=watchdog+1;end
             if(busy) $fatal(1,"GPU command failed to terminate at checkpoint %d state=%d",check_index,dut.state);
-            while(!bridge_ready || bridge_commit) @(negedge clk);
+            if(!disp_drained) $fatal(1,"GPU checkpoint escaped pending display data");
             @(negedge clk);
             offset=check_index*EXPECT_STRIDE;
             if(dut.front_sel!==expected[offset][0] || dut.readback!==expected[offset+1] ||
@@ -167,6 +181,7 @@ module tb_gpu_cases #(
         if($value$plusargs("QUEUE_STALL=%d",need_queue_stall)) begin end
         if($value$plusargs("DIRECT_STALL=%d",need_direct_stall)) begin end
         if($value$plusargs("CAPTURE_ROWS=%d",capture_rows)) begin end
+        if($value$plusargs("DRAIN_DELAY=%d",drain_delay)) begin end
         $readmemh(command_path,commands,0,command_count*10-1);
         $readmemh(expected_path,expected,0,expected_count*EXPECT_STRIDE-1);
         for(n=0;n<16384;n=n+1) mem[n]=0;
@@ -216,6 +231,8 @@ module tb_gpu_cases #(
         if(check_index!=expected_count) $fatal(1,"missing checkpoints");
         if(need_queue_stall && queue_stalls==0) $fatal(1,"queue backpressure was not exercised");
         if(need_direct_stall && direct_stalls==0) $fatal(1,"direct VRAM wait was not exercised");
+        if(!USE_UPRIGHT_BRIDGE && drain_delay>0 && drain_waits==0)
+            $fatal(1,"independent display retirement was not exercised");
         $display("GPU DIFFERENTIAL PASS checkpoints=%d queue_stalls=%d direct_stalls=%d",check_index,queue_stalls,direct_stalls);
         $finish;
     end
