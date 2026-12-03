@@ -236,6 +236,7 @@ jobs:
     env:
       PYTHONPATH: src:tests
       SHAMA_MCHPRS_RUNNER: ${{ github.workspace }}/tests/mchprs_runtime/target/release/shama-redstone-check
+      SHAMA_MCHPRS_COMPILED_RUNNER: ${{ github.workspace }}/tests/mchprs_runtime/target/release/shama-redstone-check
       SHAMA_MCHPRS_SPARSE_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-sparse-world-check
       SHAMA_MCHPRS_TERRAIN_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-sparse-world-check-terrain
       SHAMA_MCHPRS_DENSE_TERRAIN_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-dense-world-check-terrain
@@ -255,7 +256,7 @@ jobs:
             ~/.cargo/git
             tests/mchprs_runtime/target
             tests/mchprs_sparse_runtime/target
-          key: mchprs-runtime-${{ runner.os }}-${{ hashFiles('tests/mchprs_runtime/Cargo.lock', 'tests/mchprs_runtime/src/**', 'tests/mchprs_sparse_runtime/Cargo.lock', 'tests/mchprs_sparse_runtime/src/**', 'tests/mchprs_sparse_runtime/native-terrain-registry.patch', 'tests/mchprs_sparse_runtime/pinned-source-provenance.json', 'tools/prepare_mchprs_terrain_registry.py') }}
+          key: mchprs-runtime-${{ runner.os }}-${{ hashFiles('tests/mchprs_runtime/Cargo.toml', 'tests/mchprs_runtime/Cargo.lock', 'tests/mchprs_runtime/src/**', 'tests/mchprs_sparse_runtime/Cargo.toml', 'tests/mchprs_sparse_runtime/Cargo.lock', 'tests/mchprs_sparse_runtime/src/**', 'tests/mchprs_sparse_runtime/native-terrain-registry.patch', 'tests/mchprs_sparse_runtime/pinned-source-provenance.json', 'tools/prepare_mchprs_terrain_registry.py') }}
       - name: Install actual HDL and Python test tools
         run: |
           sudo apt-get update
@@ -269,7 +270,9 @@ jobs:
         run: python tools/verify_kahip.py
       - name: Build pinned actual redstone engine
         if: matrix.partition == 'components'
-        run: cargo build --locked --release --manifest-path tests/mchprs_runtime/Cargo.toml
+        run: |
+          cargo build --locked --release --features compiled --manifest-path tests/mchprs_runtime/Cargo.toml
+          cargo test --locked --release --features compiled --manifest-path tests/mchprs_runtime/Cargo.toml
       - name: Build streamed and dense native-world terrain engines
         if: matrix.partition == 'components'
         env:

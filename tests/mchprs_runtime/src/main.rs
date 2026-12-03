@@ -6,6 +6,8 @@ use mchprs_world::{testing::TestWorld, World};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{self, BufReader};
+#[cfg(feature = "compiled")]
+use mchprs_redpiler::{Compiler, CompilerOptions};
 
 #[derive(Deserialize)]
 struct JsonPlacement {
@@ -48,6 +50,8 @@ struct Step {
 
 #[derive(Deserialize)]
 struct Case {
+    #[serde(default)]
+    backend: Backend,
     blocks: Vec<Placement>,
     #[serde(default)]
     inputs: HashMap<String, [i32; 3]>,
@@ -61,6 +65,103 @@ struct Case {
 
 fn default_initial_ticks() -> usize { 32 }
 fn pos(p: [i32; 3]) -> BlockPos { BlockPos::new(p[0], p[1], p[2]) }
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Backend {
+    #[default]
+    Interpreted,
+    Compiled,
+}
+
+enum Runtime {
+    Interpreted,
+    #[cfg(feature = "compiled")]
+    Compiled(Box<Compiler>),
+}
+
+impl Runtime {
+    fn new(_world: &mut TestWorld, backend: Backend) -> Self {
+        match backend {
+            Backend::Interpreted => Self::Interpreted,
+            Backend::Compiled => {
+                #[cfg(feature = "compiled")]
+                {
+                    let world = _world;
+                    let mut compiler = Box::<Compiler>::default();
+                    let bounds = (BlockPos::new(0, 0, 0), BlockPos::new(
+                        world.x_size * 16 - 1, world.y_size * 16 - 1, world.z_size * 16 - 1));
+                    // Transfer the actual initialization queue exactly once.
+                    // Only the selected backend owns scheduled ticks thereafter.
+                    let pending = std::mem::take(&mut world.to_be_ticked);
+                    // Keep optimization off so every wire state remains observable.
+                    compiler.compile(world, bounds, CompilerOptions::default(), pending, Default::default());
+                    assert!(compiler.is_active(), "native Direct graph compilation did not complete");
+                    compiler.flush(world);
+                    Self::Compiled(compiler)
+                }
+                #[cfg(not(feature = "compiled"))]
+                panic!("compiled backend requires building with --features compiled")
+            }
+        }
+    }
+
+    fn tick(&mut self, world: &mut TestWorld) {
+        match self {
+            Self::Interpreted => tick(world),
+            #[cfg(feature = "compiled")]
+            Self::Compiled(compiler) => {
+                compiler.tick();
+                compiler.flush(world);
+            }
+        }
+    }
+
+    fn use_block(&mut self, world: &mut TestWorld, p: BlockPos) {
+        match self {
+            Self::Interpreted => use_block(world, p),
+            #[cfg(feature = "compiled")]
+            Self::Compiled(compiler) => {
+                assert!(matches!(world.get_block(p), Block::Lever { .. } | Block::StoneButton { .. }),
+                    "compiled use_blocks requires a lever or stone button: {p:?}");
+                compiler.on_use_block(p);
+                compiler.flush(world);
+            }
+        }
+    }
+
+    fn has_pending_ticks(&mut self, world: &TestWorld) -> bool {
+        match self {
+            Self::Interpreted => !world.to_be_ticked.is_empty(),
+            #[cfg(feature = "compiled")]
+            Self::Compiled(compiler) => {
+                assert!(world.to_be_ticked.is_empty(), "interpreted tick queue acquired ticks during compiled execution");
+                compiler.has_pending_ticks()
+            }
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Interpreted => "interpreted",
+            #[cfg(feature = "compiled")]
+            Self::Compiled(_) => "compiled_direct",
+        }
+    }
+}
+
+fn validate_backend(case: &Case, world: &TestWorld) {
+    if case.backend == Backend::Compiled {
+        assert!(cfg!(feature = "compiled"), "compiled backend requires building with --features compiled");
+        for step in &case.steps {
+            assert!(step.drive.is_empty(), "compiled backend does not support drive topology changes; use actual lever/button blocks");
+            for point in &step.use_blocks {
+                assert!(matches!(world.get_block(pos(*point)), Block::Lever { .. } | Block::StoneButton { .. }),
+                    "compiled use_blocks requires a lever or stone button: {point:?}");
+            }
+        }
+    }
+}
 
 fn tick(world: &mut TestWorld) {
     world.to_be_ticked.sort_by_key(|entry| (entry.ticks_left, entry.tick_priority));
@@ -110,6 +211,7 @@ fn main() {
         assert!(placement.pos.iter().all(|coordinate| *coordinate >= 0), "negative fixture coordinate");
         world.set_block(pos(placement.pos), placement.block);
     }
+    validate_backend(&case, &world);
     // A complete neighbor-update pass starts preplaced clocks/torches and
     // normalizes wire states, followed by the simulator's scheduled tick queue.
     for placement in &case.blocks {
@@ -119,7 +221,8 @@ fn main() {
     }
     case.blocks.clear();
     case.blocks.shrink_to_fit();
-    for _ in 0..case.initial_ticks { tick(&mut world); }
+    let mut runtime = Runtime::new(&mut world, case.backend);
+    for _ in 0..case.initial_ticks { runtime.tick(&mut world); }
     let mut total_ticks = case.initial_ticks;
     let mut traces: HashMap<String, Vec<bool>> = case.outputs.keys().map(|name| (name.clone(), Vec::new())).collect();
     for (index, step) in case.steps.iter().enumerate() {
@@ -130,10 +233,10 @@ fn main() {
             mchprs_redstone::update_surrounding_blocks(&mut world, driver);
         }
         for point in &step.use_blocks {
-            use_block(&mut world, pos(*point));
+            runtime.use_block(&mut world, pos(*point));
         }
         for offset in 0..step.ticks {
-            tick(&mut world);
+            runtime.tick(&mut world);
             total_ticks += 1;
             if case.capture_trace {
                 for (name, point) in &case.outputs {
@@ -147,31 +250,77 @@ fn main() {
     println!("{}", serde_json::json!({
         "runtime": "MCHPRS redstone", "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
         "steps": case.steps.len(), "ticks": total_ticks, "status": "passed", "traces": traces,
+        "backend": runtime.name(), "has_pending_ticks_after_scenario": runtime.has_pending_ticks(&world),
     }));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mchprs_blocks::blocks::LeverFace;
     use mchprs_blocks::BlockDirection;
+    use mchprs_blocks::blocks::LeverFace;
+
+    fn backends() -> Vec<Backend> {
+        let mut backends = vec![Backend::Interpreted];
+        if cfg!(feature = "compiled") {
+            backends.push(Backend::Compiled);
+        }
+        backends
+    }
+
+    fn mounted_world(p: BlockPos, face: LeverFace, facing: BlockDirection) -> TestWorld {
+        let mut world = TestWorld::new(3, 3, 3);
+        let support = match face {
+            LeverFace::Floor => p.offset(BlockFace::Bottom),
+            LeverFace::Ceiling => p.offset(BlockFace::Top),
+            LeverFace::Wall => p.offset(facing.opposite().block_face()),
+        };
+        world.set_block(support, Block::Stone);
+        world
+    }
+
+    #[cfg(not(feature = "compiled"))]
+    #[test]
+    #[should_panic(expected = "compiled backend requires building with --features compiled")]
+    fn compiled_backend_requires_the_explicit_cargo_feature() {
+        let mut world = TestWorld::new(3, 3, 3);
+        Runtime::new(&mut world, Backend::Compiled);
+    }
 
     #[test]
     fn native_lever_uses_preserve_mount_facing_and_identity() {
         let p = BlockPos::new(16, 16, 16);
-        for face in [LeverFace::Floor, LeverFace::Wall, LeverFace::Ceiling] {
-            for facing in [BlockDirection::North, BlockDirection::East, BlockDirection::South, BlockDirection::West] {
-                let mut world = TestWorld::new(3, 3, 3);
-                let off = Block::Lever { face, facing, powered: false };
-                let on = Block::Lever { face, facing, powered: true };
-                world.set_block(p, off);
-                use_block(&mut world, p);
-                assert_eq!(world.get_block(p), on);
-                for _ in 0..20 { tick(&mut world); }
-                assert_eq!(world.get_block(p), on);
-                use_block(&mut world, p);
-                assert_eq!(world.get_block(p), off);
-                assert!(world.to_be_ticked.is_empty());
+        for backend in backends() {
+            for face in [LeverFace::Floor, LeverFace::Wall, LeverFace::Ceiling] {
+                for facing in [
+                    BlockDirection::North,
+                    BlockDirection::East,
+                    BlockDirection::South,
+                    BlockDirection::West,
+                ] {
+                    let mut world = mounted_world(p, face, facing);
+                    let off = Block::Lever {
+                        face,
+                        facing,
+                        powered: false,
+                    };
+                    let on = Block::Lever {
+                        face,
+                        facing,
+                        powered: true,
+                    };
+                    world.set_block(p, off);
+                    let mut runtime = Runtime::new(&mut world, backend);
+                    runtime.use_block(&mut world, p);
+                    assert_eq!(world.get_block(p), on);
+                    for _ in 0..20 {
+                        runtime.tick(&mut world);
+                    }
+                    assert_eq!(world.get_block(p), on);
+                    runtime.use_block(&mut world, p);
+                    assert_eq!(world.get_block(p), off);
+                    assert!(!runtime.has_pending_ticks(&world));
+                }
             }
         }
     }
@@ -179,33 +328,96 @@ mod tests {
     #[test]
     fn native_button_uses_keep_properties_and_the_original_scheduled_release() {
         let p = BlockPos::new(16, 16, 16);
-        for face in [LeverFace::Floor, LeverFace::Wall, LeverFace::Ceiling] {
-            for facing in [BlockDirection::North, BlockDirection::East, BlockDirection::South, BlockDirection::West] {
-                let mut world = TestWorld::new(3, 3, 3);
-                let off = Block::StoneButton { face, facing, powered: false };
-                let on = Block::StoneButton { face, facing, powered: true };
-                world.set_block(p, off);
-                use_block(&mut world, p);
-                assert_eq!(world.get_block(p), on);
-                assert_eq!(world.to_be_ticked.len(), 1);
-                assert_eq!(world.to_be_ticked[0].pos, p);
-                assert_eq!(world.to_be_ticked[0].ticks_left, 10);
-                for _ in 0..4 { tick(&mut world); }
-                use_block(&mut world, p);
-                assert_eq!(world.to_be_ticked.len(), 1);
-                assert_eq!(world.to_be_ticked[0].ticks_left, 6);
-                for _ in 0..5 { tick(&mut world); }
-                assert_eq!(world.get_block(p), on);
-                tick(&mut world);
-                assert_eq!(world.get_block(p), off);
-                assert!(world.to_be_ticked.is_empty());
-                use_block(&mut world, p);
-                use_block(&mut world, p);
-                assert_eq!(world.to_be_ticked.len(), 1);
-                for _ in 0..10 { tick(&mut world); }
-                assert_eq!(world.get_block(p), off);
-                assert!(world.to_be_ticked.is_empty());
+        for backend in backends() {
+            for face in [LeverFace::Floor, LeverFace::Wall, LeverFace::Ceiling] {
+                for facing in [
+                    BlockDirection::North,
+                    BlockDirection::East,
+                    BlockDirection::South,
+                    BlockDirection::West,
+                ] {
+                    let mut world = mounted_world(p, face, facing);
+                    let off = Block::StoneButton {
+                        face,
+                        facing,
+                        powered: false,
+                    };
+                    let on = Block::StoneButton {
+                        face,
+                        facing,
+                        powered: true,
+                    };
+                    world.set_block(p, off);
+                    let mut runtime = Runtime::new(&mut world, backend);
+                    runtime.use_block(&mut world, p);
+                    assert_eq!(world.get_block(p), on);
+                    assert!(runtime.has_pending_ticks(&world));
+                    if backend == Backend::Interpreted {
+                        assert_eq!(world.to_be_ticked.len(), 1);
+                        assert_eq!(world.to_be_ticked[0].pos, p);
+                        assert_eq!(world.to_be_ticked[0].ticks_left, 10);
+                    }
+                    for _ in 0..4 {
+                        runtime.tick(&mut world);
+                    }
+                    runtime.use_block(&mut world, p);
+                    if backend == Backend::Interpreted {
+                        assert_eq!(world.to_be_ticked.len(), 1);
+                        assert_eq!(world.to_be_ticked[0].ticks_left, 6);
+                    }
+                    for _ in 0..5 {
+                        runtime.tick(&mut world);
+                    }
+                    assert_eq!(world.get_block(p), on);
+                    runtime.tick(&mut world);
+                    assert_eq!(world.get_block(p), off);
+                    assert!(!runtime.has_pending_ticks(&world));
+                    runtime.use_block(&mut world, p);
+                    runtime.use_block(&mut world, p);
+                    if backend == Backend::Interpreted {
+                        assert_eq!(world.to_be_ticked.len(), 1);
+                    }
+                    for _ in 0..10 {
+                        runtime.tick(&mut world);
+                    }
+                    assert_eq!(world.get_block(p), off);
+                    assert!(!runtime.has_pending_ticks(&world));
+                }
             }
         }
+    }
+
+    #[cfg(feature = "compiled")]
+    #[test]
+    fn compiled_backend_transfers_a_native_scheduled_release_without_losing_or_double_ticking_it() {
+        let p = BlockPos::new(16, 16, 16);
+        let mut world = mounted_world(p, LeverFace::Floor, BlockDirection::West);
+        let on = Block::StoneButton {
+            face: LeverFace::Floor,
+            facing: BlockDirection::West,
+            powered: true,
+        };
+        let off = Block::StoneButton {
+            face: LeverFace::Floor,
+            facing: BlockDirection::West,
+            powered: false,
+        };
+        world.set_block(p, on);
+        world.schedule_tick(p, 10, mchprs_world::TickPriority::Normal);
+        let mut runtime = Runtime::new(&mut world, Backend::Compiled);
+        assert!(world.to_be_ticked.is_empty());
+        assert!(runtime.has_pending_ticks(&world));
+        for _ in 0..4 {
+            runtime.tick(&mut world);
+        }
+        runtime.use_block(&mut world, p);
+        for _ in 0..5 {
+            runtime.tick(&mut world);
+        }
+        assert_eq!(world.get_block(p), on);
+        assert!(runtime.has_pending_ticks(&world));
+        runtime.tick(&mut world);
+        assert_eq!(world.get_block(p), off);
+        assert!(!runtime.has_pending_ticks(&world));
     }
 }

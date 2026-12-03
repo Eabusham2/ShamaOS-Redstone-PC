@@ -362,6 +362,27 @@ def test_ci_matrix_covers_the_actual_direct_production_children():
     assert "artifacts/partition-${{ matrix.instance }}-${{ matrix.module }}-u_*.yosys.log" in workflow
 
 
+def test_required_native_ci_builds_and_exports_the_compiled_capable_runner():
+    import re
+    import shlex
+    import tomllib
+
+    workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    section = workflow.split("\n  behavioral-partitions:", 1)[1].split("\n  behavioral-and-redstone:", 1)[0]
+    manifest_path = Path("tests/mchprs_runtime/Cargo.toml")
+    package = tomllib.loads(manifest_path.read_text(encoding="utf-8"))["package"]["name"]
+    binary = "${{ github.workspace }}/" + (manifest_path.parent / "target/release" / package).as_posix()
+    environment = dict(re.findall(r"^      (SHAMA_MCHPRS_\w+): (.+)$", section, re.MULTILINE))
+    assert environment["SHAMA_MCHPRS_RUNNER"] == environment["SHAMA_MCHPRS_COMPILED_RUNNER"] == binary
+    commands = [shlex.split(line.strip()) for line in section.splitlines() if line.strip().startswith("cargo ")]
+    ordinary = [command for command in commands if "--manifest-path" in command
+                and command[command.index("--manifest-path") + 1] == manifest_path.as_posix()]
+    for action in ("build", "test"):
+        command, = [command for command in ordinary if command[1] == action]
+        assert {"--locked", "--release", "--features"} <= set(command)
+        assert "compiled" in command[command.index("--features") + 1].split(",")
+
+
 def labeled_candidate(tmp_path):
     candidate = tmp_path / "candidate"
     candidate.mkdir()

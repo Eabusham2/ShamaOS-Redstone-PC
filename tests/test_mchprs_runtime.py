@@ -39,8 +39,8 @@ def coordinates(p):
     return [p.x, p.y, p.z]
 
 
-def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_trace=False, timeout=60, succeeds=True):
-    runner = os.environ.get("SHAMA_MCHPRS_RUNNER")
+def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_trace=False, timeout=60, succeeds=True, backend=None, runner=None):
+    runner = runner or os.environ.get("SHAMA_MCHPRS_RUNNER")
     if not runner or not Path(runner).is_file():
         pytest.skip("actual MCHPRS runner not available; do not claim runtime validation")
     placements=list(placements)
@@ -54,6 +54,8 @@ def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_tr
         "outputs": {name: coordinates(p) for name, p in outputs.items()},
         "steps": steps, "initial_ticks": initial_ticks, "capture_trace": capture_trace,
     }
+    if backend is not None:
+        case["backend"] = backend
     result = subprocess.run([runner], input=json.dumps(case), capture_output=True, text=True, timeout=timeout)
     if not succeeds:
         assert result.returncode != 0, "invalid native interaction was accepted: " + result.stdout
@@ -171,6 +173,115 @@ def test_actual_button_repeated_uses_keep_native_release_and_can_press_again():
     ], initial_ticks=0, capture_trace=True)
     assert result["traces"]["button"] == [True] * 9 + [False] * 5 + [True] * 9 + [False]
     assert result["traces"]["lever"] == [True] * 10 + [False] * 14
+
+
+def test_actual_saved_actuators_keep_identity_and_accept_native_use_after_fresh_reopen(tmp_path):
+    from mchprs_snapshot_fixture import execute
+    from shamaos.mchprs_import import export_world
+    from shamaos.mchprs_snapshot import restore_snapshot
+    from shamaos.worldio import NativeWorldReader, NativeWorldWriter
+
+    runner = os.environ.get("SHAMA_MCHPRS_TERRAIN_RUNNER")
+    if not runner or not Path(runner).is_file():
+        pytest.skip("native terrain runner unavailable; actuator persistence is unverified")
+    button, lever = Vec3(32, 64, 32), Vec3(36, 64, 32)
+    button_state = BlockState.of("minecraft:stone_button", face="floor", facing="south", powered="false")
+    lever_state = BlockState.of("minecraft:lever", face="wall", facing="east", powered="false")
+    source = tmp_path / "source-world"
+    with NativeWorldWriter(source, surface_y=-61, spawn=Vec3(0, -59, 0), spawn_platform=False) as writer:
+        for placement in [
+            Placement(button.offset(dy=-1), SUPPORT, "button-support"), Placement(button, button_state, "button"),
+            Placement(lever.offset(dx=-1), SUPPORT, "wall-lever-support"), Placement(lever, lever_state, "lever"),
+        ]:
+            writer.set_block(placement)
+        assert writer.validate()["status"] == "passed"
+    stream = tmp_path / "source.jsonl"
+    export_world(source, stream)
+    outputs = {"button": coordinates(button), "lever": coordinates(lever)}
+    first = execute(Path(runner), stream, {"outputs": outputs, "initial_ticks": 0, "steps": [
+        {"use_blocks": [coordinates(button), coordinates(lever)], "ticks": 4,
+         "expect": {"button": True, "lever": True}},
+        {"use_blocks": [coordinates(button)], "ticks": 6,
+         "expect": {"button": False, "lever": True}},
+    ]}, tmp_path, "actuators")
+    reopened = tmp_path / "reopened-world"
+    restore_snapshot(tmp_path / "actuators-snapshot.jsonl", source, reopened,
+                     expected_sha256=first["snapshot"]["sha256"])
+    reader = NativeWorldReader(reopened)
+    assert reader.get_block(button) == button_state
+    assert reader.get_block(lever) == BlockState.of("minecraft:lever", face="wall", facing="east", powered="true")
+    fresh_stream = tmp_path / "reopened.jsonl"
+    export_world(reopened, fresh_stream)
+    second = execute(Path(runner), fresh_stream, {"outputs": outputs, "initial_ticks": 0, "steps": [
+        {"ticks": 20, "expect": {"button": False, "lever": True}, "continuous": True},
+        {"use_blocks": [coordinates(button), coordinates(lever)], "ticks": 9,
+         "expect": {"button": True, "lever": False}, "continuous": True},
+        {"ticks": 1, "expect": {"button": False, "lever": False}},
+    ]}, tmp_path, "fresh-actuators")
+    assert first["complete_machine_runtime_verified"] is second["complete_machine_runtime_verified"] is False
+
+
+@pytest.fixture
+def compiled_runner():
+    runner = os.environ.get("SHAMA_MCHPRS_COMPILED_RUNNER")
+    if not runner or not Path(runner).is_file():
+        pytest.skip("optional compiled MCHPRS runner unavailable; Direct graph behavior is unverified")
+    return runner
+
+
+def test_actual_compiled_backend_rejects_topology_changing_drives(compiled_runner):
+    stderr = run_case([Placement(ORIGIN, SUPPORT, "support")], {"source": ORIGIN.offset(dy=1)}, {}, [
+        {"drive": {"source": True}, "ticks": 1},
+    ], initial_ticks=0, backend="compiled", runner=compiled_runner, succeeds=False)
+    assert "compiled backend does not support drive" in stderr
+
+
+@pytest.mark.parametrize("target", ("minecraft:air", "minecraft:stone", "minecraft:redstone_lamp", "minecraft:repeater", "minecraft:comparator", "minecraft:redstone_wire"))
+def test_actual_compiled_use_blocks_requires_levers_or_buttons(compiled_runner, target):
+    point = ORIGIN.offset(dy=1)
+    stderr = run_case([
+        Placement(ORIGIN, SUPPORT, "support"), Placement(point, BlockState.of(target), "invalid-target"),
+    ], {}, {}, [{"use_blocks": [coordinates(point)], "ticks": 1}],
+        initial_ticks=0, backend="compiled", runner=compiled_runner, succeeds=False)
+    assert "compiled use_blocks requires a lever or stone button" in stderr
+
+
+@pytest.mark.parametrize("rotation", range(4))
+def test_actual_compiled_button_trace_and_pending_release_match_interpreted(compiled_runner, rotation):
+    origin = Vec3(96, 32, 96)
+    button_offset = rotate_point(Vec3(0, 1, 1), rotation)
+    button = origin.offset(button_offset.x, button_offset.y, button_offset.z)
+    lever = origin.offset(32, 1, 32)
+    _, output = pulse_ports(origin, quarter_turns=rotation)
+    blocks = list(iter_pulse_stretcher(origin, quarter_turns=rotation)) + [
+        Placement(button.offset(dy=-1), SUPPORT, "button-support"), Placement(button, BUTTON_FLOOR, "button"),
+        Placement(lever.offset(dy=-1), SUPPORT, "lever-support"),
+        Placement(lever, BlockState.of("minecraft:lever", face="floor", facing="south", powered="false"), "lever"),
+    ]
+    outputs = {"button": button, "lever": lever, "pulse": output}
+    steps = [
+        {"use_blocks": [coordinates(button), coordinates(lever)], "ticks": 4, "expect": {"button": True, "lever": True}},
+        {"use_blocks": [coordinates(button)], "ticks": 5, "expect": {"button": True, "lever": True}},
+        {"ticks": 1, "expect": {"button": False, "lever": True}},
+        {"ticks": 150, "expect": {"button": False, "lever": True, "pulse": False}},
+        {"use_blocks": [coordinates(button)] * 2 + [coordinates(lever)], "ticks": 4,
+         "expect": {"button": True, "lever": False}},
+    ]
+    interpreted = run_case(blocks, {}, outputs, steps, initial_ticks=0, capture_trace=True,
+                           backend="interpreted", runner=compiled_runner)
+    compiled = run_case(blocks, {}, outputs, steps, initial_ticks=0, capture_trace=True,
+                       backend="compiled", runner=compiled_runner)
+    assert compiled["backend"] == "compiled_direct"
+    assert interpreted["backend"] == "interpreted"
+    assert compiled["traces"] == interpreted["traces"]
+    assert compiled["has_pending_ticks_after_scenario"] is True
+    assert interpreted["has_pending_ticks_after_scenario"] is True
+    steps.append({"ticks": 150, "expect": {"button": False, "lever": False, "pulse": False}})
+    finished = run_case(blocks, {}, outputs, steps, initial_ticks=0, capture_trace=True,
+                        backend="compiled", runner=compiled_runner)
+    assert finished["traces"]["button"][:10] == [True] * 9 + [False]
+    assert high_runs(finished["traces"]["pulse"]) == [94, 94]
+    assert finished["has_pending_ticks_after_scenario"] is False
 
 
 @pytest.mark.parametrize("rotation", range(4))
@@ -348,6 +459,15 @@ def test_actual_compact_console_all_79_actuators_preserve_pulses_and_isolation()
     outputs,steps,selected=compact_console_case(origin)
     result=run_case(iter_controls(origin),{},outputs,steps,initial_ticks=128,capture_trace=True)
     assert_compact_console_trace(result,selected)
+
+
+def test_actual_compiled_compact_console_all_79_actuators_preserve_pulses_and_isolation(compiled_runner):
+    origin = Vec3(96, 32, 5000)
+    outputs, steps, selected = compact_console_case(origin)
+    result = run_case(iter_controls(origin), {}, outputs, steps, initial_ticks=128, capture_trace=True,
+                      backend="compiled", runner=compiled_runner)
+    assert result["backend"] == "compiled_direct"
+    assert_compact_console_trace(result, selected)
 
 
 def west_driver(pin):
