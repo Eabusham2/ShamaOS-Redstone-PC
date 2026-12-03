@@ -186,6 +186,21 @@ def _check_domain_isolation(previous: Mapping[Vec3, BlockState], current: Mappin
 
 
 def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> PlacedCluster:
+    # A tighter row can exhaust a pin's escape corridor or its clock delay space.
+    # Retry that same leaf at uniform pitch through all the same routing checks.
+    rejection = None
+    if context.compact_routes and len(context.clusters[cluster_id]["cell_ids"]) > 1:
+        try:
+            return _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True)
+        except ValueError as error:
+            rejection = str(error)
+    placed = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=False)
+    if rejection is not None:
+        placed.packing["uniform_cell_pitch_reason"] = rejection
+    return placed
+
+
+def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -256,14 +271,15 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
     physical = PhysicalNetlist(f"leaf-{cluster_id}", origin, origins, kinds, inputs, outputs,
         tuple(nets), tuple(constants), minimum_build_y=context.minimum_y,
         north_constant_high=tuple(north_constants))
-    if nets:
-        tile = compact_tile(physical, max_cells=context.plan["budgets"]["native_cells_per_leaf"])
+    if nets or compact_cell_pitch:
+        tile = compact_tile(physical, max_cells=context.plan["budgets"]["native_cells_per_leaf"],
+                            compact_cell_pitch=compact_cell_pitch)
     else:
         # An unused original port or a cell driven exclusively by constants is
         # still physical hardware. It must not disappear merely for lacking a net.
         moved = {point: origin.offset(4 * index, 1, 48)
                  for index, point in enumerate(slots.values())}
-        physical = replace(physical,
+        physical = replace(physical, cell_stride=32 if cells else physical.cell_stride,
             input_ports={name: tuple(moved[point] for point in pins) for name, pins in inputs.items()},
             output_ports={name: tuple(moved[point] for point in pins) for name, pins in outputs.items()},
             constant_high=tuple(moved.get(point, point) for point in physical.constant_high),

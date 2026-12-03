@@ -238,8 +238,8 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
             span.tile.tracks[span.bit] = (candidate - span.tile.track_base_z) // 4
 
 
-def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64) -> LocalTile:
-    """Plan one local domain, explicitly bounded by a caller-visible budget."""
+def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False) -> LocalTile:
+    """Plan a bounded native row. With per-cell spacing, cell_stride is its maximum pitch."""
     if max_cells<1:
         raise ValueError("tile cell budget must be positive")
     if len(physical.cell_types)>max_cells:
@@ -248,9 +248,16 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64) -> LocalTile
            for endpoint in (net.source,*net.sinks)):
         raise ValueError("compact_tile accepts native cells; use stack_tiles for boundary routing")
     order=connected_order(physical)
-    stride=max([32,*(template_for(kind).width+8 for kind in physical.cell_types.values())])
-    origin=physical.origin
-    new_origins={name:origin.offset(32+index*stride) for index,name in enumerate(order)}
+    origin = physical.origin
+    pitches = {name: template_for(kind).width + 8 for name, kind in physical.cell_types.items()}
+    stride = max(pitches.values(), default=32)
+    if not compact_cell_pitch:
+        stride = max(32, stride)
+    new_origins = {}
+    x = 32
+    for name in order:
+        new_origins[name] = origin.offset(x)
+        x += pitches[name] if compact_cell_pitch else stride
     positions={}
     for name,new in new_origins.items():
         old=physical.cell_origins[name]
@@ -291,6 +298,8 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64) -> LocalTile
     branch_y=roof+14;trunk_y=branch_y+4
     if trunk_y>319:
         raise ValueError("tile-local planes exceed world build height")
+    if compact_cell_pitch and not updated.nets:
+        return LocalTile(updated, {}, {}, 0, branch_y, trunk_y)
     access={p:("north",) for p in positions.values() if p.z==origin.z+48}
     return plan_existing_layout(updated,branch_y=branch_y,trunk_y=trunk_y,
                                 obstacles=native,access=access)

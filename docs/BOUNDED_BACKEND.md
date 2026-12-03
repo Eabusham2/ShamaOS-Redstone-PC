@@ -105,6 +105,14 @@ timing failure control. Separate one-, two- and five-bank native cases check
 all 1,024 ten-bit input patterns and isolated severed deliveries. These are
 component measurements; the complete CPU and PC still need their own results.
 
+Compact native leaves use each cell template's width plus eight blocks of
+clearance. A rejected local escape or clock layout retries that leaf at uniform
+spacing. Named clock and cache policies keep their qualified uniform layouts.
+Two sampled real CPU leaves shrink from 57,936 to 47,156 and from 59,758 to
+53,150 unique blocks. Native register, constant-pin, repeated-port and timing
+controls cover the changed rows. These samples do not establish the complete
+CPU footprint.
+
 All components remain above the protected grass surface and inside Minecraft
 coordinates and height. Children are positioned using their actual envelopes;
 there are no fixed-size partition slots. Shell routing receives each child's

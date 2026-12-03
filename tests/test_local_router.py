@@ -288,14 +288,15 @@ def test_actual_local_and_stacked_pipeline_timing(
         assert report["pipeline_failures"],report
 
 
-def test_actual_local_routing_of_a_64_cell_cut_from_the_mapped_assembler(tmp_path):
+@pytest.mark.parametrize("compact_cell_pitch", [False, True], ids=["uniform", "template-width"])
+def test_actual_local_routing_of_a_64_cell_cut_from_the_mapped_assembler(tmp_path, compact_cell_pitch):
     source=Path(__file__).parent/"fixtures/asm_dma_data_cut.json"
     mapped=json.loads(source.read_text())
     module=mapped["modules"]["dma_data_bit0"]
     cells=module["cells"]
     assert len(cells)==64
     physical=build_physical_netlist(source,top="dma_data_bit0",origin=Vec3(128,32,1000))
-    tile=compact_tile(physical)
+    tile=compact_tile(physical, compact_cell_pitch=compact_cell_pitch)
     by_bit={bit:cell for cell in cells.values() for pin,bits in cell["connections"].items()
             if cell["port_directions"][pin]=="output" for bit in bits}
     input_bits=sorted(port["bits"][0] for port in module["ports"].values() if port["direction"]=="input")
@@ -326,4 +327,8 @@ def test_actual_local_routing_of_a_64_cell_cut_from_the_mapped_assembler(tmp_pat
         {name:west_driver(pins[0]) for name,pins in tile.physical.input_ports.items()},
         {name:pins[0] for name,pins in tile.physical.output_ports.items()},steps,initial_ticks=256)
     report=tile.report() | {"provenance":mapped["proof_source"],"actual_runtime":result}
+    if compact_cell_pitch:
+        uniform = compact_tile(physical).report()
+        assert report["unique_blocks"] < uniform["unique_blocks"]
+        assert report["occupied_chunks"] < uniform["occupied_chunks"]
     (tmp_path/"assembler-cut-proof.json").write_text(json.dumps(report,indent=2))

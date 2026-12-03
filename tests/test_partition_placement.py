@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from shamaos.hardware.bounded_facade import place_with_egress
 from shamaos.hardware.logic import template_for
+from shamaos.hardware import partition_placement
 from shamaos.hardware.external_router import _plan_escapes, _wire_z
 from shamaos.hardware.memory import SUPPORT
 from shamaos.hardware.routing import iter_stair
@@ -52,6 +54,61 @@ def test_two_level_partition_preserves_all_native_pins_contacts_constants_and_po
     assert balance_partition_clocks(plan, placed)[2]["clock_leaves"] == 2
     # All original port bits remain physical, including unconnected constants.
     assert len(placed.ports) == 6
+
+
+def test_tighter_native_row_falls_back_with_the_same_wiring(connected_pipeline, monkeypatch):
+    graph, _, _ = connected_pipeline
+    plan = build_plan(graph, cell_budget=3, boundary_budget=16, domain_budget=16)
+    context = partition_placement._Context(plan, -61, 319)
+    context.compact_routes = True
+    cluster = next(c["id"] for c in plan["clusters"] if len(c["cell_ids"]) > 1)
+    route = partition_placement.compact_tile
+    attempts = []
+
+    def reject_tighter_row(physical, *, compact_cell_pitch, **options):
+        attempts.append(compact_cell_pitch)
+        if compact_cell_pitch:
+            raise ValueError("test obstructed a pin escape")
+        return route(physical, compact_cell_pitch=False, **options)
+
+    monkeypatch.setattr(partition_placement, "compact_tile", reject_tighter_row)
+    placed = partition_placement._leaf(context, cluster)
+    assert attempts == [True, False]
+    assert placed.packing["uniform_cell_pitch_reason"] == "test obstructed a pin escape"
+    uniform = partition_placement._place_leaf(context, cluster, None, compact_cell_pitch=False)
+    assert placed.modules == uniform.modules and placed.terminals == uniform.terminals
+    assert _literal_states(placed.iter_placements()) == _literal_states(uniform.iter_placements())
+
+
+@pytest.mark.parametrize("compact,pitch", [(False, 32), (True, 12)])
+def test_constant_only_buffers_keep_their_values_and_port_bit_order(tmp_path, compact, pitch):
+    module = {"ports": {"fixed": {"direction": "output", "bits": ["1", "0", "1"]},
+                        "unused": {"direction": "input", "bits": [11]}}, "cells": {}}
+    for index, value in enumerate(("1", "0", "1")):
+        module["cells"][f"buf{index}"] = {"type": "BUF", "connections": {"A": [value], "Y": [2 + index]}}
+    mapped = tmp_path / "constant-only.json"
+    mapped.write_text(json.dumps({"modules": {"constant_only": module}}))
+    graph = Graph.read(mapped, "constant_only")
+    plan = build_plan(graph, cell_budget=7, boundary_budget=16, domain_budget=16,
+                      ports_at_root=True, facade=True)
+    placed = place_with_egress(graph, plan, surface_y=31, compact_routes=compact)
+    placed = placed.translated(Vec3(16 - placed.bounds.min.x, 0, 16 - placed.bounds.min.z))
+    native, = (tile.physical for tile in placed.all_modules().values() if tile.physical.cell_types)
+    assert not native.nets and native.cell_stride == pitch
+    origins = [native.cell_origins[f"buf{i}"] for i in range(3)]
+    assert origins == [origins[0].offset(i * pitch) for i in range(3)]
+    assert set(native.constant_high) == {origins[i].offset(dy=1) for i in (0, 2)}
+    outputs = {f"buf{i}": pos.offset(3, 1) for i, pos in enumerate(origins)}
+    inputs = {}
+    for port_id, pos in placed.exposed_ports.items():
+        port = graph.entities[port_id]
+        if port["direction"] == "input":
+            inputs[port["port_name"]] = west_driver(pos)
+        else:
+            outputs[f"fixed{port['port_index']}"] = pos
+    expected = {"buf0": True, "buf1": False, "buf2": True, "fixed0": True, "fixed1": False, "fixed2": True}
+    run_case(placed.iter_placements(), inputs, outputs,
+             [{"drive": {"unused": value}, "ticks": 256, "expect": expected} for value in (True, False)])
 
 
 def test_sibling_domains_keep_bounded_inventory_with_separate_columns_and_track_bands(connected_pipeline):
