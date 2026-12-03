@@ -73,6 +73,11 @@ fn tick(world: &mut TestWorld) {
     }
 }
 
+fn use_block(world: &mut TestWorld, p: BlockPos) {
+    assert!(mchprs_redstone::on_use(world.get_block(p), world, p),
+        "use_blocks must address an actual supported actuator: {p:?}");
+}
+
 fn powered(world: &TestWorld, p: BlockPos) -> bool {
     match world.get_block(p) {
         Block::RedstoneWire(wire) => wire.power > 0,
@@ -125,8 +130,7 @@ fn main() {
             mchprs_redstone::update_surrounding_blocks(&mut world, driver);
         }
         for point in &step.use_blocks {
-            let p = pos(*point);
-            mchprs_redstone::on_use(world.get_block(p), &mut world, p);
+            use_block(&mut world, pos(*point));
         }
         for offset in 0..step.ticks {
             tick(&mut world);
@@ -144,4 +148,64 @@ fn main() {
         "runtime": "MCHPRS redstone", "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
         "steps": case.steps.len(), "ticks": total_ticks, "status": "passed", "traces": traces,
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mchprs_blocks::blocks::LeverFace;
+    use mchprs_blocks::BlockDirection;
+
+    #[test]
+    fn native_lever_uses_preserve_mount_facing_and_identity() {
+        let p = BlockPos::new(16, 16, 16);
+        for face in [LeverFace::Floor, LeverFace::Wall, LeverFace::Ceiling] {
+            for facing in [BlockDirection::North, BlockDirection::East, BlockDirection::South, BlockDirection::West] {
+                let mut world = TestWorld::new(3, 3, 3);
+                let off = Block::Lever { face, facing, powered: false };
+                let on = Block::Lever { face, facing, powered: true };
+                world.set_block(p, off);
+                use_block(&mut world, p);
+                assert_eq!(world.get_block(p), on);
+                for _ in 0..20 { tick(&mut world); }
+                assert_eq!(world.get_block(p), on);
+                use_block(&mut world, p);
+                assert_eq!(world.get_block(p), off);
+                assert!(world.to_be_ticked.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn native_button_uses_keep_properties_and_the_original_scheduled_release() {
+        let p = BlockPos::new(16, 16, 16);
+        for face in [LeverFace::Floor, LeverFace::Wall, LeverFace::Ceiling] {
+            for facing in [BlockDirection::North, BlockDirection::East, BlockDirection::South, BlockDirection::West] {
+                let mut world = TestWorld::new(3, 3, 3);
+                let off = Block::StoneButton { face, facing, powered: false };
+                let on = Block::StoneButton { face, facing, powered: true };
+                world.set_block(p, off);
+                use_block(&mut world, p);
+                assert_eq!(world.get_block(p), on);
+                assert_eq!(world.to_be_ticked.len(), 1);
+                assert_eq!(world.to_be_ticked[0].pos, p);
+                assert_eq!(world.to_be_ticked[0].ticks_left, 10);
+                for _ in 0..4 { tick(&mut world); }
+                use_block(&mut world, p);
+                assert_eq!(world.to_be_ticked.len(), 1);
+                assert_eq!(world.to_be_ticked[0].ticks_left, 6);
+                for _ in 0..5 { tick(&mut world); }
+                assert_eq!(world.get_block(p), on);
+                tick(&mut world);
+                assert_eq!(world.get_block(p), off);
+                assert!(world.to_be_ticked.is_empty());
+                use_block(&mut world, p);
+                use_block(&mut world, p);
+                assert_eq!(world.to_be_ticked.len(), 1);
+                for _ in 0..10 { tick(&mut world); }
+                assert_eq!(world.get_block(p), off);
+                assert!(world.to_be_ticked.is_empty());
+            }
+        }
+    }
 }

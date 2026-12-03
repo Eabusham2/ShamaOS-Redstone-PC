@@ -28,7 +28,7 @@ from shamaos.hardware.memory_backbone import (
     stacked_tile_bounds, stacked_tile_ports,
 )
 from shamaos.hardware.pulse import iter_pulse_stretcher, pulse_ports, rotate_point
-from shamaos.model import Placement, Vec3
+from shamaos.model import BlockState, Placement, Vec3
 from shamaos.synthesis import MacroInstance, build_physical_netlist
 
 
@@ -39,7 +39,7 @@ def coordinates(p):
     return [p.x, p.y, p.z]
 
 
-def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_trace=False, timeout=60):
+def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_trace=False, timeout=60, succeeds=True):
     runner = os.environ.get("SHAMA_MCHPRS_RUNNER")
     if not runner or not Path(runner).is_file():
         pytest.skip("actual MCHPRS runner not available; do not claim runtime validation")
@@ -55,6 +55,10 @@ def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_tr
         "steps": steps, "initial_ticks": initial_ticks, "capture_trace": capture_trace,
     }
     result = subprocess.run([runner], input=json.dumps(case), capture_output=True, text=True, timeout=timeout)
+    if not succeeds:
+        assert result.returncode != 0, "invalid native interaction was accepted: " + result.stdout
+        assert '"status":"passed"' not in result.stdout
+        return result.stderr
     assert result.returncode == 0, result.stdout + result.stderr
     data = json.loads(result.stdout.strip())
     assert data["status"] == "passed"
@@ -131,6 +135,42 @@ def high_runs(trace):
             runs.append(length)
             length = 0
     return runs
+
+
+@pytest.mark.parametrize("target", ("minecraft:air", "minecraft:stone", "minecraft:redstone_lamp"))
+def test_actual_use_blocks_rejects_non_interactive_targets(target):
+    point = ORIGIN.offset(dy=1)
+    stderr = run_case([
+        Placement(ORIGIN, SUPPORT, "target-support"),
+        Placement(point, BlockState.of(target), "invalid-use-target"),
+    ], {}, {}, [{"use_blocks": [coordinates(point)], "ticks": 1}], initial_ticks=0, succeeds=False)
+    assert "use_blocks" in stderr
+
+
+def test_actual_button_repeated_uses_keep_native_release_and_can_press_again():
+    button, lever = ORIGIN.offset(dy=1), ORIGIN.offset(4, 1, 0)
+    blocks = [
+        Placement(ORIGIN, SUPPORT, "button-support"), Placement(button, BUTTON_FLOOR, "button"),
+        Placement(lever.offset(dy=-1), SUPPORT, "lever-support"),
+        Placement(lever.offset(dx=-1), SUPPORT, "wall-lever-support"),
+        Placement(lever, BlockState.of("minecraft:lever", face="wall", facing="east", powered="false"), "lever"),
+    ]
+    result = run_case(blocks, {}, {"button": button, "lever": lever}, [
+        {"use_blocks": [coordinates(button), coordinates(lever)], "ticks": 4,
+         "expect": {"button": True, "lever": True}, "continuous": True},
+        # A second use while the stone button is powered must not move its
+        # engine-scheduled release from the original tenth redstone tick.
+        {"use_blocks": [coordinates(button)], "ticks": 5,
+         "expect": {"button": True, "lever": True}, "continuous": True},
+        {"ticks": 1, "expect": {"button": False, "lever": True}},
+        {"use_blocks": [coordinates(lever)], "ticks": 4,
+         "expect": {"button": False, "lever": False}, "continuous": True},
+        {"use_blocks": [coordinates(button)] * 3, "ticks": 9,
+         "expect": {"button": True, "lever": False}, "continuous": True},
+        {"ticks": 1, "expect": {"button": False, "lever": False}},
+    ], initial_ticks=0, capture_trace=True)
+    assert result["traces"]["button"] == [True] * 9 + [False] * 5 + [True] * 9 + [False]
+    assert result["traces"]["lever"] == [True] * 10 + [False] * 14
 
 
 @pytest.mark.parametrize("rotation", range(4))
