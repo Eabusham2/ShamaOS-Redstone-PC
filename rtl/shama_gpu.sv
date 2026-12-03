@@ -117,7 +117,11 @@ module shama_gpu #(
 
     logic [7:0] q_op [0:QUEUE_DEPTH-1];
     logic [31:0] q0[0:QUEUE_DEPTH-1],q1[0:QUEUE_DEPTH-1],q2[0:QUEUE_DEPTH-1],q3[0:QUEUE_DEPTH-1];
-    logic [31:0] q4[0:QUEUE_DEPTH-1],q5[0:QUEUE_DEPTH-1],q6[0:QUEUE_DEPTH-1],q7[0:QUEUE_DEPTH-1];
+    // Argument four is only the BLIT/SPRITE height. Preserve every supported
+    // height and encode all larger unsigned values as the same rejected value.
+    // MMIO argument readback still retains the original complete 32-bit word.
+    logic [10:0] q4[0:QUEUE_DEPTH-1];
+    logic [31:0] q5[0:QUEUE_DEPTH-1],q6[0:QUEUE_DEPTH-1],q7[0:QUEUE_DEPTH-1];
     logic [QUEUE_PTR_BITS-1:0] q_head,q_tail;
     logic [$clog2(QUEUE_DEPTH+1)-1:0] q_count;
 
@@ -545,7 +549,8 @@ module shama_gpu #(
                 q_op[q_tail]<=command_reg;
                 q0[q_tail]<=arg_reg[0];q1[q_tail]<=arg_reg[1];
                 q2[q_tail]<=arg_reg[2];q3[q_tail]<=arg_reg[3];
-                q4[q_tail]<=arg_reg[4];q5[q_tail]<=arg_reg[5];
+                q4[q_tail]<=(arg_reg[4]<=32'd1024)?arg_reg[4][10:0]:11'd1025;
+                q5[q_tail]<=arg_reg[5];
                 q6[q_tail]<=arg_reg[6];q7[q_tail]<=arg_reg[7];
                 q_tail<=(q_tail==QUEUE_DEPTH-1)?0:q_tail+1'b1;
             end
@@ -553,7 +558,7 @@ module shama_gpu #(
             if(pop_event) begin
                 cur_op<=q_op[q_head];
                 ca[0]<=q0[q_head];ca[1]<=q1[q_head];ca[2]<=q2[q_head];ca[3]<=q3[q_head];
-                ca[4]<=q4[q_head];ca[5]<=q5[q_head];ca[6]<=q6[q_head];ca[7]<=q7[q_head];
+                ca[4]<={21'd0,q4[q_head]};ca[5]<=q5[q_head];ca[6]<=q6[q_head];ca[7]<=q7[q_head];
                 q_head<=(q_head==QUEUE_DEPTH-1)?0:q_head+1'b1;
                 state<=ST_DISPATCH;
             end

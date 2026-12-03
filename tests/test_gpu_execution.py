@@ -186,6 +186,9 @@ def test_blit_and_transparent_sprites_use_exact_bounded_resources(gpu_binary, tm
     s.command(G.BLIT, 15, -4, 18, 8, 6).check()
     s.command(G.SPRITE, 7, 16, 4, 8, 8).check()
     s.command(G.BLIT, 1024, 0, 0, 0, 5).check()
+    for op in (G.BLIT, G.SPRITE):
+        for height in (0, 1, 1023, 1024):
+            s.command(op, 0, 0, 0, 1, height).check().read(0x18, height)
     s.command(G.SWAP_BUFFER).check()
     run(gpu_binary, tmp_path, s)
 
@@ -331,6 +334,8 @@ def test_full_256_entry_queue_reports_count_without_overlapping_status_flags(gpu
     (G.RECT, (0, 0, 0xffffffff, 4)), (G.FILL_RECT, (0, 0, 4, 0x7fffffff)),
     (G.CIRCLE, (2, 2, 0xffffffff)), (G.CIRCLE, (2, 2, 513)),
     (G.BLIT, (1023, 0, 0, 2, 1)), (G.SPRITE, (0, 0, 0, 0x10000, 0x10000)),
+    *[(op, (0, 0, 0, 0, height)) for op in (G.BLIT, G.SPRITE)
+      for height in (1025, 2048, 0x10400, 0x80000000, 0xffffffff)],
     (G.DRAW_TEXT, (255, 2, 0, 0)), (G.DRAW_TEXT, (0xffffffff, 2, 0, 0)),
     (G.DRAW_CHAR, (65, 0x7fffffff, 0)), (G.SET_FONT, (1,)), (0xff, ()),
 ])
@@ -338,6 +343,8 @@ def test_malformed_commands_fail_atomically_and_leave_queue_live(gpu_binary, tmp
     s = Scenario()
     s.command(G.SET_PIXEL, 2, 2).check()
     s.command(op, *args).check()
+    if len(args) > 4:
+        s.read(0x18, args[4])
     assert s.gpu.error
     resource_fault = op in (G.BLIT, G.SPRITE, G.DRAW_TEXT)
     s.capacity_status(resource_fault, acknowledge=resource_fault)
