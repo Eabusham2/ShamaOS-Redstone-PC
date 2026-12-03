@@ -55,7 +55,7 @@ def saved_pipeline(mapped_pipeline, tmp_path_factory):
 
 
 @pytest.mark.parametrize("compact", [False, True])
-def test_standalone_export_emits_three_physically_bounded_banks(tmp_path, monkeypatch, compact):
+def test_standalone_export_conserves_domains_across_multiple_banks(tmp_path, monkeypatch, compact):
     monkeypatch.setattr(bounded_build, "DEFAULT_SHARED_TERMINALS", 3)
     mapped = tmp_path / "logic.json"
     def gate(a, b, y):
@@ -70,9 +70,28 @@ def test_standalone_export_emits_three_physically_bounded_banks(tmp_path, monkey
         domain_budget=3, arity=2, compact_routes=compact,
         expected_mapped_sha256=hashlib.sha256(mapped.read_bytes()).hexdigest())
     assert report["status"] == "generated-and-readback-verified"
-    rows = json.loads((output / "plan.json").read_bytes())["prefix_allocation"]["parents"]
-    assert max(len(row["terminal_counts"]) for row in rows) == 3
-    assert all(max(row["terminal_counts"]) <= 3 for row in rows)
+    plan = json.loads((output / "plan.json").read_bytes())
+    assert plan["entities"] == Graph.read(mapped, "logic").entities
+    saved_ports = json.loads((output / "ports.json").read_bytes())["ports"]
+    assert {name: (p["direction"], len(p["pins"])) for name, p in saved_ports.items()} == {
+        name: (p["direction"], len(p["bits"])) for name, p in ports.items()
+    }
+    rows = plan["prefix_allocation"]["parents"]
+    assert sorted(row["cluster_id"] for row in rows) == sorted(c["id"] for c in plan["clusters"] if c["children"])
+    assert any(sum(bool(bank) for bank in row["domain_banks"]) > 2 for row in rows)
+    for row in rows:
+        loads = {
+            domain["id"]: sum(1 + len(s["outgoing_clusters"]) for s in domain["segments"])
+            for domain in plan["routing_domains"] if domain["cluster_id"] == row["cluster_id"]
+        }
+        # Each whole domain needs at least two terminals, so two domains
+        # cannot share a three-terminal bank in this fixture.
+        assert all(2 <= load <= 3 for load in loads.values())
+        banks = row["domain_banks"]
+        assert sorted(domain for bank in banks for domain in bank) == sorted(loads)
+        actual = [sum(loads[domain] for domain in bank) for bank in banks]
+        assert actual == row["terminal_counts"]
+        assert max(actual) <= 3
 
 
 def test_complete_graph_to_fresh_native_world_retains_all_cells_ports_and_actual_states(saved_pipeline, prepared_pipeline):
