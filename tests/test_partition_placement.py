@@ -271,6 +271,72 @@ def test_tighter_native_row_falls_back_with_the_same_wiring(connected_pipeline, 
     assert _literal_states(placed.iter_placements()) == _literal_states(uniform.iter_placements())
 
 
+def test_leaf_bulk_envelope_preserves_existing_ordered_emission_and_clock_state(connected_pipeline):
+    _, _, placed = connected_pipeline
+    for key, original in placed.all_modules().items():
+        if key[0] != "leaf":
+            continue
+        for delta in (Vec3(0, 0, 0), Vec3(-33, 7, -65), Vec3(2**60, 500, -2**60)):
+            tile = partition_placement.translate_tile(original, delta)
+            before = list(tile.iter_placements())
+            states = _literal_states(iter(before))
+            matching = deepcopy((tile.overrides, tile.clock_delays, tile._balanced_positions))
+            assert partition_placement._leaf_literal_summary(tile) == (partition_placement._box(states), len(states))
+            assert list(tile.iter_placements()) == before
+            assert (tile.overrides, tile.clock_delays, tile._balanced_positions) == matching
+
+
+def _summary_tile(*, origins=None, kinds=None, inputs=None):
+    from shamaos.hardware.local_router import LocalTile
+    from shamaos.synthesis import PhysicalNetlist
+
+    physical = PhysicalNetlist("leaf-summary", Vec3(0, 32, 0), origins or {}, kinds or {},
+        inputs or {}, {}, (), (), minimum_build_y=32)
+    return LocalTile(physical, {}, {}, 0, 47, 51)
+
+
+def test_leaf_bulk_envelope_preserves_first_literal_collision_diagnostic():
+    origin = Vec3(0, 32, 0)
+    tile = _summary_tile(origins={"buffer": origin, "inverter": origin},
+                         kinds={"buffer": "BUF", "inverter": "NOT"})
+    with pytest.raises(PlacementError) as expected:
+        _literal_states(tile.iter_placements())
+    with pytest.raises(PlacementError) as actual:
+        partition_placement._leaf_literal_summary(tile)
+    assert str(actual.value) == str(expected.value)
+
+
+def test_leaf_bulk_envelope_keeps_empty_and_nonstandard_coordinate_semantics():
+    with pytest.raises(PlacementError, match="empty physical module"):
+        partition_placement._leaf_literal_summary(_summary_tile())
+    # The old envelope pass is intentionally independent of the caller's
+    # height/type gates. Keep that behavior even for a direct private call.
+    tile = _summary_tile(inputs={"floating": (Vec3(-33, 500.5, 2**60),)})
+    states = _literal_states(tile.iter_placements())
+    assert partition_placement._leaf_literal_summary(tile) == (partition_placement._box(states), len(states))
+
+
+@pytest.mark.parametrize("override", ["instance-emitter", "class-routes"])
+def test_leaf_summary_respects_custom_emission_and_propagates_iterator_failure(monkeypatch, override):
+    from shamaos.hardware.local_router import LocalTile
+
+    tile = _summary_tile(inputs={"unused": (Vec3(0, 33, 0),)})
+    calls = []
+
+    def failing(*_):
+        calls.append(1)
+        yield Placement(Vec3(1, 33, 0), SUPPORT, "partial-custom-leaf")
+        raise RuntimeError("custom leaf emission interrupted")
+
+    if override == "instance-emitter":
+        tile.iter_placements = failing
+    else:
+        monkeypatch.setattr(LocalTile, "iter_routes", failing)
+    with pytest.raises(RuntimeError, match="custom leaf emission interrupted"):
+        partition_placement._leaf_literal_summary(tile)
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize("compact,pitch", [(False, 32), (True, 12)])
 def test_constant_only_buffers_keep_their_values_and_port_bit_order(tmp_path, compact, pitch):
     module = {"ports": {"fixed": {"direction": "output", "bits": ["1", "0", "1"]},

@@ -162,6 +162,33 @@ def _literal_states(placements: Iterator[Placement]) -> dict[Vec3, BlockState]:
     return states
 
 
+_LEAF_TILE_PLACEMENTS = LocalTile.iter_placements
+_LEAF_TILE_ROUTES = LocalTile.iter_routes
+
+
+def _leaf_literal_summary(tile: LocalTile) -> tuple[Box, int]:
+    """Keep the exact literal envelope/count without a block-position dict."""
+    if (type(tile) is LocalTile
+            and getattr(tile.iter_placements, "__func__", None) is _LEAF_TILE_PLACEMENTS
+            and getattr(tile.iter_routes, "__func__", None) is _LEAF_TILE_ROUTES):
+        # Import here: the parent inventory imports this module's error type.
+        from .packed_parent_union import PackedParentUnion
+
+        inventory = PackedParentUnion()
+        try:
+            inventory.add_tile(tile)
+            # This replaces the old unbounded _box pass. Leaf callers still
+            # enforce their exact reserved height, including ancestor tiers.
+            summary = inventory.finish(minimum_y=-float("inf"), maximum_y=float("inf"))
+            return summary.bounds, summary.unique_blocks
+        except (TypeError, ValueError):
+            # The literal validator retains the original error and first
+            # collision witness, and handles nonstandard coordinate streams.
+            pass
+    states = _literal_states(tile.iter_placements())
+    return _box(states), len(states)
+
+
 def _wire_headroom(states: Mapping[Vec3, BlockState]) -> set[Vec3]:
     """Space above a rising dust connection must not acquire another support."""
     # A wire two above would put its support here and block the climb. A support
@@ -302,13 +329,13 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                 # emitted. Padding is real wire and support, never virtual delay.
                 tile.track_base_z -= 32
                 padding += 32
-    states = _literal_states(tile.iter_placements())
+    bounds, unique_blocks = _leaf_literal_summary(tile)
     terminals = {name: pins[0] for ports in (tile.physical.input_ports, tile.physical.output_ports)
                  for name, pins in ports.items() if name in boundary_names}
     ports = {entity: (tile.physical.input_ports | tile.physical.output_ports)[name][0]
              for entity, name in original_ports.items()}
-    return PlacedCluster(cluster_id, _box(states), (), {("leaf", cluster_id): tile},
-                         terminals, ports, len(states),
+    return PlacedCluster(cluster_id, bounds, (), {("leaf", cluster_id): tile},
+                         terminals, ports, unique_blocks,
                          packing={"clock_padding_blocks": padding} if padding else {})
 
 
