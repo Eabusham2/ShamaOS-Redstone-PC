@@ -7,6 +7,48 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
+### Latest component checkpoint
+
+Seven complete bounded logic partitions now pass their complete graph, original
+I/O facade, above-grass placement and clock-matching audits:
+
+| Partition | Native cells | Original port bits | Unique circuit blocks |
+|---|---:|---:|---:|
+| Display bridge | 9,042 | 383 | 77,716,888 |
+| Kernel | 19,728 | 1,031 | 272,454,096 |
+| Services | 55,549 | 1,043 | 431,363,084 |
+| RAM controller | 1,220 | 205 | 10,987,362 |
+| Flash controller | 1,258 | 231 | 13,230,778 |
+| VRAM controller | 1,158 | 185 | 5,861,670 |
+| Cache controller | 1,147 | 182 | 8,463,034 |
+
+These are component placements from the retained `904c929` generation source,
+with the cache's separately checked adaptive clock-capacity repair. Controller
+counts exclude their storage fabrics. The table does not measure the assembled
+machine, global wiring, occupied chunk union or saved-world operation. CPU
+placement remains in progress. The complete 471,314-cell GPU graph retains its
+accepted subtree checkpoints; GPU, filesystem and assembler placement will run
+serially to fit host memory. Input and clock-control integration still require
+their physical timing checks before the complete shell can be assembled.
+
+The input FIFO now samples all 53 raw input bits together before history and
+admission consume them on the following raw edge. It preserves the 16-event
+queue and eleven simultaneous arrivals, with one additional raw epoch of queue
+latency. Reset clears both stages. The balanced native acknowledgement-prefix
+logic has exhaustive Boolean equivalence coverage and a local timing witness;
+complete input routing and request/payload coherence remain open. See
+[CONTROLS.md](CONTROLS.md) for the exact observable behavior and timing scope.
+
+Native fixture tooling also supports an optional pinned Direct graph backend.
+Interpreted execution remains the default. Native lever/button interactions,
+scheduled releases and selected saved-state fixtures pass backend parity
+checks. Compiled execution rejects unsupported topology changes; it has not
+qualified the whole computer. The
+[`087b34d` CI run](https://github.com/Eabusham2/ShamaOS-Redstone-PC/actions/runs/47230140923)
+passes with this optional backend enabled in required native coverage.
+
+### Earlier component and software checkpoints
+
 The December 2 continuation fixes the bounded packer's usable height before it
 chooses vertical child placement. Each child now reserves the existing
 14-block shell-branch clearance. The focused backend and CI-partition tests
