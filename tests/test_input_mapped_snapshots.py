@@ -168,4 +168,5 @@ endmodule
     result = subprocess.run(["vvp", "timed"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ACK CREDIT WITNESS PASS" in result.stdout
+    assert "URGENT ACK CONSENSUS HAZARD CHECK PASS" in result.stdout
     assert "RAW INPUT TIMING WITNESS PASS" in result.stdout

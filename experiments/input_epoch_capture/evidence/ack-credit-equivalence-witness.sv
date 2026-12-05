@@ -14,6 +14,9 @@ module ack_credit_equivalence_witness;
     wire [25:0] first [0:1], near_tail [0:1], key_slot [0:1];
     reg timing_epoch = 0;
     time minimum_setup = 1000000, minimum_hold = 1000000, minimum_half_period = 1000000;
+`ifdef SHAMA_INPUT_TIMING
+    reg urgent_timing_case = 0;
+`endif
 
     for (genvar i = 0; i < 2; i = i + 1) begin : fifo_variant
         shama_input dut(
@@ -31,6 +34,33 @@ module ack_credit_equivalence_witness;
         assign first[i] = dut.fifo[0];
         assign near_tail[i] = dut.fifo[14];
         assign key_slot[i] = dut.fifo[10];
+`endif
+`ifdef SHAMA_INPUT_TIMING
+        wire credited_urgent_threshold, observed_pop, observed_urgent_excess, observed_eviction;
+        time credited_urgent_since = 0;
+        reg saw_settled_credited_ack = 0;
+`ifdef SHAMA_INPUT_MAPPED
+        assign credited_urgent_threshold = dut.\credit_capacity.value ;
+`else
+        assign credited_urgent_threshold = dut.urgent_with_ack;
+`endif
+        assign observed_pop = dut.no_ack_urgent.B;
+        assign observed_urgent_excess = dut.any_urgent_excess.Y;
+        assign observed_eviction = dut.urgent_eviction.Y;
+        always @(posedge credited_urgent_threshold)
+            credited_urgent_since = $time;
+        always @(posedge observed_pop)
+            if (urgent_timing_case && credited_urgent_threshold === 1'b1 &&
+                $time - credited_urgent_since >= 2)
+                saw_settled_credited_ack = 1;
+        // This full ordinary queue still needs eviction after ACK credit.
+        // A settled credited threshold must survive the ACK branch handoff;
+        // allow its measured two-tick OR join before checking either output.
+        always @(negedge observed_urgent_excess or negedge observed_eviction)
+            if (urgent_timing_case && credited_urgent_threshold === 1'b1 &&
+                $time - credited_urgent_since >= 2)
+                $fatal(1, "urgent ACK consensus hazard variant=%0d excess=%b evict=%b",
+                       i, observed_urgent_excess, observed_eviction);
 `endif
     end
 
@@ -94,12 +124,19 @@ module ack_credit_equivalence_witness;
         repeat(16) begin
             kb_rows=1;kb_cols=1;tick;kb_rows=0;kb_cols=0;tick;
         end
+        urgent_timing_case = 1;
         timing_epoch=1;ack_data=26'h4101;ack=1;controller=10'h300;tick;
+        urgent_timing_case = 0;
+`ifdef SHAMA_INPUT_MAPPED
+        if (!fifo_variant[0].saw_settled_credited_ack)
+            $fatal(1, "urgent ACK consensus check missed the settled credited handoff");
+`endif
         if(count[0]!==16 || overflow[0]!==1 || first[0]!==26'h4101 ||
            near_tail[0]!==26'h3000018 || tail[0]!==26'h3000019 ||
            count[1]!==16 || overflow[1]!==1 || first[1]!==26'h4101 ||
            near_tail[1]!==26'h4101 || tail[1]!==26'h3000018)
             $fatal(1,"raw urgent ACK count=%d first=%h tail=%h/%h",count[0],first[0],near_tail[0],tail[0]);
+        $display("URGENT ACK CONSENSUS HAZARD CHECK PASS");
         $display("RAW INPUT TIMING WITNESS PASS setup=%0d hold=%0d half=%0d",
                  minimum_setup,minimum_hold,minimum_half_period);
 `endif

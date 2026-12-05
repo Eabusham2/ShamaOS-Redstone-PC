@@ -333,7 +333,9 @@ module shama_input #(
     shama_input_any #(.WIDTH(3)) credit_capacity(
         .bits(urgent_excess_with_ack[2:0]),.value(urgent_with_ack));
     WRITE_GUARD no_ack_urgent(.A(urgent_without_ack),.B(pop),.Y(uncredited_urgent));
-    WRITE_GUARD ack_urgent(.A(urgent_with_ack),.B(!pop),.Y(credited_urgent));
+    // Credited urgent overflow implies uncredited urgent overflow. Retaining
+    // that consensus term avoids a gap while the ACK selection changes.
+    assign credited_urgent=urgent_with_ack;
     CLOCK_OR any_urgent_excess(.A(uncredited_urgent),.B(credited_urgent),.Y(urgent_excess));
     wire evict_for_urgent;
     WRITE_GUARD urgent_eviction(.A(urgent_excess),.B(!ordinary_suffix[0]),.Y(evict_for_urgent));
