@@ -34,7 +34,7 @@ from shamaos import bounded_build, release_io
 from shamaos.model import BlockState, Placement, Vec3
 from shamaos.worldio import (
     NativeWorldReader, NativeWorldWriter, WorldWriteError, _Region, _Section, _new_chunk,
-    canonical_block_state, validate_native_world,
+    _create_ownership_ledger, _store_ownership, canonical_block_state, validate_native_world,
 )
 
 
@@ -147,14 +147,20 @@ def recover_chunks(world, destination, connection, palette, progress=None):
                 saved.add(bounded_build._coordinate_key(point) >> 17)
         shutil.copytree(world, destination, ignore=shutil.ignore_patterns(
             "expected.sqlite3*", "session.lock", "readback.json", "fixture.json", "runtime_case.json"))
-        reader = NativeWorldReader(destination, max_cached_chunks=1)
-        if reader.surface_y != -61:
-            raise ValueError("recovery must preserve the exact superflat grass level")
         ledger = sqlite3.connect(destination / "shamaos/expected.sqlite3")
-        ledger.execute("CREATE TABLE chunks (x INTEGER NOT NULL,z INTEGER NOT NULL,digest BLOB NOT NULL,blocks INTEGER NOT NULL,PRIMARY KEY(x,z)) WITHOUT ROWID")
         verified = set()
         blocks = 0
         try:
+            ledger.execute("PRAGMA foreign_keys=ON")
+            ledger.execute("CREATE TABLE chunks (x INTEGER NOT NULL,z INTEGER NOT NULL,digest BLOB NOT NULL,blocks INTEGER NOT NULL,PRIMARY KEY(x,z)) WITHOUT ROWID")
+            _create_ownership_ledger(ledger)
+            # The reader requires a valid ledger even while its inventory is
+            # being rebuilt. Publish only the empty schema before decoding;
+            # accepted rows/masks stay uncommitted until every chunk agrees.
+            ledger.commit()
+            reader = NativeWorldReader(destination, max_cached_chunks=1)
+            if reader.surface_y != -61:
+                raise ValueError("recovery must preserve the exact superflat grass level")
             for chunk_key, rows in groupby(_rows(connection), key=lambda row: row[0] >> 17):
                 if chunk_key not in saved:
                     continue
@@ -174,6 +180,7 @@ def recover_chunks(world, destination, connection, palette, progress=None):
                     raise ValueError(f"saved chunk differs from the complete union: {expected.x},{expected.z}")
                 ledger.execute("INSERT INTO chunks VALUES (?,?,?,?)", (
                     expected.x, expected.z, bytes.fromhex(fingerprint[0]), fingerprint[1]))
+                _store_ownership(ledger, expected)
                 verified.add(chunk_key)
                 blocks += fingerprint[1]
                 if progress and len(verified) % 10000 == 0:

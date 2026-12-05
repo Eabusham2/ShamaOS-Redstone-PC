@@ -1248,7 +1248,7 @@ def test_native_input_replay_preparation_rejects_review_output_rebinding_counter
                     target.write_bytes(b"changed new output after substantive checks\n")
         return result
     monkeypatch.setattr(replay, "_check_chain", change_after_final_substantive_check)
-    with pytest.raises(ValueError, match="identity|changed|differs"):
+    with pytest.raises(ValueError, match="identity|changed|differs|replaced"):
         replay.prepare_input_replay("unit-contract", "unit-result", "unit-restore", runtime_pins={},
             scenario_path=scenario, contract_path=contract, public_probe_offset_rt=23)
     assert fired
@@ -1283,18 +1283,80 @@ def test_native_input_replay_opening_identity_cannot_adopt_same_byte_replacement
         replay._opened_file(target)
 
 
-def test_native_input_replay_canonical_output_keeps_the_opening_fd_identity(tmp_path, monkeypatch):
+@pytest.mark.parametrize("windows_refusal", (False, True))
+def test_native_input_replay_canonical_output_keeps_the_opening_fd_identity(tmp_path, monkeypatch, windows_refusal):
     from shamaos import native_input_replay as replay
     target = tmp_path/"new-output.json"
+    raw = b'{"unit_only":true}\n'
+    refused = []
     original = replay.os.fsync
     def replace_after_flush(descriptor):
         original(descriptor)
         replacement = tmp_path/"new-output-inode"
         replacement.write_bytes(target.read_bytes())
-        replacement.replace(target)
+        try:
+            if windows_refusal:
+                error = PermissionError("Windows refuses replacement of an open output")
+                error.winerror = 5
+                raise error
+            replacement.replace(target)
+        except PermissionError as error:
+            if getattr(error, "winerror", None) != 5:
+                raise
+            # Real Windows refusal preserves the original file. No replacement
+            # occurred, so successful publication is the correct outcome.
+            refused.append(error)
     monkeypatch.setattr(replay.os, "fsync", replace_after_flush)
-    with pytest.raises(ValueError, match="replaced"):
-        replay._write_canonical_new(target, b'{"unit_only":true}\n', limit=1024)
+    try:
+        pin, identity = replay._write_canonical_new(target, raw, limit=1024)
+    except ValueError as error:
+        assert not refused
+        assert "replaced" in str(error) or "opening identity" in str(error)
+    else:
+        assert refused and target.read_bytes() == raw
+        assert pin == replay.life._file_record(target)
+        assert identity == replay.life._signature(target)
+
+
+def test_native_input_replay_canonical_output_keeps_distinct_stat_and_fstat_ctime(tmp_path, monkeypatch):
+    """Windows 3.12 can expose different ctime through the two stable APIs."""
+    from types import SimpleNamespace
+    from shamaos import native_input_replay as replay
+    original = replay.os.fstat
+    def descriptor_change_time(descriptor):
+        info = original(descriptor)
+        return SimpleNamespace(**{name: getattr(info, name) for name in
+            ("st_dev", "st_ino", "st_size", "st_mtime_ns")}, st_ctime_ns=info.st_ctime_ns + 1000000)
+    monkeypatch.setattr(replay.os, "fstat", descriptor_change_time)
+    target = tmp_path/"separate-api-ctime.json"
+    pin, identity = replay._write_canonical_new(target, b'{"unit_only":true}\n', limit=1024)
+    assert pin == replay.life._file_record(target)
+    assert identity == replay.life._signature(target)
+
+
+@pytest.mark.parametrize("changed_api", ("descriptor", "path"))
+def test_native_input_replay_canonical_output_rejects_ctime_change_within_either_api(tmp_path, monkeypatch, changed_api):
+    from types import SimpleNamespace
+    from shamaos import native_input_replay as replay
+    calls = []
+    if changed_api == "descriptor":
+        original = replay.os.fstat
+        def change_descriptor_after_path_check(descriptor):
+            info = original(descriptor)
+            calls.append(True)
+            return SimpleNamespace(**{name: getattr(info, name) for name in
+                ("st_dev", "st_ino", "st_size", "st_mtime_ns")},
+                st_ctime_ns=info.st_ctime_ns + (len(calls) > 2))
+        monkeypatch.setattr(replay.os, "fstat", change_descriptor_after_path_check)
+    else:
+        original = replay.life._signature
+        def change_path_after_publication(path):
+            identity = original(path)
+            calls.append(True)
+            return (*identity[:-1], identity[-1] + (len(calls) > 1))
+        monkeypatch.setattr(replay.life, "_signature", change_path_after_publication)
+    with pytest.raises(ValueError, match="identity|changed|replaced"):
+        replay._write_canonical_new(tmp_path/"changed-api-time.json", b'{"unit_only":true}\n', limit=1024)
 
 
 def test_native_input_replay_closure_positive_keeps_canonical_outputs_and_false_flags(tmp_path, monkeypatch):

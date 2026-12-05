@@ -44,9 +44,18 @@ def _write_canonical_new(path, raw, *, limit):
         stream.flush()
         os.fsync(stream.fileno())
         info = os.fstat(stream.fileno())
-        identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        descriptor_identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
         if (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino) or info.st_size != len(raw):
             raise ValueError("replay output opening identity changed")
+        # Windows 3.12 can expose change time through fstat and creation time
+        # through stat. Compare the shared fields across APIs, then retain and
+        # recheck each API's complete snapshot, including its own ctime.
+        identity = life._signature(path)
+        if path.is_symlink() or identity[:-1] != descriptor_identity[:-1]:
+            raise ValueError("replay output was replaced during publication")
+        info = os.fstat(stream.fileno())
+        if (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns) != descriptor_identity:
+            raise ValueError("replay output descriptor identity changed during publication")
     if path.is_symlink() or life._signature(path) != identity:
         raise ValueError("replay output was replaced during publication")
     return expected, identity

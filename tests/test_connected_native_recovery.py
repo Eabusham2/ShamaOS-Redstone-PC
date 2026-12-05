@@ -17,10 +17,11 @@ from shamaos.worldio import NativeWorldWriter, validate_native_world
 
 STONE = BlockState.of("minecraft:stone")
 DIRT = BlockState.of("minecraft:dirt")
+AIR = BlockState.of("minecraft:air")
 
 
-def example(tmp_path, *, partial=False, extra=False, corrupted=False):
-    points = [Placement(Vec3(0, -60, 0), STONE, "first"),
+def example(tmp_path, *, partial=False, extra=False, corrupted=False, owned_air=False):
+    points = [Placement(Vec3(0, -60, 0), AIR if owned_air else STONE, "first"),
               Placement(Vec3(32, -60, 0), STONE, "second")]
     if partial:
         points.append(Placement(Vec3(1, -60, 0), STONE, "first-tail"))
@@ -30,15 +31,19 @@ def example(tmp_path, *, partial=False, extra=False, corrupted=False):
     source = tmp_path / "stopped"
     with NativeWorldWriter(source, spawn=Vec3(-16, -59, -16),
                            surface_y=-61, spawn_platform=False) as writer:
-        writer.set_block(Placement(points[0].pos, DIRT if corrupted else STONE, "saved-first"))
+        writer.set_block(Placement(points[0].pos, DIRT if corrupted else points[0].block, "saved-first"))
         if extra:
             writer.set_block(Placement(Vec3(64, -60, 0), STONE, "not-in-union"))
     return points, union, record, source
 
 
-def test_recovered_chunks_then_missing_append_match_complete_union(tmp_path):
-    points, union, record, source = example(tmp_path)
+@pytest.mark.parametrize("owned_air", (False, True))
+@pytest.mark.parametrize("missing_ledger", (False, True))
+def test_recovered_chunks_then_missing_append_match_complete_union(tmp_path, owned_air, missing_ledger):
+    points, union, record, source = example(tmp_path, owned_air=owned_air)
     try:
+        if missing_ledger:
+            (source / "shamaos/expected.sqlite3").unlink()
         before = release_io.file_inventory(source)
         palette, checked = verify_union(union.connection, record)
         destination = tmp_path / "recovered"

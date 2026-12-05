@@ -19,7 +19,16 @@ def worldio_sources():
 
 
 def test_bridge_checks_retained_and_optimized_fingerprints_directly(worldio_sources):
-    checked = audit.fingerprint_equivalence(*worldio_sources)
+    original, current = worldio_sources
+    # The historical bridge admits only its two exact reviewed optimizations.
+    # Later ownership-ledger changes must not inherit that whole-module proof.
+    with pytest.raises(AssertionError):
+        audit.fingerprint_equivalence(original, current)
+    retained, integrated = ast.parse(original), ast.parse(current)
+    for select in (audit.fingerprint_method, audit.nbt_function):
+        before, after = select(retained), select(integrated)
+        before.body = deepcopy(after.body)
+    checked = audit.fingerprint_equivalence(original, ast.unparse(retained))
     assert len(checked["retained_method_current_method_comparisons"]) == 13
     assert checked["invalid_palette_indices_rejected_by_both"]
     assert checked["entire_remaining_module_ast_identical"]
