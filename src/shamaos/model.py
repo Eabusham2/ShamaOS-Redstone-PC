@@ -6,9 +6,24 @@ from typing import Iterable
 
 @dataclass(frozen=True, order=True)
 class Vec3:
+    __slots__ = ("x", "y", "z", "__weakref__")
+
     x: int
     y: int
     z: int
+
+    @property
+    def __dict__(self) -> dict[str, int]:
+        """Preserve coordinate metadata callers without a stored instance dict."""
+        return {"x": self.x, "y": self.y, "z": self.z}
+
+    def __getstate__(self) -> dict[str, int]:
+        # Retained placement checkpoints use this exact dictionary state.
+        return self.__dict__
+
+    def __setstate__(self, state: dict[str, int]) -> None:
+        for name in ("x", "y", "z"):
+            object.__setattr__(self, name, state[name])
 
     def offset(self, dx: int = 0, dy: int = 0, dz: int = 0) -> "Vec3":
         return Vec3(self.x + dx, self.y + dy, self.z + dz)

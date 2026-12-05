@@ -6,6 +6,51 @@ from shamaos.machine_spec import RAM_BYTES, FLASH_BYTES
 from shamaos.model import Box, BuildPlan, ComponentPlan, Vec3
 
 
+@pytest.mark.parametrize("protocol", (2, 3, 4, 5))
+def test_coordinates_preserve_legacy_checkpoint_bytes_and_value_apis(monkeypatch, protocol):
+    import copy
+    from dataclasses import asdict, make_dataclass
+    import pickle
+    import weakref
+    from shamaos import model
+
+    legacy = make_dataclass("Vec3", [(axis, int) for axis in "xyz"],
+        frozen=True, order=True)
+    legacy.__module__ = model.__name__
+    old = legacy(17, -60, 208)
+    with monkeypatch.context() as patch:
+        patch.setattr(model, "Vec3", legacy)
+        original = pickle.dumps([old, old], protocol=protocol)
+    restored = pickle.loads(original)
+    point = restored[0]
+    assert restored[1] is point and type(point) is Vec3
+    assert point == Vec3(17, -60, 208)
+    assert pickle.dumps(restored, protocol=protocol) == original
+    assert vars(point) == asdict(point) == {"x": 17, "y": -60, "z": 208}
+    assert copy.copy(point) == copy.deepcopy(point) == point
+    assert weakref.ref(point)() is point
+    assert hash(point) == hash(Vec3(17, -60, 208))
+    assert point.offset(dz=1) > point
+    assert replace(point, y=-59) == point.offset(dy=1)
+    with pytest.raises(AttributeError):
+        point.x = 0
+
+
+def test_coordinates_reduce_attribute_storage_without_changing_values():
+    from dataclasses import make_dataclass
+    import sys
+
+    legacy = make_dataclass("LegacyCoordinates", [(axis, int) for axis in "xyz"], frozen=True)
+    old = [legacy(i, -60, i + 3) for i in range(100)]
+    current = [Vec3(i, -60, i + 3) for i in range(100)]
+    before = sum(sys.getsizeof(point) + sys.getsizeof(vars(point)) for point in old)
+    after = sum(sys.getsizeof(point) for point in current)
+    assert after <= before * 0.7
+    # An explicit slot contract prevents hiding an uncounted instance dict.
+    assert set(Vec3.__slots__) == {"x", "y", "z", "__weakref__"}
+    assert [vars(point) for point in current] == [vars(point) for point in old]
+
+
 def test_default_floorplan_has_no_overlaps():
     plan = plan_machine(MachineGeometry(
         origin=Vec3(0, 8, 0),
