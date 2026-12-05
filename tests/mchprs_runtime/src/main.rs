@@ -77,7 +77,11 @@ enum Backend {
 enum Runtime {
     Interpreted,
     #[cfg(feature = "compiled")]
-    Compiled(Box<Compiler>),
+    Compiled {
+        compiler: Box<Compiler>,
+        bounds: (BlockPos, BlockPos),
+        observations_dirty: bool,
+    },
 }
 
 impl Runtime {
@@ -98,7 +102,7 @@ impl Runtime {
                     compiler.compile(world, bounds, CompilerOptions::default(), pending, Default::default());
                     assert!(compiler.is_active(), "native Direct graph compilation did not complete");
                     compiler.flush(world);
-                    Self::Compiled(compiler)
+                    Self::Compiled { compiler, bounds, observations_dirty: false }
                 }
                 #[cfg(not(feature = "compiled"))]
                 panic!("compiled backend requires building with --features compiled")
@@ -110,9 +114,10 @@ impl Runtime {
         match self {
             Self::Interpreted => tick(world),
             #[cfg(feature = "compiled")]
-            Self::Compiled(compiler) => {
+            Self::Compiled { compiler, observations_dirty, .. } => {
                 compiler.tick();
                 compiler.flush(world);
+                *observations_dirty = true;
             }
         }
     }
@@ -121,12 +126,35 @@ impl Runtime {
         match self {
             Self::Interpreted => use_block(world, p),
             #[cfg(feature = "compiled")]
-            Self::Compiled(compiler) => {
+            Self::Compiled { compiler, observations_dirty, .. } => {
                 assert!(matches!(world.get_block(p), Block::Lever { .. } | Block::StoneButton { .. }),
                     "compiled use_blocks requires a lever or stone button: {p:?}");
                 compiler.on_use_block(p);
                 compiler.flush(world);
+                *observations_dirty = true;
             }
+        }
+    }
+
+    fn publish_observations(&mut self, _world: &mut TestWorld, _needs_block_entities: bool) {
+        #[cfg(feature = "compiled")]
+        if let Self::Compiled { compiler, bounds, observations_dirty } = self {
+            if !_needs_block_entities || !*observations_dirty {
+                return;
+            }
+            let world = _world;
+            assert!(world.to_be_ticked.is_empty(), "interpreted tick queue acquired ticks during compiled execution");
+            // The pinned Direct backend flushes block states, but publishes
+            // live comparator strengths only on reset. Use that native path;
+            // recomputing from current inputs would skip pending tick delays.
+            // Reset/recompile preserves the same bounds, state and remaining
+            // tick delays without advancing time. Publish once for all outputs.
+            compiler.reset(world, *bounds);
+            let pending = std::mem::take(&mut world.to_be_ticked);
+            compiler.compile(world, *bounds, CompilerOptions::default(), pending, Default::default());
+            assert!(compiler.is_active(), "native Direct graph recompilation did not complete");
+            compiler.flush(world);
+            *observations_dirty = false;
         }
     }
 
@@ -134,7 +162,7 @@ impl Runtime {
         match self {
             Self::Interpreted => !world.to_be_ticked.is_empty(),
             #[cfg(feature = "compiled")]
-            Self::Compiled(compiler) => {
+            Self::Compiled { compiler, .. } => {
                 assert!(world.to_be_ticked.is_empty(), "interpreted tick queue acquired ticks during compiled execution");
                 compiler.has_pending_ticks()
             }
@@ -145,7 +173,7 @@ impl Runtime {
         match self {
             Self::Interpreted => "interpreted",
             #[cfg(feature = "compiled")]
-            Self::Compiled(_) => "compiled_direct",
+            Self::Compiled { .. } => "compiled_direct",
         }
     }
 }
@@ -219,6 +247,10 @@ fn main() {
         mchprs_redstone::update(world.get_block(p), &mut world, p);
         mchprs_redstone::update_surrounding_blocks(&mut world, p);
     }
+    // Solid-block power queries can read adjacent comparator block entities.
+    // State-backed observations keep the ordinary cheap flush-only path.
+    let needs_block_entities = case.blocks.iter().any(|placement| matches!(placement.block, Block::Comparator(_)))
+        && case.outputs.values().any(|point| world.get_block(pos(*point)).is_solid());
     case.blocks.clear();
     case.blocks.shrink_to_fit();
     let mut runtime = Runtime::new(&mut world, case.backend);
@@ -238,12 +270,18 @@ fn main() {
         for offset in 0..step.ticks {
             runtime.tick(&mut world);
             total_ticks += 1;
+            if case.capture_trace || step.continuous {
+                runtime.publish_observations(&mut world, needs_block_entities);
+            }
             if case.capture_trace {
                 for (name, point) in &case.outputs {
                     traces.get_mut(name).unwrap().push(powered(&world, pos(*point)));
                 }
             }
             if step.continuous { verify(&world, &case, &step.expect, index, offset); }
+        }
+        if !step.expect.is_empty() {
+            runtime.publish_observations(&mut world, needs_block_entities);
         }
         verify(&world, &case, &step.expect, index, step.ticks);
     }
@@ -384,6 +422,88 @@ mod tests {
                     assert!(!runtime.has_pending_ticks(&world));
                 }
             }
+        }
+    }
+
+    #[cfg(feature = "compiled")]
+    #[test]
+    fn comparator_publication_preserves_strength_only_transitions_and_native_tick_delays() {
+        use mchprs_blocks::block_entities::BlockEntity;
+
+        fn strength(world: &TestWorld, point: BlockPos) -> u8 {
+            match world.get_block_entity(point) {
+                Some(BlockEntity::Comparator { output_strength }) => *output_strength,
+                other => panic!("missing published comparator state: {other:?}"),
+            }
+        }
+
+        let comparator = BlockPos::new(16, 16, 16);
+        let strong = BlockPos::new(17, 16, 17);
+        let button = BlockPos::new(20, 16, 20);
+        let lever = Block::Lever { face: LeverFace::Floor, facing: BlockDirection::South, powered: false };
+        for backend in backends() {
+            let mut world = TestWorld::new(4, 3, 4);
+            let mut comparator_block = Block::from_name("minecraft:comparator").unwrap();
+            comparator_block.set_properties([("facing", "south")].into_iter().collect());
+            let mut blocks = vec![
+                (comparator, comparator_block), (comparator.offset(BlockFace::North), Block::Stone),
+                (strong, lever),
+                (button, Block::StoneButton { face: LeverFace::Floor, facing: BlockDirection::South, powered: false }),
+                (BlockPos::new(16, 16, 26), Block::RedstoneBlock),
+            ];
+            // A permanent strength-seven rear input remains powered when the
+            // adjacent lever stops overriding it with strength fifteen.
+            for z in 17..=25 {
+                blocks.push((BlockPos::new(16, 16, z), Block::RedstoneWire(Default::default())));
+            }
+            let mut repeaters = Vec::new();
+            for delay in 1..=4 {
+                let point = BlockPos::new(20 + delay * 4, 16, 24);
+                let input = point.offset(BlockFace::South);
+                let mut block = Block::from_name("minecraft:repeater").unwrap();
+                let delay_string = delay.to_string();
+                block.set_properties([("facing", "south"), ("delay", delay_string.as_str())].into_iter().collect());
+                blocks.extend([(point, block), (input, lever)]);
+                repeaters.push((point, input, delay));
+            }
+            let mut positions = Vec::new();
+            for (point, block) in blocks {
+                world.set_block(point, block);
+                world.set_block(point.offset(BlockFace::Bottom), Block::Stone);
+                positions.extend([point, point.offset(BlockFace::Bottom)]);
+            }
+            for point in positions {
+                mchprs_redstone::update(world.get_block(point), &mut world, point);
+                mchprs_redstone::update_surrounding_blocks(&mut world, point);
+            }
+            let mut runtime = Runtime::new(&mut world, backend);
+            for _ in 0..2 { runtime.tick(&mut world); }
+            runtime.publish_observations(&mut world, true);
+            assert_eq!(strength(&world, comparator), 7);
+            runtime.use_block(&mut world, strong);
+            runtime.use_block(&mut world, button);
+            for (_, input, _) in &repeaters { runtime.use_block(&mut world, *input); }
+            runtime.publish_observations(&mut world, true);
+            // Zero-tick observation must retain the old strength and every
+            // comparator/repeater/button tick that is still pending.
+            assert_eq!(strength(&world, comparator), 7);
+            assert!(runtime.has_pending_ticks(&world));
+            for elapsed in 1..=10 {
+                runtime.tick(&mut world);
+                runtime.publish_observations(&mut world, true);
+                assert_eq!(strength(&world, comparator), if elapsed == 1 { 15 } else { 7 });
+                assert!(powered(&world, comparator.offset(BlockFace::North)));
+                for (point, _, delay) in &repeaters {
+                    assert_eq!(powered(&world, *point), elapsed >= *delay);
+                }
+                assert_eq!(powered(&world, button), elapsed < 10);
+                if elapsed == 1 {
+                    runtime.use_block(&mut world, strong);
+                    runtime.publish_observations(&mut world, true);
+                    assert_eq!(strength(&world, comparator), 15);
+                }
+            }
+            assert!(!runtime.has_pending_ticks(&world));
         }
     }
 

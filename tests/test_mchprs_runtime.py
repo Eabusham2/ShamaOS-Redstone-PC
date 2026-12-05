@@ -246,6 +246,69 @@ def test_actual_compiled_use_blocks_requires_levers_or_buttons(compiled_runner, 
     assert "compiled use_blocks requires a lever or stone button" in stderr
 
 
+def _comparator_solid_case(input_strength, side_strength, mode):
+    comparator = ORIGIN.offset(dy=1)
+    blocks = [
+        Placement(comparator.offset(dy=-1), SUPPORT, "comparator-support"),
+        Placement(comparator, BlockState.of("minecraft:comparator", facing="south", mode=mode, powered="false"), "comparator"),
+        Placement(comparator.offset(dz=-1), SUPPORT, "powered-solid"),
+    ]
+    for distance in range(1, 17-input_strength):
+        wire = comparator.offset(dz=distance)
+        blocks += [Placement(wire.offset(dy=-1), SUPPORT, "input-support"), Placement(wire, DUST, "input-wire")]
+    lever = comparator.offset(dz=17-input_strength)
+    blocks += [Placement(lever.offset(dy=-1), SUPPORT, "lever-support"),
+               Placement(lever, BlockState.of("minecraft:lever", face="floor", facing="south", powered="false"), "input-lever")]
+    if side_strength:
+        for distance in range(1, 17-side_strength):
+            wire = comparator.offset(dx=distance)
+            blocks += [Placement(wire.offset(dy=-1), SUPPORT, "side-support"), Placement(wire, DUST, "side-wire")]
+        blocks.append(Placement(comparator.offset(dx=17-side_strength), BlockState.of("minecraft:redstone_block"), "side-source"))
+    # Keep the observed solid isolated: an output dust wire could strongly
+    # power it from the other side and conceal a stale comparator entity.
+    return blocks, lever, {"solid": comparator.offset(dz=-1), "solid_again": comparator.offset(dz=-1), "input": lever}
+
+
+@pytest.mark.parametrize("capture_trace", (False, True))
+@pytest.mark.parametrize("input_strength", range(1, 16))
+@pytest.mark.parametrize("mode,side_strength,expected_strengths", [
+    ("compare", 0, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)),
+    ("compare", 7, (0, 0, 0, 0, 0, 0, 7, 8, 9, 10, 11, 12, 13, 14, 15)),
+    ("compare", 15, (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15)),
+    ("subtract", 0, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)),
+    ("subtract", 7, (0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8)),
+    ("subtract", 15, (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
+])
+def test_actual_compiled_comparator_powered_solid_matches_native_strengths(compiled_runner, input_strength, mode, side_strength, expected_strengths, capture_trace):
+    blocks, lever, outputs = _comparator_solid_case(input_strength, side_strength, mode)
+    strength = expected_strengths[input_strength-1]
+    high = {"solid": strength > 0, "solid_again": strength > 0, "input": True}
+    low = {"solid": False, "solid_again": False, "input": False}
+    steps = [
+        {"use_blocks": [coordinates(lever)], "ticks": 2, "expect": high},
+        {"ticks": 0, "expect": high},
+        {"ticks": 1, "expect": high, "continuous": True},
+        {"use_blocks": [coordinates(lever)], "ticks": 0, "expect": {**high, "input": False}},
+        {"ticks": 2, "expect": low},
+        {"use_blocks": [coordinates(lever)], "ticks": 2, "expect": high},
+    ]
+    native = run_case(blocks, {}, outputs, steps, initial_ticks=2, capture_trace=capture_trace,
+                      backend="interpreted", runner=compiled_runner)
+    compiled = run_case(blocks, {}, outputs, steps, initial_ticks=2, capture_trace=capture_trace,
+                        backend="compiled", runner=compiled_runner)
+    assert compiled["traces"] == native["traces"]
+    assert compiled["has_pending_ticks_after_scenario"] is native["has_pending_ticks_after_scenario"] is False
+
+
+def test_actual_compiled_comparator_observation_rejects_an_incorrect_low_expectation(compiled_runner):
+    blocks, lever, outputs = _comparator_solid_case(15, 0, "compare")
+    for backend in ("interpreted", "compiled"):
+        stderr = run_case(blocks, {}, outputs, [
+            {"use_blocks": [coordinates(lever)], "ticks": 2, "expect": {"solid": False}},
+        ], initial_ticks=2, backend=backend, runner=compiled_runner, succeeds=False)
+        assert "output=solid" in stderr
+
+
 @pytest.mark.parametrize("rotation", range(4))
 def test_actual_compiled_button_trace_and_pending_release_match_interpreted(compiled_runner, rotation):
     origin = Vec3(96, 32, 96)
