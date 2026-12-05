@@ -19,6 +19,7 @@ from shamaos.release import GATES, validate_candidate, validate_ci, required_par
 from shamaos.release_acceptance import verify_full_world_acceptance
 from shamaos.release_io import extract_zip, file_inventory, inventory_digest, materialize_asset, split_asset, write_zip
 from shamaos.schematic import export_litematic, verify_litematic
+from shamaos.schematic_collection import export_litematic_asset
 from shamaos.worldio import NativeWorldReader, NativeWorldWriter, WorldWriteError, _Region
 
 
@@ -117,6 +118,169 @@ def test_litematic_preserves_saved_comparator_strength_and_entity_data(tmp_path,
     export_litematic(world, output, name="test-only")
     saved = next(iter(n.load(output)["Regions"].values()))["TileEntities"][0]
     assert saved == expected
+
+
+def cropped_section_world(path):
+    """Three real native sections, each sparse but cropped to exactly 16 cubed."""
+    chunks = [(-2, -1), (0, 0), (17, 2)]
+    with NativeWorldWriter(path, spawn_platform=False, surface_y=-61) as writer:
+        for cx, cz in chunks:
+            for local, state in (((0, 0, 0), BlockState.of("minecraft:stone")),
+                                 ((15, 15, 15), repeater("south", locked=True, delay=4)),
+                                 ((7, 2, 3), comparator("east", powered=True)),
+                                 ((4, 1, 4), BlockState.of("minecraft:air"))):
+                writer.set_block(Placement(Vec3(cx * 16 + local[0], local[1], cz * 16 + local[2]),
+                                           state, "test-only"))
+    for strength, (cx, cz) in zip((1, 7, 14), chunks):
+        source = _Region(path / "region" / f"r.{cx // 32}.{cz // 32}.mca")
+        slot = (cx & 31) + (cz & 31) * 32
+        chunk = source.read(slot)
+        chunk["block_entities"][0]["OutputSignal"] = n.Int(strength)
+        chunk["block_entities"][0]["keepPacked"] = n.Byte(1)
+        tick = {"x": n.Int(cx * 16 + 7), "y": n.Int(2), "z": n.Int(cz * 16 + 3),
+                "t": n.Int(7), "p": n.Int(-1)}
+        chunk["block_ticks"] = n.List[n.Compound]([n.Compound({"i": n.String("minecraft:comparator"), **tick})])
+        chunk["fluid_ticks"] = n.List[n.Compound]([n.Compound({"i": n.String("minecraft:water"), **tick})])
+        source.write(slot, chunk)
+        source.compact()
+    return path
+
+
+def decoded_schematic_cells(root, origin):
+    """Independent bit-string decoder with common absolute world coordinates."""
+    cells = {}
+    for region in root["Regions"].values():
+        position = [origin[i] + int(region["Position"][axis]) for i, axis in enumerate("xyz")]
+        size = [int(region["Size"][axis]) for axis in "xyz"]
+        palette = region["BlockStatePalette"]
+        width = max(2, (len(palette) - 1).bit_length())
+        bits = "".join(f"{int(word) & ((1 << 64) - 1):064b}"[::-1] for word in region["BlockStates"])
+        for y in range(size[1]):
+            for z in range(size[2]):
+                for x in range(size[0]):
+                    offset = ((y * size[2] + z) * size[0] + x) * width
+                    state = palette[int(bits[offset:offset + width][::-1], 2)]
+                    point = position[0] + x, position[1] + y, position[2] + z
+                    assert point not in cells
+                    cells[point] = state.snbt()
+    return cells
+
+
+def test_collection_reconstructs_every_region_at_one_anchor_without_dense_gaps(tmp_path, monkeypatch):
+    import shamaos.schematic as schematic
+    world = cropped_section_world(tmp_path / "world")
+    whole_path = tmp_path / "whole.litematic"
+    whole = export_litematic(world, whole_path, name="TEST ONLY")
+    root = n.load(whole_path)
+    expected_regions = {key: value.snbt() for key, value in root["Regions"].items()}
+    expected_cells = decoded_schematic_cells(root, whole["origin"])
+    monkeypatch.setattr(schematic, "_METADATA_COUNT_LIMIT", 4096)
+    asset, report = export_litematic_asset(world, tmp_path / "ShamaOS.litematic", name="TEST ONLY")
+    assert asset.name == "ShamaOS-schematics.zip"
+    assert not (tmp_path / "ShamaOS.litematic").exists()
+    with zipfile.ZipFile(asset) as archive:
+        index = json.loads(archive.read("schematic-index.json"))
+        assert index == report
+        assert "SAME x/y/z anchor" in archive.read("PLACEMENT.txt").decode()
+        assert set(archive.namelist()) == {"schematic-index.json", "PLACEMENT.txt", *[p["name"] for p in index["parts"]]}
+        found_regions, found_cells = {}, {}
+        for part in index["parts"]:
+            payload = archive.read(part["name"])
+            assert len(payload) == part["bytes"]
+            assert hashlib.sha256(payload).hexdigest() == part["sha256"]
+            saved = tmp_path / part["name"]
+            saved.write_bytes(payload)
+            verify_litematic(saved, part["report"]["semantic_sha256"], part["report"]["regions"])
+            part_root = n.load(saved)
+            assert int(part_root["Version"]) == 6
+            assert part["report"]["origin"] == whole["origin"]
+            assert len(part_root["Regions"]) == 1
+            for field, expected in (("RegionCount", 1), ("TotalBlocks", 3), ("TotalVolume", 4096)):
+                assert isinstance(part_root["Metadata"][field], n.Int)
+                assert int(part_root["Metadata"][field]) == expected
+            for key, value in part_root["Regions"].items():
+                assert key not in found_regions
+                found_regions[key] = value.snbt()
+            cells = decoded_schematic_cells(part_root, index["origin"])
+            assert not found_cells.keys() & cells.keys()
+            found_cells.update(cells)
+    assert found_regions == expected_regions  # Includes exact palette, analog NBT and both tick lists.
+    assert found_cells == expected_cells
+    assert found_cells[(-28, 1, -12)] == '{Name: "minecraft:air"}'  # Owned AIR survives.
+    for key in ("origin", "min", "max", "assigned_blocks", "non_air_blocks", "regions", "total_volume", "semantic_sha256"):
+        assert index[key] == whole[key]
+    assert index["assigned_blocks"] == 12 and index["non_air_blocks"] == 9
+    assert index["total_volume"] == 3 * 4096
+    assert index["placement"]["all_parts_use_same_anchor"] is True
+    assert index["placement"]["anchor_source_coordinates"] == whole["origin"]
+    repeat = tmp_path / "repeat"
+    repeat.mkdir()
+    repeated, _ = export_litematic_asset(world, repeat / "ShamaOS.litematic", name="TEST ONLY")
+    assert repeated.read_bytes() == asset.read_bytes()
+
+
+@pytest.mark.parametrize("limit,region_counts", [(3, [3]), (2, [2, 1]), (1, [1, 1, 1])])
+def test_collection_obeys_exact_metadata_count_boundaries(tmp_path, monkeypatch, limit, region_counts):
+    import shamaos.schematic as schematic
+    world = tiny_world(tmp_path / "world")
+    monkeypatch.setattr(schematic, "_METADATA_COUNT_LIMIT", limit)
+    asset, report = export_litematic_asset(world, tmp_path / "ShamaOS.litematic", name="TEST ONLY")
+    if limit == 3:
+        assert asset.name == "ShamaOS.litematic"
+        direct = tmp_path / "direct.litematic"
+        assert export_litematic(world, direct, name="TEST ONLY") == report
+        assert direct.read_bytes() == asset.read_bytes()
+    else:
+        assert [p["report"]["regions"] for p in report["parts"]] == region_counts
+        for part in report["parts"]:
+            for key in ("regions", "non_air_blocks", "total_volume"):
+                assert part["report"][key] <= limit
+        direct = tmp_path / "direct.litematic"
+        with pytest.raises(WorldWriteError, match="signed 32-bit"):
+            export_litematic(world, direct, name="TEST ONLY")
+        assert not direct.exists()
+    assert report["regions"] == report["non_air_blocks"] == report["total_volume"] == 3
+
+
+def test_collection_rejects_an_indivisible_region_without_partial_output(tmp_path, monkeypatch):
+    import shamaos.schematic as schematic
+    world = cropped_section_world(tmp_path / "world")
+    monkeypatch.setattr(schematic, "_METADATA_COUNT_LIMIT", 4095)
+    with pytest.raises(WorldWriteError, match="signed 32-bit"):
+        export_litematic_asset(world, tmp_path / "ShamaOS.litematic", name="TEST ONLY")
+    assert {p.name for p in tmp_path.iterdir()} == {"world"}
+
+
+@pytest.mark.parametrize("existing", ["ShamaOS.litematic", "ShamaOS-schematics.zip"])
+def test_collection_never_overwrites_existing_output(tmp_path, monkeypatch, existing):
+    import shamaos.schematic as schematic
+    world = tiny_world(tmp_path / "world")
+    monkeypatch.setattr(schematic, "_METADATA_COUNT_LIMIT", 2)
+    path = tmp_path / existing
+    path.write_bytes(b"keep existing download")
+    with pytest.raises(FileExistsError):
+        export_litematic_asset(world, tmp_path / "ShamaOS.litematic", name="TEST ONLY")
+    assert path.read_bytes() == b"keep existing download"
+    assert {p.name for p in tmp_path.iterdir()} == {"world", existing}
+
+
+def test_collection_removes_every_staged_part_after_later_readback_failure(tmp_path, monkeypatch):
+    import shamaos.schematic as schematic
+    world = tiny_world(tmp_path / "world")
+    monkeypatch.setattr(schematic, "_METADATA_COUNT_LIMIT", 1)
+    real_verify, calls = schematic.verify_litematic, []
+
+    def fail_second(path, *args, **kwargs):
+        calls.append(path.name)
+        if len(calls) == 2:
+            raise WorldWriteError("simulated second-part readback failure")
+        return real_verify(path, *args, **kwargs)
+
+    monkeypatch.setattr(schematic, "verify_litematic", fail_second)
+    with pytest.raises(WorldWriteError, match="second-part"):
+        export_litematic_asset(world, tmp_path / "ShamaOS.litematic", name="TEST ONLY")
+    assert len(calls) == 2
+    assert {p.name for p in tmp_path.iterdir()} == {"world"}
 
 
 @pytest.mark.parametrize("replacement", [b"modified", b"short", b"original-extra"])
@@ -629,7 +793,8 @@ def test_invented_pass_records_cannot_certify_complete_world_runtime(tmp_path):
         verify_full_world_acceptance(candidate, acceptance, commit=COMMIT, world_digest=digest)
 
 
-def test_only_package_writes_all_artifacts_after_mocked_acceptance(tmp_path, monkeypatch):
+@pytest.mark.parametrize("multipart,binary_split", [(False, False), (True, False), (True, True)])
+def test_only_package_writes_all_artifacts_after_mocked_acceptance(tmp_path, monkeypatch, multipart, binary_split):
     """Exercise packaging plumbing, explicitly NOT a runtime/release proof."""
     import shamaos.release as release_module
     from shamaos.schematic import machine_bounds
@@ -640,6 +805,12 @@ def test_only_package_writes_all_artifacts_after_mocked_acceptance(tmp_path, mon
     # No production flag can do this: only this test replaces the real gate.
     monkeypatch.setattr(release_module, "validate_candidate", lambda *args: checked)
     monkeypatch.setattr(release_module, "_source_files", lambda *args: {"ShamaOS-source/README.md": root / "README.md"})
+    if multipart:
+        import shamaos.schematic as schematic
+        monkeypatch.setattr(schematic, "_METADATA_COUNT_LIMIT", 2)
+    if binary_split:
+        monkeypatch.setattr(release_module, "split_asset", lambda path: split_asset(
+            path, part_bytes=128 if path.name == "ShamaOS-schematics.zip" else 1 << 30))
     ci_dir = tmp_path / "ci"
     ci_dir.mkdir()
     with zipfile.ZipFile(ci_dir / "full-soc-test-fixture.zip", "w") as archive:
@@ -648,11 +819,25 @@ def test_only_package_writes_all_artifacts_after_mocked_acceptance(tmp_path, mon
     result = release_module.package_release(candidate, destination, commit=COMMIT, tag="TEST-ONLY",
         ci=ci_report(), ci_artifacts=ci_dir, root=root)
     names = {p.name for p in destination.iterdir()}
-    assert {"ShamaOS-world.zip", "ShamaOS.litematic", "ShamaOS-installer.zip", "ShamaOS-source-and-tools.zip",
+    assert {"ShamaOS-world.zip", "ShamaOS-installer.zip", "ShamaOS-source-and-tools.zip",
             "ShamaOS-validation.zip", "README.txt", "SHA256SUMS.txt", "release-manifest.json",
             "full-soc-test-fixture.zip"} <= names
     for descriptor in result["assets"].values():
-        assert hashlib.sha256((destination / descriptor["name"]).read_bytes()).hexdigest() == descriptor["sha256"]
+        assert set(descriptor) == {"name", "bytes", "sha256", "parts"}
+        materialized = materialize_asset(destination, descriptor, tmp_path / descriptor["name"])
+        assert hashlib.sha256(materialized.read_bytes()).hexdigest() == descriptor["sha256"]
+    descriptor = result["assets"]["schematic"]
+    assert descriptor["name"] == ("ShamaOS-schematics.zip" if multipart else "ShamaOS.litematic")
+    assert len(descriptor["parts"]) > 1 if binary_split else len(descriptor["parts"]) == 1
+    assert result["schematic"]["regions"] == checked["bounds"]["regions"]
+    if multipart:
+        schematic_asset = tmp_path / descriptor["name"] if binary_split else destination / descriptor["name"]
+        with zipfile.ZipFile(schematic_asset) as archive:
+            assert json.loads(archive.read("schematic-index.json")) == result["schematic"]
+    with zipfile.ZipFile(destination / "ShamaOS-world.zip") as archive:
+        assert set(archive.namelist()) == {"ShamaOS/" + name for name in checked["world_files"]}
+    with zipfile.ZipFile(destination / "ShamaOS-validation.zip") as archive:
+        assert json.loads(archive.read("schematic-readback.json")) == result["schematic"]
     with zipfile.ZipFile(destination / "ShamaOS-installer.zip") as archive:
         assert {"Install-ShamaOS.py", "Start-Windows.cmd", "Start-Mac-Linux.command", "README.txt",
                 "src/shamaos/installer.py", "release-manifest.json"} <= set(archive.namelist())

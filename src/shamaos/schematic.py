@@ -7,18 +7,25 @@ not expanded into a gigantic dense array. This module does not certify runtime.
 """
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import ExitStack, closing
 from copy import deepcopy
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import struct
+import tempfile
 
 import nbtlib as n
 
 from .worldio import AIR, NativeWorldReader, WorldWriteError, _Region, _decode_chunk, _signed_long
+
+
+# These three fields are signed Int tags in Litematica's SchematicMetadata.
+# Tests lower this private constant; there is no production override.
+_METADATA_COUNT_LIMIT = 2_147_483_647
 
 
 def owned_sections(world: Path):
@@ -155,6 +162,7 @@ def _semantic_region(digest, name, region):
     digest.update(name.encode() + b"\0")
     digest.update(json.dumps([int(region["Position"][a]) for a in "xyz"]).encode())
     digest.update(json.dumps(size).encode())
+    nonair = 0
     for i in range(count):
         bit = i * bits
         value = words[bit // 64] >> (bit % 64)
@@ -163,10 +171,21 @@ def _semantic_region(digest, name, region):
         index = value & ((1 << bits) - 1)
         if index >= len(palette):
             raise WorldWriteError("invalid Litematica palette index")
+        nonair += palette[index] != ("minecraft:air", [])
         digest.update(json.dumps(palette[index], separators=(",", ":")).encode() + b"\n")
     digest.update(region["TileEntities"].snbt().encode())
     digest.update(region["PendingBlockTicks"].snbt().encode())
     digest.update(region["PendingFluidTicks"].snbt().encode())
+    return {"regions": 1, "non_air_blocks": nonair, "total_volume": count}
+
+
+class _Digests:
+    def __init__(self, *digests):
+        self.digests = [digest for digest in digests if digest is not None]
+
+    def update(self, value):
+        for digest in self.digests:
+            digest.update(value)
 
 
 def _read_named(stream):
@@ -185,9 +204,12 @@ def _read_named(stream):
     return tag[0], name.decode("utf-8")
 
 
-def verify_litematic(path: Path, expected_digest: str, expected_regions: int):
+def verify_litematic(path: Path, expected_digest: str, expected_regions: int, *,
+                     _aggregate_digest=None, _expected_counts=None):
     """Reopen gzip/NBT and compare all decoded regions, with bounded memory."""
-    digest, count = hashlib.sha256(), 0
+    digest = hashlib.sha256()
+    counts = {"regions": 0, "non_air_blocks": 0, "total_volume": 0}
+    metadata = None
     with gzip.open(path, "rb") as stream:
         if _read_named(stream) != (10, ""):
             raise WorldWriteError("invalid schematic root")
@@ -204,47 +226,134 @@ def verify_litematic(path: Path, expected_digest: str, expected_regions: int):
                         break
                     if kind != 10:
                         raise WorldWriteError("invalid schematic region")
-                    _semantic_region(digest, region_name, n.Compound.parse(stream))
-                    count += 1
+                    region_counts = _semantic_region(_Digests(digest, _aggregate_digest),
+                                                      region_name, n.Compound.parse(stream))
+                    for key, value in region_counts.items():
+                        counts[key] += value
             else:
                 value = n.tag.Base.get_tag(tag).parse(stream)
                 if name == "Version" and int(value) != 6:
                     raise WorldWriteError("unexpected schematic version")
+                if name == "Metadata":
+                    metadata = value
         if stream.read(1):
             raise WorldWriteError("trailing schematic bytes")
-    if count != expected_regions or digest.hexdigest() != expected_digest:
+    if counts["regions"] != expected_regions or digest.hexdigest() != expected_digest:
         raise WorldWriteError("schematic readback differs from the saved machine")
+    for field, key in (("RegionCount", "regions"), ("TotalBlocks", "non_air_blocks"),
+                       ("TotalVolume", "total_volume")):
+        if (metadata is None or not isinstance(metadata.get(field), n.Int)
+                or int(metadata[field]) != counts[key]
+                or not 0 <= counts[key] <= _METADATA_COUNT_LIMIT):
+            raise WorldWriteError("schematic signed 32-bit metadata differs from its regions")
+    if _expected_counts is not None and counts != _expected_counts:
+        raise WorldWriteError("schematic readback counts differ from the saved machine")
+
+
+class _LitematicWriter:
+    """One streaming standard file; retain only one native region in memory."""
+
+    def __init__(self, path, *, name, origin):
+        self.path, self.name, self.origin = path, name, list(origin)
+        self.digest = hashlib.sha256()
+        self.counts = {"regions": 0, "non_air_blocks": 0, "total_volume": 0}
+        self.assigned = 0
+        self.minimum = self.maximum = None
+        self.stack = ExitStack()
+
+    def __enter__(self):
+        try:
+            raw = self.stack.enter_context(self.path.open("xb"))
+            self.stream = self.stack.enter_context(gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename=""))
+            self.stream.write(b"\x0a\x00\x00")
+            _tag(self.stream, "Version", n.Int(6))
+            _tag(self.stream, "SubVersion", n.Int(1))
+            _tag(self.stream, "MinecraftDataVersion", n.Int(3700))
+            self.stream.write(b"\x0a\x00\x07Regions")
+        except BaseException:
+            self.stack.close()
+            raise
+        return self
+
+    def __exit__(self, *args):
+        self.stack.close()
+
+    def fits(self, *, volume, nonair):
+        return all(value <= _METADATA_COUNT_LIMIT for value in (
+            self.counts["regions"] + 1, self.counts["non_air_blocks"] + nonair,
+            self.counts["total_volume"] + volume))
+
+    def add(self, region_name, region, *, assigned, nonair, aggregate_digest=None):
+        size = [int(region["Size"][a]) for a in "xyz"]
+        volume = size[0] * size[1] * size[2]
+        if not self.fits(volume=volume, nonair=nonair):
+            raise WorldWriteError("the complete schematic exceeds Litematica's signed 32-bit metadata counts")
+        counts = _semantic_region(_Digests(self.digest, aggregate_digest), region_name, region)
+        if counts["non_air_blocks"] != nonair:
+            raise WorldWriteError("schematic region differs from its saved native section")
+        _tag(self.stream, region_name, region)
+        for key, value in counts.items():
+            self.counts[key] += value
+        self.assigned += assigned
+        minimum = [self.origin[i] + int(region["Position"][a]) for i, a in enumerate("xyz")]
+        maximum = [minimum[a] + size[a] - 1 for a in range(3)]
+        self.minimum = minimum if self.minimum is None else [min(a, b) for a, b in zip(self.minimum, minimum)]
+        self.maximum = maximum if self.maximum is None else [max(a, b) for a, b in zip(self.maximum, maximum)]
+
+    def finish(self, *, aggregate_digest=None):
+        if not self.counts["regions"]:
+            raise WorldWriteError("cannot export an empty machine")
+        self.stream.write(b"\0")
+        _tag(self.stream, "Metadata", n.Compound({
+            "Name": n.String(self.name), "Author": n.String("ShamaOS"),
+            "Description": n.String("Exact owned blocks from the independently read-back ShamaOS world."),
+            "RegionCount": n.Int(self.counts["regions"]), "TotalBlocks": n.Int(self.counts["non_air_blocks"]),
+            "TotalVolume": n.Int(self.counts["total_volume"]), "TimeCreated": n.Long(0), "TimeModified": n.Long(0),
+            "EnclosingSize": _vector([self.maximum[a] - self.minimum[a] + 1 for a in range(3)]),
+        }))
+        self.stream.write(b"\0")
+        self.stack.close()
+        verify_litematic(self.path, self.digest.hexdigest(), self.counts["regions"],
+                         _aggregate_digest=aggregate_digest, _expected_counts=self.counts)
+        return {"format": "litematica-v6", "data_version": 3700, "status": "passed",
+                "method": "independent-gzip-nbt-bitstream-readback", "semantic_sha256": self.digest.hexdigest(),
+                "origin": self.origin, "min": self.minimum, "max": self.maximum,
+                "assigned_blocks": self.assigned, **self.counts}
+
+
+def _export_regions(world, origin):
+    previous = None
+    for cx, sy, cz, section, cells, ticks in owned_sections(world):
+        # The SQLite chunk scan and section scan have this exact stable order.
+        # A strict ordering check also excludes duplicate native regions.
+        key = cx, cz, sy
+        if previous is not None and key <= previous:
+            raise WorldWriteError("schematic source has unordered or duplicate native regions")
+        previous = key
+        nonair = sum(section.palette[section.indices[i]] != AIR for i in cells)
+        yield f"c{cx}_{sy}_{cz}", _region(cx, sy, cz, section, cells, origin, ticks), len(cells), nonair
+
+
+def _check_bounds(report, bounds):
+    if any(report[key] != bounds[key] for key in ("min", "max", "assigned_blocks", "non_air_blocks", "regions")):
+        raise WorldWriteError("schematic source differs from the saved machine bounds")
+
+
+def _publish_file(staged, output):
+    """Publish a complete file atomically, without replacing an existing path."""
+    os.link(staged, output)
+    staged.unlink()
 
 
 def export_litematic(world: Path, output: Path, *, name: str, bounds: dict | None = None) -> dict:
     """Export only owned machine blocks, excluding the protected superflat soil."""
     bounds = machine_bounds(world) if bounds is None else bounds
-    digest = hashlib.sha256()
-    volume = 0
-    with output.open("xb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as stream:
-        stream.write(b"\x0a\x00\x00")
-        _tag(stream, "Version", n.Int(6))
-        _tag(stream, "SubVersion", n.Int(1))
-        _tag(stream, "MinecraftDataVersion", n.Int(3700))
-        stream.write(b"\x0a\x00\x07Regions")
-        for cx, sy, cz, section, cells, ticks in owned_sections(world):
-            region = _region(cx, sy, cz, section, cells, bounds["min"], ticks)
-            region_name = f"c{cx}_{sy}_{cz}"
-            _semantic_region(digest, region_name, region)
-            _tag(stream, region_name, region)
-            volume += int(region["Size"]["x"]) * int(region["Size"]["y"]) * int(region["Size"]["z"])
-        stream.write(b"\0")
-        if bounds["non_air_blocks"] > 2_147_483_647 or volume > 2_147_483_647:
-            raise WorldWriteError("the complete schematic exceeds Litematica's signed 32-bit metadata counts")
-        _tag(stream, "Metadata", n.Compound({
-            "Name": n.String(name), "Author": n.String("ShamaOS"),
-            "Description": n.String("Exact owned blocks from the independently read-back ShamaOS world."),
-            "RegionCount": n.Int(bounds["regions"]), "TotalBlocks": n.Int(bounds["non_air_blocks"]),
-            "TotalVolume": n.Int(volume), "TimeCreated": n.Long(0), "TimeModified": n.Long(0),
-            "EnclosingSize": _vector([bounds["max"][a] - bounds["min"][a] + 1 for a in range(3)]),
-        }))
-        stream.write(b"\0")
-    verify_litematic(output, digest.hexdigest(), bounds["regions"])
-    return {"format": "litematica-v6", "data_version": 3700, "status": "passed",
-            "method": "independent-gzip-nbt-bitstream-readback", "semantic_sha256": digest.hexdigest(),
-            "origin": bounds["min"], **bounds}
+    with tempfile.TemporaryDirectory(prefix=".schematic-", dir=output.parent) as temp:
+        staged = Path(temp) / output.name
+        with _LitematicWriter(staged, name=name, origin=bounds["min"]) as writer:
+            for region_name, region, assigned, nonair in _export_regions(world, bounds["min"]):
+                writer.add(region_name, region, assigned=assigned, nonair=nonair)
+            report = writer.finish()
+        _check_bounds(report, bounds)
+        _publish_file(staged, output)
+    return report

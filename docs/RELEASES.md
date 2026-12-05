@@ -46,8 +46,8 @@ into a verified playable computer.
    environment or configuration override. `release_acceptance.py` requires a
    repository implementation, not a runner name supplied by an artifact.
 5. Once those real gates are implemented and pass, export the actual accepted
-   saved blocks to a multi-region Litematica v6 schematic. Reopen its compressed
-   NBT and decode every packed palette entry. Create and read-check ZIP downloads,
+   saved blocks to count-safe, multi-region Litematica v6 files. Reopen every
+   file's compressed NBT and decode every packed palette entry. Create and read-check ZIP downloads,
    generate the guide with the exact tested settings, and publish the complete
    set only after packaging succeeds.
 
@@ -79,7 +79,7 @@ separate gates.
 | Download | Contents |
 |---|---|
 | `ShamaOS-world.zip` | Java 1.20.4 grass superflat world with the accepted complete machine |
-| `ShamaOS.litematic` | Exact owned machine states; tightly bounded chunk-section regions avoid expanding vast empty gaps |
+| `ShamaOS.litematic` or `ShamaOS-schematics.zip` | Exact owned machine states; a large machine uses complete standard parts, one common placement anchor, a checked collection index and instructions |
 | `ShamaOS-installer.zip` | Folder picker, Windows/Mac/Linux launch scripts, copy installer and download metadata |
 | `ShamaOS-source-and-tools.zip` | Exact tracked source revision, firmware, RTL, scripts, examples and docs |
 | `ShamaOS-validation.zip` | Complete-world acceptance evidence, generation manifest, exact CI metadata and schematic readback |
@@ -91,8 +91,23 @@ GitHub limits each release asset to less than 2 GiB. Large ZIPs or schematics ar
 split into 1 GiB `.001`, `.002`, ... downloads, each independently hashed, with a
 hash for the joined file. The installer joins world parts automatically. The
 whole machine is retained; splitting downloads does not reduce capacity.
-Litematica's metadata uses signed 32-bit counts; a world exceeding its count
-limit blocks that export explicitly instead of writing overflowed metadata.
+Litematica v6's `RegionCount`, `TotalBlocks` and `TotalVolume` metadata are signed
+32-bit Int tags. The exporter starts another complete standard `.litematic`
+before any per-file count exceeds 2,147,483,647. Each occupied native chunk
+section remains a tightly cropped region of at most 4,096 cells, avoiding dense
+expansion of distant gaps. Small exports retain the `ShamaOS.litematic` filename.
+Larger exports use `ShamaOS-schematics.zip`, containing all parts,
+`schematic-index.json` and `PLACEMENT.txt`. The index binds ordered part names,
+file hashes, individual readback reports, complete aggregate counts and the full
+ordered semantic digest. Every part retains the same whole-machine origin and
+relative region positions: place **all parts at exactly the same anchor**, with
+the same orientation, rather than aligning their separate bounding boxes.
+The collection's readback digest must equal the single ordered source scan; no
+region or storage capacity is omitted. Each part's metadata is checked again
+against its decoded geometry and block states. All output stays staged until
+readback succeeds, and existing outputs are never replaced. Binary download
+splitting may still divide the collection ZIP; join those download pieces before
+unzipping it. The world installer continues to use the accepted world ZIP.
 Schematic regions preserve the saved comparator block entities, including their
 exact 0–15 output strengths and extra NBT fields. Only their coordinates change
 to the region's local origin; a powered comparator is not approximated as 15.
@@ -154,7 +169,8 @@ correctly-shaped pass reports cannot pass publication.
 ## Current tests
 
 The release tests use deliberately small, explicitly named fixtures to check
-schematic palette packing, comparator metadata, exact states, split/join and
+schematic palette packing, comparator metadata, exact states, count-boundary
+collection splitting and shared-anchor reconstruction, split/join and
 archive readback, invalid paths/downloads, copied-world preservation, locked
 saves, existing-chunk rejection, ground-height rejection and release-gate
 failures. These are packaging/installer tests and do not claim a full-world boot.

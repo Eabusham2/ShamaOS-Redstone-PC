@@ -9,6 +9,8 @@ WHAT EACH DOWNLOAD IS
   ShamaOS-world.zip: a grass superflat save with the whole computer in place.
   ShamaOS-installer.zip: adds it to a NEW COPY of your own superflat save.
   ShamaOS.litematic: the computer for Litematica; use an empty area above grass.
+  ShamaOS-schematics.zip: a large computer's COMPLETE collection of Litematica
+    parts, with an index and placement instructions. Use every part together.
   ShamaOS-source-and-tools.zip: source, assembly programs, documentation and tools.
   ShamaOS-validation.zip: the full-world test results and setup used for this build.
   full-soc-* / shamaos-tested-fixture-*.zip: the original CI evidence. Fixture
@@ -51,6 +53,13 @@ Put ShamaOS.litematic in your game's schematics folder. Press M, choose Load
 Schematics and create a placement. This shows a preview. Use an empty area
 with the same grass height as the ready-made save. Put the lowest layer one
 block above grass and keep its saved orientation.
+If the download is ShamaOS-schematics.zip, unzip it and put ALL its .litematic
+files in the schematics folder. Read PLACEMENT.txt and schematic-index.json.
+Load every listed part and set ALL placement origins to exactly the SAME x/y/z
+anchor, with rotation 0 and mirroring off. Their saved relative positions join
+the computer correctly; do not line up individual bounding boxes or move parts
+beside each other. At the original location, use the index's origin as the
+common anchor. Keep air blocks included when pasting every part.
 To place the blocks in single player, use Creative mode, select the placement
 and choose "Paste schematic in world". Hold the enabled tool item (normally a
 stick) and use the executeOperation hotkey, found under M+C > Hotkeys. Follow this

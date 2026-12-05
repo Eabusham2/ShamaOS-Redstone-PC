@@ -19,7 +19,8 @@ from .generator import REQUIRED_CAPACITY, validate_manifest_capacity
 from .machine_spec import CACHE_BYTES, FLASH_BYTES, RAM_BYTES, VRAM_BYTES
 from .release_acceptance import verify_full_world_acceptance
 from .release_io import file_inventory, inventory_digest, safe_relative, sha256, split_asset, write_zip
-from .schematic import export_litematic, machine_bounds
+from .schematic import machine_bounds
+from .schematic_collection import export_litematic_asset
 from .system_build import PARTITION_SPECS
 from .worldio import WorldWriteError, validate_native_world
 
@@ -149,8 +150,8 @@ def package_release(candidate: Path, output: Path, *, commit: str, tag: str, ci:
         world_zip = stage / "ShamaOS-world.zip"
         write_zip(world_zip, {f"ShamaOS/{name}": world / name for name in checked["world_files"]},
                   expected_inventory=world_inventory)
-        schematic_path = stage / "ShamaOS.litematic"
-        schematic_report = export_litematic(world, schematic_path, name=f"ShamaOS {tag}", bounds=checked["bounds"])
+        schematic_path, schematic_report = export_litematic_asset(
+            world, stage / "ShamaOS.litematic", name=f"ShamaOS {tag}", bounds=checked["bounds"])
         source_path = stage / "ShamaOS-source-and-tools.zip"
         write_zip(source_path, source_files)
         evidence_files = {}
