@@ -1,0 +1,445 @@
+"""Bounded-memory assembly of trusted, complete local placement checkpoints.
+
+Every process audits each complete graph before sealing a placement-only cache.
+The facade releases that graph and permits one geometry stream at a time.
+Neither cache files nor a persisted acceptance label can grant verification.
+This adapter does not establish whole-machine timing or runtime acceptance.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Mapping
+from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import asdict, dataclass, fields, replace
+import ast
+import gc
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import pickle
+import sqlite3
+import sys
+import threading
+import weakref
+
+PACKAGE = Path(__file__).resolve().parent
+
+
+def sha(path):
+    result = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            result.update(block)
+    return result.hexdigest()
+
+
+def _runtime_source_pins():
+    # Broad superset of the ordinary bounded geometry emitter and its audits.
+    # No revision-only/clean-tree shortcut, and no caller-provided file list.
+    paths = sorted(PACKAGE.rglob("*.py"))
+    return {str(path): sha(path) for path in paths}
+
+
+# Pin actual emission dependencies independently of planner-only changes.
+# In particular, a faster leaf envelope validator must not invalidate already
+# emitted geometry when the cluster class and all route/native emitters agree.
+_EMITTER_FILES = (
+    "model.py", "synthesis.py", "hardware/bounded_facade.py",
+    "hardware/bounded_interfaces.py", "hardware/interfaces.py",
+    "hardware/local_router.py", "hardware/external_router.py",
+    "hardware/logic.py", "hardware/memory.py", "hardware/routing.py",
+)
+_PLACEMENT_SYMBOLS = ("PlacementError", "_translate", "_box", "translate_tile", "PlacedCluster")
+
+
+def emitter_source_pins(package=None):
+    """Read the fixed emission contract from the producer's package tree.
+
+    Pass its frozen ``src/shamaos`` directory when recovering older producer
+    artifacts. Planner changes are compatible only when these exact native,
+    routing and hierarchy emitters still agree. The caller cannot choose a
+    smaller dependency set or override the subsequent whole-component audit.
+    """
+    package = PACKAGE if package is None else Path(package).resolve()
+    pins = {relative: sha(package / relative) for relative in _EMITTER_FILES}
+    relative = "hardware/partition_placement.py"
+    tree = ast.parse((package / relative).read_text())
+    definitions = {node.name: node for node in tree.body
+                   if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))}
+    for name in _PLACEMENT_SYMBOLS:
+        if name not in definitions:
+            raise ValueError(f"producer emission contract is missing {name}")
+        node = ast.dump(definitions[name], include_attributes=False)
+        pins[f"{relative}:{name}"] = hashlib.sha256(node.encode()).hexdigest()
+    return pins
+
+
+BOOT_SOURCES = _runtime_source_pins()
+
+from shamaos.bounded_system import BoundedPartition, _contains
+from shamaos.hardware.bounded_facade import EgressCluster
+from shamaos.hardware.external_router import _Escape
+from shamaos.hardware.interfaces import RoutingInterfaces
+from shamaos.hardware.local_router import LocalTile
+from shamaos.hardware.partition_planner import Graph
+from shamaos.model import BlockState, Box, Placement, Vec3
+from shamaos.resource_accounting import _cell_counts
+from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
+from shamaos.worldio import validate_position
+
+assert BOOT_SOURCES == _runtime_source_pins(), "source changed while loading emitter"
+
+_TOKEN = object()
+_GATE = threading.Lock()
+COUNTERS = {"whole_loads": 0, "whole_released": 0, "geometry_loads": 0,
+            "geometry_released": 0, "active": 0, "maximum_active": 0}
+
+
+@contextmanager
+def serial_lease():
+    # A partially consumed iterator retains its component. Reject a second
+    # loader rather than silently permitting two full components in memory.
+    if not _GATE.acquire(blocking=False):
+        raise ValueError("a whole component audit or placement stream is already active")
+    COUNTERS["active"] += 1
+    COUNTERS["maximum_active"] = max(COUNTERS["maximum_active"], COUNTERS["active"])
+    try:
+        yield
+    finally:
+        COUNTERS["active"] -= 1
+        _GATE.release()
+
+
+def verify_files(pins):
+    for path, digest in pins.items():
+        if not Path(path).is_file() or sha(path) != digest:
+            raise ValueError(f"pinned component file/source changed: {path}")
+
+
+def verify_loaded_sources():
+    for name, module in tuple(sys.modules.items()):
+        if name == "shamaos" or name.startswith("shamaos."):
+            path = getattr(module, "__file__", None)
+            if path is not None and str(Path(path).resolve()) not in BOOT_SOURCES:
+                raise ValueError(f"loaded geometry/audit module is outside the pinned source tree: {name}")
+
+
+@contextmanager
+def checked_stream(path, digest):
+    # Hash the SAME open file descriptor that will be decoded. A path swap is
+    # rejected on return as well; no graph is loaded from an unchecked stream.
+    with Path(path).open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual != digest:
+            raise ValueError(f"pinned component file/source changed: {path}")
+        stream.seek(0)
+        yield stream
+        stream.seek(0)
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest or sha(path) != digest:
+            raise ValueError(f"pinned component file/source changed while reading: {path}")
+
+
+def publish_pickle(path, value, *, pickler=pickle.Pickler):
+    temporary = path.with_suffix(path.suffix + ".partial")
+    with temporary.open("xb") as stream:
+        pickler(stream, protocol=5).dump(value)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+    descriptor = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def checked_dataclass(value, exact):
+    if type(value) is not exact or set(vars(value)) != {field.name for field in fields(exact)}:
+        raise ValueError(f"only ordinary {exact.__name__} data is supported")
+
+
+def tiles(node):
+    checked_dataclass(node, EgressCluster)
+    for child in node.children:
+        yield from tiles(child)
+    for facade, modules in ((False, node.modules), (True, node.facade_modules)):
+        for tile in modules.values():
+            checked_dataclass(tile, LocalTile)
+            checked_dataclass(tile.physical, PhysicalNetlist)
+            yield facade, tile
+
+
+_GEOMETRY_TYPES = (EgressCluster, LocalTile, PhysicalNetlist, Endpoint, RoutedNet,
+                   _Escape, Vec3, Box, BlockState)
+_GEOMETRY_GLOBALS = {(kind.__module__, kind.__name__): kind for kind in _GEOMETRY_TYPES}
+
+
+class GeometryWriter(pickle.Pickler):
+    def reducer_override(self, value):
+        if type(value) in _GEOMETRY_TYPES or any(value is kind for kind in _GEOMETRY_TYPES):
+            return NotImplemented
+        raise ValueError(f"non-geometry object in placement-only cache: {type(value).__name__}")
+
+
+class GeometryReader(pickle.Unpickler):
+    def find_class(self, module, name):
+        # A projection cannot sneak a mapped Graph or plan-owning partition
+        # back into the emission process. Primitive containers are pickle ops.
+        kind = _GEOMETRY_GLOBALS.get((module, name))
+        if kind is None:
+            raise ValueError(f"non-geometry class in placement-only cache: {module}.{name}")
+        return kind
+
+
+def move(point, delta):
+    return point.offset(delta.x, delta.y, delta.z)
+
+
+def move_box(box, delta):
+    return Box(move(box.min, delta), move(box.max, delta))
+
+
+def move_contract(contract, delta):
+    return RoutingInterfaces({move(p, delta): faces for p, faces in contract.access.items()},
+        tuple(replace(block, pos=move(block.pos, delta)) for block in contract.obstacles),
+        {move(p, delta): move_box(box, delta) for p, box in contract.endpoint_bounds.items()},
+        tuple(move_box(box, delta) for box in contract.obstacle_bounds), contract.minimum_y + delta.y)
+
+
+class CellIndex:
+    def __init__(self, path):
+        self.path = path
+        self.connection = None
+        self.verified_stat = stat_key(path)
+
+    def db(self):
+        if self.connection is None:
+            self.connection = sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)
+            self.connection.execute("PRAGMA cache_size=-1024")
+        return self.connection
+
+
+class CellMap(Mapping):
+    def __init__(self, facade, kinds):
+        self.facade, self.kinds = facade, kinds
+
+    def __len__(self):
+        return self.facade._proof.metadata["counts"]["cells"]
+
+    def __iter__(self):
+        for name, _ in self.items():
+            yield name
+
+    def __getitem__(self, name):
+        self.facade._quick_index_guard()
+        row = self.facade._proof.index.db().execute("SELECT kind,x,y,z FROM cells WHERE name=?", (name,)).fetchone()
+        if row is None:
+            raise KeyError(name)
+        return row[0] if self.kinds else move(Vec3(*row[1:]), self.facade.offset)
+
+    def items(self):
+        self.facade.audit()
+        cursor = self.facade._proof.index.db().execute("SELECT name,kind,x,y,z FROM cells ORDER BY sequence")
+        try:
+            for name, kind, x, y, z in cursor:
+                yield name, kind if self.kinds else move(Vec3(x, y, z), self.facade.offset)
+        finally:
+            cursor.close()
+        self.facade.audit()
+
+
+@dataclass(frozen=True)
+class _Proof:
+    token: object
+    pins: dict
+    metadata: dict
+    index: CellIndex
+    geometry: Path
+    graph_ref: object
+
+
+def stat_key(path):
+    value = path.stat()
+    return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
+
+
+@dataclass(frozen=True)
+class FileBackedPartition:
+    _proof: _Proof
+    offset: Vec3 = Vec3(0, 0, 0)
+
+    def audit(self):
+        if type(self._proof) is not _Proof or self._proof.token is not _TOKEN:
+            raise ValueError("component requires a fresh whole-component audit in this process")
+        verify_loaded_sources()
+        verify_files(self._proof.pins)
+        if self._proof.graph_ref() is not None:
+            raise ValueError("mapped graph was unexpectedly retained by the facade")
+        if not -64 <= self.surface_y < self.bounds.min.y <= self.bounds.max.y <= self.maximum_y <= 319:
+            raise ValueError("bounded partition leaves its above-grass routing envelope")
+        validate_position(self.bounds.min)
+        validate_position(self.bounds.max)
+
+    def _quick_index_guard(self):
+        index = self._proof.index
+        if stat_key(index.path) != index.verified_stat:
+            # macOS can update metadata without changing content. A changed
+            # signature forces the full exact digest, never silent acceptance.
+            verify_files({str(index.path): self._proof.pins[str(index.path)]})
+            index.verified_stat = stat_key(index.path)
+
+    @property
+    def top(self): return self._proof.metadata["manifest"]["top"]
+    @property
+    def surface_y(self): return self._proof.metadata["surface_y"]
+    @property
+    def maximum_y(self): return self._proof.metadata["maximum_y"]
+    @property
+    def bounds(self): return move_box(self._proof.metadata["bounds"], self.offset)
+    @property
+    def origin(self): return self.bounds.min
+    @property
+    def input_ports(self):
+        return {name: tuple(move(p, self.offset) for p in pins)
+                for name, pins in self._proof.metadata["input_ports"].items()}
+    @property
+    def output_ports(self):
+        return {name: tuple(move(p, self.offset) for p in pins)
+                for name, pins in self._proof.metadata["output_ports"].items()}
+    @property
+    def cell_origins(self): return CellMap(self, False)
+    @property
+    def cell_types(self): return CellMap(self, True)
+
+    def native_cell_counts(self):
+        self.audit()
+        return deepcopy(self._proof.metadata["counts"])
+
+    def translated(self, offset):
+        result = replace(self, offset=move(self.offset, offset))
+        result.audit()
+        return result
+
+    def manifest(self):
+        self.audit()
+        result = deepcopy(self._proof.metadata["manifest"])
+        result.update(bounds=asdict(self.bounds),
+            input_ports={name: [asdict(p) for p in pins] for name, pins in self.input_ports.items()},
+            output_ports={name: [asdict(p) for p in pins] for name, pins in self.output_ports.items()})
+        return result
+
+    def routing_interfaces(self):
+        self.audit()
+        return move_contract(self._proof.metadata["routing"], self.offset)
+
+    def iter_placements(self, *, component=None):
+        with serial_lease():
+            self.audit()
+            component = component or f"bounded-{self.top}"
+            tree = emitter = None
+            try:
+                with checked_stream(self._proof.geometry, self._proof.pins[str(self._proof.geometry)]) as stream:
+                    tree = GeometryReader(stream).load()
+                    checked_dataclass(tree, EgressCluster)
+                    COUNTERS["geometry_loads"] += 1
+                    reference = weakref.ref(tree)
+                    emitter = tree.iter_placements()
+                    while True:
+                        try:
+                            block = next(emitter)
+                        except StopIteration:
+                            break
+                        point = move(block.pos, self.offset)
+                        if not _contains(self.bounds, point) or not self.surface_y < point.y <= self.maximum_y:
+                            raise ValueError("bounded emitted block leaves the declared above-grass envelope")
+                        validate_position(point)
+                        yield replace(block, pos=point, component=f"{component}:{block.component}")
+                self.audit()
+            finally:
+                if emitter is not None:
+                    emitter.close()
+                emitter = None
+                tree = None
+                gc.collect()
+                if "reference" in locals():
+                    if reference() is not None:
+                        raise ValueError("placement tree retained after stream close")
+                    COUNTERS["geometry_released"] += 1
+
+
+def seal_partition(artifact, *, expected_sha256, mapped, mapped_sha256,
+                   emitter_source_sha256, cache):
+    """Audit one whole retained component, then release its graph and plan.
+
+    Expected hashes come from the producer handoff, never from an acceptance
+    Boolean. Persisted proof reports cannot be loaded as sealed components.
+    """
+    if emitter_source_sha256 != emitter_source_pins():
+        raise ValueError("producer geometry source pins differ from the current emission contract")
+    artifact, mapped, cache = Path(artifact).resolve(), Path(mapped).resolve(), Path(cache).resolve()
+    cache.mkdir(parents=True, exist_ok=False)
+    pins = {**BOOT_SOURCES, str(artifact): expected_sha256, str(mapped): mapped_sha256}
+    with serial_lease():
+        verify_loaded_sources()
+        verify_files(pins)
+        part = None
+        try:
+            with checked_stream(artifact, expected_sha256) as stream:
+                part = pickle.load(stream)
+            checked_dataclass(part, BoundedPartition)
+            if type(part.graph) is not Graph:
+                raise ValueError("ordinary complete mapped Graph required")
+            if (Path(part.graph.source["path"]).resolve() != mapped
+                    or part.graph.source["container_sha256"] != mapped_sha256):
+                raise ValueError("retained component does not match pinned mapped source")
+            # Call the real class method, not any caller-supplied acceptance
+            # method/flag. This includes all-root graph/plan/placement/egress
+            # conservation, original port vectors, and exact fresh clock replay.
+            BoundedPartition.audit(part)
+            graph_ref = weakref.ref(part.graph)
+            COUNTERS["whole_loads"] += 1
+            index_path = cache / "cells.sqlite"
+            kinds, count = Counter(), 0
+            with sqlite3.connect(index_path) as database:
+                database.execute("CREATE TABLE cells (sequence INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,kind TEXT NOT NULL,x INTEGER,y INTEGER,z INTEGER)")
+                for facade, tile in tiles(part.placed):
+                    if facade:
+                        if tile.physical.cell_origins or tile.physical.cell_types:
+                            raise ValueError("facade unexpectedly contains native cells")
+                        continue
+                    if tile.physical.cell_origins.keys() != tile.physical.cell_types.keys():
+                        raise ValueError("native cell origin/type inventory differs")
+                    for name, point in tile.physical.cell_origins.items():
+                        kind = tile.physical.cell_types[name]
+                        database.execute("INSERT INTO cells VALUES (?,?,?,?,?,?)", (count, name, kind, point.x, point.y, point.z))
+                        kinds[kind] += 1
+                        count += 1
+            database.close()
+            if count != part.graph.cell_count:
+                raise ValueError("complete mapped/native cell inventory differs")
+            metadata = deepcopy({"manifest": part.manifest(), "bounds": part.bounds,
+                "surface_y": part.surface_y, "maximum_y": part.maximum_y,
+                "input_ports": part.input_ports, "output_ports": part.output_ports,
+                "routing": part.routing_interfaces(),
+                "counts": {"cells": count, "cell_types": dict(kinds),
+                    "literal_cell_placements": sum(_cell_counts(kind)[0] * n for kind, n in kinds.items()),
+                    "literal_unique_cell_blocks": sum(_cell_counts(kind)[1] * n for kind, n in kinds.items())}})
+            geometry = cache / "placements.pickle"
+            publish_pickle(geometry, part.placed, pickler=GeometryWriter)
+            # Both writing and later reading forbid Graph/partition classes.
+            # No second placement tree is loaded while the whole part lives.
+            pins.update({str(geometry): sha(geometry), str(index_path): sha(index_path)})
+            verify_files(pins)
+        finally:
+            part = tile = None
+            gc.collect()
+        if graph_ref() is not None:
+            raise ValueError("mapped Graph retained after serial audit")
+        COUNTERS["whole_released"] += 1
+    result = FileBackedPartition(_Proof(_TOKEN, pins, metadata, CellIndex(index_path), geometry, graph_ref))
+    result.audit()
+    return result
+

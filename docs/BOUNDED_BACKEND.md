@@ -36,6 +36,33 @@ qualification; a matching logic graph alone cannot reuse the measurement.
 The bounded implementation is installable under `src/shamaos` and does not
 import experiment modules.
 
+Complete ordinary bounded partitions can also be assembled from verified local
+checkpoints with `bounded_checkpoint.seal_partition`. Each fresh process loads
+and audits one complete graph, plan and placement, including original ports and
+fresh clock matching, before creating its placement-only cache. The returned
+facade releases that graph and plan. It retains ports, bounds, routing contacts,
+appearance metadata and a disk-backed native-cell index; emission loads one
+placement tree at a time. A partially consumed stream prevents another component
+load until it is closed.
+
+Checkpoint recovery requires the producer's artifact and mapped-file digests,
+plus `emitter_source_pins` from its verified frozen `src/shamaos` directory.
+The fixed contract hashes native cells, route emitters and hierarchy emission.
+Planner-only changes can remain compatible when those exact emitters agree;
+changed geometry sources are rejected. Current audit sources, mapped input,
+artifact and cache files remain pinned throughout use. A saved acceptance label
+cannot replace the fresh complete audit. These are trusted local producer
+checkpoints, rather than a format for untrusted pickle input.
+
+The facade uses the existing `prepare_bounded_logic` seam and preserves resource
+preflight, exact child-and-shell union, global routing and world-write gates.
+Its cache needs disk space, and sealing still needs one whole component plus
+the clock audit's working state. The saved three-cell pipeline and one-cell
+shell check ordered geometry, translated interfaces, native execution and the
+excessive-clock-rate failure control. Large-component memory, full-machine
+timing and runtime remain separate checks. Specialized clock-control adapters
+continue to use their existing streamed assets.
+
 `synthesize_partition` writes the four original child maps next to the wrapper
 map. `synthesize_soc_shell` derives a blackbox interface from that mapped
 wrapper, preserving `CORE_DIV_BIT=17` before Yosys parameter derivation. The

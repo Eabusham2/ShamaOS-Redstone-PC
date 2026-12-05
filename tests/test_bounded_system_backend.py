@@ -275,3 +275,169 @@ def test_opt_in_complete_top_and_global_inputs_run_after_native_reopen(saved_bou
                   runner_sha256=hashlib.sha256(Path(runner).read_bytes()).hexdigest(),
                   complete_machine_runtime_verified=False)
     (tmp_path / "bounded-backend-runtime.json").write_text(json.dumps(report, indent=2)+"\n")
+
+
+@pytest.fixture
+def checkpoint_component(bounded_prepared, tmp_path):
+    import pickle
+    from shamaos import bounded_checkpoint as checkpoint
+
+    original = dict(bounded_prepared[0].logic.partitions)["u_pipeline"]
+    artifact = tmp_path / "complete.pickle"
+    artifact.write_bytes(pickle.dumps(original, protocol=5))
+    component = checkpoint.seal_partition(artifact,
+        expected_sha256=checkpoint.sha(artifact), mapped=original.graph.source["path"],
+        mapped_sha256=original.graph.source["container_sha256"],
+        emitter_source_sha256=checkpoint.emitter_source_pins(), cache=tmp_path / "sealed")
+    return component, original, artifact
+
+
+def test_checkpoint_component_preserves_geometry_interfaces_and_resource_counts(checkpoint_component):
+    from shamaos.hardware.appearance import _logic_region
+    from shamaos.resource_accounting import _cell_counts
+
+    component, original, _ = checkpoint_component
+    assert not any(hasattr(component, key) for key in ("graph", "plan", "placed"))
+    assert component._proof.graph_ref() is None
+    assert component.manifest() == original.manifest()
+    assert component.routing_interfaces() == original.routing_interfaces()
+    assert dict(component.cell_types) == original.cell_types
+    assert dict(component.cell_origins) == original.cell_origins
+    assert _logic_region("u_pipeline", component) == _logic_region("u_pipeline", original)
+    assert list(component.iter_placements()) == list(original.iter_placements())
+    counts = component.native_cell_counts()
+    assert counts["cells"] == original.graph.cell_count
+    assert counts["literal_cell_placements"] == sum(_cell_counts(kind)[0] for kind in original.cell_types.values())
+    offset = Vec3(4096, 0, 8192)
+    shifted = component.translated(offset)
+    expected = original.translated(offset)
+    assert shifted.manifest() == expected.manifest()
+    assert shifted.routing_interfaces() == expected.routing_interfaces()
+    assert dict(shifted.cell_origins) == expected.cell_origins
+    assert list(shifted.iter_placements()) == list(expected.iter_placements())
+
+
+@pytest.mark.parametrize("fault", ["partial-hierarchy", "missing-clock-matching", "acceptance-wrapper"])
+def test_checkpoint_component_requires_real_complete_graph_audit(bounded_prepared, tmp_path, fault):
+    import pickle
+    from shamaos import bounded_checkpoint as checkpoint
+
+    original = dict(bounded_prepared[0].logic.partitions)["u_pipeline"]
+    broken = deepcopy(original)
+    if fault == "partial-hierarchy":
+        broken.placed.children = broken.placed.children[:-1]
+    elif fault == "missing-clock-matching":
+        for tile in broken.placed.all_modules().values():
+            tile.overrides.clear()
+            tile.clock_delays.clear()
+            tile._balanced_positions.clear()
+    else:
+        broken = {"accepted": True, "partition": broken}
+    artifact = tmp_path / "broken.pickle"
+    artifact.write_bytes(pickle.dumps(broken, protocol=5))
+    with pytest.raises(ValueError, match="complete child group|clock matching|ordinary BoundedPartition"):
+        checkpoint.seal_partition(artifact, expected_sha256=checkpoint.sha(artifact),
+            mapped=original.graph.source["path"], mapped_sha256=original.graph.source["container_sha256"],
+            emitter_source_sha256=checkpoint.emitter_source_pins(), cache=tmp_path / "sealed")
+
+
+@pytest.mark.parametrize("fault", ["artifact", "geometry", "index", "runtime-source"])
+def test_checkpoint_component_rejects_changed_operational_files(checkpoint_component, monkeypatch, tmp_path, fault):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    component, _, artifact = checkpoint_component
+    if fault == "artifact":
+        path = artifact
+    elif fault == "geometry":
+        path = component._proof.geometry
+    elif fault == "index":
+        path = component._proof.index.path
+    else:
+        path = tmp_path / "runtime-source.py"
+        path.write_text("before")
+        component._proof.pins[str(path)] = checkpoint.sha(path)
+    with path.open("ab") as stream:
+        stream.write(b"changed")
+    with pytest.raises(ValueError, match="pinned component file/source changed"):
+        component.audit()
+
+
+def test_checkpoint_component_serializes_stream_lifetimes(checkpoint_component):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    component, _, _ = checkpoint_component
+    first = component.iter_placements()
+    second = component.translated(Vec3(32, 0, 0)).iter_placements()
+    try:
+        next(first)
+        with pytest.raises(ValueError, match="already active"):
+            next(second)
+    finally:
+        first.close()
+        second.close()
+    assert checkpoint.COUNTERS["active"] == 0
+    assert checkpoint.COUNTERS["geometry_loads"] == checkpoint.COUNTERS["geometry_released"]
+    assert list(component.iter_placements())
+    with pytest.raises(ValueError, match="fresh whole-component audit"):
+        checkpoint.FileBackedPartition(None).audit()
+
+
+def test_checkpoint_emitter_contract_distinguishes_planner_and_emitter_changes(tmp_path):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    producer = tmp_path / "producer"
+    for name in (*checkpoint._EMITTER_FILES, "hardware/partition_placement.py"):
+        target = producer / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((checkpoint.PACKAGE / name).read_bytes())
+    expected = checkpoint.emitter_source_pins()
+    assert checkpoint.emitter_source_pins(producer) == expected
+    with (producer / "hardware/partition_placement.py").open("a") as stream:
+        stream.write("\ndef unrelated_planning_helper():\n    return 1\n")
+    assert checkpoint.emitter_source_pins(producer) == expected
+    with (producer / "hardware/memory.py").open("a") as stream:
+        stream.write('\nSUPPORT = BlockState.of("minecraft:glass")\n')
+    assert checkpoint.emitter_source_pins(producer) != expected
+
+
+def test_checkpoint_components_keep_preflight_and_global_emission_gates(checkpoint_component, bounded_prepared, monkeypatch, tmp_path):
+    from shamaos import bounded_system
+
+    component, _, _ = checkpoint_component
+    original = bounded_prepared[0]
+    prepared = _bind_checkpoint_component(original, component)
+    monkeypatch.setattr(bounded_system, "measure_logic",
+        lambda *args, **kwargs: pytest.fail("union started after a proven disk rejection"))
+    same, report = system_build.finalize_prepared_system(prepared, storage_report(1), temporary_parent=tmp_path)
+    assert same is prepared
+    assert report["generation_gate"] == "blocked-by-proven-disk-lower-bound"
+    with pytest.raises(ValueError, match="measured whole-component keepout"):
+        list(system_build.iter_interconnect(prepared))
+    assert not list(tmp_path.rglob("level.dat"))
+
+
+@pytest.mark.parametrize("half_period,should_pass", [(512, True), (20, False)])
+def test_checkpoint_components_run_the_complete_saved_pipeline(checkpoint_component, bounded_prepared, tmp_path, half_period, should_pass):
+    component, _, _ = checkpoint_component
+    original, stations, _ = bounded_prepared
+    prepared = _bind_checkpoint_component(original, component)
+    measured, report = system_build.finalize_prepared_system(prepared, storage_report(), temporary_parent=tmp_path)
+    assert report["bounded_logic_measurement_status"] == "exact-union-measured"
+    assert report["whole_machine_exact_chunks"] is None
+    assert report["complete_world_runtime_verified"] is False
+    assert _literal_states(system_build.iter_logic(measured)) == _literal_states(system_build.iter_logic(original))
+    saved = saved_bounded_system.__wrapped__((measured, report, stations, tmp_path))
+    native = tmp_path / "native"
+    native.mkdir()
+    test_opt_in_complete_top_and_global_inputs_run_after_native_reopen(saved, native, half_period, should_pass)
+
+
+def _bind_checkpoint_component(prepared, component):
+    from shamaos.bounded_system import prepare_bounded_logic
+
+    shell = prepared.logic.shell
+    logic = prepare_bounded_logic(shell.source["path"], shell_top=shell.source["top"],
+        partitions={"u_pipeline": component}, shell_origin=shell.physical.origin,
+        branch_y=shell.physical.routing_branch_y, trunk_y=shell.physical.routing_trunk_y,
+        maximum_y=shell.maximum_y, track_base_z=shell.track_base_z)
+    return replace(prepared, logic=logic)
