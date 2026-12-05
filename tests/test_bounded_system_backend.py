@@ -185,6 +185,152 @@ def test_default_backend_stays_flat_and_unknown_choice_fails_before_synthesis(tm
                                                yosys="unused", logic_backend="invented")
 
 
+@pytest.fixture(scope="module")
+def complete_interface_shell(tmp_path_factory):
+    from shamaos.generator import load_config
+    from shamaos.hardware.debug import DEBUG_FIELDS
+
+    config = load_config(ROOT / "configs/default.toml")
+    raw = json.loads(SHELL.read_text())
+    module = raw["modules"].pop("pipeline_system")
+    raw["modules"]["shama_soc"] = module
+    inputs = {"power_switch": 1, "reset_button": 1, "pause_switch": 1,
+              "step_button": 1, "controller": 10, "kb_rows": 8, "kb_cols": 8,
+              "display_row_ready": 1}
+    outputs = {**dict(DEBUG_FIELDS), "clock_hold": 1, "display_row_data": 320,
+               "display_row_select": 180, "display_row_index": 8, "display_row_commit": 1}
+    for name, banks in (("cache", 1), ("ram", 24), ("flash", 50), ("vram", 4)):
+        inputs[f"{name}_selected_word"] = 32
+        for field, width in (("bank_select", banks), ("row_address", 10),
+                             ("read_enable", 1), ("write_commit", 1), ("write_data", 32)):
+            outputs[f"{name}_{field}"] = width
+    next_bit = 100
+    for name, width in inputs.items():
+        module["ports"][name] = {"direction": "input", "bits": list(range(next_bit, next_bit + width))}
+        next_bit += width
+    for name, width in outputs.items():
+        module["ports"][name] = {"direction": "output", "bits": ["0"] * width}
+    path = tmp_path_factory.mktemp("complete-interface-shell") / "shell.json"
+    path.write_text(json.dumps(raw))
+    return config, path
+
+
+def test_prepare_system_default_still_synthesizes_the_complete_flat_interface(complete_interface_shell, tmp_path, monkeypatch):
+    config, shell = complete_interface_shell
+    calls = []
+    monkeypatch.setattr(system_build, "PARTITION_SPECS", (("u_pipeline", "pipeline"),))
+    def mapped_fixture(files, *, top, output_json, **kwargs):
+        calls.append(top)
+        Path(output_json).write_bytes((CHILD if top == "pipeline" else shell).read_bytes())
+        return output_json
+    monkeypatch.setattr(system_build, "synthesize_json", mapped_fixture)
+    prepared = system_build.prepare_system(config, build_dir=tmp_path, yosys="fixture-mapping-only")
+    assert calls == ["pipeline", "shama_soc"]
+    assert isinstance(prepared.logic, system_build.PartitionedLogic)
+    assert prepared.metadata["logic_backend"] == "flat"
+    assert prepared.metadata["memory_backbones"] == {
+        "cache": {"banks": 1, "rows": 1024}, "ram": {"banks": 24, "rows": 1024},
+        "flash": {"banks": 50, "rows": 1024}, "vram": {"banks": 4, "rows": 1024}}
+    assert prepared.metadata["display"] == {"width": 320, "height": 180}
+
+
+def test_prepare_system_factory_failure_stops_without_synthesis(complete_interface_shell, tmp_path, monkeypatch):
+    config, _ = complete_interface_shell
+    def forbidden(**kwargs):
+        pytest.fail("failed checkpoint factory fell back to synthesis")
+    def failed(**kwargs):
+        raise ValueError("checkpoint pin mismatch")
+    monkeypatch.setattr(system_build, "_prepare_partitioned_logic", forbidden)
+    with pytest.raises(ValueError, match="checkpoint pin mismatch"):
+        system_build.prepare_system(config, build_dir=tmp_path, logic_factory=failed)
+
+
+def test_prepare_system_factory_preserves_sealed_pipeline_and_all_external_nets(
+        checkpoint_component, bounded_prepared, complete_interface_shell, tmp_path, monkeypatch):
+    config, shell = complete_interface_shell
+    config = deepcopy(config)
+    config["generator"].update(logic_backend="bounded", bounded_logic={"shell_branch_y": 183})
+    component, original, _ = checkpoint_component
+    calls = []
+    expected_logic = _bind_checkpoint_component(bounded_prepared[0], original,
+        shell_mapped=shell, shell_top="shama_soc").logic
+    def factory(**kwargs):
+        calls.append(kwargs)
+        return _bind_checkpoint_component(bounded_prepared[0], component,
+            shell_mapped=shell, shell_top="shama_soc").logic
+    def forbidden(**kwargs):
+        pytest.fail("checkpoint preparation started synthesis")
+    monkeypatch.setattr(system_build, "_prepare_partitioned_logic", forbidden)
+    prepared = system_build.prepare_system(config, build_dir=tmp_path, yosys="unused-checkpoint-yosys",
+                                          logic_factory=factory)
+    assert calls == [{"root": ROOT, "build": tmp_path, "base_origin": Vec3(0, -56, 0),
+                      "yosys": "unused-checkpoint-yosys", "minimum_build_y": -60,
+                      "logic_backend": "bounded", "bounded_options": {"shell_branch_y": 183}}]
+    assert prepared.logic.manifest() == expected_logic.manifest()
+    assert dict(prepared.logic.partitions)["u_pipeline"] is component
+    assert component._proof.graph_ref() is None
+    assert list(component.iter_placements()) == list(original.iter_placements())
+    assert prepared.metadata["logic"] == expected_logic.manifest()
+    assert prepared.metadata["external_net_count"] == len(prepared.nets)
+    nets = {net.name: net for net in prepared.nets}
+    assert len(nets) == len(prepared.nets)
+    assert nets["clock"].sinks == expected_logic.input_ports["clk"]
+    assert nets["display_row_data[319]"].source == expected_logic.output_ports["display_row_data"][319]
+    for name, banks in (("cache", 1), ("ram", 24), ("flash", 50), ("vram", 4)):
+        assert {f"{name}_bank_select[{bit}]" for bit in range(banks)} <= nets.keys()
+        assert nets[f"{name}_selected_word[31]"].wired_or
+        assert nets[f"{name}_selected_word[31]"].source == expected_logic.input_ports[f"{name}_selected_word"][31]
+    assert prepared.routing.obstacles and prepared.routing.obstacle_bounds
+    assert prepared.metadata["display"] == {"width": 320, "height": 180}
+    assert prepared.logic.manifest()["complete_machine_release_eligible"] is False
+
+
+@pytest.mark.parametrize("fault", ["missing-macro", "missing-port", "width", "direction", "module-type"])
+def test_prepare_system_checkpoint_factory_keeps_strict_shell_rejection(
+        checkpoint_component, bounded_prepared, complete_interface_shell, tmp_path, fault):
+    config, shell = complete_interface_shell
+    raw = json.loads(shell.read_text())
+    cells = raw["modules"]["shama_soc"]["cells"]
+    if fault == "missing-macro":
+        del cells["u_pipeline"]
+    elif fault == "missing-port":
+        del cells["u_pipeline"]["connections"]["q"]
+    elif fault == "width":
+        cells["u_pipeline"]["connections"]["q"].pop()
+    elif fault == "direction":
+        cells["u_pipeline"]["port_directions"]["q"] = "input"
+    else:
+        cells["u_pipeline"]["type"] = "different_pipeline"
+    broken = tmp_path / "broken-shell.json"
+    broken.write_text(json.dumps(raw))
+    def factory(**kwargs):
+        return _bind_checkpoint_component(bounded_prepared[0], checkpoint_component[0],
+            shell_mapped=broken, shell_top="shama_soc").logic
+    with pytest.raises(ValueError, match="every shell macro|physical cell/macro port|width or direction|module type"):
+        system_build.prepare_system(config, build_dir=tmp_path / "build", logic_factory=factory)
+
+
+def test_prepare_system_checkpoint_factory_rejects_disk_before_union_and_world(
+        checkpoint_component, bounded_prepared, complete_interface_shell, tmp_path, monkeypatch):
+    from shamaos import bounded_system
+
+    config, shell = complete_interface_shell
+    def factory(**kwargs):
+        return _bind_checkpoint_component(bounded_prepared[0], checkpoint_component[0],
+            shell_mapped=shell, shell_top="shama_soc").logic
+    prepared = system_build.prepare_system(config, build_dir=tmp_path, logic_factory=factory)
+    monkeypatch.setattr(bounded_system, "measure_logic",
+        lambda *args, **kwargs: pytest.fail("checkpoint union started after disk rejection"))
+    unchanged, report = system_build.finalize_prepared_system(prepared, storage_report(1), temporary_parent=tmp_path)
+    assert unchanged is prepared
+    assert report["generation_gate"] == "blocked-by-proven-disk-lower-bound"
+    assert report["bounded_logic_geometry"] is None
+    assert report["regular_fabric_union_chunks"] == 7
+    with pytest.raises(ValueError, match="measured whole-component keepout"):
+        next(system_build.iter_interconnect(prepared))
+    assert not list(tmp_path.rglob("level.dat"))
+
+
 def test_core_backend_imports_without_repository_experiments(tmp_path):
     import os
     environment = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
@@ -432,11 +578,11 @@ def test_checkpoint_components_run_the_complete_saved_pipeline(checkpoint_compon
     test_opt_in_complete_top_and_global_inputs_run_after_native_reopen(saved, native, half_period, should_pass)
 
 
-def _bind_checkpoint_component(prepared, component):
+def _bind_checkpoint_component(prepared, component, *, shell_mapped=None, shell_top=None):
     from shamaos.bounded_system import prepare_bounded_logic
 
     shell = prepared.logic.shell
-    logic = prepare_bounded_logic(shell.source["path"], shell_top=shell.source["top"],
+    logic = prepare_bounded_logic(shell_mapped or shell.source["path"], shell_top=shell_top or shell.source["top"],
         partitions={"u_pipeline": component}, shell_origin=shell.physical.origin,
         branch_y=shell.physical.routing_branch_y, trunk_y=shell.physical.routing_trunk_y,
         maximum_y=shell.maximum_y, track_base_z=shell.track_base_z)

@@ -474,7 +474,9 @@ def prepare_system(
     *,
     build_dir: str | Path = "build/physical",
     yosys: str = "yosys",
+    logic_factory=None,
 ) -> PreparedSystem:
+    """Prepare complete logic and its unchanged external hardware connections."""
     root = _repo_root()
     g = _geometry_from_config(config)
     if g.display_orientation != "upright":
@@ -486,7 +488,8 @@ def prepare_system(
     build = Path(build_dir)
     build.mkdir(parents=True, exist_ok=True)
 
-    logic = _prepare_partitioned_logic(
+    prepare_logic = _prepare_partitioned_logic if logic_factory is None else logic_factory
+    logic = prepare_logic(
         root=root,
         build=build,
         # The plan's control zone is an unsynthesized reservation 400,000

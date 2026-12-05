@@ -63,6 +63,26 @@ excessive-clock-rate failure control. Large-component memory, full-machine
 timing and runtime remain separate checks. Specialized clock-control adapters
 continue to use their existing streamed assets.
 
+Python callers can pass `logic_factory` to
+`system_build.prepare_system(config, *, build_dir="build/physical", yosys="yosys",
+logic_factory=None)`. The default still synthesizes the complete configured
+backend. An explicit factory receives exactly the existing preparation keywords:
+`root`, `build`, `base_origin`, `yosys`, `minimum_build_y`, `logic_backend` and
+`bounded_options`. It returns complete logic with the normal ports, manifest and
+placement stream. Factory exceptions propagate; preparation never retries through
+synthesis after a checkpoint failure. This is a Python seam, with no new CLI flag
+or configuration format.
+
+A trusted local factory must serially call `seal_partition` for each complete
+ordinary component and bind every shell macro through `prepare_bounded_logic`.
+Specialized clock/startup/STEP components retain their existing qualified
+factories and native geometry checks. `prepare_system` then constructs the same
+controls, memory backbones, display connections, global nets and routing contract.
+Checkpoint logic still requires `finalize_prepared_system`: a proven disk failure
+stops before exact union, and global emission remains blocked until the complete
+logic keepout has been measured. Neither this seam nor a private operational
+driver grants whole-machine or release acceptance.
+
 `synthesize_partition` writes the four original child maps next to the wrapper
 map. `synthesize_soc_shell` derives a blackbox interface from that mapped
 wrapper, preserving `CORE_DIV_BIT=17` before Yosys parameter derivation. The
@@ -247,6 +267,10 @@ clock matching, source-package independence, CLI/default selection, early disk
 rejection, strengthened post-measurement disk rejection, and full-envelope
 global-routing clearance. Existing flat resource, synthesis, interface-routing
 and world-generation regressions remain required.
+Its Python factory cases retain the actual flat synthesis path, propagate a
+checkpoint error without resynthesis, bind the complete sealed pipeline behind
+the full external machine interface, reject incomplete or altered shell macros,
+and stop checkpoint exact-union/global emission after a proven disk failure.
 
 ## Remaining full-machine gates
 
