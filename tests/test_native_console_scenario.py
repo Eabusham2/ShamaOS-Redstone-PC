@@ -18,23 +18,30 @@ from shamaos.worldio import NativeWorldReader, NativeWorldWriter, WorldWriteErro
 
 ORIGIN = Vec3(-96, -42, 50)
 BUDGETS = {"initial_ticks": 5, "boot_ticks": 7, "editor_ticks": 11, "home_ticks": 13}
+ALL_APP_BUDGETS = {"initial_ticks": 5, "boot_ticks": 300, "app_ticks": 310,
+                   "action_ticks": 320, "exit_ticks": 330, "shutdown_ticks": 340}
 
 
-def _candidate(path, *, replace_at=None):
+def _candidate(path, *, replace_at=None, appearance=None):
     world = path / "world"
     panel = ORIGIN.offset(dz=-224)
     pins = debug_ports(panel)
     metadata = {"physical_sections": [{"name": "input", "kind": "keyboard-controller", "origin": vars(ORIGIN)}],
                 "system_build": {"debug_panel": {name: list(map(vars, row)) for name, row in pins.items()}}}
+    if appearance is not None:
+        metadata["system_build"]["appearance"] = appearance.manifest()
     # Save the real actuator, support and lamp placements, with no circuit
     # connecting them. Such a world must fail the first post-power assertion.
     controls = control_actuators(ORIGIN)
     positions = set(controls.values()) | {p for row in keyboard_buttons(ORIGIN) for p in row}
     positions.update([controls["POWER"].offset(dx=1), controls["EDITOR"].offset(dx=1),
                       controls["HOME"].offset(dz=-1)])
+    positions.update(controls[name].offset(dz=-1) for name in ("DOWN", "A", "EXIT"))
     with NativeWorldWriter(world, surface_y=-61, spawn_platform=False) as writer:
         items = [p for p in iter_controls(ORIGIN) if p.pos in positions]
         items.extend(p for p in iter_debug_panel(panel) if p.block.name == "minecraft:redstone_lamp")
+        if appearance is not None:
+            items = appearance.placements(items)
         for p in items:
             if replace_at and p.pos == replace_at[0]:
                 p = Placement(p.pos, replace_at[1], p.component)
@@ -257,3 +264,291 @@ def test_program_requires_settling_budget_and_actual_keyboard(endpoints, tmp_pat
     world, metadata = _candidate(tmp_path, replace_at=(keyboard_buttons(ORIGIN)[4][5], BlockState.of("minecraft:stone")))
     with pytest.raises(WorldWriteError, match="keyboard key"):
         build_program_scenario(world, metadata, **opts)
+
+
+def _all_app_candidate(path, *, appearance=None, replace_at=None):
+    """Existing console and title endpoint fixtures; no CPU or native pass."""
+    from shamaos.generator import build_plan, load_config, manifest
+    from shamaos.native_title_crop import title_pixels
+    from test_native_title_crop import write_crop
+    world, metadata = _candidate(path, appearance=appearance, replace_at=replace_at)
+    config = load_config(Path(__file__).resolve().parents[1] / "configs/default.toml")
+    section = next(s for s in manifest(config, build_plan(config))["physical_sections"] if s["name"] == "display")
+    metadata["physical_sections"].append(section)
+    write_crop(world, section, title_pixels(""))
+    (path / "generated-manifest.json").write_text(json.dumps(metadata))
+    return world, metadata
+
+
+@pytest.fixture(scope="module")
+def all_app_endpoints(tmp_path_factory):
+    return _all_app_candidate(tmp_path_factory.mktemp("saved-all-app-endpoints"))
+
+
+@pytest.fixture(scope="module")
+def styled_all_app_endpoints(tmp_path_factory):
+    from shamaos.hardware.appearance import AppearancePlan, AppearanceRegion
+    from shamaos.hardware.controls import control_bounds
+    plan = AppearancePlan((AppearanceRegion("input:0", control_bounds(ORIGIN), "input"),), ORIGIN)
+    return _all_app_candidate(tmp_path_factory.mktemp("saved-styled-all-app-endpoints"), appearance=plan)
+
+
+def test_all_apps_accept_exact_production_appearance_support_markers(all_app_endpoints, styled_all_app_endpoints):
+    from shamaos.hardware.appearance import CONCRETE, CONTROL_COLORS, AppearancePlan
+    from shamaos.native_console_scenario import build_all_apps_scenario
+    world, metadata = styled_all_app_endpoints
+    reader = NativeWorldReader(world)
+    markers = AppearancePlan(console_origin=ORIGIN)
+    for name in ("POWER", "DOWN", "A", "EXIT"):
+        button = control_actuators(ORIGIN)[name]
+        backing = button.offset(dx=1) if name == "POWER" else button.offset(dz=-1)
+        assert reader.get_block(backing) == markers.support_at(backing) == CONCRETE[CONTROL_COLORS[name]]
+    assert build_all_apps_scenario(world, metadata, **ALL_APP_BUDGETS) == build_all_apps_scenario(*all_app_endpoints, **ALL_APP_BUDGETS)
+
+
+def _pure_console_endpoints(monkeypatch, *, styled):
+    """Source-generated endpoint states only; no world file or engine access."""
+    from shamaos import native_console_scenario as console
+    from shamaos.hardware.appearance import AppearancePlan, AppearanceRegion
+    from shamaos.hardware.controls import control_bounds, iter_controller_panel
+    controls = control_actuators(ORIGIN)
+    targets = {point for name in ("POWER", "DOWN", "A", "EXIT")
+               for point in (controls[name], controls[name].offset(dx=1) if name == "POWER" else controls[name].offset(dz=-1))}
+    plan = AppearancePlan((AppearanceRegion("input:0", control_bounds(ORIGIN), "input"),), ORIGIN)
+    states = {}
+    for block in iter_controller_panel(ORIGIN):
+        if block.pos in targets:
+            states[block.pos] = (plan.apply(block) if styled else block).block
+        if targets <= states.keys():
+            break
+    panel = ORIGIN.offset(dz=-224)
+    states.update({block.pos: block.block for block in iter_debug_panel(panel) if block.block.name == "minecraft:redstone_lamp"})
+    metadata = {"physical_sections": [{"name": "input", "kind": "keyboard-controller", "origin": vars(ORIGIN)}],
+                "system_build": {"debug_panel": {name: list(map(vars, row)) for name, row in debug_ports(panel).items()}}}
+    if styled:
+        metadata["system_build"]["appearance"] = plan.manifest()
+    class Reader:
+        def __init__(self, path):
+            assert path == Path("pure-console-endpoints")
+        def get_block(self, point):
+            return states.get(point, BlockState.of("minecraft:air"))
+    monkeypatch.setattr(console, "NativeWorldReader", Reader)
+    return states, metadata
+
+
+@pytest.mark.parametrize("styled", (False, True))
+def test_all_apps_appearance_pure_endpoint_states_match_exact_source_colors(monkeypatch, styled):
+    from shamaos import native_console_scenario as console
+    from shamaos.hardware.appearance import CONCRETE, CONTROL_COLORS
+    states, metadata = _pure_console_endpoints(monkeypatch, styled=styled)
+    actions, outputs = console._boot_scenario_endpoints(Path("pure-console-endpoints"), metadata, all_apps=True)
+    assert set(actions) == {"POWER", "DOWN", "A", "EXIT"} and len(outputs) == 142
+    for name in actions:
+        button = control_actuators(ORIGIN)[name]
+        backing = button.offset(dx=1) if name == "POWER" else button.offset(dz=-1)
+        assert states[backing] == (CONCRETE[CONTROL_COLORS[name]] if styled else BlockState.of("minecraft:stone"))
+
+
+@pytest.mark.parametrize("replacement", ("minecraft:red_concrete", "minecraft:stone", "minecraft:glass", "minecraft:air"))
+def test_all_apps_appearance_pure_rejects_wrong_color_nonsolid_or_missing_support(monkeypatch, replacement):
+    from shamaos import native_console_scenario as console
+    states, metadata = _pure_console_endpoints(monkeypatch, styled=True)
+    states[control_actuators(ORIGIN)["POWER"].offset(dx=1)] = BlockState.of(replacement)
+    with pytest.raises(WorldWriteError, match="POWER"):
+        console._boot_scenario_endpoints(Path("pure-console-endpoints"), metadata, all_apps=True)
+
+
+@pytest.mark.parametrize("mutation", ("none", "unknown-style", "missing", "extra", "false-flag", "integer-flag", "wrong-color", "wrong-coordinate", "missing-control", "bad-region", "reversed-region"))
+def test_all_apps_appearance_pure_rejects_unknown_or_malformed_manifest(monkeypatch, mutation):
+    from shamaos import native_console_scenario as console
+    _, metadata = _pure_console_endpoints(monkeypatch, styled=True)
+    record = metadata["system_build"]["appearance"]
+    if mutation == "none": metadata["system_build"]["appearance"] = None
+    elif mutation == "unknown-style": record["style"] = "unknown-style"
+    elif mutation == "missing": del record["controls"]
+    elif mutation == "extra": record["unexpected"] = True
+    elif mutation == "false-flag": record["electrical_states_unchanged"] = False
+    elif mutation == "integer-flag": record["added_blocks"] = False
+    elif mutation == "wrong-color": record["controls"][0]["color"] = "red"
+    elif mutation == "wrong-coordinate": record["controls"][0]["button"]["x"] += 1
+    elif mutation == "missing-control": record["controls"].pop()
+    elif mutation == "bad-region": record["regions"][0]["palette"] = "unknown"
+    else: record["regions"][0]["min"]["x"] = record["regions"][0]["max"]["x"] + 1
+    with pytest.raises(WorldWriteError, match="appearance"):
+        console._boot_scenario_endpoints(Path("must-not-read-world"), metadata, all_apps=True)
+
+
+def test_all_apps_appearance_pure_unstyled_world_cannot_borrow_colored_support(monkeypatch):
+    from shamaos import native_console_scenario as console
+    states, metadata = _pure_console_endpoints(monkeypatch, styled=False)
+    states[control_actuators(ORIGIN)["POWER"].offset(dx=1)] = BlockState.of("minecraft:lime_concrete")
+    with pytest.raises(WorldWriteError, match="POWER"):
+        console._boot_scenario_endpoints(Path("pure-console-endpoints"), metadata, all_apps=True)
+
+
+def test_all_apps_follow_real_desktop_navigation_and_require_rendered_launch_and_exit(all_app_endpoints):
+    from hashlib import sha256
+    from firmware_machine import FirmwareMachine
+    from shamaos import native_console_scenario as console
+    from shamaos.native_title_crop import title_pixels
+    from shamaos.os_image import APP_IDS
+    world, metadata = all_app_endpoints
+    scenario = console.build_all_apps_scenario(world, metadata, **ALL_APP_BUDGETS)
+    menu = ("editor", "files", "miner", "monitor", "terminal", "calculator", "paint", "settings")
+    titles = ("EDITOR > NEW TEXT", "FILE EXPLORER", "BITCOIN MINER", "SYSTEM MONITOR",
+              "TERMINAL", "CALCULATOR > FIRST OPERAND", "PAINT", "SETTINGS > CURSOR VISIBILITY")
+    controls = control_actuators(ORIGIN)
+    assert scenario["inputs"] == {} and scenario["capture_trace"] is False
+    assert all("drive" not in step for step in scenario["steps"])
+    assert len(scenario["outputs"]) == len(set(map(tuple, scenario["outputs"].values()))) == 1889
+    assert scenario["shamaos_app_launch_exit"]["apps"] == ["desktop", *menu]
+    image = build_default_os_image()
+    assert scenario["shamaos_app_launch_exit"]["os_image_sha256"] == sha256(image.image).hexdigest()
+    for app in ("desktop", *menu):
+        offset = image.slot_flash_offsets[app]
+        size = int.from_bytes(image.image[offset:offset+4], "little")
+        prefix = image.image[offset+4:offset+4+min(size, 4096)]
+        assert scenario["shamaos_app_launch_exit"]["cache_prefixes"][app] == {
+            "binary_bytes": size, "cache_used_bytes": len(prefix), "cache_prefix_sha256": sha256(prefix).hexdigest()}
+
+    def check_title(step, title):
+        assert {key: value for key, value in step["expect"].items() if key.startswith("title[")} == title_pixels(title)
+        assert _decode(step["expect"], "debug_fault", 0, 8) == 0
+        assert _decode(step["expect"], "debug_lifecycle", 0, 32) == 0
+        assert not step["expect"]["halted[0]"] and not step["expect"]["input_overflow[0]"]
+
+    def control(step, name):
+        point = controls[name]
+        assert step["use_blocks"] == [[point.x, point.y, point.z]]
+
+    steps = scenario["steps"]
+    assert len(steps) == 49 and steps[0]["ticks"] == 0
+    check_title(steps[0], "")
+    control(steps[1], "POWER")
+    check_title(steps[1], "DESKTOP > EDITOR")
+    control(steps[2], "DOWN")
+    assert _decode(steps[2]["expect"], "debug_registers", 8*32, 32) == 2
+    check_title(steps[2], "DESKTOP > FILE EXPLORER")
+    control(steps[3], "EXIT")
+    assert _decode(steps[3]["expect"], "debug_registers", 8*32, 32) == 1
+    check_title(steps[3], "DESKTOP > EDITOR")
+    index = 4
+    for selection, (app, title) in enumerate(zip(menu, titles, strict=True), 1):
+        # Execute the shipped Desktop instructions to obtain selection/launch;
+        # APP_IDS alone cannot establish the actual controller/menu behavior.
+        desktop = FirmwareMachine("desktop")
+        desktop.settle()
+        assert desktop.regs[8] == 1
+        for current in range(2, selection+1):
+            desktop.event(0x11)
+            assert desktop.regs[8] == current
+            control(steps[index], "DOWN")
+            assert _decode(steps[index]["expect"], "debug_registers", 8*32, 32) == current
+            index += 1
+        desktop.event(0x14)
+        assert desktop.pending_app == APP_IDS[app]
+        launch = steps[index]
+        control(launch, "A")
+        assert _decode(launch["expect"], "debug_app", 0, 4) == desktop.pending_app
+        assert _decode(launch["expect"], "debug_cache_used", 0, 32) == min(image.slot_binary_lengths[app], 4096)
+        check_title(launch, title)
+        # Even a correct debug app/cache label with a stale Desktop frame fails.
+        assert title_pixels(title) != title_pixels("DESKTOP > EDITOR")
+        index += 1
+        control(steps[index], "EXIT")
+        check_title(steps[index], "DESKTOP > EDITOR")
+        assert _decode(steps[index]["expect"], "debug_registers", 8*32, 32) == 1
+        assert _decode(steps[index]["expect"], "debug_cache_used", 0, 32) == min(image.slot_binary_lengths["desktop"], 4096)
+        index += 1
+    assert index == len(steps)-1
+    control(steps[index], "POWER")
+    assert _decode(steps[index]["expect"], "debug_cache_used", 0, 32) == 0
+    assert not steps[0]["expect"]["physical_power"] and not steps[-1]["expect"]["physical_power"]
+    assert all(step["expect"]["physical_power"] for step in steps[1:-1])
+
+
+@pytest.mark.parametrize("phase,value", [("initial_ticks", True), ("boot_ticks", 0), ("boot_ticks", None), ("app_ticks", 119),
+                                        ("action_ticks", -1), ("exit_ticks", 1.5), ("shutdown_ticks", 2**64-1)])
+def test_all_apps_reject_invalid_phase_budgets_before_saved_world_access(phase, value):
+    from shamaos.native_console_scenario import build_all_apps_scenario
+    with pytest.raises(ValueError, match="budget|119"):
+        build_all_apps_scenario(Path("must-not-open-world"), {}, **(ALL_APP_BUDGETS | {phase: value}))
+
+
+def test_all_apps_cli_is_explicit_and_refuses_missing_or_mixed_modes(all_app_endpoints, tmp_path):
+    from shamaos import native_console_scenario as console
+    world, metadata = all_app_endpoints
+    output = tmp_path/"all-apps.json"
+    args = [str(world.parent), str(output), "--all-apps"]
+    for phase, ticks in ALL_APP_BUDGETS.items():
+        args.extend(["--"+phase.replace("_", "-"), str(ticks)])
+    assert console.main(args) == 0
+    assert json.loads(output.read_text()) == console.build_all_apps_scenario(world, metadata, **ALL_APP_BUDGETS)
+    assert not (world.parent/"acceptance.json").exists()
+    with pytest.raises(SystemExit):
+        console.main([str(world.parent), str(tmp_path/"missing.json"), "--all-apps", "--initial-ticks", "5", "--boot-ticks", "300"])
+    with pytest.raises(SystemExit):
+        console.main([*args[:-2], "--program"])
+
+
+@pytest.mark.parametrize("name,state", [
+    ("POWER", BlockState.of("minecraft:lever", face="wall", facing="east", powered="false")),
+    ("A", BlockState.of("minecraft:stone_button", face="floor", facing="north", powered="false")),
+    ("EXIT-support", BlockState.of("minecraft:dirt")),
+    ("debug_lifecycle", BlockState.of("minecraft:redstone_lamp", lit="true")),
+])
+def test_all_apps_require_exact_saved_control_support_and_debug_identities(tmp_path, name, state):
+    from shamaos.native_console_scenario import build_all_apps_scenario
+    if name == "EXIT-support":
+        point = control_actuators(ORIGIN)["EXIT"].offset(dz=-1)
+    elif name == "debug_lifecycle":
+        point = debug_ports(ORIGIN.offset(dz=-224))[name][0].offset(dz=-3)
+    else:
+        point = control_actuators(ORIGIN)[name]
+    world, metadata = _candidate(tmp_path, replace_at=(point, state))
+    with pytest.raises(WorldWriteError, match=name.split("-")[0]):
+        build_all_apps_scenario(world, metadata, **ALL_APP_BUDGETS)
+
+
+def test_all_apps_require_the_complete_production_title_crop(endpoints):
+    from shamaos.native_console_scenario import build_all_apps_scenario
+    with pytest.raises(WorldWriteError, match="display"):
+        build_all_apps_scenario(*endpoints, **ALL_APP_BUDGETS)
+
+
+def test_all_apps_initial_titles_and_register_checks_follow_shipped_sources(all_app_endpoints):
+    import re
+    from firmware_machine import FirmwareMachine
+    from shamaos import native_console_scenario as console
+    from shamaos.flashfs import ShamaFS
+    from shamaos.isa import SYSCALLS
+    from shamaos.os_image import APP_IDS
+    from shamaos.native_title_crop import title_pixels
+    root = Path(__file__).resolve().parents[1]
+    kernel = (root/"rtl/shama_kernel_accel.sv").read_text()
+    constants = {name: text.rstrip() for name, text in re.findall(r'localparam \[255:0\] (\w+)\s*=\s*"([^"]+)"', kernel)}
+    mapping = re.findall(r"4'd([1-8]):title_for=(DESK_\w+);", kernel)
+    assert [constants[name] for _, name in mapping] == [
+        "DESKTOP > EDITOR", "DESKTOP > FILE EXPLORER", "DESKTOP > BITCOIN MINER", "DESKTOP > SYSTEM MONITOR",
+        "DESKTOP > TERMINAL", "DESKTOP > CALCULATOR", "DESKTOP > PAINT", "DESKTOP > SETTINGS"]
+    scenario = console.build_all_apps_scenario(*all_app_endpoints, **ALL_APP_BUDGETS)
+    image = build_default_os_image()
+    ui = {"editor": "EDITOR", "monitor": "MONITOR", "terminal": "TERMINAL", "calculator": "CALCULATOR",
+          "paint": "PAINT", "settings": "SETTINGS"}
+    for app, suffix in ui.items():
+        machine = FirmwareMachine(app, fs=ShamaFS.deserialize(image.image))
+        machine.settle()
+        assert any(sid == SYSCALLS["SYS_UI_"+suffix+"_VIEW"] for sid, _ in machine.views)
+        launch = next(step for step in scenario["steps"] if "debug_app[0]" in step["expect"]
+                      and _decode(step["expect"], "debug_app", 0, 4) == APP_IDS[app])
+        for register in (8, 11):
+            if f"debug_registers[{register*32}]" in launch["expect"]:
+                assert _decode(launch["expect"], "debug_registers", register*32, 32) == machine.regs[register]
+    for app, title in (("files", constants["TITLE_FILES"]), ("miner", constants["TITLE_MINER"]),
+                       ("monitor", constants["TITLE_MONITOR"]), ("terminal", constants["TITLE_TERMINAL"]),
+                       ("paint", constants["TITLE_PAINT"]), ("editor", "EDITOR > NEW TEXT"),
+                       ("calculator", "CALCULATOR > FIRST OPERAND"), ("settings", "SETTINGS > CURSOR VISIBILITY")):
+        assert title.ljust(32) in kernel
+        launch = next(step for step in scenario["steps"] if "debug_app[0]" in step["expect"]
+                      and _decode(step["expect"], "debug_app", 0, 4) == APP_IDS[app])
+        assert all(launch["expect"][name] == value for name, value in title_pixels(title).items())

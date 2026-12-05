@@ -7,6 +7,7 @@ the complete machine or its Java client and chunk-loading behavior.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -15,8 +16,8 @@ from .hardware.controls import BUTTON_FLOOR, control_actuators, keyboard_buttons
 from .hardware.debug import debug_ports
 from .machine_spec import CACHE_BYTES
 from .native_program_flash import PROGRAM_BINARY, PROGRAM_SOURCE, inspect_saved_program, require_new_program_files
-from .native_title_crop import add_boot_title_observations
-from .model import Vec3
+from .native_title_crop import _saved_title_lamps, add_boot_title_observations, title_pixels
+from .model import BlockState, Box, Vec3
 from .os_image import APP_IDS, build_default_os_image
 from .worldio import NativeWorldReader, WorldWriteError
 
@@ -29,6 +30,18 @@ _FIELD_BITS = {
 }
 _KEYS = {key: (row, col) for row, keys in enumerate(("ABCDEFGH", "IJKLMNOP", "QRSTUVWX", "YZ012345", "6789 \n"))
          for col, key in enumerate(keys)}
+# desktop.asm starts at selection 1, increments DOWN through 8, and launches
+# that selection. These labels/initial views are title_for in shama_kernel_accel.
+_APP_MENU = (
+    ("editor", "DESKTOP > EDITOR", "EDITOR > NEW TEXT"),
+    ("files", "DESKTOP > FILE EXPLORER", "FILE EXPLORER"),
+    ("miner", "DESKTOP > BITCOIN MINER", "BITCOIN MINER"),
+    ("monitor", "DESKTOP > SYSTEM MONITOR", "SYSTEM MONITOR"),
+    ("terminal", "DESKTOP > TERMINAL", "TERMINAL"),
+    ("calculator", "DESKTOP > CALCULATOR", "CALCULATOR > FIRST OPERAND"),
+    ("paint", "DESKTOP > PAINT", "PAINT"),
+    ("settings", "DESKTOP > SETTINGS", "SETTINGS > CURSOR VISIBILITY"),
+)
 
 
 def _point(record: dict) -> Vec3:
@@ -45,21 +58,60 @@ def _console_origin(manifest):
     return _point(sections[0]["origin"])
 
 
-def _boot_scenario_endpoints(world: Path, manifest: dict, *, program=False) -> tuple[dict, dict]:
+def _console_appearance(manifest, origin):
+    """Reconstruct only the declared supported color pass, never guess a color."""
+    from .hardware.appearance import AppearancePlan, AppearanceRegion
+    system = manifest["system_build"]
+    if "appearance" not in system:
+        return None
+    record = system["appearance"]
+    try:
+        if type(record) is not dict or type(record.get("regions")) is not list:
+            raise ValueError("appearance must contain its complete region list")
+        regions = []
+        for item in record["regions"]:
+            if (type(item) is not dict or set(item) != {"name", "palette", "min", "max"}
+                    or type(item["name"]) is not str or not item["name"] or type(item["palette"]) is not str):
+                raise ValueError("invalid appearance region")
+            low, high = _point(item["min"]), _point(item["max"])
+            if any(getattr(low, axis) > getattr(high, axis) for axis in "xyz"):
+                raise ValueError("reversed appearance region")
+            regions.append(AppearanceRegion(item["name"], Box(low, high), item["palette"]))
+        plan = AppearancePlan(tuple(regions), origin)
+        # Canonical JSON preserves booleans vs integers and rejects unknown or
+        # omitted style fields, controls, coordinates, colors and safety claims.
+        if json.dumps(record, sort_keys=True, allow_nan=False) != json.dumps(plan.manifest(), sort_keys=True, allow_nan=False):
+            raise ValueError("appearance differs from the current supported source contract")
+    except (KeyError, TypeError, ValueError, WorldWriteError) as exc:
+        raise WorldWriteError("Unsupported or malformed console appearance metadata.") from exc
+    return plan
+
+
+def _boot_scenario_endpoints(world: Path, manifest: dict, *, program=False, all_apps=False) -> tuple[dict, dict]:
     origin = _console_origin(manifest)
+    appearance = _console_appearance(manifest, origin) if all_apps else None
     reader = NativeWorldReader(world)
     actuators = control_actuators(origin)
     actions = {}
-    names = ("POWER", "EDITOR", "HOME", "DOWN", "A", "B") if program else ("POWER", "EDITOR", "HOME")
+    names = (("POWER", "DOWN", "A", "EXIT") if all_apps else
+             ("POWER", "EDITOR", "HOME", "DOWN", "A", "B") if program else ("POWER", "EDITOR", "HOME"))
     for name in names:
         position = actuators[name]
         block = reader.get_block(position)
         expected = "minecraft:lever" if name == "POWER" else "minecraft:stone_button"
         if block.name != expected or dict(block.properties).get("powered") != "false":
             raise WorldWriteError(f"{name} requires an initially unpowered saved {expected} at {position}.")
+        if all_apps:
+            state = BlockState.of(expected, face="wall", facing="west" if name == "POWER" else "south", powered="false")
+            support = position.offset(dx=1) if name == "POWER" else position.offset(dz=-1)
+            expected_support = appearance.support_at(support) if appearance is not None else BlockState.of("minecraft:stone")
+            if block != state or reader.get_block(support) != expected_support:
+                raise WorldWriteError(f"Incorrect saved {name} actuator orientation or support at {position}.")
         actions[name] = [position.x, position.y, position.z]
 
     fields = _FIELD_BITS
+    if all_apps:
+        fields = {**fields, "debug_lifecycle": range(32)}
     if program:
         buttons = keyboard_buttons(origin)
         for key in sorted(set("Z" + PROGRAM_SOURCE.decode("ascii"))):
@@ -86,6 +138,8 @@ def _boot_scenario_endpoints(world: Path, manifest: dict, *, program=False) -> t
             lamp = pin.offset(dz=-3)
             if reader.get_block(lamp).name != "minecraft:redstone_lamp":
                 raise WorldWriteError(f"Missing saved debug lamp for {field}[{bit}] at {lamp}.")
+            if all_apps and reader.get_block(lamp) != BlockState.of("minecraft:redstone_lamp", lit="false"):
+                raise WorldWriteError(f"Expected an initially dark saved debug lamp for {field}[{bit}].")
             outputs[f"{field}[{bit}]"] = [lamp.x, lamp.y, lamp.z]
     return actions, outputs
 
@@ -121,6 +175,77 @@ def build_console_scenario(world: Path, manifest: dict, *, initial_ticks: int,
 
 def _word_expect(field, value, *, first=0, width=32):
     return {f"{field}[{first + bit}]": bool(value & (1 << bit)) for bit in range(width)}
+
+
+def build_all_apps_scenario(world: Path, manifest: dict, *, initial_ticks: int, boot_ticks: int,
+                            app_ticks: int, action_ticks: int, exit_ticks: int, shutdown_ticks: int) -> dict:
+    """Prepare real Desktop navigation, rendered launches and EXITs for all apps.
+
+    This is a saved-world scenario, not a native run or an application usability,
+    resource/persistence or complete-machine acceptance receipt.
+    """
+    budgets = (initial_ticks, boot_ticks, app_ticks, action_ticks, exit_ticks, shutdown_ticks)
+    if any(type(ticks) is not int or ticks <= 0 for ticks in budgets):
+        raise ValueError("Provide positive integer phase budgets.")
+    # 28 DOWN presses select all eight apps; a separate DOWN/EXIT probe checks
+    # Desktop replacement itself. Every EXIT starts a fresh selection-1 Desktop.
+    total = initial_ticks + boot_ticks + 29 * action_ticks + 8 * app_ticks + 9 * exit_ticks + shutdown_ticks
+    if min(app_ticks, action_ticks, exit_ticks) <= 119 or total >= 2**64:
+        raise ValueError("Provide positive integer phase budgets, app/action/exit intervals exceeding 119 ticks, and a 64-bit total.")
+    actions, outputs = _boot_scenario_endpoints(world, manifest, all_apps=True)
+    outputs["physical_power"] = actions["POWER"]
+    lamps = _saved_title_lamps(world, manifest)
+    if set(map(tuple, outputs.values())) & set(map(tuple, lamps.values())):
+        raise WorldWriteError("The visible all-app title crop overlaps another declared output.")
+    outputs.update(lamps)
+    image = build_default_os_image()
+    prefixes = {}
+    for app in ("desktop", *(entry[0] for entry in _APP_MENU)):
+        offset = image.slot_flash_offsets[app]
+        length = int.from_bytes(image.image[offset:offset+4], "little")
+        if length != image.slot_binary_lengths[app] or length <= 0:
+            raise ValueError("OS image executable record differs from its assembled binary.")
+        prefix = image.image[offset+4:offset+4+min(length, CACHE_BYTES)]
+        prefixes[app] = {"binary_bytes": length, "cache_used_bytes": len(prefix),
+                         "cache_prefix_sha256": hashlib.sha256(prefix).hexdigest()}
+    health = (_word_expect("debug_fault", 0, width=8) | _word_expect("debug_lifecycle", 0)
+              | {"input_overflow[0]": False, "halted[0]": False})
+    steps = []
+
+    def sample(action, ticks, app, title, registers=None, *, power=True):
+        expected = (health | _word_expect("debug_app", APP_IDS[app] if app else 0, width=4)
+                    | _word_expect("debug_cache_used", prefixes[app]["cache_used_bytes"] if app else 0)
+                    | {"physical_power": power} | title_pixels(title))
+        for register, value in (registers or {}).items():
+            expected.update(_word_expect("debug_registers", value, first=register*32))
+        step = {"ticks": ticks, "expect": expected}
+        if action is not None:
+            step["use_blocks"] = [actions[action]]
+        steps.append(step)
+
+    sample(None, 0, None, "", {8: 0, 11: 0}, power=False)
+    sample("POWER", boot_ticks, "desktop", _APP_MENU[0][1], {8: 1, 11: 0})
+    sample("DOWN", action_ticks, "desktop", _APP_MENU[1][1], {8: 2, 11: 0})
+    sample("EXIT", exit_ticks, "desktop", _APP_MENU[0][1], {8: 1, 11: 0})
+    # These are only deterministic initial state bits from the actual firmware.
+    # Settings/Paint persistent flags and Explorer file selection are not guessed.
+    initial_state = {"editor": {8: 0, 11: 1}, "monitor": {8: 0, 11: 0},
+                     "terminal": {8: 0, 11: 0}, "calculator": {8: 0, 11: 0},
+                     "paint": {8: 160}, "settings": {8: 0}}
+    for selection, (app, _, title) in enumerate(_APP_MENU, 1):
+        for current in range(2, selection+1):
+            sample("DOWN", action_ticks, "desktop", _APP_MENU[current-1][1], {8: current, 11: 0})
+        sample("A", app_ticks, app, title, initial_state.get(app))
+        sample("EXIT", exit_ticks, "desktop", _APP_MENU[0][1], {8: 1, 11: 0})
+    # The display can retain its last latched frame after power-off; require
+    # physical off and cache/lifecycle state rather than inventing a blank title.
+    steps.append({"use_blocks": [actions["POWER"]], "ticks": shutdown_ticks,
+                  "expect": _word_expect("debug_cache_used", 0) | _word_expect("debug_lifecycle", 0)
+                  | _word_expect("debug_fault", 0, width=8) | {"input_overflow[0]": False, "physical_power": False}})
+    return {"inputs": {}, "outputs": outputs, "initial_ticks": initial_ticks, "capture_trace": False,
+            "steps": steps, "shamaos_app_launch_exit": {"schema": "shama-app-launch-exit-scenario-v1",
+                "apps": ["desktop", *(entry[0] for entry in _APP_MENU)],
+                "os_image_sha256": hashlib.sha256(image.image).hexdigest(), "cache_prefixes": prefixes}}
 
 
 def build_program_scenario(world: Path, manifest: dict, *, initial_ticks: int, boot_ticks: int,
@@ -181,10 +306,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("saved_world", type=Path, help="Separate closed-world save after the program and shutdown")
     parser.add_argument("output", type=Path, help="New JSON output file")
     if not inspect:
-        parser.add_argument("--program", action="store_true", help="Type Z.ASM, assemble, run, return Home and power off")
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument("--program", action="store_true", help="Type Z.ASM, assemble, run, return Home and power off")
+        mode.add_argument("--all-apps", action="store_true", help="Navigate Desktop, launch/render/exit all nine apps and power off")
         parser.add_argument("--titles", action="store_true", help="Check the initial, Desktop, Editor and Home title lamps")
-        for phase in ("initial", "boot", "editor", "home", "key", "action", "run", "shutdown"):
-            parser.add_argument(f"--{phase}-ticks", type=int, required=phase in ("initial", "boot", "editor", "home"),
+        for phase in ("initial", "boot", "editor", "home", "key", "action", "run", "shutdown", "app", "exit"):
+            parser.add_argument(f"--{phase}-ticks", type=int, required=phase in ("initial", "boot"),
                                 help=f"Redstone ticks to allow in the {phase} phase")
     args = parser.parse_args(argv)
     try:
@@ -196,13 +323,21 @@ def main(argv: list[str] | None = None) -> int:
             document = inspect_saved_program(world, args.saved_world, manifest, control_actuators(_console_origin(manifest))["POWER"])
         else:
             phases = {key: value for key, value in vars(args).items() if key.endswith("_ticks") and value is not None}
-            if args.program and len(phases) != 8:
-                parser.error("--program requires explicit key, action, run and shutdown tick budgets")
-            if not args.program and len(phases) != 4:
-                parser.error("key, action, run and shutdown budgets apply only to --program")
-            build = build_program_scenario if args.program else build_console_scenario
+            if args.all_apps:
+                required = {"initial_ticks", "boot_ticks", "app_ticks", "action_ticks", "exit_ticks", "shutdown_ticks"}
+                if set(phases) != required:
+                    parser.error("--all-apps requires exactly initial, boot, app, action, exit and shutdown tick budgets")
+                build = build_all_apps_scenario
+            elif args.program:
+                if set(phases) != {name+"_ticks" for name in ("initial", "boot", "editor", "home", "key", "action", "run", "shutdown")}:
+                    parser.error("--program requires explicit initial, boot, editor, home, key, action, run and shutdown tick budgets")
+                build = build_program_scenario
+            else:
+                if set(phases) != {name+"_ticks" for name in ("initial", "boot", "editor", "home")}:
+                    parser.error("console mode requires exactly initial, boot, editor and home tick budgets")
+                build = build_console_scenario
             document = build(world, manifest, **phases)
-            if args.titles:
+            if args.titles and not args.all_apps:
                 add_boot_title_observations(world, manifest, document, home_step=-2 if args.program else -1)
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(document, stream, indent=2)
