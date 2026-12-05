@@ -33,8 +33,17 @@ def inventory_digest(inventory: dict) -> str:
     return hashlib.sha256(json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def write_zip(output: Path, files: dict[str, Path]) -> None:
-    """ZIP64 supports a large world; never hold an archive/file in memory."""
+def write_zip(output: Path, files: dict[str, Path], *, expected_inventory: dict | None = None) -> None:
+    """Stream ZIP64; optionally bind its actual bytes to an accepted inventory."""
+    if expected_inventory is not None:
+        if not isinstance(expected_inventory, dict) or set(expected_inventory) != set(files):
+            raise WorldWriteError("Archive files differ from the accepted inventory")
+        for details in expected_inventory.values():
+            if (not isinstance(details, dict) or set(details) != {"bytes", "sha256"}
+                    or type(details["bytes"]) is not int or details["bytes"] < 0
+                    or not isinstance(details["sha256"], str) or len(details["sha256"]) != 64
+                    or any(c not in "0123456789abcdef" for c in details["sha256"])):
+                raise WorldWriteError("Invalid accepted inventory entry")
     with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6,
                          allowZip64=True) as archive:
         for name, source in sorted(files.items()):
@@ -45,11 +54,36 @@ def write_zip(output: Path, files: dict[str, Path]) -> None:
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = (stat.S_IFREG | 0o644) << 16
             with source.open("rb") as incoming, archive.open(info, "w", force_zip64=True) as outgoing:
-                shutil.copyfileobj(incoming, outgoing, 1 << 20)
-    with zipfile.ZipFile(output) as archive:
-        bad = archive.testzip()
-        if bad:
-            raise WorldWriteError(f"Archive readback failed: {bad}")
+                if expected_inventory is None:
+                    shutil.copyfileobj(incoming, outgoing, 1 << 20)
+                else:
+                    expected = expected_inventory[name]
+                    digest, count = hashlib.sha256(), 0
+                    while data := incoming.read(1 << 20):
+                        count += len(data)
+                        if count > expected["bytes"]:
+                            raise WorldWriteError(f"Archive content exceeds accepted inventory: {name}")
+                        digest.update(data)
+                        outgoing.write(data)
+                    if count != expected["bytes"] or digest.hexdigest() != expected["sha256"]:
+                        raise WorldWriteError(f"Archive content differs from accepted inventory: {name}")
+    try:
+        with zipfile.ZipFile(output) as archive:
+            if expected_inventory is None:
+                bad = archive.testzip()
+                if bad:
+                    raise WorldWriteError(f"Archive readback failed: {bad}")
+            else:
+                if archive.namelist() != sorted(expected_inventory):
+                    raise WorldWriteError("Archive readback differs from accepted inventory")
+                for name, expected in expected_inventory.items():
+                    if archive.getinfo(name).file_size != expected["bytes"]:
+                        raise WorldWriteError(f"Archive readback differs from accepted inventory: {name}")
+                    with archive.open(name) as member:
+                        if hashlib.file_digest(member, "sha256").hexdigest() != expected["sha256"]:
+                            raise WorldWriteError(f"Archive readback differs from accepted inventory: {name}")
+    except zipfile.BadZipFile as exc:
+        raise WorldWriteError(f"Archive readback failed: {exc}") from exc
 
 
 def safe_relative(name: str) -> PurePosixPath:

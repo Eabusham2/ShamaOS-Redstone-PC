@@ -119,6 +119,75 @@ def test_litematic_preserves_saved_comparator_strength_and_entity_data(tmp_path,
     assert saved == expected
 
 
+@pytest.mark.parametrize("replacement", [b"modified", b"short", b"original-extra"])
+def test_archive_binds_streamed_bytes_to_the_expected_inventory(tmp_path, replacement):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"original")
+    expected = {"world/source.bin": {"bytes": 8, "sha256": hashlib.sha256(b"original").hexdigest()}}
+    source.write_bytes(replacement)
+    with pytest.raises(WorldWriteError, match="accepted inventory"):
+        write_zip(tmp_path / "changed.zip", {"world/source.bin": source}, expected_inventory=expected)
+
+
+def test_archive_expected_inventory_round_trips_empty_and_multichunk_files(tmp_path):
+    payload = b"physical-world-data" * 65536
+    source, empty = tmp_path / "source.bin", tmp_path / "empty.bin"
+    source.write_bytes(payload)
+    empty.write_bytes(b"")
+    files = {"world/data.bin": source, "world/empty.bin": empty}
+    expected = {name: {"bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+                for name, path in files.items()}
+    output = tmp_path / "accepted.zip"
+    write_zip(output, files, expected_inventory=expected)
+    with zipfile.ZipFile(output) as archive:
+        assert archive.read("world/data.bin") == payload
+        assert archive.read("world/empty.bin") == b""
+
+
+def test_archive_rehashes_actual_members_after_compression(tmp_path, monkeypatch):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"original")
+    expected = {"world/data.bin": {"bytes": 8, "sha256": hashlib.sha256(b"original").hexdigest()}}
+    real_open = zipfile.ZipFile.open
+
+    class CorruptingMember:
+        def __init__(self, member): self.member = member
+        def __enter__(self): self.member.__enter__(); return self
+        def __exit__(self, *args): return self.member.__exit__(*args)
+        def write(self, data): return self.member.write(data.replace(b"original", b"modified"))
+
+    def corrupt_member(archive, name, mode="r", *args, **kwargs):
+        member = real_open(archive, name, mode, *args, **kwargs)
+        return CorruptingMember(member) if mode == "w" else member
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", corrupt_member)
+    output = tmp_path / "bad-readback.zip"
+    with pytest.raises(WorldWriteError, match="readback differs from accepted inventory"):
+        write_zip(output, {"world/data.bin": source}, expected_inventory=expected)
+    with zipfile.ZipFile(output) as archive:
+        assert archive.testzip() is None  # CRC alone accepts the wrong bytes.
+        assert archive.read("world/data.bin") == b"modified"
+
+
+def test_archive_crc_readback_failure_has_a_release_diagnostic(tmp_path, monkeypatch):
+    source, output = tmp_path / "source.bin", tmp_path / "crc.zip"
+    source.write_bytes(b"original")
+    expected = {"data.bin": {"bytes": 8, "sha256": hashlib.sha256(b"original").hexdigest()}}
+    close = zipfile.ZipFile.close
+
+    def corrupt_crc(archive):
+        writing = archive.mode == "x" and archive.fp is not None
+        close(archive)
+        if writing:
+            data = bytearray(output.read_bytes())
+            data[data.index(b"PK\x01\x02") + 16] ^= 1
+            output.write_bytes(data)
+
+    monkeypatch.setattr(zipfile.ZipFile, "close", corrupt_crc)
+    with pytest.raises(WorldWriteError, match="Archive readback failed"):
+        write_zip(output, {"data.bin": source}, expected_inventory=expected)
+
+
 def test_archive_round_trip_split_join_and_missing_parts(tmp_path):
     files = tmp_path / "files"
     files.mkdir()
@@ -588,6 +657,43 @@ def test_only_package_writes_all_artifacts_after_mocked_acceptance(tmp_path, mon
         assert {"Install-ShamaOS.py", "Start-Windows.cmd", "Start-Mac-Linux.command", "README.txt",
                 "src/shamaos/installer.py", "release-manifest.json"} <= set(archive.namelist())
     assert "THIS RELEASE'S TESTED SETTINGS" in (destination / "README.txt").read_text()
+
+
+def test_package_refuses_a_world_changed_during_archiving_even_if_restored(tmp_path, monkeypatch):
+    """Packaging integrity only; the acceptance gate is explicitly a test double."""
+    import shamaos.release as release_module
+    from shamaos.schematic import machine_bounds
+    candidate, acceptance = labeled_candidate(tmp_path)
+    root = Path(__file__).resolve().parents[1]
+    marker = candidate / "world" / "saved-state.bin"
+    marker.write_bytes(b"original")
+    checked = {"acceptance": acceptance, "manifest": {}, "readback": {}, "evidence": {},
+               "world_files": file_inventory(candidate / "world"), "bounds": machine_bounds(candidate / "world")}
+    acceptance["world_inventory_sha256"] = inventory_digest(checked["world_files"])
+    monkeypatch.setattr(release_module, "validate_candidate", lambda *args: checked)
+    monkeypatch.setattr(release_module, "_source_files", lambda *args: {"source/README.md": root / "README.md"})
+    real_write = release_module.write_zip
+
+    def changed_while_reading(output, files, **kwargs):
+        if output.name != "ShamaOS-world.zip":
+            return real_write(output, files, **kwargs)
+        marker.write_bytes(b"modified")
+        try:
+            return real_write(output, files, **kwargs)
+        finally:
+            marker.write_bytes(b"original")
+
+    monkeypatch.setattr(release_module, "write_zip", changed_while_reading)
+    ci = tmp_path / "ci"
+    ci.mkdir()
+    with zipfile.ZipFile(ci / "test-only.zip", "w") as archive:
+        archive.writestr("test.txt", "not runtime evidence")
+    destination = tmp_path / "release"
+    with pytest.raises(WorldWriteError, match="accepted inventory"):
+        release_module.package_release(candidate, destination, commit=COMMIT, tag="TEST-ONLY",
+            ci=ci_report(), ci_artifacts=ci, root=root)
+    assert marker.read_bytes() == b"original"
+    assert not destination.exists()
 
 
 def test_asset_upload_preserves_unknown_assets_and_checks_collisions_first(tmp_path, monkeypatch):

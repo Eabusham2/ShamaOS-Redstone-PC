@@ -96,6 +96,9 @@ limit blocks that export explicitly instead of writing overflowed metadata.
 Schematic regions preserve the saved comparator block entities, including their
 exact 0–15 output strengths and extra NBT fields. Only their coordinates change
 to the region's local origin; a powered comparator is not approximated as 15.
+World ZIPs hash the bytes actually copied against the accepted world inventory,
+then reopen and rehash every archived member. A changed world cannot pass merely
+because the ZIP has valid CRCs or the source files are restored afterward.
 
 ## Existing-world installer
 

@@ -147,7 +147,8 @@ def package_release(candidate: Path, output: Path, *, commit: str, tag: str, ci:
         world = candidate / "world"
         world_inventory = {f"ShamaOS/{name}": details for name, details in checked["world_files"].items()}
         world_zip = stage / "ShamaOS-world.zip"
-        write_zip(world_zip, {f"ShamaOS/{name}": world / name for name in checked["world_files"]})
+        write_zip(world_zip, {f"ShamaOS/{name}": world / name for name in checked["world_files"]},
+                  expected_inventory=world_inventory)
         schematic_path = stage / "ShamaOS.litematic"
         schematic_report = export_litematic(world, schematic_path, name=f"ShamaOS {tag}", bounds=checked["bounds"])
         source_path = stage / "ShamaOS-source-and-tools.zip"
