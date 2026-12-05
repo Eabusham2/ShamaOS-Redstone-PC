@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from bisect import bisect_right
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from typing import Mapping
@@ -1086,3 +1087,340 @@ def review_input_lifecycle(contract_path, result_path):
         "exporter_source_sha256": verified_export["exporter_source_sha256"],
         "input_source_sha256": INPUT_SOURCE_SHA256, "mapped_input_sha256": INPUT_MAP_SHA256,
         "scope": "Production receiving-DFF/FIFO epoch and original-input waveform transfer; public samples only at the requested probe phase, with public transport unqualified. Saved readback, cold reset/power, persistence, console/SoC/service handoff and full machine remain separate gates."}
+
+
+def _exact_json(left, right):
+    """Keep Boolean/integer/float provenance distinct, including nested values."""
+    return _canonical(left) == _canonical(right)
+
+
+def _world_inventory_pin(world):
+    from .release_io import file_inventory, inventory_digest
+    world = Path(world).resolve(strict=True)
+
+    def stamps():
+        return {str(path.relative_to(world)): _signature(path)
+                for path in (world, *sorted(world.rglob("*")))}
+    before = stamps()
+    files = file_inventory(world)
+    if before != stamps():
+        raise ValueError("native world changed while binding its complete file inventory")
+    return {"files": files, "sha256": inventory_digest(files)}, before
+
+
+def _check_world_inventory_pin(world, pin, stamps):
+    current, current_stamps = _world_inventory_pin(world)
+    if current != pin or current_stamps != stamps:
+        raise ValueError("native world inventory or identity changed during input restore")
+
+
+def _renamed_world_stamps(world, expected_pin, staged_stamps):
+    """Keep staged content/inodes; only the renamed root's ctime may change."""
+    current, stamps = _world_inventory_pin(world)
+    if current != expected_pin or set(stamps) != set(staged_stamps):
+        raise ValueError("published input save content differs from verified staging")
+    for relative, before in staged_stamps.items():
+        after = stamps[relative]
+        if before != after and not (relative == "." and before[:4] == after[:4]):
+            raise ValueError("published input save identity changed during rename")
+    return stamps
+
+
+def _check_input_reopen_publication(proof):
+    """Compare with immutable validated content, never adopt late output bytes."""
+    guard = proof["_publication_guard"]
+    _check_world_inventory_pin(guard["source_world"], proof["source_world_inventory"], guard["source_stamps"])
+    _check_world_inventory_pin(proof["reopened_world"], proof["reopened_world_inventory"], guard["world_stamps"])
+    export, stream = proof["reopened_export"], proof["reopened_stream"]
+    if Path(stream["path"]).is_symlink():
+        raise ValueError("published input stream was replaced with a link")
+    files = proof["reopened_world_inventory"]["files"]
+    if (stream["sha256"] != export["stream_sha256"] or stream["bytes"] != export["stream_bytes"]
+            or export["source"]["native_world"] != proof["reopened_world"]
+            or files["level.dat"]["sha256"] != export["source"]["level_dat_sha256"]
+            or any(files.get("region/" + row["name"]) != {"bytes": row["bytes"], "sha256": row["sha256"]}
+                   for row in export["source"]["regions"])):
+        raise ValueError("published input save/stream differs from its verified canonical export")
+    _file_record(stream["path"], sha256=export["stream_sha256"], size=export["stream_bytes"])
+    if _signature(Path(stream["path"])) != guard["stream_stamp"]:
+        raise ValueError("published input stream identity changed after verification")
+    for key in ("snapshot", "predecessor_trace"):
+        pin = proof[key]
+        _file_record(pin["path"], sha256=pin["sha256"], size=pin["bytes"])
+        if _signature(Path(pin["path"])) != guard[key + "_stamp"]:
+            raise ValueError("input snapshot/trace changed before restore receipt publication")
+    _saved_input_contact_states(guard["source_world"], proof["reopened_world"], guard["binding"], guard["terminal"])
+
+
+def _input_snapshot_trace_terminal(binding, report, expected_header):
+    """Retain only the last packed row; provisional samples never authorize save."""
+    from .mchprs_trace import TraceReader
+    trace = report["trace_jsonl"]
+    if not _exact_json(trace["header"], expected_header):
+        raise ValueError("input snapshot trace header differs from the predecessor authority")
+    expected_contacts = [(row["name"], tuple(row["pos"])) for row in expected_header["contacts"]]
+    if dict(expected_contacts) != {name: tuple(point) for name, point in binding["contacts"].items()}:
+        raise ValueError("input snapshot trace omits or substitutes saved contacts")
+    last = None
+    with TraceReader(trace["path"], expected_sha256=trace["sha256"], expected_bytes=trace["bytes"],
+                     expected_header=expected_header) as reader:
+        for row in reader:
+            last = row
+        if reader.verified is not True or last is None or last.tick != report["ticks"]:
+            raise ValueError("input snapshot needs the complete verified predecessor trace")
+        footer = _plain(reader.footer)
+        expected_footer = {key: report[key] for key in ("pending_ticks_after_scenario", "has_pending_ticks_after_scenario",
+                           "scheduled_ticks_total", "peak_pending_ticks", "compiler", "backend")}
+        expected_footer["snapshot_requested"] = True
+        if any(not _exact_json(footer.get(key), value) for key, value in expected_footer.items()):
+            raise ValueError("input snapshot was not requested at the verified quiescent trace boundary")
+        terminal = {name: last.value(name) for name, _ in reader.contacts}
+    return terminal
+
+
+def _input_snapshot_provenance(contract, report):
+    from .mchprs_snapshot import _unique_object
+    from .worldio import NativeWorldReader
+    snap = report.get("snapshot")
+    if (not isinstance(snap, dict) or snap.get("status") != "quiescent-snapshot-written"
+            or snap.get("complete_machine_runtime_verified") is not False
+            or type(snap.get("pending_scheduled_ticks")) is not int or snap["pending_scheduled_ticks"] != 0
+            or report.get("pending_ticks_after_scenario") != 0 or report.get("has_pending_ticks_after_scenario") is not False):
+        raise ValueError("input persistence requires an actual reported quiescent snapshot")
+    if (any(type(report.get(key)) is not int or report[key] < minimum for key, minimum in
+            (("ticks", 1), ("scheduled_ticks_total", 0), ("chunks_after_drives", 1), ("pending_ticks_after_scenario", 0)))
+            or report["pending_ticks_after_scenario"] != 0):
+        raise ValueError("input snapshot predecessor has invalid exact native tick/chunk counts")
+    path = Path(snap["path"])
+    if not path.is_absolute():
+        raise ValueError("input snapshot needs an absolute reported file path")
+    pin = _file_record(path, sha256=snap["sha256"], size=snap["bytes"], label="reported input snapshot")
+    with path.open("rb") as stream:
+        line = stream.readline(1024**2 + 1)
+    if len(line) > 1024**2 or not line.endswith(b"\n"):
+        raise ValueError("input snapshot needs a complete bounded provenance header")
+    header = json.loads(line, object_pairs_hook=_unique_object)
+    runtime = contract["runtime_pins"]
+    expected = {"kind": "snapshot_header", "schema": "shama-mchprs-quiescent-snapshot-v1",
+        "surface_y": NativeWorldReader(Path(contract["world_path"]), max_cached_chunks=1).surface_y,
+        "source": contract["source"], "imported_stream_sha256": contract["files"]["world_stream"]["sha256"],
+        "scenario_sha256": contract["files"]["scenario"]["sha256"], "engine_revision": runtime["engine_revision"],
+        "engine_registry_patch_sha256": runtime["engine_registry_patch_sha256"], "pending_scheduled_ticks": 0,
+        "executed_redstone_ticks": report["ticks"], "scheduled_ticks_total": report["scheduled_ticks_total"],
+        "backend": runtime["backend"], "owned_compiler_patch_sha256": runtime["owned_compiler_patch_sha256"],
+        "owned_sparse_runtime_source_sha256": runtime["owned_sparse_runtime_source_sha256"],
+        "complete_machine_runtime_verified": False}
+    if (not _exact_json(header, expected) or report["backend"] != runtime["backend"]
+            or not _exact_json(report["source"], contract["source"])
+            or report["imported_stream_sha256"] != expected["imported_stream_sha256"]
+            or report["scenario_sha256"] != expected["scenario_sha256"]):
+        raise ValueError("input snapshot source/scenario/backend/pending provenance differs from its predecessor")
+    inventory = contract["verified_world_export"]
+    for field, wanted in (("chunks", report["chunks_after_drives"]), ("sections", 24 * report["chunks_after_drives"]),
+                          ("nonair", inventory["nonair"]), ("comparators", inventory["comparators"])):
+        if type(snap.get(field)) is not int or snap[field] != wanted:
+            raise ValueError("input snapshot does not preserve the complete predecessor world inventory")
+    if type(snap.get("uniform_sections")) is not int or not 0 <= snap["uniform_sections"] <= snap["sections"]:
+        raise ValueError("input snapshot has an invalid complete section inventory")
+    return pin
+
+
+def _saved_input_contact_states(source_world, restored_world, binding, terminal):
+    """Read explicit saved dust/lever properties, without simulating neighbors."""
+    from .model import Vec3
+    from .worldio import NativeWorldReader
+    if set(terminal) != set(binding["contacts"]) or any(type(value) is not bool for value in terminal.values()):
+        raise ValueError("every final input contact needs its verified Boolean trace observation")
+    source = NativeWorldReader(Path(source_world), max_cached_chunks=1)
+    restored = NativeWorldReader(Path(restored_world), max_cached_chunks=1)
+    for name, point in binding["contacts"].items():
+        original, saved = source.get_block(Vec3(*point)), restored.get_block(Vec3(*point))
+        properties = dict(saved.properties)
+        if original.name != saved.name:
+            raise ValueError("saved input contact changed its original block identity: " + name)
+        if saved.name == "minecraft:redstone_wire" and properties.get("power") in {str(i) for i in range(16)}:
+            value = int(properties["power"]) > 0
+        elif saved.name == "minecraft:lever" and properties.get("powered") in ("true", "false"):
+            if any(properties.get(key) != dict(original.properties).get(key) for key in ("face", "facing")):
+                raise ValueError("saved input actuator changed its original orientation: " + name)
+            value = properties["powered"] == "true"
+        else:
+            raise ValueError("input snapshot contact lacks an explicit supported saved power state: " + name)
+        if value != terminal[name]:
+            raise ValueError("saved input contact differs from final actual trace: " + name)
+    # Derive preserved state ONLY from the matched final Q observations. There
+    # is no caller seed or reset-to-zero assumption; count_storage can be nonzero.
+    return {name: sum(int(terminal[label]) << bit for bit, label in enumerate(labels))
+            for name, labels in binding["state"].items()}
+
+
+def _restore_input_snapshot(binding, contract, report, expected_header, *, destination, world_stream_path):
+    """Integrity/restore core; even synthetic unit use cannot certify persistence."""
+    from .mchprs_import import export_world
+    from .mchprs_snapshot import restore_snapshot, _publish_no_replace
+    source_world = Path(contract["world_path"]).resolve(strict=True)
+    destination, world_stream_path = Path(destination).absolute(), Path(world_stream_path).absolute()
+    if any(os.path.lexists(path) for path in (destination, world_stream_path)):
+        raise FileExistsError("input restore requires fresh native-save and stream destinations")
+    destination, world_stream_path = destination.resolve(), world_stream_path.resolve()
+    if (destination.is_relative_to(source_world) or source_world.is_relative_to(destination)
+            or world_stream_path.is_relative_to(source_world) or world_stream_path.is_relative_to(destination)):
+        raise ValueError("input restore outputs must be separate from original and restored native worlds")
+    source_pin, source_stamps = _world_inventory_pin(source_world)
+    if not _exact_json(_verify_world_source(contract["files"]["world_stream"]["path"], source_world), contract["verified_world_export"]):
+        raise ValueError("input restore predecessor world/export changed")
+    snapshot_pin = _input_snapshot_provenance(contract, report)
+    snapshot_identity = _signature(Path(snapshot_pin["path"]))
+    trace_pin = _file_record(report["trace_jsonl"]["path"], sha256=report["trace_jsonl"]["sha256"],
+                             size=report["trace_jsonl"]["bytes"])
+    trace_identity = _signature(Path(trace_pin["path"]))
+    terminal = _input_snapshot_trace_terminal(binding, report, expected_header)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="shama-input-restore-", dir=destination.parent) as directory:
+        staged = Path(directory) / "native-world"
+        restored = restore_snapshot(Path(snapshot_pin["path"]), source_world, staged, expected_sha256=snapshot_pin["sha256"])
+        if (restored.get("status") != "quiescent-snapshot-native-readback-passed"
+                or restored.get("pending_scheduled_ticks") != 0 or restored.get("original_chunk_inventory_preserved") is not True
+                or restored.get("original_source_chunks") != contract["verified_world_export"]["chunks"]
+                or restored.get("additional_runtime_chunks") != 0
+                or restored.get("parent_imported_stream_sha256") != contract["files"]["world_stream"]["sha256"]
+                or restored.get("parent_scenario_sha256") != contract["files"]["scenario"]["sha256"]
+                or any(restored.get(key) != report["snapshot"][key] for key in ("chunks", "sections", "nonair", "comparators"))):
+            raise ValueError("restored input snapshot differs from complete predecessor inventory/provenance")
+        semantic = _saved_input_contact_states(source_world, staged, binding, terminal)
+        reopened_pin, staged_stamps = _world_inventory_pin(staged)
+        if reopened_pin["files"]["level.dat"]["sha256"] != contract["source"]["level_dat_sha256"]:
+            raise ValueError("staged input save level differs from the verified snapshot source")
+        _file_record(snapshot_pin["path"], sha256=snapshot_pin["sha256"], size=snapshot_pin["bytes"])
+        _file_record(trace_pin["path"], sha256=trace_pin["sha256"], size=trace_pin["bytes"])
+        if (_signature(Path(snapshot_pin["path"])) != snapshot_identity
+                or _signature(Path(trace_pin["path"])) != trace_identity):
+            raise ValueError("input snapshot/trace changed during restore")
+        _check_world_inventory_pin(source_world, source_pin, source_stamps)
+        _check_world_inventory_pin(staged, reopened_pin, staged_stamps)
+        _publish_no_replace(staged, destination)
+        reopened_stamps = _renamed_world_stamps(destination, reopened_pin, staged_stamps)
+    # The native save has passed snapshot readback/contact checks before it is
+    # published. Any later I/O failure leaves that fresh save unqualified and
+    # produces no verified bridge receipt; existing outputs are never replaced.
+    world_stream_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="shama-input-reexport-", dir=world_stream_path.parent) as directory:
+        candidate = Path(directory) / "world.jsonl"
+        _check_world_inventory_pin(destination, reopened_pin, reopened_stamps)
+        export_world(destination, candidate)
+        reopened_export = _verify_world_source(candidate, destination)
+        _check_world_inventory_pin(destination, reopened_pin, reopened_stamps)
+        if any(reopened_export[key] != report["snapshot"][key] for key in
+               ("chunks", "sections", "nonair", "comparators", "uniform_sections")):
+            raise ValueError("reopened input save does not match the actual complete snapshot inventory")
+        _saved_input_contact_states(source_world, destination, binding, terminal)
+        expected_stream = {"path": str(world_stream_path), "sha256": reopened_export["stream_sha256"],
+                           "bytes": reopened_export["stream_bytes"]}
+        _file_record(candidate, sha256=expected_stream["sha256"], size=expected_stream["bytes"])
+        before_link = _signature(candidate)
+        os.link(candidate, world_stream_path)
+        # link adds a name to the SAME file and may update ctime, but cannot
+        # change its content, inode, size or modification time.
+        _file_record(world_stream_path, sha256=expected_stream["sha256"], size=expected_stream["bytes"])
+        stream_stamp = _signature(world_stream_path)
+        if before_link[:4] != stream_stamp[:4] or _signature(candidate) != stream_stamp:
+            raise ValueError("published input stream identity changed during hardlink")
+    # Removing the private hardlink also legitimately updates ctime. Preserve
+    # expected bytes/inode/mtime across that boundary, then freeze the final
+    # publication identity; this never establishes a new content baseline.
+    _file_record(world_stream_path, sha256=expected_stream["sha256"], size=expected_stream["bytes"])
+    after_cleanup = _signature(world_stream_path)
+    if stream_stamp[:4] != after_cleanup[:4]:
+        raise ValueError("published input stream identity changed during temporary-link cleanup")
+    stream_stamp = after_cleanup
+    _check_world_inventory_pin(source_world, source_pin, source_stamps)
+    _file_record(snapshot_pin["path"], sha256=snapshot_pin["sha256"], size=snapshot_pin["bytes"])
+    _file_record(trace_pin["path"], sha256=trace_pin["sha256"], size=trace_pin["bytes"])
+    if (_signature(Path(snapshot_pin["path"])) != snapshot_identity
+            or _signature(Path(trace_pin["path"])) != trace_identity):
+        raise ValueError("input predecessor snapshot/trace identity changed during reopen")
+    _check_world_inventory_pin(destination, reopened_pin, reopened_stamps)
+    proof = {"status": "input-native-save-reopened-unqualified", "snapshot": snapshot_pin, "predecessor_trace": trace_pin,
+        "restore": restored, "contacts_checked": len(terminal), "restored_semantic_state": semantic,
+        "source_world_inventory": source_pin, "reopened_world_inventory": reopened_pin,
+        "reopened_world": str(destination), "reopened_stream": expected_stream,
+        "reopened_export": reopened_export, "native_persistence_verified": False,
+        "fresh_process_replay_prepared": False, "qualified_input_component": False,
+        "whole_machine_verified": False, "public_transport_qualified": False, "native_acceptance": False,
+        "scope": "Snapshot integrity, native-save readback, final-contact equality and canonical re-export only; a genuine second engine trace is still required for persistence."}
+    proof["_publication_guard"] = {"source_world": str(source_world), "source_stamps": source_stamps,
+        "world_stamps": reopened_stamps, "stream_stamp": stream_stamp, "snapshot_stamp": snapshot_identity,
+        "predecessor_trace_stamp": trace_identity, "binding": binding, "terminal": terminal}
+    _check_input_reopen_publication(proof)
+    return proof
+
+
+def _write_input_restore_receipt(proof, receipt_path):
+    """Publish no receipt unless outputs still equal their validated content."""
+    receipt_path = Path(receipt_path)
+    if os.path.lexists(receipt_path):
+        raise FileExistsError("input restore receipt must be new")
+    _check_input_reopen_publication(proof)
+    public = {key: value for key, value in proof.items() if key != "_publication_guard"}
+    raw = _canonical(public) + b"\n"
+    if len(raw) > 8 * 1024**2:
+        raise ValueError("input restore receipt exceeds its bounded complete-inventory size")
+    receipt_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="shama-input-restore-receipt-", dir=receipt_path.parent) as directory:
+        candidate = Path(directory) / "receipt.json"
+        candidate.write_bytes(raw)
+        identity = _signature(candidate)[:2]
+        try:
+            _check_input_reopen_publication(proof)
+            os.link(candidate, receipt_path)
+            _check_input_reopen_publication(proof)
+            pin = _file_record(receipt_path, sha256=hashlib.sha256(raw).hexdigest(), size=len(raw))
+            info = receipt_path.lstat()
+            if receipt_path.is_symlink() or (info.st_dev, info.st_ino) != identity:
+                raise ValueError("input restore receipt was replaced during publication")
+        except Exception:
+            # Remove only our own fresh link, never a concurrently replaced
+            # user file. A refused publication cannot leave our receipt behind.
+            if os.path.lexists(receipt_path):
+                info = receipt_path.lstat()
+                if (info.st_dev, info.st_ino) == identity:
+                    receipt_path.unlink()
+            raise
+    return public | {"receipt": pin}
+
+
+def restore_input_lifecycle(contract_path, result_path, *, destination, world_stream_path, receipt_path):
+    """Revalidate a genuine complete predecessor, then restore without execution.
+
+    No external seed/state dictionary is accepted. This prepares a source-bound
+    reopened native save; it never launches the required second engine process.
+    """
+    receipt_path = Path(receipt_path).absolute()
+    outputs = (receipt_path, Path(destination).absolute(), Path(world_stream_path).absolute())
+    if any(os.path.lexists(path) for path in outputs):
+        raise FileExistsError("input restore save, stream and receipt must all be new destinations")
+    if len({path.resolve() for path in outputs}) != 3:
+        raise ValueError("input restore save, stream and receipt destinations must be distinct")
+    contract_pin = _file_record(contract_path, limit=4 * 1024**2)
+    result_pin = _file_record(result_path, limit=4 * 1024**2)
+    predecessor = review_input_lifecycle(contract_path, result_path)
+    if (predecessor.get("native_epoch_verified") is not True
+            or predecessor.get("contract_sha256") != contract_pin["sha256"]
+            or predecessor.get("result_sha256") != result_pin["sha256"]):
+        raise ValueError("input restore requires the revalidated actual predecessor model/trace receipt")
+    contract, report = _read_json(contract_pin), _read_json(result_pin)
+    if receipt_path.resolve().is_relative_to(Path(contract["world_path"]).resolve()) or receipt_path.resolve().is_relative_to(Path(destination).resolve()):
+        raise ValueError("input restore receipt must be outside original and reopened native worlds")
+    binding, _ = load_input_binding(contract["files"]["source"]["path"], contract["files"]["mapped"]["path"],
+                                     contract["files"]["placement_result"]["path"])
+    scenario = _read_json(contract["files"]["scenario"], limit=8 * 1024**2)
+    header = _expected_trace_header(binding, scenario, source=contract["source"],
+        stream_sha256=contract["files"]["world_stream"]["sha256"], scenario_sha256=contract["files"]["scenario"]["sha256"],
+        runtime_pins=contract["runtime_pins"])
+    proof = _restore_input_snapshot(binding, contract, report, header, destination=destination, world_stream_path=world_stream_path)
+    for pin in (contract_pin, result_pin):
+        _file_record(pin["path"], sha256=pin["sha256"], size=pin["bytes"])
+    proof.update(predecessor_contract=contract_pin, predecessor_result=result_pin,
+                 predecessor_trace_sha256=predecessor["trace_sha256"],
+                 predecessor_native_epoch_verified=True, public_probe=predecessor["public_probe"], strict_gates=dict(GATES))
+    return _write_input_restore_receipt(proof, receipt_path)

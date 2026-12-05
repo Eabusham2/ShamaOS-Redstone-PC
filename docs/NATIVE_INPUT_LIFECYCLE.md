@@ -168,3 +168,74 @@ timing and complete-world runtime remain separate as well.
 `native_acceptance=False` and `trace_verified=False`. Synthetic sample tests and
 the 515-state Icarus comparison never pass through the production file reviewer
 and cannot produce a native acceptance receipt.
+
+## Quiescent snapshot restore bridge
+
+After an actual predecessor run was requested with the runner's `--snapshot`
+option, the restore-only bridge is:
+
+```python
+from shamaos.native_input_lifecycle import restore_input_lifecycle
+
+restored = restore_input_lifecycle(
+    predecessor_contract, predecessor_native_result,
+    destination=fresh_native_world,
+    world_stream_path=fresh_reopened_stream,
+    receipt_path=fresh_restore_receipt,
+)
+```
+
+All three destinations must be new and outside the original world; stream and
+receipt also stay outside the restored world. The bridge revalidates the
+complete predecessor contract, production model/trace receipt and entire pinned
+trace before restoring. The trace footer must explicitly report that a snapshot
+was requested at its quiescent boundary. Snapshot SHA/size, source, scenario,
+engine/backend/patch provenance, exact executed tick, zero pending state and
+complete world inventory must agree with that predecessor. A caller's pass
+label or state dictionary cannot replace those checks.
+
+The existing `restore_snapshot` decoder restores to private staging and checks
+every native chunk/section and exact comparator entity strength. Before native
+save publication, every saved contact is compared with the final fully verified
+trace row: all 515 D/C/Q triplets, all 37 public bits, all 55 original input
+facade bits and all 55 saved actuators. The actual contact types are dust and
+levers, so the bridge reads their explicit saved power properties; it refuses
+unsupported contacts requiring neighbor-powered-block inference. It never
+simulates a parallel physics model or writes host-selected internal state.
+
+The fresh save is independently re-exported with the canonical exporter and
+its complete contents/counts verified again. Original and restored complete file
+inventories, snapshot/trace identities and source hashes are bound in the
+restore receipt. Exact comparator strengths remain in the native save. The
+semantic Q view is derived only from matched final observations and preserves
+nonzero `count_storage`; no reset-to-zero or caller seed is applied. If the
+existing restorer supplies a separately verified `restore.ownership` object,
+that object is retained as placement ownership provenance only. Generic
+snapshots do not acquire an ownership claim or an initial-state acceptance
+digest through this bridge.
+
+This operation returns `input-native-save-reopened-unqualified`, with
+`native_persistence_verified=False`, `fresh_process_replay_prepared=False`,
+and input-component/full-machine/public-transport qualification false. It
+launches no engine and prepares no replay scenario. A genuine second process
+and trace, whose initial state is derived from this verified predecessor/snapshot
+chain, are still required to establish actual input persistence. The current
+raw lifecycle's cold-start assumptions are not silently reused for a nonzero
+restored state.
+
+Existing destinations are never overwritten. Integrity/contact failures during
+staging publish no native save. If later re-export or receipt I/O fails after
+successful save publication, the fresh native save can remain, but no verified
+bridge receipt is issued and it remains unqualified.
+
+Expected save file hashes are anchored in verified staging before publication;
+the published world must keep that inventory and the same file identities.
+Only the moved root directory's rename ctime is normalized. The stream's
+expected SHA/size come from the verified canonical export, not a late read of
+published bytes. Hardlink creation/removal may change ctime, while content,
+inode, size and modification time must stay fixed. These expected content pins
+are retained through final receipt publication and cross-checked with the
+export's level/region hashes and matched contacts. Changes or replacements
+cause refusal rather than a new baseline. Checks run immediately before and
+after linking the receipt; a failed publication removes only the bridge's own
+fresh receipt link. Internal identity guards are not serialized as state seeds.

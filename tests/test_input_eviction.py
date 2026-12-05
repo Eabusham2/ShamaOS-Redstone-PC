@@ -639,3 +639,247 @@ def test_native_input_complete_export_checks_source_end_and_cleans_temporary_exp
         _verify_world_source(stream, world)
     assert stream.read_bytes() == stream_bytes
     assert temporary and all(not directory.exists() for directory in temporary)
+
+
+def _tiny_input_persistence_fixture(tmp_path):
+    """Synthetic snapshot + trace integrity fixture; no native engine was run."""
+    import hashlib
+    import json
+    import nbtlib
+    from shamaos.hardware.memory import comparator, redstone_wire
+    from shamaos.mchprs_import import export_world
+    from shamaos.mchprs_snapshot import ENGINE_REVISION, TERRAIN_PATCH
+    from shamaos.model import BlockState, Placement, Vec3
+    from shamaos.native_input_lifecycle import _file_record, _verify_world_source
+    from shamaos.worldio import NativeWorldWriter, _Region
+    contacts = {name: [index, -59, 1] for index, name in enumerate(("D", "C", "Q0", "Q1", "public", "facade", "actor"))}
+    terminal = {name: name in ("Q0", "Q1", "public", "actor") for name in contacts}
+    source, after = tmp_path / "source-world", tmp_path / "synthetic-terminal-world"
+    for world, final in ((source, False), (after, True)):
+        with NativeWorldWriter(world, surface_y=-61, spawn_platform=False) as writer:
+            for name, point in contacts.items():
+                value = final and terminal[name]
+                block = (BlockState.of("minecraft:lever", face="floor", facing="north", powered=str(value).lower())
+                         if name == "actor" else redstone_wire(power=15 if value else 0))
+                writer.set_block(Placement(Vec3(*point), block, "synthetic-unit-contact"))
+            writer.set_block(Placement(Vec3(8, -59, 1), comparator("east", powered=True), "synthetic-analog"))
+        region = _Region(world / "region/r.0.0.mca")
+        root = region.read(0)
+        root["block_entities"][0]["OutputSignal"] = nbtlib.Int(7)
+        region.write(0, root)
+        region.compact()
+    source_stream, after_stream = tmp_path / "source.jsonl", tmp_path / "synthetic-terminal.jsonl"
+    export_world(source, source_stream)
+    final_export = export_world(after, after_stream)
+    verified = _verify_world_source(source_stream, source)
+    scenario_path = tmp_path / "synthetic-scenario.json"
+    scenario_path.write_text(json.dumps({"synthetic_unit_only": True}))
+    pins = {"runner_source_sha256": "1" * 64, "runner_source_kind": "named-sparse-harness-v1",
+            "engine_revision": ENGINE_REVISION, "engine_registry": "pinned registry plus explicit native bedrock/dirt/grass states",
+            "engine_registry_patch_sha256": TERRAIN_PATCH, "owned_compiler_patch_sha256": None,
+            "owned_sparse_runtime_source_sha256": None, "requested_backend": "interpreted", "backend": "interpreted"}
+    source_pin, scenario_pin = _file_record(source_stream), _file_record(scenario_path)
+    contract = {"world_path": str(source), "source": verified["source"], "verified_world_export": verified,
+                "files": {"world_stream": source_pin, "scenario": scenario_pin}, "runtime_pins": pins,
+                "backend": "interpreted", "public_probe_offset_rt": 23}
+    header = {"kind": "header", "schema": "shama-mchprs-trace-jsonl-v1", "encoding": "lsb0-hex",
+        "source": contract["source"], "imported_stream_sha256": source_pin["sha256"], "scenario_sha256": scenario_pin["sha256"],
+        **pins, "native_to_runtime_translation_y": 64, "trace_mode": "selected", "declared_outputs": len(contacts),
+        "initial_ticks": 0, "sample_count": 3, "contacts": [{"name": name, "pos": point} for name, point in contacts.items()]}
+    footer = {"kind": "complete", "samples": 3, "contacts": len(contacts), "observations": 3 * len(contacts),
+        "ticks": 3, "backend": "interpreted", "pending_ticks_after_scenario": 0, "has_pending_ticks_after_scenario": False,
+        "scheduled_ticks_total": 0, "peak_pending_ticks": 0,
+        "compiler": {"compile_seconds": 0.0, "publication_seconds": 0.0}, "snapshot_requested": True}
+    trace_path = tmp_path / "synthetic-trace.jsonl"
+    with trace_path.open("w") as stream:
+        stream.write(json.dumps(header) + "\n")
+        for sequence in range(3):
+            packed = sum(int(value) << bit for bit, value in enumerate(terminal.values()))
+            stream.write(json.dumps({"kind": "sample", "sequence": sequence, "tick": sequence+1, "bits": f"{packed:02x}"}) + "\n")
+        stream.write(json.dumps(footer) + "\n")
+    snapshot = tmp_path / "synthetic-snapshot.jsonl"
+    snapshot_header = {"kind": "snapshot_header", "schema": "shama-mchprs-quiescent-snapshot-v1", "surface_y": -61,
+        "source": contract["source"], "imported_stream_sha256": source_pin["sha256"], "scenario_sha256": scenario_pin["sha256"],
+        "engine_revision": ENGINE_REVISION, "engine_registry_patch_sha256": TERRAIN_PATCH, "pending_scheduled_ticks": 0,
+        "executed_redstone_ticks": 3, "scheduled_ticks_total": 0, "backend": "interpreted",
+        "owned_compiler_patch_sha256": None, "owned_sparse_runtime_source_sha256": None, "complete_machine_runtime_verified": False}
+    body = [json.loads(line) for line in after_stream.read_text().splitlines()][1:-1]
+    completion = {"kind": "snapshot_complete", **{key: final_export[key] for key in ("chunks", "sections", "nonair", "comparators")},
+                  "pending_scheduled_ticks": 0}
+    snapshot.write_text("".join(json.dumps(row, separators=(",", ":")) + "\n" for row in (snapshot_header, *body, completion)))
+    snap_pin = _file_record(snapshot)
+    report = {"source": contract["source"], "imported_stream_sha256": source_pin["sha256"], "scenario_sha256": scenario_pin["sha256"],
+        "ticks": 3, "scheduled_ticks_total": 0, "pending_ticks_after_scenario": 0, "has_pending_ticks_after_scenario": False,
+        "backend": "interpreted", "compiler": footer["compiler"], "peak_pending_ticks": 0,
+        "chunks_after_drives": verified["chunks"], "snapshot": {"status": "quiescent-snapshot-written", **snap_pin,
+            **{key: final_export[key] for key in ("chunks", "sections", "nonair", "comparators", "uniform_sections")},
+            "pending_scheduled_ticks": 0, "complete_machine_runtime_verified": False},
+        "trace_jsonl": {"path": str(trace_path), "sha256": hashlib.sha256(trace_path.read_bytes()).hexdigest(),
+            "bytes": trace_path.stat().st_size, "header": header}}
+    binding = {"contacts": contacts, "state": {"count_storage": ["Q0", "Q1"]},
+               "registers": [{"name": "synthetic", "D": "D", "C": "C", "Q": "Q0"}]}
+    return binding, contract, report, header, snapshot
+
+
+def test_native_input_snapshot_bridge_restores_verified_terminal_contacts_and_analog_strength(tmp_path):
+    from shamaos.native_input_lifecycle import _restore_input_snapshot
+    from shamaos.worldio import _Region
+    binding, contract, report, header, _ = _tiny_input_persistence_fixture(tmp_path)
+    restored, exported = tmp_path / "restored-world", tmp_path / "restored.jsonl"
+    proof = _restore_input_snapshot(binding, contract, report, header, destination=restored, world_stream_path=exported)
+    assert proof["contacts_checked"] == 7
+    assert proof["restored_semantic_state"]["count_storage"] == 3
+    assert proof["native_persistence_verified"] is False
+    assert proof["qualified_input_component"] is False
+    assert proof["whole_machine_verified"] is False
+    assert _Region(restored / "region/r.0.0.mca").read(0)["block_entities"][0]["OutputSignal"] == 7
+    assert exported.is_file() and proof["reopened_export"]["source"]["native_world"] == str(restored)
+
+
+@pytest.mark.parametrize("damage", ("sha", "backend", "source", "pending", "trace-footer", "contact", "D-contact", "public-contact", "actor-contact", "clock-end", "missing-section"))
+def test_native_input_snapshot_bridge_rejects_substitution_or_unmatched_terminal_state(tmp_path, damage):
+    import json
+    from shamaos.native_input_lifecycle import _file_record, _restore_input_snapshot
+    binding, contract, report, header, snapshot = _tiny_input_persistence_fixture(tmp_path)
+    if damage == "sha":
+        report["snapshot"]["sha256"] = "0" * 64
+    elif damage in ("backend", "source", "pending", "clock-end", "missing-section"):
+        rows = [json.loads(line) for line in snapshot.read_text().splitlines()]
+        if damage == "clock-end":
+            report["ticks"] = rows[0]["executed_redstone_ticks"] = 4
+        elif damage == "missing-section":
+            del rows[1]
+        else:
+            field, value = {"backend": ("backend", "compiled_direct"), "source": ("scenario_sha256", "f" * 64),
+                            "pending": ("pending_scheduled_ticks", 1)}[damage]
+            rows[0][field] = value
+        snapshot.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        report["snapshot"].update(_file_record(snapshot))
+    elif damage == "trace-footer":
+        path = Path(report["trace_jsonl"]["path"])
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        rows[-1]["snapshot_requested"] = False
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        report["trace_jsonl"].update(_file_record(path))
+    else:
+        name, other = {"contact": ("Q1", "C"), "D-contact": ("D", "Q0"),
+                       "public-contact": ("public", "C"), "actor-contact": ("actor", "C")}[damage]
+        binding["contacts"][name] = binding["contacts"][other]
+        header["contacts"] = [{"name": name, "pos": point} for name, point in binding["contacts"].items()]
+        path = Path(report["trace_jsonl"]["path"])
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        rows[0] = header
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        report["trace_jsonl"].update(_file_record(path))
+    from shamaos.worldio import WorldWriteError
+    with pytest.raises((ValueError, OSError, WorldWriteError)):
+        _restore_input_snapshot(binding, contract, report, header, destination=tmp_path / "refused-world", world_stream_path=tmp_path / "refused.jsonl")
+    assert not (tmp_path / "refused-world").exists()
+
+
+@pytest.mark.parametrize("existing", ("world", "stream"))
+def test_native_input_snapshot_bridge_never_overwrites_outputs(tmp_path, existing):
+    from shamaos.native_input_lifecycle import _restore_input_snapshot
+    binding, contract, report, header, _ = _tiny_input_persistence_fixture(tmp_path)
+    restored, exported = tmp_path / "restored-world", tmp_path / "restored.jsonl"
+    if existing == "world":
+        restored.mkdir()
+        marker = restored / "keep.txt"
+    else:
+        marker = exported
+    marker.write_bytes(b"existing user bytes")
+    with pytest.raises(FileExistsError):
+        _restore_input_snapshot(binding, contract, report, header, destination=restored, world_stream_path=exported)
+    assert marker.read_bytes() == b"existing user bytes"
+
+
+def test_native_input_public_restore_requires_full_actual_predecessor_evidence(tmp_path):
+    import json
+    from shamaos.native_input_lifecycle import restore_input_lifecycle
+    contract, result = tmp_path / "unverified-contract.json", tmp_path / "unverified-result.json"
+    contract.write_text(json.dumps({"schema": "shama-full-input-native-lifecycle-v2", "status": "passed"}))
+    result.write_text(json.dumps({"status": "passed", "snapshot": {"status": "quiescent-snapshot-written"}}))
+    with pytest.raises(ValueError, match="contract"):
+        restore_input_lifecycle(contract, result, destination=tmp_path / "must-not-restore",
+                                world_stream_path=tmp_path / "must-not-export", receipt_path=tmp_path / "must-not-certify.json")
+    assert not (tmp_path / "must-not-restore").exists()
+    assert not (tmp_path / "must-not-certify.json").exists()
+
+
+@pytest.mark.parametrize("changed", ("snapshot", "trace", "source-world"))
+def test_native_input_snapshot_bridge_rejects_byte_identical_predecessor_changes_before_publication(tmp_path, monkeypatch, changed):
+    from shamaos import mchprs_snapshot
+    from shamaos.native_input_lifecycle import _restore_input_snapshot
+    binding, contract, report, header, snapshot = _tiny_input_persistence_fixture(tmp_path)
+    original = mchprs_snapshot.restore_snapshot
+
+    def restore_then_modify(*args, **kwargs):
+        result = original(*args, **kwargs)
+        path = {"snapshot": snapshot, "trace": Path(report["trace_jsonl"]["path"]),
+                "source-world": Path(contract["world_path"]) / "level.dat"}[changed]
+        path.write_bytes(path.read_bytes())
+        return result
+    monkeypatch.setattr(mchprs_snapshot, "restore_snapshot", restore_then_modify)
+    destination = tmp_path / "must-not-publish"
+    with pytest.raises(ValueError, match="changed"):
+        _restore_input_snapshot(binding, contract, report, header, destination=destination, world_stream_path=tmp_path / "must-not-export")
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("changed", ("published-stream", "published-world"))
+def test_native_input_snapshot_bridge_rejects_review_late_output_rebinding_counterexamples(tmp_path, monkeypatch, changed):
+    import os
+    from shamaos.native_input_lifecycle import _restore_input_snapshot
+    binding, contract, report, header, _ = _tiny_input_persistence_fixture(tmp_path)
+    world, stream = tmp_path / "reopened-world", tmp_path / "reopened.jsonl"
+    source_level = (Path(contract["world_path"]) / "level.dat").read_bytes()
+    real_link, calls = os.link, []
+
+    def link_then_modify(source, target, *args, **kwargs):
+        result = real_link(source, target, *args, **kwargs)
+        if Path(target).resolve() == stream.resolve():
+            calls.append(target)
+            if changed == "published-stream":
+                stream.write_bytes(b"changed after canonical verification and publication\n")
+            else:
+                (world / "level.dat").write_bytes(b"corrupt level after canonical verification and publication\n")
+        return result
+    monkeypatch.setattr(os, "link", link_then_modify)
+    with pytest.raises(ValueError, match="changed|differs"):
+        _restore_input_snapshot(binding, contract, report, header, destination=world, world_stream_path=stream)
+    assert len(calls) == 1
+    assert (Path(contract["world_path"]) / "level.dat").read_bytes() == source_level
+
+
+@pytest.mark.parametrize("changed", (None, "stream", "world", "receipt-link"))
+def test_native_input_restore_receipt_rechecks_immutable_output_pins(tmp_path, monkeypatch, changed):
+    import json
+    import os
+    from shamaos.native_input_lifecycle import _restore_input_snapshot, _write_input_restore_receipt
+    binding, contract, report, header, _ = _tiny_input_persistence_fixture(tmp_path)
+    world, stream, receipt = tmp_path / "reopened-world", tmp_path / "reopened.jsonl", tmp_path / "receipt.json"
+    proof = _restore_input_snapshot(binding, contract, report, header, destination=world, world_stream_path=stream)
+    if changed == "stream":
+        stream.write_bytes(b"late stream change must not be rebound\n")
+    elif changed == "world":
+        (world / "level.dat").write_bytes(b"late level change must not be rebound\n")
+    elif changed == "receipt-link":
+        original = os.link
+
+        def link_then_modify(source, target, *args, **kwargs):
+            result = original(source, target, *args, **kwargs)
+            if Path(target).resolve() == receipt.resolve():
+                stream.write_bytes(b"output changed while linking receipt\n")
+            return result
+        monkeypatch.setattr(os, "link", link_then_modify)
+    if changed:
+        with pytest.raises(ValueError, match="changed|differs"):
+            _write_input_restore_receipt(proof, receipt)
+        assert not receipt.exists()
+    else:
+        result = _write_input_restore_receipt(proof, receipt)
+        saved = json.loads(receipt.read_text())
+        assert "_publication_guard" not in saved
+        assert result["reopened_stream"]["sha256"] == saved["reopened_export"]["stream_sha256"]
+        assert saved["reopened_world_inventory"]["files"]["level.dat"]["sha256"] == saved["reopened_export"]["source"]["level_dat_sha256"]
+        assert saved["native_persistence_verified"] is False
