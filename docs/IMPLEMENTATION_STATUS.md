@@ -82,16 +82,54 @@ the allocation result does not establish its size or operating clock.
 
 The clock, startup and STEP path is now one source-bound physical island in
 both generator backends and CI. It contains four separately mapped children
-and four native wrapper cells: **644 mapped cells, 728 physical native cells
-and 346 registers**. The original 74 contacts are retained, including the
-return from the real receiving core clock. Shell binding requires the mapped
+and four native wrapper cells: **650 mapped cells, 734 physical native cells
+and 346 registers**. The current STEP child has **25 cells and two local
+registers**, and the island has **75 public contacts**. The source issue
+register samples its pre-edge D locally; a separate native tag samples that
+same ticket at the actual bus-owner clock receiver and returns its Q. Local
+issuance suppresses retries, and a new press remains blocked until the matching
+receipt returns. The owner's original C/D/Q/Y remain intact. Shell binding
+requires the mapped
 `CORE_DIV_BIT=17` parameter and each child's real access/keepout contract.
 The generated blackbox interface prevents Yosys from deriving a second clock
 implementation while reconnecting the parent. All nested maps/logs, physical
 layout assets and relevant generation sources are packaged or fingerprinted.
-The island contains **2,359,064 unique circuit blocks** in a
-**23,901×6,133×135-block** envelope (width × depth × height), before the external
-receiving-clock return route. This is a component footprint, not the PC's size.
+The island contains **2,401,356 literal circuit blocks** in a
+**23,901×6,837×213-block** envelope (width × depth × height), before the external
+owner/tag/return test routes. This is a component footprint, not the PC's size.
+
+The [current STEP study](../experiments/step_control_timing/README.md) qualifies
+the exact source-bound controller plus real owner/tag fixture for **200,000 RT**.
+It retains the full 64-bit counter and replaces only the final bit-17 output
+dust at a declared finite test boundary. All **97 issued ticket samples** match
+the local and remote register D/Q values. Complete C/D waveforms preserve both
+polarities with the same **1,856-RT** transport; tag Q returns in **1,674 RT**.
+The **13 monitored FFs** meet minimum setup **8 RT**, hold **11 RT** and complete
+clock phase **35 RT**, with no unexpected Q changes. Both resets publish zero
+on all 64 counter contacts, including the genuine reset that cancels a request.
+An older RUN receipt arriving after the next STEP issue retains the correct
+ticket identity.
+
+A genuine pending request is saved with an empty native event queue,
+independently restored to Anvil, reopened in a fresh process and continued for
+**13,000 RT**. All **17 selected waveforms** match the original trajectory.
+Separate copies remove a real forward, tag-clock, data or return block; the
+appropriate downstream stage stalls while **12/14/14/16 upstream waveforms**
+respectively remain exact. The powered data path decays before sampling.
+Each cut preserves its source save, unrelated chunk records and all comparator
+entities. Runner/source end checks and empty event queues pass. The unchanged
+original-path qualifier was also rerun successfully after its source files
+became readable; the earlier interrupted wrapper remains recorded separately.
+
+This evidence qualifies the fixed finite-divider reference fixture. It does
+**not** qualify every raw-counter storage FF, a natural default bit-17 cycle,
+complete cold PC boot, actual console delivery or global assembled-shell
+transport. Those gates remain open, and complete-machine runtime/release flags
+remain false.
+
+The following reset/startup and joined measurements belong to the preceding
+layout. They remain useful historical component evidence, but their full
+346-register timing claim is not reapplied to the current STEP/ticket wiring.
 
 The counter's delayed reset receipt was reconstructed after an interrupted
 workspace session. Its new 40,096-block route has a fresh geometry fingerprint;

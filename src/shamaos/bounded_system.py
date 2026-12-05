@@ -194,14 +194,38 @@ def _strict_shell(path, top, partitions):
         owner_bits = nets.get("bus_owner", {}).get("bits", [])
         next_bits = nets.get("bus_owner_next", {}).get("bits", [])
         cpu_clock = cells.get("u_cpu", {}).get("connections", {}).get("clk")
-        if (register.get("type") != "DFF_CLOCK_RECEIPT" or len(owner_bits) != 3
+        if (register.get("type") != "DFF_CLOCK_RECEIPT" or register.get("parameters")
+                or len(owner_bits) != 3
                 or len(next_bits) != 3 or pins.get("D") != next_bits[:1]
                 or pins.get("Q") != owner_bits[:1] or pins.get("D") == pins.get("Q")
                 or pins.get("C") != cpu_clock
                 or pins.get("C") != control.get("core_clk")
-                or pins.get("Y") != control.get("core_clk_received")
+                or pins.get("Y") != nets.get("core_clk_received", {}).get("bits")
                 or pins.get("C") == pins.get("Y")):
             raise ValueError("shell must return its core clock from the actual bus-owner register")
+        issue = control.get("step_issue_ticket")
+        delivered = control.get("step_delivered_ticket")
+        vectors = (control.get("core_clk"), pins.get("Y"), issue, delivered)
+        if (any(not isinstance(bits, list) or len(bits) != 1
+                or type(bits[0]) is not int or bits[0] < 0 for bits in vectors)
+                or len({bits[0] for bits in vectors}) != 4):
+            raise ValueError("shell clock and STEP ticket identities must be distinct connected wires")
+        receipts = [cell for cell in cells.values()
+                    if cell.get("type") == "DFF"
+                    and cell.get("connections", {}).get("Q") == delivered]
+        if (len(receipts) != 1 or receipts[0].get("parameters")
+                or receipts[0]["connections"] != {"C": pins["Y"], "D": issue, "Q": delivered}):
+            raise ValueError("shell must sample its STEP ticket at the actual bus-owner clock receipt")
+        initial = nets.get("step_delivered_ticket", {})
+        if initial.get("bits") != delivered or initial.get("attributes", {}).get("init") != "0":
+            raise ValueError("shell STEP receipt must start in its native zero state")
+        for net in nets.values():
+            if delivered[0] in net.get("bits", ()) and "init" in net.get("attributes", {}):
+                bits, states = net["bits"], net["attributes"]["init"]
+                if (not isinstance(states, str) or len(states) != len(bits)
+                        or any(state != "0" for bit, state in zip(bits, reversed(states))
+                               if bit == delivered[0])):
+                    raise ValueError("shell STEP receipt has inconsistent native initialization")
     claimed = set()
     for name, cell in module.get("cells", {}).items():
         key = name.lstrip("\\")
@@ -529,17 +553,14 @@ class StepPartition(BoundedPartition):
     def native_geometry_fingerprint(self):
         module, _ = load_mapped_module(self.graph.source["path"], self.top)
         points = {name: p for name, (p,) in (self.input_ports | self.output_ports).items()}
-        for role in ("request_ticket", "delivered_ticket"):
-            bits = module["netnames"][role]["bits"]
-            name, = (n for n, c in module["cells"].items()
-                     if c["type"] == "DFF" and c["connections"]["Q"] == bits)
+        for role, name in _step_registers(module).items():
             for pin, offset in template_for("DFF").pins.items():
                 points[f"{role}/{pin}"] = self.cell_origins[name].offset(offset.x, offset.y, offset.z)
         states = {}
         for block in self.placed.iter_placements():
             if states.setdefault(block.pos, block.block) != block.block:
                 raise ValueError("conflicting STEP block states")
-        return startup_geometry_fingerprint(states, points, schema="shama-step-native-geometry-v1")
+        return startup_geometry_fingerprint(states, points, schema="shama-step-native-geometry-v2")
 
     def audit(self):
         super().audit()
@@ -548,10 +569,57 @@ class StepPartition(BoundedPartition):
 
     def manifest(self):
         return {**super().manifest(), "native_geometry_sha256": self.native_geometry_fingerprint(),
-                "external_clock_return_verified": False}
+                "external_clock_return_verified": False,
+                "external_tag_transport_verified": False,
+                "step_receipt": "The actual remote tag must reproduce the local issued register sample. Final source/remote C/D/Q transport, pulse shape and timing require qualification on the complete routed shell."}
 
 
-STEP_NATIVE_GEOMETRY_SHA256 = "c876f6fa18d1967a334b9c7afe7e0bfe744ac8988aee2438b812980b1006878d"
+STEP_NATIVE_GEOMETRY_SHA256 = "8473f19ef769772302a1b1e6cd96e35524715104eb4ea4151ada2285a86b7e31"
+
+
+def _step_registers(module):
+    expected = {**{name: "input" for name in (
+        "step_button", "divider_high", "core_clk_issued", "pause_switch",
+        "power_switch", "rst", "delivered_ticket")},
+        "issue_ticket": "output", "core_gate": "output"}
+    ports = module["ports"]
+    if ({name: port["direction"] for name, port in ports.items()} != expected
+            or any(len(port["bits"]) != 1 or type(port["bits"][0]) is not int
+                   or port["bits"][0] < 0 for port in ports.values())
+            or len({port["bits"][0] for port in ports.values()}) != 9):
+        raise ValueError("STEP requires its nine distinct source/receipt contacts")
+    registers = {}
+    for role in ("request_ticket", "issued_ticket"):
+        net = module.get("netnames", {}).get(role, {})
+        bits = net.get("bits")
+        matches = [(name, cell) for name, cell in module["cells"].items()
+                   if cell["type"] == "DFF" and cell["connections"].get("Q") == bits]
+        if (not isinstance(bits, list) or len(bits) != 1
+                or type(bits[0]) is not int or bits[0] < 0 or len(matches) != 1
+                or net.get("attributes", {}).get("init") != "0"):
+            raise ValueError(f"STEP requires its zero-initialized native {role} register")
+        register = matches[0][1]
+        if (register.get("parameters") or set(register["connections"]) != {"C", "D", "Q"}
+                or any(len(wires) != 1 or type(wires[0]) is not int or wires[0] < 0
+                       for wires in register["connections"].values())
+                or register.get("port_directions", {"C": "input", "D": "input", "Q": "output"})
+                != {"C": "input", "D": "input", "Q": "output"}):
+            raise ValueError(f"STEP {role} requires an exact scalar native DFF without parameters")
+        for alias in module.get("netnames", {}).values():
+            if bits[0] in alias.get("bits", ()) and "init" in alias.get("attributes", {}):
+                alias_bits, states = alias["bits"], alias["attributes"]["init"]
+                if (not isinstance(states, str) or len(states) != len(alias_bits)
+                        or any(state != "0" for bit, state in zip(alias_bits, reversed(states))
+                               if bit == bits[0])):
+                    raise ValueError(f"STEP {role} has inconsistent native initialization")
+        registers[role] = matches[0][0]
+    issued = module["cells"][registers["issued_ticket"]]["connections"]
+    if (issued["C"] != ports["core_clk_issued"]["bits"]
+            or issued["D"] != ports["issue_ticket"]["bits"]
+            or issued["Q"] == issued["D"]
+            or len([c for c in module["cells"].values() if c["type"] == "DFF"]) != 2):
+        raise ValueError("STEP must publish the actual source issue register D and sample its actual source clock")
+    return registers
 
 
 def _place_control(mapped, kind, *, surface_y, maximum_y):

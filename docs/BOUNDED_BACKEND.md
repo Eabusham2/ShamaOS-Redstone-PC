@@ -87,9 +87,15 @@ driver grants whole-machine or release acceptance.
 map. `synthesize_soc_shell` derives a blackbox interface from that mapped
 wrapper, preserving `CORE_DIV_BIT=17` before Yosys parameter derivation. The
 shell binder rejects other divider parameters and passes the island's actual
-access faces, literal obstacles and child keepouts to the router. The separate
-`core_clk_received` input must retain the real distribution return. A direct
-logical connection in the shell is not evidence of zero physical latency.
+access faces, literal obstacles and child keepouts to the router. The island
+publishes `step_issue_ticket` from the actual local issue-register D. The native
+tag register samples that value at `bus_owner_receipt.Y`, the isolated tap on
+the actual receiving owner clock, and returns `step_delivered_ticket`. The
+owner's original C/D/Q/Y bindings are retained. Source and remote C/D transport
+must preserve each issued edge's identity; equal logical nets do not prove
+physical latency. The qualified reference fixture uses a declared finite
+divider-bit-17 boundary and separately cut forward, tag-clock, data and return
+paths. Natural divider timing and the complete routed shell remain open.
 Both flat and bounded resource accounting count the additional native
 publication and receipt cells, not only mapped cells.
 

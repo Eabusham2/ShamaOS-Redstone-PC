@@ -28,8 +28,9 @@ admission and the eventual input queue separate from that completed bank test.
 The clock-control partition now contains the 64-bit counter, reset-receipt
 bridge, [named startup controller](experiments/named_startup_domain/README.md)
 and STEP controller. Both generator backends and synthesis CI use that same
-physical implementation. Its 74 actual contacts include a separate return
-from the receiving core-clock route, so STEP acknowledges an admitted edge.
+physical implementation. Its 75 actual contacts include a source issue ticket
+and a returned ticket sampled by a native register at the actual bus-owner
+clock receiver. Local issued storage prevents retries while that receipt is in flight.
 The CPU and Services retain the divider-midpoint timer value. Mapped port,
 parameter, geometry and source checks remain mandatory; whole-machine clock
 distribution and runtime remain open. CI maps thirteen direct partitions and

@@ -11,10 +11,13 @@
 | Step button while paused | Permit one complete core clock pulse per press |
 
 STEP has one pending slot. A held button requests one pulse. Presses before
-that pulse reaches the STEP receiver share the pending slot. After delivery,
-a new press can request the next pulse even while the previous one is high.
-Reset clocks cancel a pending step. The [saved circuit check](../experiments/step_control_timing/README.md)
-measures the button, grant and return path in a joined STEP/startup fixture.
+issuance share that slot. Once issued, another press is blocked until the
+matching ticket returns from the actual bus-owner clock receiver. A button
+held through that return does not create another request; a fresh press can
+request the next pulse. Reset clocks cancel a pending step. The
+[saved circuit check](../experiments/step_control_timing/README.md) covers the
+source issue register, remote ticket sample, return path, saved pending request
+and separately disconnected forward, tag-clock, data and return wires.
 
 Shutdown overrides pause so a paused machine can finish a save. If persistence
 fails, the machine retains its live app/buffer and does not grant shutdown

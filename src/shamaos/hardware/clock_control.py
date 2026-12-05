@@ -28,9 +28,9 @@ CHILD_TOPS = {
     "u_step": "shama_step_control",
 }
 TEMPLATE = Path(__file__).with_name("data") / "clock_control.blocks.xz"
-TEMPLATE_SHA = "62331ad3945cf69232ee8a6b5cae91aeea8c2a407e5a442b44185aa94f951ba1"
+TEMPLATE_SHA = "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149"
 RECORD = Struct("<hhhH")
-LITERAL_BLOCKS = 2359064
+LITERAL_BLOCKS = 2401356
 
 
 class JoinedStartupPartition(StartupPartition):
@@ -66,16 +66,16 @@ def _binding(module):
     expected_ports = {
         **{name: ("input", 1) for name in (
             "clk", "power_switch", "reset_button", "pause_switch", "step_button",
-            "shutdown_ready", "core_clk_received")},
-        **{name: ("output", 1) for name in ("clock_hold", "core_clk", "rst")},
+            "shutdown_ready", "step_delivered_ticket")},
+        **{name: ("output", 1) for name in ("clock_hold", "core_clk", "rst", "step_issue_ticket")},
         "time_counter": ("output", 64),
     }
     ports = module["ports"]
     if {name: (port["direction"], len(port["bits"])) for name, port in ports.items()} != expected_ports:
         raise ValueError("clock-control needs its complete original interface")
     terminals = [bit for port in ports.values() for bit in port["bits"]]
-    if any(type(bit) is not int or bit < 0 for bit in terminals) or len(set(terminals)) != 74:
-        raise ValueError("clock-control needs 74 distinct connected public terminals")
+    if any(type(bit) is not int or bit < 0 for bit in terminals) or len(set(terminals)) != 75:
+        raise ValueError("clock-control needs 75 distinct connected public terminals")
     if module.get("parameter_default_values") != {"CORE_DIV_BIT": "00000000000000000000000000010001"}:
         raise ValueError("the native clock-control island requires divider bit 17")
     cells = module["cells"]
@@ -128,14 +128,17 @@ def _binding(module):
                       "divider_high": divider, "core_gate": core_gate,
                       "clock_hold": public["clock_hold"], "core_clk": public["core_clk"], "rst": startup_rst},
         "u_step": {"step_button": public["step_button"], "divider_high": divider,
-                   "core_clk": public["core_clk_received"], "pause_switch": public["pause_switch"],
+                   "core_clk_issued": public["core_clk"],
+                   "delivered_ticket": public["step_delivered_ticket"],
+                   "issue_ticket": public["step_issue_ticket"],
+                   "pause_switch": public["pause_switch"],
                    "power_switch": public["power_switch"], "rst": public["rst"], "core_gate": core_gate},
     }
     child_outputs = {
         "u_raw_counter": {"value", "cleared_valid", "cleared_ticket"},
         "u_counter_release": {"request_ticket", "reset", "released"},
         "u_startup": {"clock_hold", "core_clk", "rst"},
-        "u_step": {"core_gate"},
+        "u_step": {"core_gate", "issue_ticket"},
     }
     for name, connections in expected.items():
         vectors = {pin: value if isinstance(value, list) else [value] for pin, value in connections.items()}
@@ -221,10 +224,10 @@ class ClockControlPartition:
         if not -64 <= self.surface_y < box.min.y <= box.max.y <= self.maximum_y <= 319:
             raise ValueError("clock-control leaves its above-grass routing envelope")
         points = [point for ports in (self.input_ports, self.output_ports) for vector in ports.values() for point in vector]
-        if len(set(points)) != 74 or any(not (
+        if len(set(points)) != 75 or any(not (
                 box.min.x <= p.x <= box.max.x and box.min.y <= p.y <= box.max.y
                 and box.min.z <= p.z <= box.max.z) for p in points):
-            raise ValueError("clock-control requires its 74 distinct exterior contacts")
+            raise ValueError("clock-control requires its 75 distinct exterior contacts")
 
     def _additional_placements(self, component):
         palette = [BlockState.of(entry["name"], **entry["properties"]) for entry in self.metadata["palette"]]
@@ -325,7 +328,24 @@ class ClockControlPartition:
                     for name, route in self.metadata["external_routes"].items()},
                 "reset_interface": {"minimum_console_pulse_rt": 94, "native_stretcher_taps": 160,
                                     "raw_period_rt": 70, "raw_high_rt": 35},
-                "receiving_core_clock": "core_clk_received is the return from the actual core-clock distribution route",
+                "step_receipt": "step_issue_ticket publishes the actual source issued-register D; step_delivered_ticket returns the native tag sampled at the actual bus-owner clock receipt",
+                "step_receipt_reference_fixture": {
+                    "scope": "Fixed source-bound controller/owner/tag fixture with a declared finite bit-17 divider boundary; 13 named FFs and all 64 counter publications, not all raw-counter storage timing or the complete shell.",
+                    "qualified_asset_sha256": "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149",
+                    "qualification_sha256": "c91b5b7fced09d64f018dca5c707d15134f269d6b0746ecf4e77c44a3ac8c465",
+                    "pending_snapshot_sha256": "6749604c7193d8c61c7a4b40dce21bf7fee47dc35972c9a21ed2cfb6adf9e406",
+                    "fresh_reopen_receipt_sha256": "c5f82c660251ec0639fe2e0467654f77197a44343fb09c4d6bfcef1160f6cfa2",
+                    "disconnect_receipts_sha256": {
+                        "forward": "9fc7410bea87c355e159d3ec0a4a03350ee4e0e12b8c7dcf12664f6982e3d12d",
+                        "tag_clock": "1e8e22ce4940f84e9029cc0b5d89277803f4dd40ab6a3047f23b35adcabd8f89",
+                        "data": "7f75a09ce83fab8e85fbcfc60abcdf4e5fd6e4282aa8452904fd363e656de3a0",
+                        "return": "78a86a7a9eea5698f79a5e3f4e4554da421508e91ec72938c3af0d33cdf018ef"},
+                    "source_to_tag_C_D_transport_rt": 1856,
+                    "tag_Q_return_transport_rt": 1674,
+                    "natural_default_divider_verified": False,
+                    "cold_complete_machine_verified": False},
+                "external_tag_transport_verified": False,
+                "external_tag_transport_gate": "Final actual source/owner/tag C/D/Q routes must preserve the source sampling waveform and setup/hold. This local island does not qualify the complete shell transport.",
                 "complete_machine_runtime_verified": False, "complete_machine_release_eligible": False}
 
     def resource_counts(self):
@@ -361,8 +381,11 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
         raise ValueError("clock-control layout differs from its recorded placement")
     with lzma.open(BytesIO(layout), "rb") as stream:
         metadata = json.loads(stream.readline())
-    if (metadata["format"], metadata["top"], metadata["core_div_bit"]) != (1, TOP, 17):
-        raise ValueError("clock-control layout requires the measured divider-bit-17 island")
+    if ((metadata["format"], metadata["top"], metadata["core_div_bit"]) != (2, TOP, 17)
+            or metadata.get("ticket_contract") != "source-issued-D/actual-receipt-Q-v1"
+            or metadata.get("step_native_geometry_sha256")
+            != "8473f19ef769772302a1b1e6cd96e35524715104eb4ea4151ada2285a86b7e31"):
+        raise ValueError("clock-control layout requires the qualified format-2 source/receipt ticket island at divider bit 17")
     lower = Vec3(*metadata["min"])
     origin = origin or lower
     delta = Vec3(origin.x-lower.x, origin.y-lower.y, origin.z-lower.z)
