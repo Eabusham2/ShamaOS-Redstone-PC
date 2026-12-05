@@ -93,6 +93,9 @@ hash for the joined file. The installer joins world parts automatically. The
 whole machine is retained; splitting downloads does not reduce capacity.
 Litematica's metadata uses signed 32-bit counts; a world exceeding its count
 limit blocks that export explicitly instead of writing overflowed metadata.
+Schematic regions preserve the saved comparator block entities, including their
+exact 0–15 output strengths and extra NBT fields. Only their coordinates change
+to the region's local origin; a powered comparator is not approximated as 15.
 
 ## Existing-world installer
 

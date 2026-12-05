@@ -98,6 +98,27 @@ def test_schematic_continuous_palette_packing_crosses_long_boundaries(tmp_path):
         assert region["BlockStatePalette"][value]["Name"] == f"minecraft:{colors[index % 16]}_concrete"
 
 
+@pytest.mark.parametrize("strength", [0, 1, 7, 14, 15])
+def test_litematic_preserves_saved_comparator_strength_and_entity_data(tmp_path, strength):
+    world = tmp_path / "world"
+    point = Vec3(-1, -59, -1)
+    with NativeWorldWriter(world, spawn_platform=False, surface_y=-61) as writer:
+        writer.set_block(Placement(point, comparator("east", powered=strength > 0), "test-only"))
+    source = _Region(world / "region" / "r.-1.-1.mca")
+    chunk = source.read(1023)
+    entity = chunk["block_entities"][0]
+    entity["OutputSignal"] = n.Int(strength)
+    entity["keepPacked"] = n.Byte(1)
+    source.write(1023, chunk)
+    source.compact()
+    expected = deepcopy(entity)
+    expected.update({axis: n.Int(0) for axis in "xyz"})
+    output = tmp_path / "saved-comparator.litematic"
+    export_litematic(world, output, name="test-only")
+    saved = next(iter(n.load(output)["Regions"].values()))["TileEntities"][0]
+    assert saved == expected
+
+
 def test_archive_round_trip_split_join_and_missing_parts(tmp_path):
     files = tmp_path / "files"
     files.mkdir()

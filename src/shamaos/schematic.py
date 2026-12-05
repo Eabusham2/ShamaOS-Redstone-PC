@@ -8,6 +8,7 @@ not expanded into a gigantic dense array. This module does not certify runtime.
 from __future__ import annotations
 
 from contextlib import closing
+from copy import deepcopy
 import gzip
 import hashlib
 import json
@@ -17,19 +18,19 @@ import struct
 
 import nbtlib as n
 
-from .worldio import AIR, NativeWorldReader, WorldWriteError, _Region, _signed_long
+from .worldio import AIR, NativeWorldReader, WorldWriteError, _Region, _decode_chunk, _signed_long
 
 
 def owned_sections(world: Path):
     """Use the independent saved-world decoder; never generator input caches."""
     ledger = world / "shamaos" / "expected.sqlite3"
-    reader = NativeWorldReader(world, max_cached_chunks=1)
+    NativeWorldReader(world, max_cached_chunks=1)  # Validate the native level/version.
     with closing(sqlite3.connect(f"{ledger.resolve().as_uri()}?mode=ro", uri=True)) as db:
         for cx, cz in db.execute("SELECT x,z FROM chunks ORDER BY x,z"):
-            chunk = reader.chunk(cx, cz)
             root = _Region(world / "region" / f"r.{cx // 32}.{cz // 32}.mca").read((cx & 31) + (cz & 31) * 32)
             if root is None:
                 raise WorldWriteError("schematic source is missing an owned chunk")
+            chunk = _decode_chunk(root, cx, cz)
             ticks = {field: root.get(field, []) for field in ("block_ticks", "fluid_ticks")}
             for entries in ticks.values():
                 seen = set()
@@ -42,6 +43,10 @@ def owned_sections(world: Path):
                     index = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15)
                     if section is None or not section.assigned[index >> 3] & (1 << (index & 7)):
                         raise WorldWriteError("schematic pending tick lies outside owned machine blocks")
+            ticks["comparator_entities"] = {
+                tuple(int(entity[axis]) for axis in "xyz"): entity
+                for entity in root["block_entities"]
+            }
             for sy, section in sorted(chunk.sections.items()):
                 cells = [i for i in range(4096) if section.assigned[i >> 3] & (1 << (i & 7))]
                 if cells:
@@ -104,9 +109,12 @@ def _region(cx, sy, cz, section, cells, origin, ticks):
                     palette.append(state)
                 values.append(lookup[state])
                 if state.name == "minecraft:comparator":
-                    entities.append(n.Compound({"id": n.String(state.name),
-                        "x": n.Int(x - lo[0]), "y": n.Int(y - lo[1]), "z": n.Int(z - lo[2]),
-                        "OutputSignal": n.Int(15 if dict(state.properties)["powered"] == "true" else 0)}))
+                    saved = ticks["comparator_entities"].get((cx * 16 + x, sy * 16 + y, cz * 16 + z))
+                    if saved is None:
+                        raise WorldWriteError("schematic comparator is missing its saved block entity")
+                    entity = deepcopy(saved)
+                    entity.update({"x": n.Int(x - lo[0]), "y": n.Int(y - lo[1]), "z": n.Int(z - lo[2])})
+                    entities.append(entity)
     encoded_palette = []
     for state in palette:
         tag = n.Compound({"Name": n.String(state.name)})
