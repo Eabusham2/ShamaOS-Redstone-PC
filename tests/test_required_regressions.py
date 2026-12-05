@@ -220,3 +220,39 @@ def test_junit_merge_checks_real_case_identity_and_retains_legacy_root(tmp_path,
         with pytest.raises(ValueError):
             ci.merge_junit(data, tmp_path, output)
         assert not output.exists()
+
+
+@pytest.mark.parametrize("variable", ["SHAMA_MCHPRS_TRACE_RUNNER", "SHAMA_MCHPRS_TRACE_UNPREPARED_RUNNER"])
+def test_required_streamed_trace_runner_cannot_be_skipped(monkeypatch, variable):
+    from test_mchprs_sparse_runtime import _runner
+    monkeypatch.setenv("SHAMA_REQUIRE_OWNED_RUNTIME", "1")
+    monkeypatch.delenv(variable, raising=False)
+    try:
+        _runner(variable)
+    except pytest.skip.Exception:
+        pytest.fail("Required streamed trace evidence was skipped")
+    except pytest.fail.Exception:
+        return
+    pytest.fail("A missing required trace runner was accepted")
+
+
+def test_required_trace_ci_binds_the_actual_prepared_runtime(tmp_path, monkeypatch):
+    import re
+    import textwrap
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    job = workflow.split("  behavioral-partitions:\n", 1)[1]
+    environment = dict(re.findall(r"^      (SHAMA_\w+): (.+)$", job, re.MULTILINE))
+    assert environment["SHAMA_MCHPRS_TRACE_RUNNER"] == "${{ github.workspace }}/build/mchprs-owned/target/release/shama-sparse-world-check-terrain-owned"
+    assert environment["SHAMA_MCHPRS_TRACE_UNPREPARED_RUNNER"] == "${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-sparse-world-check-terrain"
+    assert environment["SHAMA_MCHPRS_TRACE_CRATE"] == "${{ github.workspace }}/build/mchprs-owned/terrain-owned-runner"
+    step = job.split("      - name: Bind streaming trace runtime source\n", 1)[1].split("      - name:", 1)[0]
+    code = textwrap.dedent(step.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
+    prepared = tmp_path / "build/mchprs-owned/terrain-engine-provenance.json"
+    prepared.parent.mkdir(parents=True)
+    pin = "7" * 64
+    prepared.write_text(json.dumps({"runners": {"sparse": {"source_set_sha256": pin}}}))
+    output = tmp_path / "github-env"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_ENV", str(output))
+    exec(compile(code, "streaming-trace-CI-step", "exec"), {})
+    assert output.read_text().splitlines() == ["SHAMA_MCHPRS_TRACE_SOURCE_SHA256=" + pin]

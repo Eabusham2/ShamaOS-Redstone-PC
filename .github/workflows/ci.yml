@@ -238,6 +238,9 @@ jobs:
       SHAMA_MCHPRS_RUNNER: ${{ github.workspace }}/tests/mchprs_runtime/target/release/shama-redstone-check
       SHAMA_MCHPRS_COMPILED_RUNNER: ${{ github.workspace }}/build/mchprs-owned/target/release/shama-dense-world-check-terrain-owned
       SHAMA_MCHPRS_SPARSE_COMPILED_RUNNER: ${{ github.workspace }}/build/mchprs-owned/target/release/shama-sparse-world-check-terrain-owned
+      SHAMA_MCHPRS_TRACE_RUNNER: ${{ github.workspace }}/build/mchprs-owned/target/release/shama-sparse-world-check-terrain-owned
+      SHAMA_MCHPRS_TRACE_UNPREPARED_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-sparse-world-check-terrain
+      SHAMA_MCHPRS_TRACE_CRATE: ${{ github.workspace }}/build/mchprs-owned/terrain-owned-runner
       SHAMA_REQUIRE_OWNED_RUNTIME: "1"
       SHAMA_MCHPRS_SPARSE_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-sparse-world-check
       SHAMA_MCHPRS_TERRAIN_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-sparse-world-check-terrain
@@ -315,6 +318,21 @@ jobs:
               '-p', 'mchprs_redpiler',
           ], env={**__import__('os').environ, 'CARGO_BUILD_JOBS': '1',
                   'CARGO_TARGET_DIR': str(Path('build/mchprs-owned/target').resolve())}, check=True)
+          PY
+      - name: Bind streaming trace runtime source
+        if: matrix.partition == 'components'
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+          report = json.loads(Path('build/mchprs-owned/terrain-engine-provenance.json').read_text())
+          source = report['runners']['sparse']['source_set_sha256']
+          if not isinstance(source, str) or re.fullmatch(r'[0-9a-f]{64}', source) is None:
+              raise ValueError('Prepared streamed trace source digest is invalid')
+          with Path(os.environ['GITHUB_ENV']).open('a') as environment:
+              environment.write('SHAMA_MCHPRS_TRACE_SOURCE_SHA256=' + source + '\n')
           PY
       - name: Run every assigned required regression
         run: >-

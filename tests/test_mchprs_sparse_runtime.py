@@ -29,6 +29,8 @@ def _runner(variable):
     if not path or not Path(path).is_file():
         if variable == "SHAMA_MCHPRS_SPARSE_COMPILED_RUNNER" and os.environ.get("SHAMA_REQUIRE_OWNED_RUNTIME") == "1":
             pytest.fail("required prepared owned sparse runner is unavailable")
+        if variable.startswith("SHAMA_MCHPRS_TRACE_") and os.environ.get("SHAMA_REQUIRE_OWNED_RUNTIME") == "1":
+            pytest.fail(f"required streamed trace runner is unavailable: {variable}")
         pytest.skip(f"{variable} unavailable; native all-loaded runtime is unverified")
     return path
 
