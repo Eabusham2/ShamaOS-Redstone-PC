@@ -62,6 +62,11 @@ commands or include unrelated chunks from the user's save.
 The new plan and instructions live in `shamaos-install/`. `START-HERE.txt`
 includes the installation's actual load command before its other setup steps.
 Existing source-world files and its previously saved chunks remain preserved.
+The installer writes `shamaos-install/ownership.sqlite3` only for the translated
+machine chunks. Its verified masks retain owned air and exclude ground after a
+later native save removes optional custom NBT tags. `installation.json` declares
+the required index; a missing or corrupt index fails closed. The original
+save's chunk records and ownership metadata are copied without rebaselining.
 
 ## Verification and remaining runtime work
 

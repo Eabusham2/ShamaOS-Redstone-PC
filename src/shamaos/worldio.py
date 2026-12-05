@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, closing
 from array import array
 from collections import OrderedDict
 from copy import deepcopy
@@ -63,6 +63,9 @@ SECTOR_BYTES = 4096
 MAX_CHUNK_NBT_BYTES = 16 << 20
 DISK_RESERVE_BYTES = 64 << 20
 AIR = BlockState.of("minecraft:air")
+OWNERSHIP_FORMAT = "shamaos-section-ownership-zlib-v1"
+_OWNERSHIP_BYTES = 24 * 512
+_MAX_COMPRESSED_OWNERSHIP_BYTES = _OWNERSHIP_BYTES + 64
 
 # This is the context-free palette used by ShamaOS, not a permissive substitute
 # for Minecraft's complete block registry. Rejecting unknown names/properties
@@ -296,6 +299,109 @@ class _Chunk:
         return digest.hexdigest(), count
 
 
+def _ownership_bytes(chunk: _Chunk) -> bytes:
+    """One fixed-size chunk, including owned air and clear terrain bits."""
+    return b"".join(bytes(chunk.sections[sy].assigned) if sy in chunk.sections else bytes(512)
+                    for sy in range(-4, 20))
+
+
+def _create_ownership_ledger(connection: sqlite3.Connection) -> None:
+    connection.execute("CREATE TABLE ownership (x INTEGER NOT NULL,z INTEGER NOT NULL,masks BLOB NOT NULL,sha256 BLOB NOT NULL,PRIMARY KEY(x,z),FOREIGN KEY(x,z) REFERENCES chunks(x,z)) WITHOUT ROWID")
+    connection.execute("CREATE TABLE ownership_format (format TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID")
+    connection.execute("INSERT INTO ownership_format VALUES (?)", (OWNERSHIP_FORMAT,))
+
+
+def _coordinate_index(connection: sqlite3.Connection, table: str) -> str:
+    """Require a real complete unique key, then pin lookups to that index."""
+    columns = {row[1]: row for row in connection.execute(f"PRAGMA table_info({table})")}
+    valid_columns = all(name in columns and "INT" in columns[name][2].upper() and columns[name][3]
+                        for name in ("x", "z"))
+    if valid_columns:
+        for _seq, name, unique, _origin, partial in connection.execute(f"PRAGMA index_list({table})"):
+            if not unique or partial:
+                continue
+            keys = [(row[2], row[4]) for row in connection.execute(
+                "SELECT seqno,cid,name,desc,coll,key FROM pragma_index_xinfo(?) ORDER BY seqno", (name,)) if row[5]]
+            if keys == [("x", "BINARY"), ("z", "BINARY")]:
+                # Index names come from SQLite metadata, not source text.
+                return '"' + name.replace('"', '""') + '"'
+    raise WorldWriteError(f"placement ownership table {table} requires unique indexed, non-null integer (x,z)")
+
+
+def _ownership_ledger_mode(connection: sqlite3.Connection, *, required: bool, ownership_only: bool = False) -> str:
+    """Identify legacy ledgers without treating a damaged new one as legacy."""
+    tables = dict(connection.execute("SELECT name,type FROM sqlite_master WHERE name IN ('chunks','ownership','ownership_format')"))
+    if tables.get("chunks") != "table":
+        raise WorldWriteError("invalid placement ownership ledger: missing chunk inventory")
+    connection.execute("SELECT x,z,blocks FROM chunks LIMIT 0" if ownership_only else "SELECT x,z,digest,blocks FROM chunks LIMIT 0")
+    _coordinate_index(connection, "chunks")
+    if "ownership" not in tables and "ownership_format" not in tables and not required:
+        return "legacy"
+    if tables.get("ownership") != "table" or tables.get("ownership_format") != "table":
+        raise WorldWriteError("invalid placement ownership ledger: missing ownership table")
+    if connection.execute("SELECT CASE WHEN typeof(format)='text' AND length(format)<=? THEN format END FROM ownership_format LIMIT 2",
+                          (len(OWNERSHIP_FORMAT),)).fetchall() != [(OWNERSHIP_FORMAT,)]:
+        raise WorldWriteError("unsupported placement ownership ledger format")
+    connection.execute("SELECT x,z,masks,sha256 FROM ownership LIMIT 0")
+    _coordinate_index(connection, "ownership")
+    return "ownership-only" if ownership_only else "sidecar"
+
+
+def _chunk_ownership(connection: sqlite3.Connection, cx: int, cz: int, mode: str):
+    # Bound the values returned by SQLite before Python allocates a BLOB. The
+    # ledger is streamed by chunk; neither this nor decompression loads a world.
+    expected_digest = "NULL" if mode == "ownership-only" else "CASE WHEN typeof(digest)='blob' AND length(digest)=32 THEN digest END"
+    chunks_index = _coordinate_index(connection, "chunks")
+    expected = connection.execute(
+        "SELECT " + expected_digest + ","
+        f"CASE WHEN typeof(blocks)='integer' THEN blocks END FROM chunks INDEXED BY {chunks_index} "
+        "WHERE x COLLATE BINARY=? AND z COLLATE BINARY=?",
+        (cx, cz),
+    ).fetchone()
+    if expected is None:
+        return None
+    digest, count = expected
+    if (mode != "ownership-only" and digest is None) or type(count) is not int or not 0 <= count <= 24 * 4096:
+        raise WorldWriteError(f"invalid placement ownership inventory in chunk ({cx}, {cz})")
+    if mode == "legacy":
+        return None, count
+    ownership_index = _coordinate_index(connection, "ownership")
+    record = connection.execute(
+        "SELECT CASE WHEN typeof(masks)='blob' AND length(masks)<=? THEN masks END,"
+        f"CASE WHEN typeof(sha256)='blob' AND length(sha256)=32 THEN sha256 END FROM ownership INDEXED BY {ownership_index} "
+        "WHERE x COLLATE BINARY=? AND z COLLATE BINARY=?",
+        (_MAX_COMPRESSED_OWNERSHIP_BYTES, cx, cz),
+    ).fetchone()
+    if record is None or record[0] is None or record[1] is None:
+        raise WorldWriteError(f"missing/invalid placement ownership masks in chunk ({cx}, {cz})")
+    try:
+        decoder = zlib.decompressobj()
+        masks = decoder.decompress(record[0], _OWNERSHIP_BYTES + 1)
+        if (len(masks) != _OWNERSHIP_BYTES or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail
+                or hashlib.sha256(struct.pack(">ii", cx, cz) + masks).digest() != record[1]
+                or sum(value.bit_count() for value in masks) != count):
+            raise WorldWriteError(f"invalid placement ownership masks in chunk ({cx}, {cz})")
+    except zlib.error as exc:
+        raise WorldWriteError(f"corrupt placement ownership masks in chunk ({cx}, {cz})") from exc
+    return masks, count
+
+
+def _decode_owned_chunk(root: nbtlib.File, cx: int, cz: int, ownership) -> _Chunk:
+    masks, count = ownership
+    chunk = _decode_chunk(root, cx, cz, ownership=masks, require_native_ownership=masks is None)
+    if sum(value.bit_count() for section in chunk.sections.values() for value in section.assigned) != count:
+        raise WorldWriteError(f"missing/invalid legacy placement ownership in chunk ({cx}, {cz})")
+    return chunk
+
+
+def _store_ownership(connection: sqlite3.Connection, chunk: _Chunk) -> None:
+    masks = _ownership_bytes(chunk)
+    connection.execute(
+        "INSERT INTO ownership VALUES (?,?,?,?) ON CONFLICT(x,z) DO UPDATE SET masks=excluded.masks,sha256=excluded.sha256",
+        (chunk.x, chunk.z, zlib.compress(masks), hashlib.sha256(struct.pack(">ii", chunk.x, chunk.z) + masks).digest()),
+    )
+
+
 @lru_cache(maxsize=8)
 def _terrain_sections(surface_y: int) -> dict[int, _Section]:
     """Reusable flat ground; ownership bits remain clear because it is terrain."""
@@ -380,8 +486,11 @@ def _chunk_nbt(chunk: _Chunk) -> nbtlib.File:
     })
 
 
-def _decode_chunk(root: nbtlib.File, cx: int, cz: int) -> _Chunk:
+def _decode_chunk(root: nbtlib.File, cx: int, cz: int, *, ownership: bytes | None = None,
+                  require_native_ownership: bool = False) -> _Chunk:
     try:
+        if ownership is not None and (type(ownership) is not bytes or len(ownership) != _OWNERSHIP_BYTES):
+            raise WorldWriteError("invalid placement ownership mask length")
         if any(not isinstance(root.get(key), nbtlib.Int) for key in ("DataVersion", "xPos", "zPos", "yPos")):
             raise WorldWriteError("chunk version/coordinates must be NBT integers")
         if int(root["DataVersion"]) != JAVA_DATA_VERSION:
@@ -417,7 +526,9 @@ def _decode_chunk(root: nbtlib.File, cx: int, cz: int) -> _Chunk:
                 palette.append(state)
             if not 1 <= len(palette) <= 4096 or len(set(palette)) != len(palette):
                 raise WorldWriteError("empty/duplicate/oversized block-state palette")
-            if palette == [AIR] and "data" not in block_states and "shamaos_written" not in encoded:
+            saved_mask = None if ownership is None else ownership[(sy + 4) * 512:(sy + 5) * 512]
+            if (palette == [AIR] and "data" not in block_states and "shamaos_written" not in encoded
+                    and not (saved_mask is not None and any(saved_mask))):
                 continue
             if len(palette) == 1:
                 if "data" in block_states:
@@ -431,7 +542,13 @@ def _decode_chunk(root: nbtlib.File, cx: int, cz: int) -> _Chunk:
                 if not isinstance(encoded["shamaos_written"], nbtlib.ByteArray) or len(encoded["shamaos_written"]) != 512:
                     raise WorldWriteError("invalid placement ownership bitmap")
                 assigned = bytearray(int(value) & 255 for value in encoded["shamaos_written"])
+                if saved_mask is not None and assigned != saved_mask:
+                    raise WorldWriteError(f"native and ledger placement ownership disagree in chunk ({cx}, {cz}), section {sy}")
+            elif saved_mask is not None:
+                assigned = bytearray(saved_mask)
             else:
+                if require_native_ownership:
+                    raise WorldWriteError(f"missing legacy placement ownership tags in chunk ({cx}, {cz}), section {sy}")
                 assigned = bytearray(512)
                 for index, palette_index in enumerate(indices):
                     if palette[palette_index] != AIR:
@@ -613,6 +730,152 @@ class NativeWorldReader:
             raise
         except Exception as exc:
             raise WorldWriteError(f"invalid level.dat: {exc}") from exc
+        # Keep no SQLite handles alive: existing reader consumers need no new
+        # close protocol, and a failed read never leaks an open database/file.
+        self._ownership_ledgers: list[tuple[Path, str]] = []
+        self._ownership_source_files: list[Path] = []
+        for folder, marker_name, ledger_name, marker_format in (
+            ("shamaos", "world.json", "expected.sqlite3", "shamaos-native-anvil-v1"),
+            ("shamaos-install", "installation.json", "ownership.sqlite3", "shamaos-install-v1"),
+        ):
+            marker = self.world_path / folder / marker_name
+            ledger = self.world_path / folder / ledger_name
+            required = False
+            try:
+                if marker.exists():
+                    with marker.open(encoding="utf-8") as stream:
+                        encoded = stream.read((1 << 20) + 1)
+                    if len(encoded) > 1 << 20:
+                        raise WorldWriteError("oversized placement ownership metadata")
+                    metadata = json.loads(encoded)
+                    if not isinstance(metadata, dict) or metadata.get("format") != marker_format:
+                        raise WorldWriteError("invalid placement ownership metadata")
+                    declared = metadata.get("ownership_format")
+                    if declared not in (None, OWNERSHIP_FORMAT):
+                        raise WorldWriteError("unsupported placement ownership metadata format")
+                    required = declared is not None
+                    if folder == "shamaos" or required:
+                        if not ledger.is_file():
+                            raise WorldWriteError("missing placement ownership ledger")
+                if ledger.exists():
+                    with closing(sqlite3.connect(f"{ledger.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+                        mode = _ownership_ledger_mode(connection, required=required)
+                        if folder == "shamaos-install" and required:
+                            chunks = connection.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+                            if type(metadata.get("installed_chunks")) is not int or chunks != metadata["installed_chunks"]:
+                                raise WorldWriteError("installed placement ownership inventory differs from its metadata")
+                            if connection.execute("SELECT COUNT(*) FROM ownership").fetchone()[0] != chunks:
+                                raise WorldWriteError("installed placement ownership masks are missing")
+                    self._ownership_ledgers.append((ledger, mode))
+                    self._ownership_source_files.append(ledger)
+                    if marker.is_file():
+                        self._ownership_source_files.append(marker)
+            except (sqlite3.Error, OSError, ValueError) as exc:
+                raise WorldWriteError(f"invalid placement ownership ledger: {exc}") from exc
+
+        snapshot_marker = self.world_path / "shamaos" / "quiescent-snapshot.json"
+        snapshot_index = self.world_path / "shamaos" / "snapshot-ownership.sqlite3"
+        try:
+            if snapshot_marker.exists() or snapshot_index.exists():
+                with snapshot_marker.open(encoding="utf-8") as stream:
+                    encoded = stream.read((1 << 20) + 1)
+                if len(encoded) > 1 << 20:
+                    raise WorldWriteError("oversized snapshot ownership metadata")
+                report = json.loads(encoded)
+                ownership = report.get("ownership")
+                if ownership is None:
+                    if snapshot_index.exists():
+                        raise WorldWriteError("snapshot ownership index has no provenance declaration")
+                else:
+                    if (not isinstance(ownership, dict) or ownership.get("format") != OWNERSHIP_FORMAT
+                            or ownership.get("index") != snapshot_index.name
+                            or report.get("status") != "quiescent-snapshot-native-readback-passed"):
+                        raise WorldWriteError("invalid snapshot ownership metadata")
+                    for key in ("snapshot_sha256", "source_level_dat_sha256", "source_regions_sha256", "source_chunk_inventory_sha256"):
+                        if not isinstance(ownership.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", ownership[key]):
+                            raise WorldWriteError("invalid snapshot ownership provenance hash")
+                    if (ownership["snapshot_sha256"] != report.get("snapshot_sha256")
+                            or ownership["source_chunk_inventory_sha256"] != report.get("original_chunk_inventory_sha256")
+                            or any(type(ownership.get(key)) is not int or ownership[key] < 0
+                                   for key in ("indexed_chunks", "assigned_blocks"))):
+                        raise WorldWriteError("snapshot ownership provenance disagrees with its snapshot")
+                    sources = ownership.get("source_ownership_files")
+                    if not isinstance(sources, list) or not 1 <= len(sources) <= 16:
+                        raise WorldWriteError("invalid snapshot ownership source inventory")
+                    for item in sources:
+                        if (not isinstance(item, dict) or not isinstance(item.get("file"), str)
+                                or type(item.get("bytes")) is not int or item["bytes"] < 0
+                                or not isinstance(item.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"])):
+                            raise WorldWriteError("invalid snapshot ownership source identity")
+                    if not snapshot_index.is_file():
+                        raise WorldWriteError("missing snapshot placement ownership index")
+                    with closing(sqlite3.connect(f"{snapshot_index.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+                        mode = _ownership_ledger_mode(connection, required=True, ownership_only=True)
+                        stored = connection.execute("SELECT CASE WHEN typeof(provenance)='text' AND length(provenance)<=1048576 THEN provenance END FROM ownership_provenance LIMIT 2").fetchall()
+                        if stored != [(json.dumps(ownership, sort_keys=True, separators=(",", ":")),)]:
+                            raise WorldWriteError("snapshot ownership provenance differs from its index")
+                        chunks, blocks = connection.execute("SELECT COUNT(*),COALESCE(SUM(blocks),0) FROM chunks").fetchone()
+                        if (chunks, blocks) != (ownership["indexed_chunks"], ownership["assigned_blocks"]):
+                            raise WorldWriteError("snapshot ownership inventory differs from its provenance")
+                        if connection.execute("SELECT COUNT(*) FROM ownership").fetchone()[0] != chunks:
+                            raise WorldWriteError("snapshot ownership masks are missing")
+                    self._ownership_ledgers.append((snapshot_index, mode))
+                    self._ownership_source_files.extend((snapshot_index, snapshot_marker))
+        except (sqlite3.Error, OSError, ValueError, AttributeError) as exc:
+            raise WorldWriteError(f"invalid snapshot placement ownership index: {exc}") from exc
+
+    @property
+    def ownership_source_files(self) -> tuple[Path, ...]:
+        """Small provenance inventory; this contains no per-world masks."""
+        paths = list(self._ownership_source_files)
+        # SQLite may read committed ownership from a WAL rather than from the
+        # main database. Provenance must bind those actual bytes as well.
+        for ledger, _mode in self._ownership_ledgers:
+            for suffix in ("-wal", "-journal"):
+                extra = ledger.with_name(ledger.name + suffix)
+                if extra.is_file() and extra.stat().st_size:
+                    paths.append(extra)
+        return tuple(paths)
+
+    def owned_chunks(self) -> Iterator[tuple[int, int]]:
+        if not self._ownership_ledgers:
+            raise WorldWriteError("schematic source has no placement ownership ledger")
+        try:
+            for ledger, _mode in self._ownership_ledgers:
+                with closing(sqlite3.connect(f"{ledger.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+                    index = _coordinate_index(connection, "chunks")
+                    yield from connection.execute(f"SELECT x,z FROM chunks INDEXED BY {index} ORDER BY x,z")
+        except (sqlite3.Error, OSError) as exc:
+            raise WorldWriteError(f"cannot read placement ownership inventory: {exc}") from exc
+
+    def _known_ownership(self, cx: int, cz: int):
+        selected = None
+        try:
+            for ledger, mode in self._ownership_ledgers:
+                with closing(sqlite3.connect(f"{ledger.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+                    ownership = _chunk_ownership(connection, cx, cz, mode)
+                if ownership is not None:
+                    if selected is not None:
+                        raise WorldWriteError(f"overlapping placement ownership inventories in chunk ({cx}, {cz})")
+                    selected = ownership
+        except (sqlite3.Error, OSError) as exc:
+            raise WorldWriteError(f"cannot read placement ownership ledger: {exc}") from exc
+        return selected
+
+    def known_chunk_ownership(self, root: nbtlib.File, cx: int, cz: int) -> bytes | None:
+        """Return proven source masks, never the generic non-air fallback."""
+        selected = self._known_ownership(cx, cz)
+        return None if selected is None else _ownership_bytes(_decode_owned_chunk(root, cx, cz, selected))
+
+    def decode_chunk(self, root: nbtlib.File, cx: int, cz: int) -> _Chunk:
+        """Decode this same raw NBT plus independently saved placement masks.
+
+        State validation stays in the decoder; the original initial-state
+        fingerprint is checked only by validate_native_world, never refreshed.
+        Untracked chunks in an unrelated/native save retain the old behavior.
+        """
+        selected = self._known_ownership(cx, cz)
+        return _decode_chunk(root, cx, cz) if selected is None else _decode_owned_chunk(root, cx, cz, selected)
 
     def chunk(self, cx: int, cz: int) -> _Chunk:
         key = (cx, cz)
@@ -632,7 +895,7 @@ class NativeWorldReader:
         if root is None:
             chunk = _new_chunk(cx, cz, self.surface_y)
         else:
-            chunk = _decode_chunk(root, cx, cz)
+            chunk = self.decode_chunk(root, cx, cz)
         self._cache[key] = chunk
         while len(self._cache) > self.max_cached_chunks:
             self._cache.popitem(last=False)
@@ -657,7 +920,7 @@ class NativeWorldReader:
                 cx, cz = rx * 32 + (index & 31), rz * 32 + (index >> 5)
                 root = region.read(index)
                 assert root is not None
-                chunk = _decode_chunk(root, cx, cz)
+                chunk = self.decode_chunk(root, cx, cz)
                 for sy, section in sorted(chunk.sections.items()):
                     for cell, palette_index in enumerate(section.indices):
                         state = section.palette[palette_index]
@@ -880,34 +1143,73 @@ class NativeWorldWriter(WorldWriter):
         except OSError as exc:
             self._lock.close()
             raise WorldWriteError("world is locked by another writer or Minecraft") from exc
-        self._lock.seek(0)
-        self._lock.truncate()
-        self._lock.write("☃".encode())
-        self._lock.flush()
-        if not fresh:
-            try:
+        self._ledger = None
+        try:
+            self._lock.seek(0)
+            self._lock.truncate()
+            self._lock.write("☃".encode())
+            self._lock.flush()
+            if not fresh:
                 validate_native_world(self.world_path)
-            except Exception:
-                self._lock.close()
-                raise
-        (self.world_path / "shamaos").mkdir(exist_ok=True)
-        if fresh:
-            _create_level_dat(self.world_path, name=name, spawn=spawn, surface_y=self.surface_y)
-            marker.write_text(json.dumps({
-                "format": "shamaos-native-anvil-v1", "data_version": JAVA_DATA_VERSION,
-                "minecraft_version": "1.20.4", "spawn": vars(spawn),
-                "surface_y": self.surface_y,
-            }, indent=2) + "\n", encoding="utf-8")
-        self._ledger = sqlite3.connect(self.world_path / "shamaos" / "expected.sqlite3")
-        self._ledger.execute("CREATE TABLE IF NOT EXISTS chunks (x INTEGER NOT NULL,z INTEGER NOT NULL,digest BLOB NOT NULL,blocks INTEGER NOT NULL,PRIMARY KEY(x,z)) WITHOUT ROWID")
-        self._ledger.commit()
+            (self.world_path / "shamaos").mkdir(exist_ok=True)
+            if fresh:
+                _create_level_dat(self.world_path, name=name, spawn=spawn, surface_y=self.surface_y)
+                metadata = {
+                    "format": "shamaos-native-anvil-v1", "data_version": JAVA_DATA_VERSION,
+                    "minecraft_version": "1.20.4", "spawn": vars(spawn),
+                    "surface_y": self.surface_y, "ownership_format": OWNERSHIP_FORMAT,
+                }
+                marker.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+            self._ledger = sqlite3.connect(self.world_path / "shamaos" / "expected.sqlite3")
+            self._ledger.execute("PRAGMA foreign_keys=ON")
+            if fresh:
+                self._ledger.execute("BEGIN")
+                self._ledger.execute("CREATE TABLE chunks (x INTEGER NOT NULL,z INTEGER NOT NULL,digest BLOB NOT NULL,blocks INTEGER NOT NULL,PRIMARY KEY(x,z)) WITHOUT ROWID")
+                _create_ownership_ledger(self._ledger)
+            elif _ownership_ledger_mode(self._ledger, required=metadata.get("ownership_format") is not None) == "legacy":
+                # Upgrade only from the original verified native masks. One
+                # chunk is resident at a time, and all rows/format commit as
+                # one transaction; a missing legacy bit is never guessed.
+                self._ledger.execute("BEGIN")
+                _create_ownership_ledger(self._ledger)
+                for cx, cz, expected, count in self._ledger.execute("SELECT x,z,digest,blocks FROM chunks ORDER BY x,z"):
+                    root = self._region(cx // 32, cz // 32).read((cx & 31) + (cz & 31) * 32)
+                    if root is None:
+                        raise WorldWriteError("legacy ownership upgrade is missing a saved chunk")
+                    chunk = _decode_owned_chunk(root, cx, cz, (None, count))
+                    if chunk.fingerprint() != (bytes(expected).hex(), count):
+                        raise WorldWriteError("legacy ownership upgrade has a saved block-state readback mismatch")
+                    _store_ownership(self._ledger, chunk)
+            self._ledger.commit()
+            if metadata.get("ownership_format") is None:
+                metadata["ownership_format"] = OWNERSHIP_FORMAT
+                temporary = marker.with_suffix(".json.tmp")
+                try:
+                    with temporary.open("w", encoding="utf-8") as stream:
+                        stream.write(json.dumps(metadata, indent=2) + "\n")
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(temporary, marker)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        except Exception as exc:
+            if self._ledger is not None:
+                self._ledger.close()
+            self._lock.close()
+            if isinstance(exc, sqlite3.Error):
+                raise WorldWriteError(f"invalid placement ownership ledger: {exc}") from exc
+            raise
         self.written_placements = 0
         self.identical_overlaps = 0
         self._reports_invalidated = False
         if fresh and spawn_platform:
-            for dx in range(-4, 5):
-                for dz in range(-4, 5):
-                    self.set_block(Placement(spawn.offset(dx, -1, dz), BlockState.of("minecraft:stone"), "spawn-platform"))
+            try:
+                for dx in range(-4, 5):
+                    for dz in range(-4, 5):
+                        self.set_block(Placement(spawn.offset(dx, -1, dz), BlockState.of("minecraft:stone"), "spawn-platform"))
+            except Exception:
+                self.close()
+                raise
 
     def _region(self, rx: int, rz: int) -> _Region:
         key = (rx, rz)
@@ -927,7 +1229,23 @@ class NativeWorldWriter(WorldWriter):
         region = self._region(chunk.x // 32, chunk.z // 32)
         region.write((chunk.x & 31) + (chunk.z & 31) * 32, _chunk_nbt(chunk))
         self._dirty_regions.add((chunk.x // 32, chunk.z // 32))
-        self._ledger.execute("INSERT OR REPLACE INTO chunks VALUES (?,?,?,?)", (chunk.x, chunk.z, bytes.fromhex(digest), count))
+        # Digest/count and masks always move together within the ledger. A
+        # failure after the Anvil append leaves old expectations intact and
+        # therefore fails closed until this same dirty chunk is retried.
+        if not self._ledger.in_transaction:
+            self._ledger.execute("BEGIN")
+        self._ledger.execute("SAVEPOINT shamaos_chunk")
+        try:
+            self._ledger.execute(
+                "INSERT INTO chunks VALUES (?,?,?,?) ON CONFLICT(x,z) DO UPDATE SET digest=excluded.digest,blocks=excluded.blocks",
+                (chunk.x, chunk.z, bytes.fromhex(digest), count),
+            )
+            _store_ownership(self._ledger, chunk)
+            self._ledger.execute("RELEASE shamaos_chunk")
+        except Exception:
+            self._ledger.execute("ROLLBACK TO shamaos_chunk")
+            self._ledger.execute("RELEASE shamaos_chunk")
+            raise
         chunk.dirty = False
 
     def _chunk(self, cx: int, cz: int) -> _Chunk:
@@ -936,11 +1254,18 @@ class NativeWorldWriter(WorldWriter):
             self._chunks.move_to_end(key)
             return self._chunks[key]
         root = self._region(cx // 32, cz // 32).read((cx & 31) + (cz & 31) * 32)
-        chunk = _new_chunk(cx, cz, self.surface_y) if root is None else _decode_chunk(root, cx, cz)
+        if root is None:
+            chunk = _new_chunk(cx, cz, self.surface_y)
+        else:
+            ownership = _chunk_ownership(self._ledger, cx, cz, "sidecar")
+            if ownership is None:
+                raise WorldWriteError(f"missing placement ownership inventory in chunk ({cx}, {cz})")
+            chunk = _decode_owned_chunk(root, cx, cz, ownership)
         self._chunks[key] = chunk
         if len(self._chunks) > self.max_cached_chunks:
-            _, evicted = self._chunks.popitem(last=False)
+            evicted_key, evicted = next(iter(self._chunks.items()))
             self._flush_chunk(evicted)
+            del self._chunks[evicted_key]
         return chunk
 
     def set_block(self, placement: Placement) -> None:

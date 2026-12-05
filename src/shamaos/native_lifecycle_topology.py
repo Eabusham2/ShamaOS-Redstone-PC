@@ -12,7 +12,7 @@ from .hardware.appearance import appearance_for_system
 from .literal_union import literal_union
 from .model import BlockState, Placement, Vec3
 from .system_build import finalize_prepared_system, iter_interconnect, iter_logic, iter_system_infrastructure, prepare_system
-from .worldio import AIR, NativeWorldReader, WorldWriteError, _Region, _decode_chunk, validate_native_world
+from .worldio import AIR, NativeWorldReader, WorldWriteError, _Region, validate_native_world
 
 
 def check_manifest(generated, config, commit):
@@ -73,6 +73,7 @@ def check_placements(world, stages, readback, temporary):
 
 def audit_native_contents(world, surface_y):
     """Validate actual terrain, unowned states and original comparator analog outputs."""
+    reader = NativeWorldReader(world, max_cached_chunks=1)
     terrain = above = 0
     grass = BlockState.of("minecraft:grass_block", snowy="false")
     dirt, bedrock = BlockState.of("minecraft:dirt"), BlockState.of("minecraft:bedrock")
@@ -84,7 +85,7 @@ def audit_native_contents(world, surface_y):
         region = _Region(path)
         for index in region.locations():
             root = region.read(index)
-            chunk = _decode_chunk(root, rx*32 + index%32, rz*32 + index//32)
+            chunk = reader.decode_chunk(root, rx*32 + index%32, rz*32 + index//32)
             # The generated comparator writes only 0 or 15. A restored world
             # may carry a genuine intermediate strength and follows a separate path.
             # _decode_chunk also requires an exact one-to-one entity set and

@@ -7,20 +7,19 @@ not expanded into a gigantic dense array. This module does not certify runtime.
 """
 from __future__ import annotations
 
-from contextlib import ExitStack, closing
+from contextlib import ExitStack
 from copy import deepcopy
 import gzip
 import hashlib
 import json
 import os
 from pathlib import Path
-import sqlite3
 import struct
 import tempfile
 
 import nbtlib as n
 
-from .worldio import AIR, NativeWorldReader, WorldWriteError, _Region, _decode_chunk, _signed_long
+from .worldio import AIR, NativeWorldReader, WorldWriteError, _Region, _signed_long
 
 
 # These three fields are signed Int tags in Litematica's SchematicMetadata.
@@ -30,34 +29,32 @@ _METADATA_COUNT_LIMIT = 2_147_483_647
 
 def owned_sections(world: Path):
     """Use the independent saved-world decoder; never generator input caches."""
-    ledger = world / "shamaos" / "expected.sqlite3"
-    NativeWorldReader(world, max_cached_chunks=1)  # Validate the native level/version.
-    with closing(sqlite3.connect(f"{ledger.resolve().as_uri()}?mode=ro", uri=True)) as db:
-        for cx, cz in db.execute("SELECT x,z FROM chunks ORDER BY x,z"):
-            root = _Region(world / "region" / f"r.{cx // 32}.{cz // 32}.mca").read((cx & 31) + (cz & 31) * 32)
-            if root is None:
-                raise WorldWriteError("schematic source is missing an owned chunk")
-            chunk = _decode_chunk(root, cx, cz)
-            ticks = {field: root.get(field, []) for field in ("block_ticks", "fluid_ticks")}
-            for entries in ticks.values():
-                seen = set()
-                for entry in entries:
-                    x, y, z = (int(entry[axis]) for axis in "xyz")
-                    if (x // 16, z // 16) != (cx, cz) or (x, y, z) in seen:
-                        raise WorldWriteError("schematic cannot preserve duplicate or out-of-chunk pending ticks")
-                    seen.add((x, y, z))
-                    section = chunk.sections.get(y // 16)
-                    index = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15)
-                    if section is None or not section.assigned[index >> 3] & (1 << (index & 7)):
-                        raise WorldWriteError("schematic pending tick lies outside owned machine blocks")
-            ticks["comparator_entities"] = {
-                tuple(int(entity[axis]) for axis in "xyz"): entity
-                for entity in root["block_entities"]
-            }
-            for sy, section in sorted(chunk.sections.items()):
-                cells = [i for i in range(4096) if section.assigned[i >> 3] & (1 << (i & 7))]
-                if cells:
-                    yield cx, sy, cz, section, cells, ticks
+    reader = NativeWorldReader(world, max_cached_chunks=1)
+    for cx, cz in reader.owned_chunks():
+        root = _Region(world / "region" / f"r.{cx // 32}.{cz // 32}.mca").read((cx & 31) + (cz & 31) * 32)
+        if root is None:
+            raise WorldWriteError("schematic source is missing an owned chunk")
+        chunk = reader.decode_chunk(root, cx, cz)
+        ticks = {field: root.get(field, []) for field in ("block_ticks", "fluid_ticks")}
+        for entries in ticks.values():
+            seen = set()
+            for entry in entries:
+                x, y, z = (int(entry[axis]) for axis in "xyz")
+                if (x // 16, z // 16) != (cx, cz) or (x, y, z) in seen:
+                    raise WorldWriteError("schematic cannot preserve duplicate or out-of-chunk pending ticks")
+                seen.add((x, y, z))
+                section = chunk.sections.get(y // 16)
+                index = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15)
+                if section is None or not section.assigned[index >> 3] & (1 << (index & 7)):
+                    raise WorldWriteError("schematic pending tick lies outside owned machine blocks")
+        ticks["comparator_entities"] = {
+            tuple(int(entity[axis]) for axis in "xyz"): entity
+            for entity in root["block_entities"]
+        }
+        for sy, section in sorted(chunk.sections.items()):
+            cells = [i for i in range(4096) if section.assigned[i >> 3] & (1 << (i & 7))]
+            if cells:
+                yield cx, sy, cz, section, cells, ticks
 
 
 def machine_bounds(world: Path) -> dict:

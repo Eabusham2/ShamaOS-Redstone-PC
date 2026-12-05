@@ -94,6 +94,28 @@ reads the actual files back and compares their saved block-state content.
 Reports include source/version identity and distinguish file fidelity from
 runtime proof.
 
+Generated saves also keep placement ownership in `shamaos/expected.sqlite3`.
+The original `chunks` digest/count schema remains unchanged; the additional
+`ownership` table stores one zlib bitmap per chunk, with SHA-256 binding its
+chunk coordinates and raw mask, covering all
+24 sections in Y/Z/X cell order. Each raw mask is exactly 12,288 bytes, including
+explicitly owned air and clear ground bits. Compressed input is limited to
+12,352 bytes, and decoding never retains masks for the whole world. The digest,
+count and mask update in one SQLite transaction. An interrupted Anvil/ledger
+save fails independent readback rather than replacing the original expectations.
+
+Native serializers may drop optional section `shamaos_written` tags. The saved
+reader and owned schematic export then recover the same masks from the ledger;
+when both copies exist they must agree. Missing, malformed or corrupt required
+masks fail closed. Legacy saves remain readable with their original tags and
+are upgraded on writer resume only after exact initial-state readback. Missing
+legacy ownership is never inferred from non-air blocks or placement counts.
+Both chunk inventories and mask tables require a unique, non-null integer
+`(x,z)` index. Each chunk lookup checks and explicitly uses that index; malformed
+duplicate tables and dropped indexes cannot fall back to a whole-table scan.
+Ownership recovery does not accept changed initial circuit states or qualify
+runtime/release acceptance.
+
 An optional Amulet backend handles existing unrelated saves. Native code does
 not discard unknown metadata to pretend it supports arbitrary-world editing.
 No giant setblock script, command-block implementation or runtime Python CPU is

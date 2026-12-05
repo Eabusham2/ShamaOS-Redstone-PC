@@ -1,8 +1,13 @@
 """Behavioral export/readback tests for the dependency-light Anvil backend."""
 from pathlib import Path
+from contextlib import closing
+import json
+import shutil
+import sqlite3
 import struct
 import subprocess
 import sys
+import zlib
 
 import nbtlib
 import pytest
@@ -36,6 +41,28 @@ def rewrite_chunk(world, change):
     change(root)
     region.write(0, root)
     region.compact()
+
+
+def drop_native_ownership(world):
+    for path in (world / "region").glob("*.mca"):
+        region = _Region(path)
+        for index in region.locations():
+            root = region.read(index)
+            for section in root["sections"]:
+                section.pop("shamaos_written", None)
+            region.write(index, root)
+        region.compact()
+
+
+def make_legacy_ledger(world):
+    with closing(sqlite3.connect(world / "shamaos" / "expected.sqlite3")) as db:
+        db.execute("DROP TABLE ownership")
+        db.execute("DROP TABLE ownership_format")
+        db.commit()
+    marker = world / "shamaos" / "world.json"
+    metadata = json.loads(marker.read_text())
+    del metadata["ownership_format"]
+    marker.write_text(json.dumps(metadata))
 
 
 def test_create_world_without_an_existing_save_and_read_actual_regions(tmp_path):
@@ -140,6 +167,231 @@ def test_explicit_air_assignment_is_not_lost_across_save(tmp_path):
     reader = NativeWorldReader(world)
     assert list(reader.iter_blocks()) == []
     assert [p.pos for p in reader.iter_blocks(include_assigned_air=True)] == [point]
+
+
+def test_native_reserialization_preserves_owned_air_and_unowned_terrain(tmp_path):
+    from shamaos.native_lifecycle_topology import audit_native_contents
+    from shamaos.schematic import owned_sections
+
+    world = tmp_path / "world"
+    placements = [put(Vec3(-17, 64, -33)), put(Vec3(-18, 80, -34), AIR),
+                  put(Vec3(512, 64, 0), comparator("east", powered=True))]
+    with NativeWorldWriter(world, spawn_platform=False, surface_y=-61,
+                           max_cached_chunks=1) as writer:
+        writer.set_blocks(placements)
+        assert writer.validate()["assigned_blocks"] == len(placements)
+
+    # Re-encode a real Anvil save exactly as a native serializer may: retain
+    # all block states/entities, but omit optional exporter-specific tags.
+    drop_native_ownership(world)
+    assert audit_native_contents(world, -61) == (2048, len(placements))
+
+    reader = NativeWorldReader(world, max_cached_chunks=1)
+    air = placements[1].pos
+    section = reader.chunk(air.x // 16, air.z // 16).sections.get(air.y // 16)
+    index = ((air.y & 15) << 8) | ((air.z & 15) << 4) | (air.x & 15)
+    assert section is not None and section.assigned[index >> 3] & (1 << (index & 7))
+    assert not any(reader.chunk(-2, -3).sections[-4].assigned)
+    assert validate_native_world(world)["assigned_blocks"] == len(placements)
+    exported = {
+        Vec3(cx * 16 + (cell & 15), sy * 16 + (cell >> 8), cz * 16 + ((cell >> 4) & 15)):
+            section.palette[section.indices[cell]]
+        for cx, sy, cz, section, cells, _ticks in owned_sections(world)
+        for cell in cells
+    }
+    assert exported == {placement.pos: placement.block for placement in placements}
+    assert air in {p.pos for p in reader.iter_blocks(include_assigned_air=True)}
+    with NativeWorldWriter(world, spawn_platform=False, max_cached_chunks=1) as writer:
+        writer.set_block(put(air, AIR))
+        writer.set_block(put(Vec3(1024, 96, -512)))
+        with pytest.raises(WorldWriteError, match="conflicting placements"):
+            writer.set_block(put(air))
+        assert writer.validate()["assigned_blocks"] == len(placements) + 1
+
+
+@pytest.mark.parametrize("corruption", (
+    "missing-ledger", "missing-table", "missing-row", "wrong-format", "bad-zlib", "trailing-zlib",
+    "short-mask", "oversized-output", "oversized-input", "bad-hash", "bad-count", "text-mask",
+))
+def test_required_ownership_sidecar_fails_closed_even_with_native_tags(tmp_path, corruption):
+    world = one_chunk(tmp_path)
+    ledger = world / "shamaos" / "expected.sqlite3"
+    if corruption == "missing-ledger":
+        ledger.unlink()
+    else:
+        with closing(sqlite3.connect(ledger)) as db:
+            if corruption == "missing-table":
+                db.execute("DROP TABLE ownership")
+            elif corruption == "missing-row":
+                db.execute("DELETE FROM ownership")
+            elif corruption == "wrong-format":
+                db.execute("UPDATE ownership_format SET format='unknown'")
+            elif corruption == "bad-hash":
+                db.execute("UPDATE ownership SET sha256=?", (bytes(32),))
+            elif corruption == "bad-count":
+                db.execute("UPDATE chunks SET blocks=2")
+            else:
+                packed = db.execute("SELECT masks FROM ownership").fetchone()[0]
+                masks = zlib.decompress(packed)
+                replacement = {
+                    "bad-zlib": b"not zlib", "trailing-zlib": packed + b"trailing",
+                    "short-mask": zlib.compress(masks[:-1]),
+                    "oversized-output": zlib.compress(masks + bytes(1 << 20)),
+                    "oversized-input": bytes((24 * 512) + 65), "text-mask": "not a blob",
+                }[corruption]
+                db.execute("UPDATE ownership SET masks=?", (replacement,))
+            db.commit()
+    with pytest.raises(WorldWriteError, match="ownership"):
+        NativeWorldReader(world).chunk(0, 0)
+    with pytest.raises(WorldWriteError):
+        validate_native_world(world)
+    with pytest.raises(WorldWriteError):
+        NativeWorldWriter(world, spawn_platform=False)
+
+
+@pytest.mark.parametrize("table,legacy", (
+    pytest.param("chunks", False, id="generated_chunks"),
+    pytest.param("ownership", False, id="generated_masks"),
+    pytest.param("chunks", True, id="legacy_chunks"),
+))
+@pytest.mark.parametrize("malformation", ("duplicate", "unindexed"))
+def test_ownership_ledgers_require_unique_indexed_chunk_keys(tmp_path, table, legacy, malformation):
+    from shamaos.schematic import owned_sections
+
+    world = one_chunk(tmp_path)
+    if legacy:
+        make_legacy_ledger(world)
+    with closing(sqlite3.connect(world / "shamaos" / "expected.sqlite3")) as db:
+        db.execute(f"ALTER TABLE {table} RENAME TO original_{table}")
+        db.execute(f"CREATE TABLE {table} AS SELECT * FROM original_{table}")
+        if malformation == "duplicate":
+            db.execute(f"INSERT INTO {table} SELECT * FROM original_{table}")
+            if table == "ownership":
+                # The valid first row must never hide this contradictory row.
+                db.execute("UPDATE ownership SET sha256=zeroblob(32) WHERE rowid=2")
+        db.commit()
+    for read in (lambda: NativeWorldReader(world).chunk(0, 0),
+                 lambda: validate_native_world(world),
+                 lambda: list(owned_sections(world))):
+        with pytest.raises(WorldWriteError, match="ownership.*unique indexed"):
+            read()
+
+
+def test_ownership_lookup_refuses_index_removed_after_reader_open(tmp_path):
+    world = one_chunk(tmp_path)
+    ledger = world / "shamaos" / "expected.sqlite3"
+    with closing(sqlite3.connect(ledger)) as db:
+        db.execute("ALTER TABLE ownership RENAME TO original_ownership")
+        db.execute("CREATE TABLE ownership (x INTEGER NOT NULL,z INTEGER NOT NULL,masks BLOB NOT NULL,sha256 BLOB NOT NULL)")
+        db.execute("INSERT INTO ownership SELECT * FROM original_ownership")
+        db.execute("CREATE UNIQUE INDEX ownership_xy ON ownership(x,z)")
+        db.commit()
+    reader = NativeWorldReader(world)
+    assert reader.get_block(Vec3(0, 64, 0)) == STONE
+    with closing(sqlite3.connect(ledger)) as db:
+        db.execute("DROP INDEX ownership_xy")
+        db.commit()
+    root = _Region(world / "region" / "r.0.0.mca").read(0)
+    with pytest.raises(WorldWriteError, match="ownership.*unique indexed"):
+        reader.decode_chunk(root, 0, 0)
+
+
+def test_native_and_sidecar_ownership_must_agree(tmp_path):
+    world = one_chunk(tmp_path)
+    def disagree(root):
+        section = next(section for section in root["sections"] if int(section["Y"]) == 4)
+        section["shamaos_written"] = nbtlib.ByteArray([0] * 512)
+    rewrite_chunk(world, disagree)
+    with pytest.raises(WorldWriteError, match="ownership disagree"):
+        NativeWorldReader(world).chunk(0, 0)
+    with pytest.raises(WorldWriteError, match="ownership disagree"):
+        validate_native_world(world)
+
+
+def test_ownership_hash_binds_masks_to_their_chunk_coordinates(tmp_path):
+    world = one_chunk(tmp_path)
+    with NativeWorldWriter(world, spawn_platform=False) as writer:
+        writer.set_block(put(Vec3(17, 64, 0)))
+    drop_native_ownership(world)
+    with closing(sqlite3.connect(world / "shamaos" / "expected.sqlite3")) as db:
+        masks, checksum = db.execute("SELECT masks,sha256 FROM ownership WHERE x=1 AND z=0").fetchone()
+        db.execute("UPDATE ownership SET masks=?,sha256=? WHERE x=0 AND z=0", (masks, checksum))
+        db.commit()
+    with pytest.raises(WorldWriteError, match="invalid placement ownership masks"):
+        NativeWorldReader(world).chunk(0, 0)
+
+
+def test_recovered_ownership_never_rebaselines_changed_initial_states(tmp_path):
+    world = one_chunk(tmp_path)
+    ledger = world / "shamaos" / "expected.sqlite3"
+    before = ledger.read_bytes()
+    drop_native_ownership(world)
+    def changed_state(root):
+        for section in root["sections"]:
+            for entry in section["block_states"]["palette"]:
+                if str(entry["Name"]) == STONE.name:
+                    entry["Name"] = nbtlib.String("minecraft:black_concrete")
+    rewrite_chunk(world, changed_state)
+    assert NativeWorldReader(world).get_block(Vec3(0, 64, 0)).name == "minecraft:black_concrete"
+    with pytest.raises(WorldWriteError, match="readback mismatch"):
+        validate_native_world(world)
+    with pytest.raises(WorldWriteError, match="readback mismatch"):
+        NativeWorldWriter(world, spawn_platform=False)
+    assert ledger.read_bytes() == before
+
+
+def test_legacy_original_tags_remain_readable_and_upgrade_transactionally(tmp_path):
+    world = one_chunk(tmp_path)
+    point = Vec3(-17, 80, -33)
+    with NativeWorldWriter(world, spawn_platform=False) as writer:
+        writer.set_block(put(point, AIR))
+    make_legacy_ledger(world)
+    reader = NativeWorldReader(world, max_cached_chunks=1)
+    assert point in {p.pos for p in reader.iter_blocks(include_assigned_air=True)}
+    assert validate_native_world(world)["assigned_blocks"] == 2
+    with NativeWorldWriter(world, spawn_platform=False, max_cached_chunks=1) as writer:
+        with pytest.raises(WorldWriteError, match="conflicting placements"):
+            writer.set_block(put(point))
+        assert writer.validate()["assigned_blocks"] == 2
+    drop_native_ownership(world)
+    assert validate_native_world(world)["assigned_blocks"] == 2
+
+
+@pytest.mark.parametrize("state", (AIR, STONE))
+def test_missing_legacy_ownership_is_never_guessed_from_count_or_nonair(tmp_path, state):
+    world = tmp_path / "legacy"
+    with NativeWorldWriter(world, spawn_platform=False) as writer:
+        writer.set_block(put(Vec3(0, 64, 0), state))
+    make_legacy_ledger(world)
+    drop_native_ownership(world)
+    with pytest.raises(WorldWriteError, match="legacy placement ownership"):
+        NativeWorldReader(world).chunk(0, 0)
+    with pytest.raises(WorldWriteError, match="legacy placement ownership"):
+        NativeWorldWriter(world, spawn_platform=False)
+
+
+def test_unowned_native_world_keeps_existing_nonair_fallback(tmp_path):
+    world = one_chunk(tmp_path)
+    drop_native_ownership(world)
+    shutil.rmtree(world / "shamaos")
+    chunk = NativeWorldReader(world).chunk(0, 0)
+    assert chunk.sections[4].assigned[0] == 1
+
+
+def test_mask_and_initial_digest_roll_back_together_on_failed_save(tmp_path, monkeypatch):
+    import shamaos.worldio as worldio
+    world = one_chunk(tmp_path)
+    with NativeWorldWriter(world, spawn_platform=False) as writer:
+        before = writer._ledger.execute("SELECT digest,blocks FROM chunks").fetchall()
+        masks_before = writer._ledger.execute("SELECT masks,sha256 FROM ownership").fetchall()
+        writer.set_block(put(Vec3(1, 64, 0), AIR))
+        with monkeypatch.context() as patch:
+            patch.setattr(worldio, "_store_ownership", lambda *_: (_ for _ in ()).throw(OSError("test interruption")))
+            with pytest.raises(OSError, match="test interruption"):
+                writer.save()
+        assert writer._ledger.execute("SELECT digest,blocks FROM chunks").fetchall() == before
+        assert writer._ledger.execute("SELECT masks,sha256 FROM ownership").fetchall() == masks_before
+        assert writer.validate()["assigned_blocks"] == 2
 
 
 @pytest.mark.parametrize("position", [

@@ -1,5 +1,6 @@
 """Release failures are tested separately from small archive/install fixtures."""
 from copy import deepcopy
+from contextlib import closing
 import hashlib
 import importlib.util
 import json
@@ -166,9 +167,19 @@ def decoded_schematic_cells(root, origin):
     return cells
 
 
-def test_collection_reconstructs_every_region_at_one_anchor_without_dense_gaps(tmp_path, monkeypatch):
+@pytest.mark.parametrize("native_ownership_tags", (True, False))
+def test_collection_reconstructs_every_region_at_one_anchor_without_dense_gaps(tmp_path, monkeypatch, native_ownership_tags):
     import shamaos.schematic as schematic
     world = cropped_section_world(tmp_path / "world")
+    if not native_ownership_tags:
+        for path in (world / "region").glob("*.mca"):
+            region = _Region(path)
+            for slot in region.locations():
+                chunk = region.read(slot)
+                for section in chunk["sections"]:
+                    section.pop("shamaos_written", None)
+                region.write(slot, chunk)
+            region.compact()
     whole_path = tmp_path / "whole.litematic"
     whole = export_litematic(world, whole_path, name="TEST ONLY")
     root = n.load(whole_path)
@@ -424,6 +435,57 @@ def test_installer_preserves_original_and_existing_chunks_and_relocates_comparat
     assert reader.get_block(Vec3(0, -59, 0)) == comparator("east", powered=True)
     assert report["copied_files_verified"] == len(before)
     assert report["installed_chunks"] == 3
+
+
+def test_installed_ownership_survives_native_save_at_translated_coordinates(tmp_path):
+    import sqlite3
+
+    source = tiny_world(tmp_path / "Original")
+    template = tiny_world(tmp_path / "TEMPLATE-TEST-ONLY")
+    air = Vec3(-18, -59, -18)
+    with NativeWorldWriter(template, spawn_platform=False) as writer:
+        writer.set_block(Placement(air, BlockState.of("minecraft:air"), "test-only"))
+    for path in (template / "region").glob("*.mca"):
+        region = _Region(path)
+        for slot in region.locations():
+            root = region.read(slot)
+            for section in root["sections"]:
+                section.pop("shamaos_written", None)
+            region.write(slot, root)
+        region.compact()
+    original, template_before = file_inventory(source), file_inventory(template)
+    output = tmp_path / "Installed"
+    report = install_world(template, source, output, offset_chunks=(64, -64),
+        console={"x": 0, "y": -59, "z": 0}, source_commit=COMMIT, setup_steps=[])
+    assert file_inventory(source) == original
+    assert file_inventory(template) == template_before
+    assert report["offset_blocks"] == [1024, 0, -1024]
+    index = output / "shamaos-install" / "ownership.sqlite3"
+    assert index.is_file()
+    with closing(sqlite3.connect(index)) as db:
+        chunks = db.execute("SELECT x,z FROM chunks ORDER BY x,z").fetchall()
+    assert set(chunks) == {(x + 64, z - 64) for x, z in ((-2, -2), (-1, -1), (0, 0), (1, 1))}
+    # A second independent native reserialization must not undo the installer's
+    # translated ownership, including an AIR-only above-ground section.
+    for cx, cz in chunks:
+        region = _Region(output / "region" / f"r.{cx // 32}.{cz // 32}.mca")
+        slot = (cx & 31) + (cz & 31) * 32
+        root = region.read(slot)
+        for section in root["sections"]:
+            section.pop("shamaos_written", None)
+        region.write(slot, root)
+        region.compact()
+    reader = NativeWorldReader(output, max_cached_chunks=1)
+    translated_air = air.offset(1024, 0, -1024)
+    section = reader.chunk(translated_air.x // 16, translated_air.z // 16).sections[translated_air.y // 16]
+    cell = ((translated_air.y & 15) << 8) | ((translated_air.z & 15) << 4) | (translated_air.x & 15)
+    assert section.assigned[cell >> 3] & (1 << (cell & 7))
+    assert not any(reader.chunk(translated_air.x // 16, translated_air.z // 16).sections[-4].assigned[:4 * 32])
+    assert reader.get_block(Vec3(1024, -59, -1024)) == comparator("east", powered=True)
+    assert file_inventory(source) == original
+    index.unlink()
+    with pytest.raises(WorldWriteError, match="ownership ledger"):
+        NativeWorldReader(output)
 
 
 def test_installer_rejects_overlap_height_and_existing_output_without_mutation(tmp_path):

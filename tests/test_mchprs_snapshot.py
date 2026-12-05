@@ -322,6 +322,203 @@ def _small_quiescent_snapshot(directory, air_encoding='uniform'):
     return path, source, rows
 
 
+def test_snapshot_restores_proven_owned_air_without_initial_state_rebaseline(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from shamaos.schematic import owned_sections
+    from shamaos.worldio import NativeWorldReader, validate_native_world
+
+    path, source, rows = _small_quiescent_snapshot(tmp_path)
+    # The independently checked snapshot may contain changed runtime states.
+    # Placement ownership has separate provenance and must not turn these into
+    # replacement expected initial block-state fingerprints.
+    for row in rows:
+        if row['kind'] == 'section':
+            for state in row['palette']:
+                if state['name'] == 'minecraft:stone':
+                    state['name'] = 'minecraft:black_concrete'
+    path = rewrite(tmp_path, rows)
+    destination = tmp_path / 'restored'
+    report = restore_snapshot(path, source, destination, expected_sha256=digest(path))
+    ownership = report['ownership']
+    assert ownership['snapshot_sha256'] == digest(path)
+    assert ownership['indexed_chunks'] == 2 and ownership['assigned_blocks'] == 4
+    assert not (destination / 'shamaos' / 'expected.sqlite3').exists()
+    with pytest.raises(WorldWriteError, match='expected-block validation ledger'):
+        validate_native_world(destination)
+    index = destination / 'shamaos' / ownership['index']
+    with closing(sqlite3.connect(index)) as db:
+        assert 'digest' not in {row[1] for row in db.execute('PRAGMA table_info(chunks)')}
+    for region_path in (destination / 'region').glob('*.mca'):
+        region = _Region(region_path)
+        for slot in region.locations():
+            root = region.read(slot)
+            for section in root['sections']:
+                section.pop('shamaos_written', None)
+            region.write(slot, root)
+        region.compact()
+    reader = NativeWorldReader(destination, max_cached_chunks=1)
+    assert reader.get_block(Vec3(32, 64, 48)).name == 'minecraft:black_concrete'
+    section = reader.chunk(-1, -1).sections[0]
+    assert section.assigned[31] & 128  # (-1, 0, -1), including negative local coordinates.
+    assert not reader.chunk(4, -3).sections  # Extra runtime-created air stays unowned.
+    assert sum(len(cells) for _cx, _sy, _cz, _s, cells, _ticks in owned_sections(destination)) == 4
+    index.unlink()
+    with pytest.raises(WorldWriteError, match='ownership'):
+        NativeWorldReader(destination)
+
+
+def test_generic_snapshot_does_not_infer_placement_ownership_from_native_nonair(tmp_path):
+    import shutil
+    from shamaos.worldio import NativeWorldReader
+
+    path, source, _rows = _small_quiescent_snapshot(tmp_path)
+    shutil.rmtree(source / 'shamaos')
+    destination = tmp_path / 'unowned-restored'
+    report = restore_snapshot(path, source, destination, expected_sha256=digest(path))
+    assert 'ownership' not in report
+    assert not (destination / 'shamaos' / 'snapshot-ownership.sqlite3').exists()
+    reader = NativeWorldReader(destination)
+    assert reader.get_block(Vec3(32, 64, 48)).name == 'minecraft:stone'
+    assert all(not any(section.assigned) for section in reader.chunk(2, 3).sections.values())
+    assert not reader.chunk(-1, -1).sections
+    with pytest.raises(WorldWriteError, match='no placement ownership ledger'):
+        list(reader.owned_chunks())
+
+
+def test_snapshot_ownership_provenance_includes_committed_sqlite_wal_bytes(tmp_path):
+    import sqlite3
+    import zlib
+    from contextlib import closing
+
+    path, source, _rows = _small_quiescent_snapshot(tmp_path)
+    ledger = source / 'shamaos' / 'expected.sqlite3'
+    with closing(sqlite3.connect(ledger)) as connection:
+        assert connection.execute('PRAGMA journal_mode=WAL').fetchone() == ('wal',)
+        packed = connection.execute('SELECT masks FROM ownership WHERE x=2 AND z=3').fetchone()[0]
+        connection.execute('UPDATE ownership SET masks=? WHERE x=2 AND z=3',
+                           (zlib.compress(zlib.decompress(packed), level=0),))
+        connection.commit()
+        wal = ledger.with_name(ledger.name + '-wal')
+        assert wal.is_file() and wal.stat().st_size
+        report = restore_snapshot(path, source, tmp_path / 'restored', expected_sha256=digest(path))
+        sources = {item['file']: item for item in report['ownership']['source_ownership_files']}
+        assert sources['shamaos/expected.sqlite3-wal']['sha256'] == digest(wal)
+
+
+@pytest.mark.parametrize('corruption', ('missing-row', 'changed-provenance', 'bad-mask-hash', 'wrong-snapshot',
+                                       'unindexed-chunks', 'unindexed-masks'))
+def test_snapshot_ownership_index_and_provenance_fail_closed(tmp_path, corruption):
+    import sqlite3
+    from contextlib import closing
+    from shamaos.worldio import NativeWorldReader
+
+    path, source, _rows = _small_quiescent_snapshot(tmp_path)
+    destination = tmp_path / 'restored'
+    restore_snapshot(path, source, destination, expected_sha256=digest(path))
+    index = destination / 'shamaos' / 'snapshot-ownership.sqlite3'
+    if corruption == 'wrong-snapshot':
+        marker = destination / 'shamaos' / 'quiescent-snapshot.json'
+        report = json.loads(marker.read_text())
+        report['ownership']['snapshot_sha256'] = '0' * 64
+        marker.write_text(json.dumps(report))
+    else:
+        with closing(sqlite3.connect(index)) as db:
+            if corruption == 'missing-row':
+                db.execute('DELETE FROM ownership WHERE x=-1 AND z=-1')
+            elif corruption == 'changed-provenance':
+                db.execute("UPDATE ownership_provenance SET provenance='{}'")
+            elif corruption.startswith('unindexed-'):
+                table = 'chunks' if corruption == 'unindexed-chunks' else 'ownership'
+                db.execute(f'ALTER TABLE {table} RENAME TO original_{table}')
+                db.execute(f'CREATE TABLE {table} AS SELECT * FROM original_{table}')
+            else:
+                db.execute('UPDATE ownership SET sha256=? WHERE x=-1 AND z=-1', (bytes(32),))
+            db.commit()
+    with pytest.raises(WorldWriteError, match='ownership'):
+        NativeWorldReader(destination).chunk(-1, -1)
+
+
+@pytest.mark.parametrize('change', ('ownership-metadata', 'native-chunk'))
+def test_source_ownership_change_during_snapshot_restore_is_rejected(tmp_path, monkeypatch, change):
+    path, source, _rows = _small_quiescent_snapshot(tmp_path)
+    store = snapshot_module._store_ownership
+    changed = False
+    def store_then_change_source(connection, chunk):
+        nonlocal changed
+        store(connection, chunk)
+        if not changed:
+            if change == 'ownership-metadata':
+                marker = source / 'shamaos' / 'world.json'
+                marker.write_text(marker.read_text() + '\n')
+            else:
+                region = _Region(source / 'region' / 'r.0.0.mca')
+                root = region.read(2 + 3 * 32)
+                root['LastUpdate'] = nbtlib.Long(1)
+                region.write(2 + 3 * 32, root)
+                region.compact()
+            changed = True
+    monkeypatch.setattr(snapshot_module, '_store_ownership', store_then_change_source)
+    destination = tmp_path / 'restored'
+    with pytest.raises(WorldWriteError, match='source (placement ownership|native data) changed'):
+        restore_snapshot(path, source, destination, expected_sha256=digest(path))
+    assert not destination.exists()
+    assert not list(tmp_path.glob('restored.partial-*'))
+
+
+@pytest.mark.parametrize('hook,change', (
+    ('compact', 'level'), ('compact', 'region-data'), ('compact', 'region-inventory'),
+    ('compact', 'snapshot'), ('compact', 'ownership-metadata'),
+    ('readback', 'level'), ('readback', 'snapshot'),
+))
+def test_late_snapshot_source_change_prevents_publication(tmp_path, monkeypatch, hook, change):
+    path, source, _rows = _small_quiescent_snapshot(tmp_path)
+    destination = tmp_path / 'late-restored'
+    expected_sha256 = digest(path)
+    changed = False
+
+    def change_source(region):
+        nonlocal changed
+        if changed or not region.path.parent.parent.name.startswith(destination.name + '.partial-'):
+            return
+        changed = True
+        if change == 'level':
+            level = nbtlib.load(source / 'level.dat')
+            level['Data']['LastPlayed'] = nbtlib.Long(int(level['Data']['LastPlayed']) + 1)
+            level.save(source / 'level.dat')
+        elif change == 'region-data':
+            native = _Region(source / 'region' / 'r.0.0.mca')
+            root = native.read(2 + 3 * 32)
+            root['LastUpdate'] = nbtlib.Long(1)
+            native.write(2 + 3 * 32, root)
+        elif change == 'region-inventory':
+            (source / 'region' / 'r.9.9.mca').write_bytes(bytes(8192))
+        elif change == 'snapshot':
+            path.write_bytes(path.read_bytes() + b' ')
+        else:
+            marker = source / 'shamaos' / 'world.json'
+            marker.write_text(marker.read_text() + '\n')
+
+    if hook == 'compact':
+        compact = _Region.compact
+        def compact_then_change(region):
+            compact(region)
+            change_source(region)
+        monkeypatch.setattr(_Region, 'compact', compact_then_change)
+    else:
+        read = _Region.read
+        def read_then_change(region, index):
+            root = read(region, index)
+            change_source(region)
+            return root
+        monkeypatch.setattr(_Region, 'read', read_then_change)
+    with pytest.raises(WorldWriteError, match='source.*changed'):
+        restore_snapshot(path, source, destination, expected_sha256=expected_sha256)
+    assert changed
+    assert not destination.exists()
+    assert not list(tmp_path.glob('late-restored.partial-*'))
+
+
 @pytest.mark.parametrize('air_encoding', ('uniform', 'singleton-packed', 'unused-packed'))
 @pytest.mark.parametrize('publication_platform', ('host', 'unsupported'))
 def test_empty_snapshot_sections_keep_exact_canonical_output_and_semantics(tmp_path, monkeypatch, air_encoding, publication_platform):
@@ -337,6 +534,11 @@ def test_empty_snapshot_sections_keep_exact_canonical_output_and_semantics(tmp_p
             chunk.sections[row['y']] = snapshot_module._section(row)[0]
         elif row['kind'] == 'comparator':
             strengths[tuple(row['pos'])] = row['output_strength']
+    # Independently name the four original placements; newly created runtime
+    # chunks remain unowned. Only these masks change the historical raw NBT.
+    for pos in (Vec3(32, 64, 48), Vec3(33, 64, 48), Vec3(34, 64, 48), Vec3(-1, 0, -1)):
+        cell = ((pos.y & 15) << 8) | ((pos.z & 15) << 4) | (pos.x & 15)
+        expected[pos.x // 16, pos.z // 16].sections[pos.y // 16].assigned[cell >> 3] |= 1 << (cell & 7)
     publication = snapshot_module._publish_no_replace
     checked = []
     def verify_then_publish(staged, target):
@@ -353,7 +555,7 @@ def test_empty_snapshot_sections_keep_exact_canonical_output_and_semantics(tmp_p
             reference = _chunk_nbt(chunk)
             for encoded in reference['sections']:
                 section = chunk.sections[int(encoded['Y'])]
-                if all(section.palette[index] == AIR for index in section.indices):
+                if not any(section.assigned) and all(section.palette[index] == AIR for index in section.indices):
                     del encoded['shamaos_written']
             for entity in reference['block_entities']:
                 position = tuple(int(entity[key]) for key in ('x', 'y', 'z'))

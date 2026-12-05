@@ -505,6 +505,10 @@ native world. It requires the exact SHA-256 reported by the runner and the
 unchanged original native source. It preserves the source world, refuses an
 existing destination, validates all 24 sections per chunk and every comparator,
 then independently reopens the new Anvil data before publishing the directory.
+After output compaction, readback and provenance writes, it rechecks source
+region inventory and all native-source, ownership-source and input-snapshot
+hashes/identities immediately before publication. Late source changes leave no
+published destination.
 Every original saved chunk must remain present; additional chunks created by
 actual drive-pad activity are allowed. Failed restores remove only their own
 temporary directory. Publication uses Linux `renameat2(RENAME_NOREPLACE)`, which
@@ -514,6 +518,23 @@ replacing rename.
 Unsupported states, stale provenance, missing sections, incomplete streams and
 pending ticks are rejected. Comparator output is preserved as its actual integer
 strength from 0 through 15; a powered comparator is not assumed to output 15.
+
+When the unchanged source has a recognized generated or installed ownership
+ledger, restore also carries its placement masks into
+`shamaos/snapshot-ownership.sqlite3`. The additive `ownership` report object
+binds these masks to the verified snapshot SHA-256, source level/region/chunk
+inventories, and hashes of the source ownership files. The index is streamed by
+chunk and has no expected block-state digest. It preserves owned air while
+runtime-created chunks remain unowned. The reader and owned schematic exporter
+check mask hashes/counts, native-tag agreement and the declared provenance;
+missing or corrupt required indexes fail closed. Generic source saves retain
+the existing unowned snapshot behavior.
+
+This index proves placement ownership provenance only. Restore never copies or
+updates the original generated `expected.sqlite3`, and its changed runtime
+states cannot pass initial generated-world validation from this index alone.
+Focused synthetic snapshot tests exercise this file contract without running
+an engine or claiming fresh-process or complete-machine persistence.
 
 The complete four-word, 32-bit physical-bank test writes two words, saves the
 result and starts a new runner process from the new native world. Its **128 stored

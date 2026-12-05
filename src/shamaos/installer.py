@@ -23,8 +23,9 @@ import nbtlib as n
 from .model import Vec3
 from .release_io import extract_zip, file_inventory, materialize_asset
 from .worldio import (
-    JAVA_DATA_VERSION, NativeWorldReader, WorldWriteError, _Region, _decode_chunk,
-    _flat_surface_from_level, validate_native_world, validate_position,
+    JAVA_DATA_VERSION, OWNERSHIP_FORMAT, NativeWorldReader, WorldWriteError, _Region, _decode_chunk,
+    _create_ownership_ledger, _flat_surface_from_level, _ownership_bytes, _store_ownership,
+    validate_native_world, validate_position,
 )
 from .world_loading import write_loading_bundle
 
@@ -178,6 +179,19 @@ def _relocate_chunk(root, x: int, z: int, dx: int, dz: int) -> None:
             tick["z"] = n.Int(int(tick["z"]) + dz * 16)
 
 
+@contextmanager
+def _installed_ownership_index(info: Path):
+    """Persist only translated machine ownership in the unpublished copy."""
+    info.mkdir()
+    with closing(sqlite3.connect(info / "ownership.sqlite3")) as connection:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("BEGIN")
+        connection.execute("CREATE TABLE chunks (x INTEGER NOT NULL,z INTEGER NOT NULL,digest BLOB NOT NULL,blocks INTEGER NOT NULL,PRIMARY KEY(x,z)) WITHOUT ROWID")
+        _create_ownership_ledger(connection)
+        yield connection
+        connection.commit()
+
+
 def install_world(template: Path, source: Path, output: Path, *, console: dict,
                   source_commit: str, setup_steps: list[str], offset_chunks: tuple[int, int] | None = None) -> dict:
     """Low-level copy installer; the entry point checks the release certificate.
@@ -240,31 +254,43 @@ def install_world(template: Path, source: Path, output: Path, *, console: dict,
                 # unchanged original remains the recoverable pre-install save.
                 target_regions.clear()
                 reader = NativeWorldReader(template, max_cached_chunks=1)
-                for cx, cz in db.execute("SELECT x,z FROM chunks ORDER BY x,z"):
-                    source_region = _Region(template / "region" / f"r.{cx // 32}.{cz // 32}.mca")
-                    root = source_region.read((cx & 31) + (cz & 31) * 32)
-                    if root is None:
-                        raise WorldWriteError("A machine chunk is missing.")
-                    x, z = cx + dx, cz + dz
-                    _relocate_chunk(root, x, z, dx, dz)
-                    key = (x // 32, z // 32)
-                    if key not in target_regions:
-                        target_regions[key] = _Region(staging / "region" / f"r.{key[0]}.{key[1]}.mca")
-                        if len(target_regions) > 8:
-                            target_regions.popitem(last=False)
-                    region = target_regions[key]
-                    index = (x & 31) + (z & 31) * 32
-                    region.write(index, root)
-                    # Compare the relocated serialized block data independently.
-                    saved_root = region.read(index)
-                    saved = _decode_chunk(saved_root, x, z)
-                    expected = reader.chunk(cx, cz)
-                    saved.x, saved.z = cx, cz
-                    if saved.fingerprint() != expected.fingerprint():
-                        raise WorldWriteError("The installed machine failed its block check.")
-                    for field in ("block_ticks", "fluid_ticks", "block_entities"):
-                        if saved_root.get(field) != root.get(field):
-                            raise WorldWriteError("The installed machine failed its scheduled-tick/entity check.")
+                info = staging / "shamaos-install"
+                with _installed_ownership_index(info) as ownership_db:
+                    for cx, cz in db.execute("SELECT x,z FROM chunks ORDER BY x,z"):
+                        source_region = _Region(template / "region" / f"r.{cx // 32}.{cz // 32}.mca")
+                        root = source_region.read((cx & 31) + (cz & 31) * 32)
+                        if root is None:
+                            raise WorldWriteError("A machine chunk is missing.")
+                        expected = reader.decode_chunk(root, cx, cz)
+                        masks = _ownership_bytes(expected)
+                        # Retain the same raw block/entity/tick data, restoring
+                        # only verified optional tags before relocation.
+                        for section in root["sections"]:
+                            start = (int(section["Y"]) + 4) * 512
+                            section["shamaos_written"] = n.ByteArray([
+                                value if value < 128 else value - 256 for value in masks[start:start + 512]])
+                        x, z = cx + dx, cz + dz
+                        _relocate_chunk(root, x, z, dx, dz)
+                        key = (x // 32, z // 32)
+                        if key not in target_regions:
+                            target_regions[key] = _Region(staging / "region" / f"r.{key[0]}.{key[1]}.mca")
+                            if len(target_regions) > 8:
+                                target_regions.popitem(last=False)
+                        region = target_regions[key]
+                        index = (x & 31) + (z & 31) * 32
+                        region.write(index, root)
+                        # Compare the relocated serialized block data independently.
+                        saved_root = region.read(index)
+                        saved = _decode_chunk(saved_root, x, z, ownership=masks)
+                        digest, count = saved.fingerprint()
+                        ownership_db.execute("INSERT INTO chunks VALUES (?,?,?,?)", (x, z, bytes.fromhex(digest), count))
+                        _store_ownership(ownership_db, saved)
+                        saved.x, saved.z = cx, cz
+                        if saved.fingerprint() != expected.fingerprint():
+                            raise WorldWriteError("The installed machine failed its block check.")
+                        for field in ("block_ticks", "fluid_ticks", "block_entities"):
+                            if saved_root.get(field) != root.get(field):
+                                raise WorldWriteError("The installed machine failed its scheduled-tick/entity check.")
                 position = {"x": int(console["x"]) + dx * 16, "y": int(console["y"]),
                             "z": int(console["z"]) + dz * 16}
                 data = level["Data"]
@@ -275,12 +301,10 @@ def install_world(template: Path, source: Path, output: Path, *, console: dict,
                 for axis in "XYZ":
                     data[f"Spawn{axis}"] = n.Int(position[axis.lower()])
                 level.save(staging / "level.dat")
-                info = staging / "shamaos-install"
-                info.mkdir()
                 loading = write_loading_bundle(staging,
                     ((cx + dx, cz + dz) for cx, cz in db.execute("SELECT x,z FROM chunks ORDER BY z,x")),
                     report_directory=info)
-                details = {"format": "shamaos-install-v1", "source_commit": source_commit,
+                details = {"format": "shamaos-install-v1", "ownership_format": OWNERSHIP_FORMAT, "source_commit": source_commit,
                     "original_save": str(source), "copied_files_verified": len(original),
                     "installed_chunks": extents[-1], "offset_blocks": [dx * 16, 0, dz * 16],
                     "console": position, "original_unchanged": True, "loading_plan": loading,
