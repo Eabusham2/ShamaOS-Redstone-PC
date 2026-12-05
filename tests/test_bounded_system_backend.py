@@ -441,3 +441,35 @@ def _bind_checkpoint_component(prepared, component):
         branch_y=shell.physical.routing_branch_y, trunk_y=shell.physical.routing_trunk_y,
         maximum_y=shell.maximum_y, track_base_z=shell.track_base_z)
     return replace(prepared, logic=logic)
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+def test_checkpoint_publication_syncs_file_before_replace_without_unsupported_directory_handle(tmp_path, monkeypatch, platform):
+    import os
+    import pickle
+    from types import SimpleNamespace
+    from shamaos import bounded_checkpoint as checkpoint
+
+    target = tmp_path / "component.pickle"
+    target.write_bytes(b"previous cache")
+    events, directories = [], set()
+    def open_directory(path, flags):
+        if platform == "win32":
+            raise PermissionError("Windows does not expose this directory handle through os.open")
+        descriptor = os.open(path, flags)
+        directories.add(descriptor)
+        return descriptor
+    def sync(descriptor):
+        events.append("directory sync" if descriptor in directories else "file sync")
+        os.fsync(descriptor)
+    def publish(source, destination):
+        events.append("replace")
+        os.replace(source, destination)
+    monkeypatch.setattr(checkpoint, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(checkpoint, "os", SimpleNamespace(
+        fsync=sync, replace=publish, open=open_directory, close=os.close, O_RDONLY=os.O_RDONLY))
+    checkpoint.publish_pickle(target, {"payload": [1, 2, 3]})
+    assert pickle.loads(target.read_bytes()) == {"payload": [1, 2, 3]}
+    assert events[:2] == ["file sync", "replace"]
+    assert ("directory sync" in events) == (platform != "win32")
+    assert not target.with_suffix(".pickle.partial").exists()
