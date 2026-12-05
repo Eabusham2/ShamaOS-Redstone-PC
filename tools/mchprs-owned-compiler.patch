@@ -1,0 +1,503 @@
+--- a/crates/redpiler/src/backend/direct/compile.rs
++++ b/crates/redpiler/src/backend/direct/compile.rs
+@@ -152,6 +152,10 @@
+     options: &CompilerOptions,
+     _monitor: Arc<TaskMonitor>,
+ ) {
++    assert!(!backend.scheduler.has_pending_ticks(),
++        "reset Direct before recompiling an active scheduled queue");
++    assert!(!options.optimize,
++        "exact owned Direct scheduler requires optimize=false and one block per node");
+     // Create a mapping from compile to backend node indices
+     let mut nodes_map = FxHashMap::with_capacity_and_hasher(graph.node_count(), Default::default());
+     for node in graph.node_indices() {
+@@ -197,14 +201,15 @@
+         }
+     }
+ 
+-    // Schedule backend ticks
++    // Transfer every native entry, exactly once. Unmapped work is an error,
++    // never a silently discarded callback.
+     for entry in ticks {
+-        if let Some(node) = backend.pos_map.get(&entry.pos) {
+-            backend
+-                .scheduler
+-                .schedule_tick(*node, entry.ticks_left as usize, entry.tick_priority);
+-            backend.nodes[*node].pending_tick = true;
+-        }
++        let node = *backend.pos_map.get(&entry.pos)
++            .unwrap_or_else(|| panic!("unmapped native scheduled tick at {:?}", entry.pos));
++        assert_eq!(backend.blocks[node.index()].len(), 1,
++            "exact scheduled transfer requires one native block per node");
++        backend.scheduler.import_tick(node, entry.ticks_left, entry.tick_priority);
++        backend.nodes[node].pending_tick = true;
+     }
+ 
+     // Dot file output
+--- a/crates/redpiler/src/backend/direct/mod.rs
++++ b/crates/redpiler/src/backend/direct/mod.rs
+@@ -21,92 +21,73 @@
+ use std::fmt::Write;
+ use std::sync::Arc;
+ use std::{fmt, mem};
++use std::collections::VecDeque;
+ use tracing::{debug, warn};
+ 
+-#[derive(Default, Clone)]
+-struct Queues([Vec<NodeId>; TickScheduler::NUM_PRIORITIES]);
+-
+-impl Queues {
+-    #[inline(always)]
+-    fn drain_each<F: FnMut(NodeId)>(&mut self, mut f: F) {
+-        for q in self.0.iter_mut() {
+-            for n in q.iter() {
+-                f(*n);
+-            }
+-            q.clear();
+-        }
+-    }
++// Owned scheduler adaptation: the exact pinned World/TestWorld scheduling
++// contract, including delay zero, duplicates, full u32 delays and callback
++// append/blocking order. Physical node update/tick logic is unchanged.
++#[derive(Clone, Debug, PartialEq)]
++struct ScheduledNode {
++    node: NodeId,
++    ticks_left: u32,
++    priority: TickPriority,
+ }
+ 
+ #[derive(Default)]
+ struct TickScheduler {
+-    queues_deque: [Queues; Self::NUM_QUEUES],
+-    pos: usize,
++    entries: VecDeque<ScheduledNode>,
++    positions: FxHashMap<NodeId, usize>,
++    scheduled_total: u64,
++    peak_pending: usize,
+ }
+ 
+ impl TickScheduler {
+-    const NUM_PRIORITIES: usize = 4;
+-    const NUM_QUEUES: usize = 16;
+-
+     fn reset<W: World>(&mut self, world: &mut W, blocks: &[impl AsRef<[(BlockPos, Block)]>]) {
+-        for (idx, queues) in self.queues_deque.iter().enumerate() {
+-            let delay = if self.pos >= idx {
+-                idx + Self::NUM_QUEUES
+-            } else {
+-                idx
+-            } - self.pos;
+-            for (entries, priority) in queues.0.iter().zip(Self::priorities()) {
+-                for node in entries {
+-                    let node_blocks = blocks[node.index()].as_ref();
+-                    if node_blocks.is_empty() {
+-                        warn!("Cannot schedule tick for node {:?} because block information is missing", node);
+-                        continue;
+-                    };
+-                    for (pos, _) in node_blocks.iter().copied() {
+-                        world.schedule_tick(pos, delay as u32, priority);
+-                    }
+-                }
+-            }
+-        }
+-        for queues in self.queues_deque.iter_mut() {
+-            for queue in queues.0.iter_mut() {
+-                queue.clear();
+-            }
+-        }
++        // Export remaining time and the exact current queue order. Do not
++        // sort, decrement, deduplicate, or call a redstone callback here.
++        for entry in &self.entries {
++            let node_blocks = blocks[entry.node.index()].as_ref();
++            assert_eq!(node_blocks.len(), 1,
++                "exact scheduled transfer requires one native block per node");
++            world.schedule_tick(node_blocks[0].0, entry.ticks_left, entry.priority);
++        }
++        self.entries.clear();
++        self.positions.clear();
+     }
+ 
+     fn schedule_tick(&mut self, node: NodeId, delay: usize, priority: TickPriority) {
+-        self.queues_deque[(self.pos + delay) % Self::NUM_QUEUES].0[priority as usize].push(node);
+-    }
+-
+-    fn queues_this_tick(&mut self) -> Queues {
+-        self.pos = (self.pos + 1) % Self::NUM_QUEUES;
+-        mem::take(&mut self.queues_deque[self.pos])
+-    }
+-
+-    fn end_tick(&mut self, queues: Queues) {
+-        self.queues_deque[self.pos % Self::NUM_QUEUES] = queues;
+-    }
+-
+-    fn priorities() -> [TickPriority; Self::NUM_PRIORITIES] {
+-        [
+-            TickPriority::Highest,
+-            TickPriority::Higher,
+-            TickPriority::High,
+-            TickPriority::Normal,
+-        ]
+-    }
+-
+-    fn has_pending_ticks(&self) -> bool {
+-        for queues in &self.queues_deque {
+-            for queue in &queues.0 {
+-                if !queue.is_empty() {
+-                    return true;
+-                }
+-            }
+-        }
+-        false
+-    }
++        self.scheduled_total += 1;
++        self.import_tick(node, u32::try_from(delay).expect("scheduled delay exceeds native u32 range"), priority);
++    }
++
++    fn import_tick(&mut self, node: NodeId, ticks_left: u32, priority: TickPriority) {
++        *self.positions.entry(node).or_insert(0) += 1;
++        self.entries.push_back(ScheduledNode { node, ticks_left, priority });
++        self.peak_pending = self.peak_pending.max(self.entries.len());
++    }
++
++    fn begin_tick(&mut self) {
++        self.entries.make_contiguous().sort_by_key(|entry| (entry.ticks_left, entry.priority));
++        for entry in &mut self.entries {
++            entry.ticks_left = entry.ticks_left.saturating_sub(1);
++        }
++    }
++
++    fn pop_ready(&mut self) -> Option<NodeId> {
++        if !self.entries.front().is_some_and(|entry| entry.ticks_left == 0) {
++            return None;
++        }
++        let entry = self.entries.pop_front().expect("checked scheduled front");
++        let count = self.positions.get_mut(&entry.node).expect("scheduled node has membership");
++        *count -= 1;
++        if *count == 0 { self.positions.remove(&entry.node); }
++        Some(entry.node)
++    }
++
++    fn contains(&self, node: NodeId) -> bool { self.positions.contains_key(&node) }
++
++    fn has_pending_ticks(&self) -> bool { !self.entries.is_empty() }
+ }
+ 
+ struct NoteBlockInfo {
+@@ -129,6 +110,7 @@
+ impl DirectBackend {
+     fn schedule_tick(&mut self, node_id: NodeId, delay: usize, priority: TickPriority) {
+         self.scheduler.schedule_tick(node_id, delay, priority);
++        self.nodes[node_id].pending_tick = true;
+     }
+ 
+     fn set_node(&mut self, node_id: NodeId, powered: bool, new_power: u8) {
+@@ -239,13 +221,10 @@
+     }
+ 
+     fn tick(&mut self) {
+-        let mut queues = self.scheduler.queues_this_tick();
+-
+-        queues.drain_each(|node_id| {
++        self.scheduler.begin_tick();
++        while let Some(node_id) = self.scheduler.pop_ready() {
+             self.tick_node(node_id);
+-        });
+-
+-        self.scheduler.end_tick(queues);
++        }
+     }
+ 
+     fn flush<W: World>(&mut self, world: &mut W, io_only: bool) {
+@@ -292,6 +271,10 @@
+     fn has_pending_ticks(&self) -> bool {
+         self.scheduler.has_pending_ticks()
+     }
++    fn pending_tick_count(&self) -> usize { self.scheduler.entries.len() }
++    fn scheduled_tick_count(&self) -> u64 { self.scheduler.scheduled_total }
++    fn peak_pending_ticks(&self) -> usize { self.scheduler.peak_pending }
++
+ }
+ 
+ /// Set node for use in `update`. None of the nodes here have usable output power,
+@@ -412,3 +395,95 @@
+         writeln!(f, "}}")
+     }
+ }
++
++#[cfg(test)]
++mod owned_queue_tests {
++    use super::*;
++    use mchprs_world::testing::TestWorld;
++
++    fn nodes() -> Nodes {
++        Nodes::new((0..64).map(|_| Node { ty:NodeType::Constant,
++            default_inputs:Default::default(),side_inputs:Default::default(),fwd_link_range:Default::default(),
++            is_io:false,powered:false,locked:false,output_power:0,changed:false,pending_tick:false }).collect())
++    }
++    fn check(queue:&TickScheduler, reference:&[ScheduledNode], nodes:&Nodes) {
++        assert_eq!(queue.entries.iter().cloned().collect::<Vec<_>>(),reference);
++        assert_eq!(queue.positions.values().sum::<usize>(),reference.len());
++        assert_eq!(queue.has_pending_ticks(),!reference.is_empty());
++        for i in 0..64 {let node=nodes.get(i);assert_eq!(queue.contains(node),reference.iter().any(|e|e.node==node));}
++    }
++    #[test]
++    fn exact_full_u32_delays_zero_priority_ties_duplicates_and_callback_blocking() {
++        let nodes=nodes();
++        let mut queue=TickScheduler::default();
++        let mut reference=Vec::new();
++        for (i,delay,priority) in [(0,1,TickPriority::Highest),(1,0,TickPriority::Normal),
++            (0,16,TickPriority::Normal),(2,17,TickPriority::High),(3,u32::MAX,TickPriority::Higher)] {
++            queue.import_tick(nodes.get(i),delay,priority);
++            reference.push(ScheduledNode{node:nodes.get(i),ticks_left:delay,priority});
++        }
++        let mut fired=Vec::new();
++        for tick in 1..=18 {
++            reference.sort_by_key(|e|(e.ticks_left,e.priority));
++            for entry in &mut reference {entry.ticks_left=entry.ticks_left.saturating_sub(1);}
++            queue.begin_tick();check(&queue,&reference,&nodes);
++            while reference.first().is_some_and(|e|e.ticks_left==0) {
++                let expected=reference.remove(0);
++                assert_eq!(queue.pop_ready(),Some(expected.node));
++                fired.push((tick,expected.node.index()));
++                check(&queue,&reference,&nodes);
++                if tick==1 && expected.node==nodes.get(1) {
++                    // Callback delay zero remains behind already queued work,
++                    // including the non-due front, exactly as native Vec policy.
++                    queue.schedule_tick(nodes.get(4),0,TickPriority::Highest);
++                    reference.push(ScheduledNode{node:nodes.get(4),ticks_left:0,priority:TickPriority::Highest});
++                }
++            }
++            assert!(queue.pop_ready().is_none());check(&queue,&reference,&nodes);
++        }
++        assert_eq!(fired,vec![(1,1),(1,0),(2,4),(16,0),(17,2)]);
++        assert_eq!(reference[0].ticks_left,u32::MAX-18);
++        assert!(queue.contains(nodes.get(3)));
++    }
++    #[test]
++    fn mixed_callback_traces_match_native_stable_vector_at_every_operation() {
++        let nodes=nodes();let mut queue=TickScheduler::default();let mut reference=Vec::new();
++        let mut seed=0x35a15ce7_u64;
++        let mut random=||{seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);(seed>>32) as u32};
++        for _ in 0..400 {
++            for _ in 0..(random()%7+1) {
++                let value=random();let node=nodes.get((value%32) as usize);
++                let delay=match (value>>5)%8 {0=>0,1=>1,2=>16,3=>17,4=>u32::MAX,_=>(value>>5)%19};
++                let priority=match (value>>10)%4 {0=>TickPriority::Highest,1=>TickPriority::Higher,2=>TickPriority::High,_=>TickPriority::Normal};
++                queue.schedule_tick(node,delay as usize,priority);reference.push(ScheduledNode{node,ticks_left:delay,priority});
++            }
++            reference.sort_by_key(|e|(e.ticks_left,e.priority));for e in &mut reference{e.ticks_left=e.ticks_left.saturating_sub(1);}
++            queue.begin_tick();check(&queue,&reference,&nodes);
++            let mut callbacks=0;
++            while reference.first().is_some_and(|e|e.ticks_left==0) {
++                let expected=reference.remove(0);assert_eq!(queue.pop_ready(),Some(expected.node));check(&queue,&reference,&nodes);
++                let value=random();if value%3==0 && callbacks<100 {
++                    let node=nodes.get((value%32) as usize);let delay=(value>>7)%5;
++                    queue.schedule_tick(node,delay as usize,TickPriority::Highest);
++                    reference.push(ScheduledNode{node,ticks_left:delay,priority:TickPriority::Highest});callbacks+=1;
++                    check(&queue,&reference,&nodes);
++                }
++            }
++            assert!(queue.pop_ready().is_none());check(&queue,&reference,&nodes);
++        }
++    }
++    #[test]
++    fn reset_exports_order_priorities_remaining_delays_and_duplicates_without_time() {
++        let nodes=nodes();let mut queue=TickScheduler::default();
++        for (i,delay,priority) in [(3,u32::MAX,TickPriority::Normal),(1,17,TickPriority::Higher),
++            (1,0,TickPriority::Normal),(2,1,TickPriority::Highest),(1,16,TickPriority::High)] {
++            queue.import_tick(nodes.get(i),delay,priority);
++        }
++        queue.begin_tick();assert_eq!(queue.pop_ready(),Some(nodes.get(1)));
++        assert!(queue.contains(nodes.get(1)));
++        let expected:Vec<_>=queue.entries.iter().map(|e|TickEntry{pos:BlockPos::new(e.node.index() as i32,16,16),ticks_left:e.ticks_left,tick_priority:e.priority}).collect();
++        let blocks:Vec<_>=(0..64).map(|i|vec![(BlockPos::new(i,16,16),Block::StoneButton{face:mchprs_blocks::blocks::LeverFace::Floor,facing:mchprs_blocks::BlockDirection::South,powered:true})]).collect();
++        let mut world=TestWorld::new(5,3,3);queue.reset(&mut world,&blocks);
++        assert_eq!(world.to_be_ticked,expected);assert!(!queue.has_pending_ticks());assert!(queue.positions.is_empty());
++    }
++}
+--- a/crates/redpiler/src/backend/direct/tick.rs
++++ b/crates/redpiler/src/backend/direct/tick.rs
+@@ -6,7 +6,7 @@
+     #[inline(never)]
+     pub fn tick_node(&mut self, node_id: NodeId) {
+         let node = &mut self.nodes[node_id];
+-        node.pending_tick = false;
++        node.pending_tick = self.scheduler.contains(node_id);
+ 
+         match node.ty {
+             NodeType::Repeater { delay, .. } => {
+--- a/crates/redpiler/src/backend/mod.rs
++++ b/crates/redpiler/src/backend/mod.rs
+@@ -31,6 +31,9 @@
+     fn flush<W: World>(&mut self, world: &mut W, io_only: bool);
+     fn reset<W: World>(&mut self, world: &mut W, io_only: bool);
+     fn has_pending_ticks(&self) -> bool;
++    fn pending_tick_count(&self) -> usize;
++    fn scheduled_tick_count(&self) -> u64;
++    fn peak_pending_ticks(&self) -> usize;
+     /// Inspect block for debugging
+     fn inspect(&mut self, pos: BlockPos);
+ }
+--- a/crates/redpiler/src/lib.rs
++++ b/crates/redpiler/src/lib.rs
+@@ -152,6 +152,26 @@
+         ticks: Vec<TickEntry>,
+         monitor: Arc<TaskMonitor>,
+     ) {
++        self.compile_domain(world, bounds, options, ticks, monitor, None);
++    }
++
++    /// Owned opt-in complete sparse frontend. The World adapter supplies its
++    /// entire authoritative loaded-section inventory; callers cannot pass a crop.
++    pub fn compile_sparse<W: SparseCompilerWorld>(
++        &mut self, world: &W, options: CompilerOptions, ticks: Vec<TickEntry>,
++        monitor: Arc<TaskMonitor>,
++    ) {
++        assert!(!options.optimize && !options.io_only && !options.update,
++            "complete sparse compilation requires optimize/io_only/update=false");
++        let domain = world.complete_compile_domain();
++        domain.validate();
++        self.compile_domain(world, domain.bounds, options, ticks, monitor, Some(domain.sections));
++    }
++
++    fn compile_domain<W: World>(
++        &mut self, world: &W, bounds: (BlockPos, BlockPos), options: CompilerOptions,
++        ticks: Vec<TickEntry>, monitor: Arc<TaskMonitor>, sparse_sections: Option<Vec<SparseSection>>,
++    ) {
+         debug!("Starting compile");
+         let start = Instant::now();
+ 
+@@ -159,6 +179,7 @@
+             world,
+             bounds,
+             ticks: &ticks,
++            sparse_sections: sparse_sections.as_deref(),
+         };
+         let registry = PassRegistry::default();
+         let pass_pipeline = passes::build_pass_pipeline::<W>(&registry, &options);
+@@ -260,6 +281,19 @@
+         }
+     }
+ 
++    pub fn pending_tick_count(&self) -> usize {
++        assert!(self.is_active, "pending count requires an active compiler");
++        self.backend.as_ref().expect("compiled backend").pending_tick_count()
++    }
++
++    pub fn scheduled_tick_count(&self) -> u64 {
++        self.backend.as_ref().expect("compiled backend").scheduled_tick_count()
++    }
++
++    pub fn peak_pending_ticks(&self) -> usize {
++        self.backend.as_ref().expect("compiled backend").peak_pending_ticks()
++    }
++
+     pub fn has_pending_ticks(&mut self) -> bool {
+         self.backend().has_pending_ticks()
+     }
+@@ -269,6 +303,48 @@
+     pub world: &'w W,
+     pub bounds: (BlockPos, BlockPos),
+     pub ticks: &'w [TickEntry],
++    pub sparse_sections: Option<&'w [SparseSection]>,
++}
++
++/// A current nonempty section, in runtime coordinates (native Y + 64).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct SparseSection {
++    pub chunk_x: i32,
++    pub section_y: i32,
++    pub chunk_z: i32,
++}
++
++pub struct SparseCompileDomain {
++    pub bounds: (BlockPos, BlockPos),
++    pub sections: Vec<SparseSection>,
++}
++
++impl SparseCompileDomain {
++    fn validate(&self) {
++        let (first, last) = self.bounds;
++        assert!(first.x <= last.x && first.z <= last.z && first.y == 0 && last.y == 383,
++            "sparse domain must retain complete native height and valid bounds");
++        let mut previous = None;
++        for section in &self.sections {
++            assert!((0..24).contains(&section.section_y), "sparse section outside native height");
++            let x = i64::from(section.chunk_x) * 16;
++            let z = i64::from(section.chunk_z) * 16;
++            assert!(x >= i64::from(first.x) && x + 15 <= i64::from(last.x)
++                && z >= i64::from(first.z) && z + 15 <= i64::from(last.z),
++                "sparse section outside complete chunk bounds");
++            let key = (section.chunk_x, section.chunk_z, section.section_y);
++            assert!(previous.is_none_or(|prior| prior < key),
++                "sparse descriptors must be complete, sorted and unique");
++            previous = Some(key);
++        }
++    }
++}
++
++/// Implementations must enumerate every loaded nonempty section, including
++/// post-initialization changes, and prove all absent background is inert native
++/// terrain without entities. The complete World remains authoritative for links.
++pub trait SparseCompilerWorld: World {
++    fn complete_compile_domain(&self) -> SparseCompileDomain;
+ }
+ 
+ #[cfg(test)]
+--- a/crates/redpiler/src/passes/frontend/identify_nodes.rs
++++ b/crates/redpiler/src/passes/frontend/identify_nodes.rs
+@@ -39,7 +39,7 @@
+ 
+         let (first_pos, second_pos) = input.bounds;
+ 
+-        for_each_block_optimized(plot, first_pos, second_pos, |pos| {
++        let mut visit = |pos| {
+             for_pos(
+                 graph,
+                 &mut first_pass,
+@@ -51,7 +51,24 @@
+                 plot,
+                 pos,
+             );
+-        });
++        };
++        if let Some(sections) = input.sparse_sections {
++            // No get_chunk compatibility materialization and no rectangular
++            // visits to terrain-only holes. Every block in every authoritative
++            // nonempty loaded section is still considered by unchanged for_pos.
++            for section in sections {
++                for x in 0..16 {
++                    for y in 0..16 {
++                        for z in 0..16 {
++                            visit(BlockPos::new(section.chunk_x * 16 + x,
++                                section.section_y * 16 + y, section.chunk_z * 16 + z));
++                        }
++                    }
++                }
++            }
++        } else {
++            for_each_block_optimized(plot, first_pos, second_pos, visit);
++        }
+ 
+         for tick in input.ticks {
+             if let Some(&idx) = first_pass.get(&tick.pos) {
+--- a/crates/rilc/src/compile.rs
++++ b/crates/rilc/src/compile.rs
+@@ -43,6 +43,7 @@
+             process::exit(1);
+         };
+         let input = CompilerInput {
++            sparse_sections: None,
+             world: &world,
+             bounds,
+             ticks: &[],
+--- a/crates/rilc/src/test.rs
++++ b/crates/rilc/src/test.rs
+@@ -56,6 +56,7 @@
+     };
+ 
+     let input = CompilerInput {
++            sparse_sections: None,
+         world: &world,
+         bounds,
+         ticks: &[],

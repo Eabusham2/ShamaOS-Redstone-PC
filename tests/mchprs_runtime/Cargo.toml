@@ -5,6 +5,7 @@ edition = "2024"
 
 [features]
 compiled = ["dep:mchprs_redpiler"]
+owned_compiler = ["compiled"]
 
 # Pin the actual simulator implementation; do not replace it with gate truth
 # tables. MCHPRS's world crate declares Minecraft Java 1.20.4 / data version 3700.

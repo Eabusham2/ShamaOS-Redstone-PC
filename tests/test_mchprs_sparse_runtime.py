@@ -27,6 +27,8 @@ from test_upright_display import _panel_steps
 def _runner(variable):
     path = os.environ.get(variable)
     if not path or not Path(path).is_file():
+        if variable == "SHAMA_MCHPRS_SPARSE_COMPILED_RUNNER" and os.environ.get("SHAMA_REQUIRE_OWNED_RUNTIME") == "1":
+            pytest.fail("required prepared owned sparse runner is unavailable")
         pytest.skip(f"{variable} unavailable; native all-loaded runtime is unverified")
     return path
 
@@ -425,3 +427,67 @@ def test_trace_only_execution_is_distinguished_from_asserted_success(saved_logic
                          status="executed-trace-only")
     assert result["assertions"] == 0
     assert sum(map(len, result["traces"].values())) == 128
+
+
+def test_actual_prepared_sparse_direct_matches_all_saved_logic_ticks(saved_logic, tmp_path):
+    _, stream, scenario, manifest = saved_logic
+    runner = _runner("SHAMA_MCHPRS_SPARSE_COMPILED_RUNNER")
+    interpreted = _run_sparse(runner, stream, scenario | {"backend": "interpreted"}, tmp_path)
+    compiled = _run_sparse(runner, stream, scenario | {"backend": "compiled"}, tmp_path)
+    assert interpreted["backend"] == "interpreted"
+    assert compiled["backend"] == "compiled_direct"
+    assert compiled["traces"] == interpreted["traces"]
+    assert compiled["loaded_chunks"] == manifest["chunks"]
+    assert compiled["decoded_nonair_blocks"] == compiled["initialized_nonair_blocks"] == manifest["nonair"]
+    assert len(compiled["owned_compiler_patch_sha256"]) == 64
+    assert compiled["pending_ticks_after_scenario"] == interpreted["pending_ticks_after_scenario"] == 0
+
+
+@pytest.mark.parametrize("backend", ("unknown", None))
+def test_actual_sparse_rejects_unknown_and_null_backend_modes(saved_logic, tmp_path, backend):
+    _, stream, scenario, _ = saved_logic
+    error = _run_sparse(_runner("SHAMA_MCHPRS_SPARSE_COMPILED_RUNNER"), stream,
+                        scenario | {"backend": backend}, tmp_path, succeeds=False)
+    assert "scenario JSON" in error
+
+
+def test_actual_unprepared_sparse_compiled_mode_is_unavailable(saved_logic, tmp_path):
+    _, stream, scenario, _ = saved_logic
+    error = _run_sparse(_runner("SHAMA_MCHPRS_SPARSE_RUNNER"), stream,
+                        scenario | {"backend": "compiled"}, tmp_path, succeeds=False)
+    assert "prepared owned engine" in error
+
+
+def test_prepared_owned_engine_is_relative_exact_and_no_overwrite(tmp_path):
+    import importlib.util
+    import tomllib
+    source = os.environ.get("SHAMA_PINNED_MCHPRS_SOURCE")
+    if not source:
+        pytest.skip("pinned source tree unavailable; preparation is unverified")
+    module_path = Path("tools/prepare_mchprs_terrain_registry.py").resolve()
+    specification = importlib.util.spec_from_file_location("prepare_owned_test", module_path)
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    destination = tmp_path / "owned"
+    report = module.prepare(Path(source), destination, owned_compiler=True)
+    assert report["engine_revision"] == module.PINNED_REVISION
+    assert report["owned_compiler_patch_sha256"] == digest(Path("tools/mchprs-owned-compiler.patch"))
+    for runner in report["runners"].values():
+        manifest = tomllib.loads(Path(runner["manifest"]).read_text())
+        assert manifest["bin"][0]["path"] == "src/main.rs"
+        assert all(not Path(value["path"]).is_absolute() for value in manifest["patch"]["https://github.com/MCHPR/MCHPRS"].values())
+        assert runner["features"] == ["owned_compiler"]
+        for relative, digest_value in runner["source_files_sha256"].items():
+            assert digest(Path(runner["manifest"]).parent / relative) == digest_value
+    with pytest.raises(ValueError, match="already exists"):
+        module.prepare(Path(source), destination, owned_compiler=True)
+    copied = Path(report["runners"]["sparse"]["manifest"]).parent / "src/main.rs"
+    copied.write_text(copied.read_text() + "\n// changed prepared harness\n")
+    with pytest.raises(ValueError, match="prepared harness source changed before build"):
+        module.build_prepared(report, destination)
+    bad = tmp_path / "changed-source"
+    shutil.copytree(source, bad)
+    owned_file = bad / "crates/redpiler/src/lib.rs"
+    owned_file.write_text(owned_file.read_text() + "\n// changed pinned compiler\n")
+    with pytest.raises(ValueError, match="pinned engine source changed"):
+        module.prepare(bad, tmp_path / "refuse", owned_compiler=True)

@@ -36,7 +36,7 @@ fn state(id: u32) -> serde_json::Value {
 
 pub(super) fn save(world: &SparseWorld, destination: &str, surface_y: Option<i32>,
     source: &serde_json::Value, imported_sha256: &str, scenario_sha256: &str,
-    ticks: usize) -> serde_json::Value
+    ticks: usize, backend: &str, scheduled_ticks_total:u64) -> serde_json::Value
 {
     // Never invent scheduled tick semantics or silently wait for a different
     // state. The caller must reach a quiescent boundary with the actual engine.
@@ -57,7 +57,9 @@ pub(super) fn save(world: &SparseWorld, destination: &str, surface_y: Option<i32
         "engine_revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
         "engine_registry_patch_sha256": option_env!("SHAMA_TERRAIN_PATCH_SHA256"),
         "pending_scheduled_ticks": 0, "executed_redstone_ticks": ticks,
-        "scheduled_ticks_total": world.scheduled_total,
+        "scheduled_ticks_total": scheduled_ticks_total, "backend":backend,
+        "owned_compiler_patch_sha256":if cfg!(feature="owned_compiler") {option_env!("SHAMA_COMPILER_PATCH_SHA256")} else {None},
+        "owned_sparse_runtime_source_sha256":option_env!("SHAMA_SPARSE_RUNTIME_SOURCE_SHA256"),
         "complete_machine_runtime_verified": false
     }));
     let mut coordinates: Vec<_> = world.chunks.keys().copied().collect();

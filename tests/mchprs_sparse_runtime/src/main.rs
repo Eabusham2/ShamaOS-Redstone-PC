@@ -14,12 +14,35 @@ use std::time::Instant;
 
 const SECTIONS: usize = 24;
 const Y_OFFSET: i32 = 64;
+// Determine registry identity from actual linked native states, never a marker
+// feature. Prepared builds bind that identity to the audited source patch.
+const TERRAIN_PATCH_SHA256: &str = "8ebd0e097d07e93a6b2b158e08ad19c2660b0b7e2521c6b6d34a4583a10bfbdc";
+fn linked_registry_description() -> &'static str {
+    let names=["minecraft:bedrock","minecraft:dirt","minecraft:grass_block"];
+    let implemented:Vec<_>=names.iter().map(|name|Block::from_name(name)).collect();
+    if implemented.iter().all(Option::is_none) {
+        assert!(option_env!("SHAMA_TERRAIN_PATCH_SHA256").is_none(),"unmodified registry cannot claim a terrain patch");
+        "unmodified pinned registry"
+    } else {
+        assert!(implemented.iter().all(Option::is_some),"partial native terrain registry");
+        for (block,id) in implemented.iter().zip([79,10,9]) {
+            let block=block.unwrap();
+            assert_eq!(block.get_id(),id,"native terrain registry identity changed");
+            assert_eq!(Block::from_id(id),block);
+            assert!(block.is_solid() && block.is_cube());
+        }
+        assert_eq!(option_env!("SHAMA_TERRAIN_PATCH_SHA256"),Some(TERRAIN_PATCH_SHA256),"native terrain registry requires its audited source digest");
+        "pinned registry plus explicit native bedrock/dirt/grass states"
+    }
+}
 
 mod snapshot;
 mod lazy_storage;
 use lazy_storage::{StoredChunk, StoredSection};
 mod pending;
 use pending::PendingTicks;
+#[cfg(feature = "owned_compiler")]
+use mchprs_redpiler::{Compiler, CompilerOptions, SparseCompileDomain, SparseCompilerWorld, SparseSection};
 
 struct HashedReader {
     source: File,
@@ -228,12 +251,209 @@ struct Step {
 
 #[derive(Deserialize)]
 struct Scenario {
+    #[serde(default)] backend: Backend,
     #[serde(default)] inputs:HashMap<String,[i32;3]>,
     outputs:HashMap<String,[i32;3]>,
     initial_ticks:usize,
     #[serde(default)] capture_trace:bool,
     #[serde(default,deserialize_with="deserialize_trace_outputs")] trace_outputs:Option<Vec<String>>,
     steps:Vec<Step>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Backend { #[default] Interpreted, Compiled }
+
+#[cfg(feature = "owned_compiler")]
+impl SparseCompilerWorld for SparseWorld {
+    fn complete_compile_domain(&self) -> SparseCompileDomain {
+        assert!(!self.chunks.is_empty(), "sparse compile requires an imported world");
+        assert_eq!(self.background.section_count(), SECTIONS);
+        assert_eq!(self.background.entity_count(), 0, "background has uncompiled entities");
+        // Check actual authoritative background, including materialized changes.
+        // It stays present in World for all support, neighbor and power queries.
+        for sy in 0..SECTIONS {
+            let section = self.background.section(sy);
+            if section.block_count() == 0 { continue; }
+            for index in 0..4096 {
+                let block = Block::from_id(section.get_block(index & 15, index >> 8, (index >> 4) & 15));
+                assert!(matches!(block.get_name(), "minecraft:air" | "minecraft:bedrock" |
+                    "minecraft:dirt" | "minecraft:grass_block"),
+                    "sparse background contains an uncompiled non-terrain block");
+            }
+        }
+        let mut coordinates: Vec<_> = self.chunks.keys().copied().collect();
+        coordinates.sort_unstable();
+        let mut sections = Vec::new();
+        for &(x, z) in &coordinates {
+            let chunk = &self.chunks[&(x,z)];
+            assert_eq!((chunk.x, chunk.z), (x,z), "stored chunk identity mismatch");
+            assert_eq!(chunk.section_count(), SECTIONS, "incomplete native height inventory");
+            for sy in 0..SECTIONS {
+                if chunk.section(sy).block_count() != 0 {
+                    sections.push(SparseSection { chunk_x:x, section_y:sy as i32, chunk_z:z });
+                }
+            }
+        }
+        let min_x = coordinates.iter().map(|p|p.0).min().unwrap().checked_mul(16).unwrap();
+        let min_z = coordinates.iter().map(|p|p.1).min().unwrap().checked_mul(16).unwrap();
+        let max_x = coordinates.iter().map(|p|p.0).max().unwrap().checked_mul(16).unwrap().checked_add(15).unwrap();
+        let max_z = coordinates.iter().map(|p|p.1).max().unwrap().checked_mul(16).unwrap().checked_add(15).unwrap();
+        SparseCompileDomain { bounds:(BlockPos::new(min_x,0,min_z),BlockPos::new(max_x,383,max_z)), sections }
+    }
+}
+
+enum Runtime {
+    Interpreted,
+    #[cfg(feature = "owned_compiler")]
+    Compiled {
+        compiler: Box<Compiler>, bounds:(BlockPos,BlockPos), dirty:bool, finalized:bool,
+        initial_scheduled:u64, compile_seconds:f64, publication_seconds:f64,
+        domain_chunks:usize, domain_nonempty_sections:usize,
+    },
+}
+
+impl Runtime {
+    fn new(world:&mut SparseWorld, backend:Backend) -> Self {
+        match backend {
+            Backend::Interpreted => Self::Interpreted,
+            Backend::Compiled => {
+                #[cfg(feature = "owned_compiler")]
+                {
+                    let patch=option_env!("SHAMA_COMPILER_PATCH_SHA256").expect("owned compiler patch provenance is required");
+                    assert!(patch.len()==64 && patch.bytes().all(|b|b.is_ascii_hexdigit()),"invalid owned compiler patch provenance");
+                    let started=Instant::now();
+                    let domain=world.complete_compile_domain();
+                    let bounds=domain.bounds;
+                    let domain_chunks=world.chunks.len();
+                    let domain_nonempty_sections=domain.sections.len();
+                    let initial_scheduled=world.scheduled_total;
+                    let pending=std::mem::take(&mut world.pending).into_entries();
+                    let expected_pending=pending.len();
+                    let mut compiler=Box::<Compiler>::default();
+                    compiler.compile_sparse(world,CompilerOptions::default(),pending,Default::default());
+                    assert!(compiler.is_active(), "native sparse Direct compilation did not complete");
+                    assert_eq!(compiler.pending_tick_count(),expected_pending,"initial callback transfer changed count");
+                    compiler.flush(world);
+                    Self::Compiled {compiler,bounds,dirty:false,finalized:false,initial_scheduled,
+                        compile_seconds:started.elapsed().as_secs_f64(),publication_seconds:0.0,
+                        domain_chunks,domain_nonempty_sections}
+                }
+                #[cfg(not(feature = "owned_compiler"))]
+                panic!("compiled backend requires a prepared owned engine (--features owned_compiler)")
+            }
+        }
+    }
+    fn tick(&mut self,world:&mut SparseWorld) {
+        match self {
+            Self::Interpreted => world.tick(),
+            #[cfg(feature = "owned_compiler")]
+            Self::Compiled{compiler,dirty,finalized,..} => {
+                assert!(!*finalized,"compiled runtime was finalized");
+                assert!(world.pending.is_empty(),"interpreted queue acquired compiled work");
+                compiler.tick(); compiler.flush(world); *dirty=true;
+                assert!(world.pending.is_empty(),"interpreted queue acquired compiled work");
+            }
+        }
+    }
+    fn use_block(&mut self,world:&mut SparseWorld,p:BlockPos) {
+        match self {
+            Self::Interpreted => assert!(mchprs_redstone::on_use(world.get_block(p),world,p),
+                "saved actuator did not accept use_blocks action"),
+            #[cfg(feature = "owned_compiler")]
+            Self::Compiled{compiler,dirty,finalized,..} => {
+                assert!(!*finalized,"compiled runtime was finalized");
+                assert!(world.pending.is_empty(),"interpreted queue acquired compiled work");
+                assert!(matches!(world.get_block(p),Block::Lever{..}|Block::StoneButton{..}),
+                    "compiled use_blocks requires a lever or stone button: {p:?}");
+                compiler.on_use_block(p); compiler.flush(world); *dirty=true;
+                assert!(world.pending.is_empty(),"interpreted queue acquired compiled work");
+            }
+        }
+    }
+    fn publish_observations(&mut self,_world:&mut SparseWorld,_needs_entities:bool) {
+        #[cfg(feature = "owned_compiler")]
+        if let Self::Compiled{compiler,bounds,dirty,finalized,publication_seconds,..}=self {
+            assert!(!*finalized,"compiled runtime was finalized");
+            if !*dirty || !_needs_entities { return; }
+            let started=Instant::now();
+            let world=_world;
+            assert!(world.pending.is_empty(),"interpreted queue acquired compiled work");
+            let count=compiler.pending_tick_count();
+            compiler.reset(world,*bounds);
+            assert_eq!(world.pending.len(),count,"native publication changed pending callback count");
+            let pending=std::mem::take(&mut world.pending).into_entries();
+            assert_eq!(world.complete_compile_domain().bounds,*bounds,"compiled topology/domain changed");
+            compiler.compile_sparse(world,CompilerOptions::default(),pending,Default::default());
+            assert!(compiler.is_active(),"native sparse Direct recompilation failed");
+            assert_eq!(compiler.pending_tick_count(),count,"publication lost/duplicated pending callbacks");
+            compiler.flush(world); *dirty=false;
+            assert!(world.pending.is_empty(),"publication left two callback owners");
+            *publication_seconds+=started.elapsed().as_secs_f64();
+        }
+    }
+    fn pending_count(&self,world:&SparseWorld)->usize {
+        match self {
+            Self::Interpreted=>world.pending.len(),
+            #[cfg(feature = "owned_compiler")]
+            Self::Compiled{compiler,finalized,..}=>{
+                assert!(world.pending.is_empty(),"interpreted queue acquired compiled work");
+                if *finalized { 0 } else { compiler.pending_tick_count() }
+            }
+        }
+    }
+    fn has_pending_ticks(&mut self,world:&SparseWorld)->bool {
+        #[cfg(feature = "owned_compiler")]
+        if let Self::Compiled{compiler,finalized,..}=self {
+            assert!(world.pending.is_empty(),"interpreted queue acquired compiled work");
+            if !*finalized {
+                assert_eq!(compiler.has_pending_ticks(),compiler.pending_tick_count()!=0);
+                return compiler.has_pending_ticks();
+            }
+        }
+        self.pending_count(world)!=0
+    }
+    fn prepare_snapshot(&mut self,world:&mut SparseWorld) {
+        assert!(!self.has_pending_ticks(world),"snapshot requires zero pending scheduled ticks in the active backend");
+        #[cfg(feature = "owned_compiler")]
+        if let Self::Compiled{compiler,bounds,dirty,finalized,publication_seconds,..}=self {
+            assert!(!*finalized,"snapshot preparation already finalized the compiler");
+            let started=Instant::now();
+            // Publish every actual comparator strength, even with wire-only probes.
+            compiler.reset(world,*bounds);
+            assert!(world.pending.is_empty(),"snapshot publication exported active callbacks");
+            *dirty=false; *finalized=true;
+            *publication_seconds+=started.elapsed().as_secs_f64();
+        }
+    }
+    fn scheduled_total(&self,world:&SparseWorld)->u64 {
+        match self {
+            Self::Interpreted=>world.scheduled_total,
+            #[cfg(feature = "owned_compiler")]
+            Self::Compiled{compiler,initial_scheduled,..}=>initial_scheduled+compiler.scheduled_tick_count(),
+        }
+    }
+    fn peak_pending(&self,world:&SparseWorld)->usize {
+        match self {
+            Self::Interpreted=>world.pending_peak,
+            #[cfg(feature = "owned_compiler")]
+            Self::Compiled{compiler,..}=>world.pending_peak.max(compiler.peak_pending_ticks()),
+        }
+    }
+    fn name(&self)->&'static str {
+        match self {Self::Interpreted=>"interpreted",#[cfg(feature = "owned_compiler")]Self::Compiled{..}=>"compiled_direct"}
+    }
+    fn metadata(&self)->serde_json::Value {
+        match self {
+            Self::Interpreted=>serde_json::json!({"compile_seconds":0.0,"publication_seconds":0.0}),
+            #[cfg(feature = "owned_compiler")]
+            Self::Compiled{compile_seconds,publication_seconds,finalized,domain_chunks,domain_nonempty_sections,..}=>
+                serde_json::json!({"compile_seconds":compile_seconds,"publication_seconds":publication_seconds,
+                    "finalized_for_snapshot":finalized,"domain_chunks":domain_chunks,
+                    "domain_native_sections":domain_chunks*SECTIONS,"domain_nonempty_sections":domain_nonempty_sections,
+                    "background":"complete native inert terrain retained in World", "optimize":false,"io_only":false,"update":false}),
+        }
+    }
 }
 
 fn deserialize_trace_outputs<'de,D:serde::Deserializer<'de>>(deserializer:D)
@@ -251,6 +471,16 @@ fn native_pos(p:[i32;3])->BlockPos {
 }
 
 fn validate_scenario(world: &SparseWorld, scenario: &Scenario) -> usize {
+    if scenario.backend==Backend::Compiled {
+        assert!(cfg!(feature="owned_compiler"),"compiled backend requires a prepared owned engine (--features owned_compiler)");
+        for step in &scenario.steps {
+            assert!(step.drive.is_empty(),"compiled backend does not support drive topology changes; use actual lever/button blocks");
+            for point in &step.use_blocks {
+                assert!(matches!(world.get_block(native_pos(*point)),Block::Lever{..}|Block::StoneButton{..}),
+                    "compiled use_blocks requires a lever or stone button: {point:?}");
+            }
+        }
+    }
     assert!(!scenario.outputs.is_empty(), "scenario has no observable outputs");
     assert!(!scenario.steps.is_empty(), "scenario has no execution steps");
     assert!(scenario.initial_ticks>0 || scenario.steps.iter().any(|step|step.ticks>0), "scenario executes no ticks");
@@ -334,6 +564,7 @@ fn progress(phase:&str, count:usize, started:Instant) {
 
 fn main() {
     let args:Vec<String>=std::env::args().collect();
+    let engine_registry=linked_registry_description();
     if args.len()==2 && args[1]=="--registry" {
         let mut states=Vec::new();
         for id in 0..32768 {
@@ -447,7 +678,12 @@ fn main() {
     assert_eq!(initialized,nonair_total);
     let initialized_at=Instant::now();
     progress("initialization-complete",initialized as usize,started);
-    for _ in 0..scenario.initial_ticks {world.tick();}
+    let needs_block_entities=comparator_count>0 && scenario.outputs.values().any(|p| {
+        let block=world.get_block(native_pos(*p)); block.is_solid() || matches!(block,Block::Comparator(_))
+    });
+    let mut runtime=Runtime::new(&mut world,scenario.backend);
+    let execution_started=Instant::now();
+    for _ in 0..scenario.initial_ticks {runtime.tick(&mut world);}
     let mut ticks=scenario.initial_ticks;
     let mut traces:HashMap<String,Vec<bool>>=trace_points.iter().map(|(name,_)|((*name).to_string(),Vec::new())).collect();
     for (index,step) in scenario.steps.iter().enumerate() {
@@ -459,10 +695,11 @@ fn main() {
         }
         for p in &step.use_blocks {
             let pos=native_pos(*p);
-            assert!(mchprs_redstone::on_use(world.get_block(pos),&mut world,pos), "saved actuator did not accept use_blocks action");
+            runtime.use_block(&mut world,pos);
         }
         for offset in 0..step.ticks {
-            world.tick();ticks+=1;
+            runtime.tick(&mut world);ticks+=1;
+            if scenario.capture_trace || step.continuous { runtime.publish_observations(&mut world,needs_block_entities); }
             if scenario.capture_trace {
                 // Read only selected trace coordinates. Full memory-bit
                 // assertions below still use the complete scenario output map.
@@ -470,17 +707,20 @@ fn main() {
             }
             if step.continuous {verify(&world,&scenario,&step.expect,index,offset);}
         }
+        if !step.expect.is_empty() {runtime.publish_observations(&mut world,needs_block_entities);}
         verify(&world,&scenario,&step.expect,index,step.ticks);
         progress("scenario-step-complete",index+1,started);
     }
-    let execution_seconds = initialized_at.elapsed().as_secs_f64();
+    let execution_seconds = execution_started.elapsed().as_secs_f64();
+    if snapshot_path.is_some() {runtime.prepare_snapshot(&mut world);}
+    let scheduled_total=runtime.scheduled_total(&world);
     let snapshot_report = snapshot_path.map(|path| snapshot::save(&world, path, surface_y, &source,
-        &imported_stream_sha256, &scenario_sha256, ticks));
+        &imported_stream_sha256, &scenario_sha256, ticks, runtime.name(), scheduled_total));
     let mut report=serde_json::json!({
         "kind":"streamed-native-anvil-sparse-mchprs-runtime","status":if assertions>0 {"passed"} else {"executed-trace-only"},
         "assertions":assertions,"imported_stream_sha256":imported_stream_sha256,"scenario_sha256":scenario_sha256,
         "engine_revision":"f9e10d2572116bf5dcb9a36a305f28e40641a61a",
-        "engine_registry":if cfg!(feature="terrain_registry") {"pinned registry plus explicit native bedrock/dirt/grass states"} else {"unmodified pinned registry"},
+        "engine_registry":engine_registry,
         "engine_registry_patch_sha256":option_env!("SHAMA_TERRAIN_PATCH_SHA256"),
         "source":source,"complete_machine_runtime_verified":false,
         "loading":"every decoded chunk remains loaded and every scheduled tick is processed; no player radius or unloading",
@@ -489,8 +729,13 @@ fn main() {
         "chunks_after_drives":world.chunks.len(),"decoded_nonair_blocks":nonair_total,
         "initialized_nonair_blocks":initialized,"paletted_storage_bytes_before_updates":palette_data_bytes,
         "comparator_entities":comparator_count,"steps":scenario.steps.len(),"ticks":ticks,
-        "scheduled_ticks_total":world.scheduled_total,"peak_pending_ticks":world.pending_peak,
-        "pending_ticks_after_scenario":world.pending.len(),"snapshot":snapshot_report,
+        "backend":runtime.name(),"requested_backend":scenario.backend,
+        "owned_compiler_patch_sha256":if cfg!(feature="owned_compiler") {option_env!("SHAMA_COMPILER_PATCH_SHA256")} else {None},
+        "owned_sparse_runtime_source_sha256":option_env!("SHAMA_SPARSE_RUNTIME_SOURCE_SHA256"),
+        "compiler":runtime.metadata(),
+        "scheduled_ticks_total":scheduled_total,"peak_pending_ticks":runtime.peak_pending(&world),
+        "pending_ticks_after_scenario":runtime.pending_count(&world),
+        "has_pending_ticks_after_scenario":runtime.has_pending_ticks(&world),"snapshot":snapshot_report,
         "import_seconds":loaded.duration_since(started).as_secs_f64(),
         "initialization_seconds":initialized_at.duration_since(loaded).as_secs_f64(),
         "runtime_seconds":execution_seconds,
@@ -528,16 +773,16 @@ mod tests {
         let third=directory.join("mutated.jsonl");
         let source=serde_json::json!({"case":"exact lazy storage compatibility"});
         let hash="a".repeat(64);
-        snapshot::save(&world,first.to_str().unwrap(),None,&source,&hash,&hash,0);
+        snapshot::save(&world,first.to_str().unwrap(),None,&source,&hash,&hash,0,"interpreted",world.scheduled_total);
         world.get_chunk(0,0).unwrap();
-        snapshot::save(&world,second.to_str().unwrap(),None,&source,&hash,&hash,0);
+        snapshot::save(&world,second.to_str().unwrap(),None,&source,&hash,&hash,0,"interpreted",world.scheduled_total);
         assert_eq!(std::fs::read(&first).unwrap(),std::fs::read(&second).unwrap());
         let chunk=world.get_chunk_mut(0,0).unwrap();
         chunk.set_block(2,64,1,Block::RedstoneLamp{lit:true}.get_id());
         chunk.set_block_entity(BlockPos::new(1,64,1),BlockEntity::Comparator{output_strength:5});
         assert_eq!(world.get_block(lamp),Block::RedstoneLamp{lit:true});
         assert!(matches!(world.get_block_entity(pos),Some(BlockEntity::Comparator{output_strength:5})));
-        snapshot::save(&world,third.to_str().unwrap(),None,&source,&hash,&hash,0);
+        snapshot::save(&world,third.to_str().unwrap(),None,&source,&hash,&hash,0,"interpreted",world.scheduled_total);
         assert_ne!(std::fs::read(&second).unwrap(),std::fs::read(&third).unwrap());
         let text=std::fs::read_to_string(&third).unwrap();
         let records:Vec<serde_json::Value>=text.lines().map(|line|serde_json::from_str(line).unwrap()).collect();
@@ -584,4 +829,194 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn registry_report_matches_the_always_linked_native_terrain() {
+        // This assertion runs with default features, no default features, and
+        // explicitly compiled/no-default builds against the actually linked crate.
+        if Block::from_name("minecraft:bedrock").is_none() {
+            assert_eq!(linked_registry_description(),"unmodified pinned registry");
+            for name in ["minecraft:bedrock","minecraft:dirt","minecraft:grass_block"] {assert!(Block::from_name(name).is_none());}
+            return;
+        }
+        assert_eq!(linked_registry_description(),"pinned registry plus explicit native bedrock/dirt/grass states");
+        for (name,id) in [("minecraft:bedrock",79),("minecraft:dirt",10),("minecraft:grass_block",9)] {
+            let block=Block::from_name(name).expect("linked terrain registry");
+            assert_eq!(block.get_name(),name);
+            assert_eq!(block.get_id(),id);
+            assert_eq!(Block::from_id(id),block);
+            assert!(block.is_solid() && block.is_cube());
+        }
+        let mut snowy=Block::from_name("minecraft:grass_block").unwrap();
+        snowy.set_properties([("snowy","true")].into_iter().collect());
+        assert_eq!(snowy.get_id(),8);
+        assert_eq!(Block::from_id(8),snowy);
+    }
+
+    #[test]
+    fn backend_selection_defaults_and_rejects_unknown_or_null_modes() {
+        let base=serde_json::json!({"outputs":{},"initial_ticks":0,"steps":[]});
+        let parsed:Scenario=serde_json::from_value(base.clone()).unwrap();assert_eq!(parsed.backend,Backend::Interpreted);
+        for mode in [serde_json::json!("direct"),serde_json::Value::Null,serde_json::json!(42)] {
+            let mut value=base.clone();value["backend"]=mode;assert!(serde_json::from_value::<Scenario>(value).is_err());
+        }
+    }
+    #[cfg(not(feature="owned_compiler"))]
+    #[test]
+    #[should_panic(expected="compiled backend requires a prepared owned engine (--features owned_compiler)")]
+    fn compiled_request_fails_without_feature() {Runtime::new(&mut SparseWorld::new(None,1),Backend::Compiled);}
+
+    #[cfg(feature="owned_compiler")]
+    #[test]
+    fn complete_sparse_domain_keeps_native_height_terrain_holes_and_authoritative_mutations() {
+        let mut world=SparseWorld::new(Some(-63),8);
+        world.ensure_chunk(-2,1);world.ensure_chunk(20,-7);
+        let top=native_pos([-17,319,17]);world.set_block(top,Block::RedstoneLamp{lit:false});
+        let domain=world.complete_compile_domain();
+        assert_eq!(domain.bounds,(BlockPos::new(-32,0,-112),BlockPos::new(335,383,31)));
+        assert_eq!(domain.sections,vec![SparseSection{chunk_x:-2,section_y:0,chunk_z:1},
+            SparseSection{chunk_x:-2,section_y:23,chunk_z:1},SparseSection{chunk_x:20,section_y:0,chunk_z:-7}]);
+        assert!(world.chunks.values().all(|c|c.section_count()==24 && !c.is_materialized()));
+        assert_eq!(world.get_block(native_pos([0,-64,0])).get_name(),"minecraft:bedrock");
+        assert!(!world.chunks.contains_key(&(0,0)));
+        let mut runtime=Runtime::new(&mut world,Backend::Compiled);
+        assert_eq!(world.chunks.len(),2);assert!(world.chunks.values().all(|c|!c.is_materialized()));
+        assert!(!runtime.has_pending_ticks(&world));runtime.prepare_snapshot(&mut world);
+        assert_eq!(world.chunks.len(),2);assert_eq!(world.get_block(top),Block::RedstoneLamp{lit:false});
+        world.get_chunk_mut(20,-7).unwrap().set_block(0,383,0,Block::Stone.get_id());
+        assert!(world.complete_compile_domain().sections.contains(&SparseSection{chunk_x:20,section_y:23,chunk_z:-7}));
+    }
+    #[cfg(feature="owned_compiler")]
+    #[test]
+    #[should_panic(expected="uncompiled non-terrain block")]
+    fn sparse_domain_refuses_an_active_background() {
+        let mut world=SparseWorld::new(None,1);world.ensure_chunk(0,0);
+        world.background.set_block(0,1,0,Block::Lever{face:mchprs_blocks::blocks::LeverFace::Floor,facing:mchprs_blocks::BlockDirection::West,powered:true}.get_id());
+        world.complete_compile_domain();
+    }
+    #[cfg(feature="owned_compiler")]
+    #[test]
+    #[should_panic(expected="incomplete native height inventory")]
+    fn sparse_domain_refuses_missing_height_sections() {
+        let mut world=SparseWorld::new(None,1);world.chunks.insert((0,0),StoredChunk::empty(0,0,23));world.complete_compile_domain();
+    }
+    #[cfg(feature="owned_compiler")]
+    #[test]
+    #[should_panic(expected="active backend")]
+    fn compiled_snapshot_refuses_real_pending_work_despite_empty_interpreted_queue() {
+        let mut world=SparseWorld::new(None,1);let p=native_pos([1,-60,1]);
+        world.set_block(p,Block::StoneButton{face:mchprs_blocks::blocks::LeverFace::Floor,facing:mchprs_blocks::BlockDirection::West,powered:false});
+        let mut runtime=Runtime::new(&mut world,Backend::Compiled);runtime.use_block(&mut world,p);
+        assert!(world.pending.is_empty());assert_eq!(runtime.pending_count(&world),1);runtime.prepare_snapshot(&mut world);
+    }
+    #[cfg(feature="owned_compiler")]
+    #[test]
+    fn actual_saved_lever_button_traces_match_at_negative_and_top_native_height() {
+        use mchprs_blocks::{BlockDirection,blocks::LeverFace};
+        let lever=native_pos([-17,-63,-17]);let button=native_pos([17,319,-17]);let wire=lever.offset(BlockFace::East);
+        let mut all=Vec::new();
+        for backend in [Backend::Interpreted,Backend::Compiled] {
+            let mut world=SparseWorld::new(Some(-63),8);
+            let placements=[(lever,Block::Lever{face:LeverFace::Floor,facing:BlockDirection::South,powered:false}),
+                (wire,Block::RedstoneWire(Default::default())),
+                (button,Block::StoneButton{face:LeverFace::Floor,facing:BlockDirection::West,powered:false}),
+                (button.offset(BlockFace::Bottom),Block::Stone)];
+            for (p,b) in placements {world.set_block(p,b);}
+            for (p,_) in placements {mchprs_redstone::update(world.get_block(p),&mut world,p);mchprs_redstone::update_surrounding_blocks(&mut world,p);}
+            let mut runtime=Runtime::new(&mut world,backend);runtime.use_block(&mut world,lever);runtime.use_block(&mut world,button);
+            let mut trace=Vec::new();
+            for tick in 1..=22 {
+                if tick==4 {runtime.use_block(&mut world,button);runtime.use_block(&mut world,lever);}
+                if tick==12 {runtime.use_block(&mut world,button);}
+                runtime.tick(&mut world);
+                trace.push((world.get_block(lever),world.get_block(button),world.get_block(wire),runtime.pending_count(&world)));
+            }
+            assert!(!runtime.has_pending_ticks(&world));runtime.prepare_snapshot(&mut world);
+            all.push(trace);
+        }
+        assert_eq!(all[0],all[1]);
+    }
+    #[cfg(feature = "owned_compiler")]
+    #[test]
+    fn comparator_publication_preserves_strength_only_transitions_and_native_tick_delays() {
+        use mchprs_blocks::block_entities::BlockEntity;
+        use mchprs_blocks::{BlockDirection,blocks::LeverFace};
+
+        fn strength(world: &SparseWorld, point: BlockPos) -> u8 {
+            match world.get_block_entity(point) {
+                Some(BlockEntity::Comparator { output_strength }) => *output_strength,
+                other => panic!("missing published comparator state: {other:?}"),
+            }
+        }
+
+        let comparator = BlockPos::new(16, 16, 16);
+        let strong = BlockPos::new(17, 16, 17);
+        let button = BlockPos::new(20, 16, 20);
+        let lever = Block::Lever { face: LeverFace::Floor, facing: BlockDirection::South, powered: false };
+        for backend in [Backend::Interpreted,Backend::Compiled] {
+            let mut world = SparseWorld::new(None,64);
+            let mut comparator_block = Block::from_name("minecraft:comparator").unwrap();
+            comparator_block.set_properties([("facing", "south")].into_iter().collect());
+            let mut blocks = vec![
+                (comparator, comparator_block), (comparator.offset(BlockFace::North), Block::Stone),
+                (strong, lever),
+                (button, Block::StoneButton { face: LeverFace::Floor, facing: BlockDirection::South, powered: false }),
+                (BlockPos::new(16, 16, 26), Block::RedstoneBlock),
+            ];
+            // A permanent strength-seven rear input remains powered when the
+            // adjacent lever stops overriding it with strength fifteen.
+            for z in 17..=25 {
+                blocks.push((BlockPos::new(16, 16, z), Block::RedstoneWire(Default::default())));
+            }
+            let mut repeaters = Vec::new();
+            for delay in 1..=4 {
+                let point = BlockPos::new(20 + delay * 4, 16, 24);
+                let input = point.offset(BlockFace::South);
+                let mut block = Block::from_name("minecraft:repeater").unwrap();
+                let delay_string = delay.to_string();
+                block.set_properties([("facing", "south"), ("delay", delay_string.as_str())].into_iter().collect());
+                blocks.extend([(point, block), (input, lever)]);
+                repeaters.push((point, input, delay));
+            }
+            let mut positions = Vec::new();
+            for (point, block) in blocks {
+                world.set_block(point, block);
+                world.set_block(point.offset(BlockFace::Bottom), Block::Stone);
+                positions.extend([point, point.offset(BlockFace::Bottom)]);
+            }
+            for point in positions {
+                mchprs_redstone::update(world.get_block(point), &mut world, point);
+                mchprs_redstone::update_surrounding_blocks(&mut world, point);
+            }
+            let mut runtime = Runtime::new(&mut world, backend);
+            for _ in 0..2 { runtime.tick(&mut world); }
+            runtime.publish_observations(&mut world, true);
+            assert_eq!(strength(&world, comparator), 7);
+            runtime.use_block(&mut world, strong);
+            runtime.use_block(&mut world, button);
+            for (_, input, _) in &repeaters { runtime.use_block(&mut world, *input); }
+            runtime.publish_observations(&mut world, true);
+            // Zero-tick observation must retain the old strength and every
+            // comparator/repeater/button tick that is still pending.
+            assert_eq!(strength(&world, comparator), 7);
+            assert!(runtime.has_pending_ticks(&world));
+            for elapsed in 1..=10 {
+                runtime.tick(&mut world);
+                runtime.publish_observations(&mut world, true);
+                assert_eq!(strength(&world, comparator), if elapsed == 1 { 15 } else { 7 });
+                assert!(powered(&world, comparator.offset(BlockFace::North)));
+                for (point, _, delay) in &repeaters {
+                    assert_eq!(powered(&world, *point), elapsed >= *delay);
+                }
+                assert_eq!(powered(&world, button), elapsed < 10);
+                if elapsed == 1 {
+                    runtime.use_block(&mut world, strong);
+                    runtime.publish_observations(&mut world, true);
+                    assert_eq!(strength(&world, comparator), 15);
+                }
+            }
+            assert!(!runtime.has_pending_ticks(&world));
+        }
+    }
+
+
 }

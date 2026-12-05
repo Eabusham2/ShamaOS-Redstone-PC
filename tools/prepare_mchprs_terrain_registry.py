@@ -5,12 +5,15 @@ from its implemented subset. Only generated registration/classification is
 extended. Redstone source and all pre-existing block arms are unchanged.
 Both sparse native-world and dense reference harnesses use that same extension;
 their original unmodified-registry binaries remain separate build targets.
+An optional owned compiler profile applies a separately audited sparse frontend
+and exact queue patch while retaining the pinned redstone implementation.
 """
 from __future__ import annotations
 
 import difflib
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 
@@ -36,42 +39,113 @@ def insert_method(text, method, anchor, added):
 
 
 def prepare_runner(root: Path, *, directory: str, original_manifest: Path,
-                   original_name: str, name: str, terrain_feature: bool = False) -> dict:
-    """Write a private harness project using unchanged source and lock seed."""
+                   original_name: str, name: str, terrain_feature: bool = False,
+                   owned_compiler: bool = False) -> dict:
+    """Copy complete harness modules and preserve exact dependency resolutions."""
     runner = root / directory
-    runner.mkdir(exist_ok=True)
-    original = original_manifest.read_text()
+    runner.mkdir()
     package = f'name = "{original_name}"'
+    original = original_manifest.read_text()
     if original.count(package) != 1:
-        raise ValueError("original terrain harness package identity is ambiguous")
+        raise ValueError("ambiguous harness package identity")
     manifest = original.replace(package, f'name = "{name}"', 1)
     if terrain_feature:
-        feature = '[features]\nterrain_registry = []'
-        if manifest.count(feature) != 1:
-            raise ValueError("sparse harness terrain feature declaration changed")
-        manifest = manifest.replace(feature, '[features]\ndefault = ["terrain_registry"]\nterrain_registry = []', 1)
-    source = original_manifest.parent / "src/main.rs"
-    manifest += '\n[[bin]]\nname=' + json.dumps(name) + '\npath=' + json.dumps(str(source)) + '\n'
-    manifest += '\n[patch."https://github.com/MCHPR/MCHPRS"]\nmchprs_blocks={path="../vendor/mchprs/crates/blocks"}\n'
+        manifest = manifest.replace('[features]\n', '[features]\ndefault = ["terrain_registry"]\n', 1)
+    shutil.copytree(original_manifest.parent / "src", runner / "src")
+    manifest += '\n[[bin]]\nname=' + json.dumps(name) + '\npath="src/main.rs"\n'
+    manifest += '\n[patch."https://github.com/MCHPR/MCHPRS"]\n'
+    crates = ("blocks", "world", "redstone", "redpiler") if owned_compiler else ("blocks", "world", "redstone")
+    for crate in crates:
+        manifest += f'mchprs_{crate}={{path="../vendor/mchprs/crates/{crate}"}}\n'
     (runner / "Cargo.toml").write_text(manifest)
-    # Preserve every non-local dependency resolution from the pinned harness.
-    # Cargo makes the copied block crate and its pinned path dependencies local.
-    original_lock = original_manifest.with_name("Cargo.lock")
-    lock = original_lock.read_text()
-    if lock.count(package) != 1:
-        raise ValueError("original terrain harness lock identity is ambiguous")
-    (runner / "Cargo.lock").write_text(lock.replace(package, f'name = "{name}"', 1))
+    lock = original_manifest.with_name("Cargo.lock").read_text().replace(package, f'name = "{name}"', 1)
+    # Exact path-identity normalization only. Registry versions/checksums and
+    # non-MCHPRS source pins are retained byte for byte, including both syns.
+    local = {"mchprs_blocks", "mchprs_proc_macros", "mchprs_utils", "mchprs_world", "mchprs_redstone"}
+    if owned_compiler:
+        local |= {"mchprs_world", "mchprs_redstone", "mchprs_redpiler", "redpiler_graph"}
+    import re
+    parts = lock.split("[[package]]")
+    for index in range(1, len(parts)):
+        name_match = re.search(r'name = "([^"\n]+)"', parts[index])
+        if name_match.group(1) in local:
+            parts[index] = re.sub(r'\nsource = "git\+https://github.com/MCHPR/MCHPRS[^\n]+', '', parts[index])
+    (runner / "Cargo.lock").write_text("[[package]]".join(parts))
+    sources = {str(path.relative_to(runner)): sha(path) for path in sorted((runner / "src").glob("*.rs"))}
+    source_set = hashlib.sha256()
+    for path in sorted((runner / "src").glob("*.rs")):
+        source_set.update(path.name.encode() + b"\0" + path.read_bytes())
     return {"manifest": str(runner / "Cargo.toml"), "binary_name": name,
-            "manifest_sha256": sha(runner / "Cargo.toml"),
+            "manifest_sha256": sha(runner / "Cargo.toml"), "lock_sha256": sha(runner / "Cargo.lock"),
             "original_manifest_sha256": sha(original_manifest),
-            "original_lock_sha256": sha(original_lock), "unchanged_source": str(source),
-            "unchanged_source_sha256": sha(source)}
+            "original_lock_sha256": sha(original_manifest.with_name("Cargo.lock")),
+            "source_files_sha256": sources, "source_set_sha256": source_set.hexdigest(),
+            "features": ["owned_compiler"] if owned_compiler else [],
+            "unchanged_source": str(original_manifest.parent / "src/main.rs"),
+            "unchanged_source_sha256": sha(original_manifest.parent / "src/main.rs")}
 
 
-def prepare(source: Path, output: Path) -> dict:
+def apply_owned_compiler(source: Path, destination: Path, specification: dict) -> None:
+    """Apply the audited unified diff exactly, with no fuzz or external tools."""
+    import re
+    patch = REPOSITORY / specification["patch"]
+    if sha(patch) != specification["patch_sha256"]:
+        raise ValueError("owned compiler patch digest changed")
+    lines = patch.read_text().splitlines(keepends=True)
+    index = 0
+    outputs = {}
+    while index < len(lines):
+        if not lines[index].startswith("--- a/"):
+            raise ValueError("invalid owned compiler patch header")
+        relative = lines[index][6:].rstrip("\n")
+        index += 1
+        if lines[index] != "+++ b/" + relative + "\n" or relative not in specification["files_sha256"]:
+            raise ValueError("unowned compiler patch path")
+        index += 1
+        original = (source / relative).read_text().splitlines(keepends=True)
+        result = []
+        cursor = 0
+        while index < len(lines) and lines[index].startswith("@@ "):
+            match = re.fullmatch(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*\n", lines[index])
+            if not match:
+                raise ValueError("invalid owned compiler hunk")
+            start = int(match[1]) - 1
+            old_count, new_count = int(match[2] or 1), int(match[4] or 1)
+            if start < cursor:
+                raise ValueError("overlapping compiler hunks")
+            result.extend(original[cursor:start]); cursor = start
+            index += 1
+            removed = added = 0
+            while removed < old_count or added < new_count:
+                line = lines[index]; index += 1
+                if line[0] in " -":
+                    if cursor >= len(original) or original[cursor] != line[1:]:
+                        raise ValueError("owned compiler patch context changed")
+                    cursor += 1; removed += 1
+                if line[0] in " +":
+                    result.append(line[1:]); added += 1
+                if line[0] not in " +-":
+                    raise ValueError("unsupported compiler patch line")
+            if removed != old_count or added != new_count:
+                raise ValueError("owned compiler hunk length changed")
+        result.extend(original[cursor:])
+        data = "".join(result).encode()
+        if hashlib.sha256(data).hexdigest() != specification["files_sha256"][relative]:
+            raise ValueError("owned compiler output differs from audited source")
+        outputs[relative] = data
+    if set(outputs) != set(specification["files_sha256"]):
+        raise ValueError("owned compiler file inventory changed")
+    for relative, data in outputs.items():
+        (destination / relative).write_bytes(data)
+
+
+def prepare(source: Path, output: Path, *, owned_compiler: bool = False) -> dict:
     PINNED = source.resolve()
     ROOT = output.resolve()
     DEST = ROOT / "vendor/mchprs"
+    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+    if ROOT == PINNED or PINNED in ROOT.parents or ROOT == cargo_home or cargo_home in ROOT.parents:
+        raise ValueError("prepared output must be outside pinned sources and the Cargo cache")
     if sha(PINNED / "crates/blocks/src/generated.rs") != EXPECTED_GENERATED_SHA256:
         raise ValueError("the source is not the unchanged pinned block registry")
     if sha(PINNED / "mc_data/blocks.json") != EXPECTED_REGISTRY_SHA256:
@@ -82,9 +156,10 @@ def prepare(source: Path, output: Path) -> dict:
     for relative, expected_hash in expected_source["files_sha256"].items():
         if sha(PINNED / relative) != expected_hash:
             raise ValueError(f"pinned engine source changed: {relative}")
-    ROOT.mkdir(parents=True, exist_ok=True)
-    if not DEST.exists():
-        shutil.copytree(PINNED, DEST, ignore=shutil.ignore_patterns(".git", "target"))
+    if ROOT.exists():
+        raise ValueError("prepared output already exists; choose a fresh directory")
+    ROOT.mkdir(parents=True)
+    shutil.copytree(PINNED, DEST, ignore=shutil.ignore_patterns(".git", "target", ".cargo-ok"))
     for relative, expected_hash in expected_source["files_sha256"].items():
         if relative in ("crates/blocks/src/generated.rs", "mc_data/gen_info.yaml"):
             continue
@@ -156,18 +231,78 @@ def prepare(source: Path, output: Path) -> dict:
     expected_patch = REPOSITORY / "tests/mchprs_sparse_runtime/native-terrain-registry.patch"
     if patch != expected_patch.read_text():
         raise ValueError("generated terrain extension differs from the audited patch")
+    if owned_compiler:
+        specification = expected_source["owned_compiler"]
+        apply_owned_compiler(PINNED, DEST, specification)
+        report["owned_compiler_patch_sha256"] = specification["patch_sha256"]
+        report["owned_compiler_files_sha256"] = specification["files_sha256"]
+    else:
+        report["owned_compiler_patch_sha256"] = None
+    suffix = "-owned" if owned_compiler else ""
     report["runners"] = {
-        "sparse": prepare_runner(ROOT, directory="terrain-runner",
+        "sparse": prepare_runner(ROOT, directory="terrain" + suffix + "-runner",
             original_manifest=REPOSITORY / "tests/mchprs_sparse_runtime/Cargo.toml",
-            original_name="shama-sparse-world-check", name="shama-sparse-world-check-terrain", terrain_feature=True),
-        "dense": prepare_runner(ROOT, directory="dense-terrain-runner",
+            original_name="shama-sparse-world-check", name="shama-sparse-world-check-terrain" + suffix,
+            terrain_feature=True, owned_compiler=owned_compiler),
+        "dense": prepare_runner(ROOT, directory="dense-terrain" + suffix + "-runner",
             original_manifest=REPOSITORY / "tests/mchprs_runtime/Cargo.toml",
-            original_name="shama-redstone-check", name="shama-dense-world-check-terrain"),
+            original_name="shama-redstone-check", name="shama-dense-world-check-terrain" + suffix,
+            owned_compiler=owned_compiler),
     }
+    report["engine_source_files_sha256"] = {relative: sha(DEST / relative) for relative in expected_source["files_sha256"]}
     report["runner_manifest"] = report["runners"]["sparse"]["manifest"]
     report["dense_runner_manifest"] = report["runners"]["dense"]["manifest"]
     (ROOT / "terrain-engine-provenance.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
+
+
+def build_prepared(report: dict, root: Path, *, run_tests: bool = False) -> None:
+    import os
+    import subprocess
+    target = root / "target" if report["owned_compiler_patch_sha256"] else Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+    environment = dict(os.environ, CARGO_BUILD_JOBS="1", CARGO_TARGET_DIR=str(target),
+                       SHAMA_TERRAIN_PATCH_SHA256=report["patch_sha256"])
+    environment.pop("SHAMA_COMPILER_PATCH_SHA256", None)
+    if report["owned_compiler_patch_sha256"]:
+        environment["SHAMA_COMPILER_PATCH_SHA256"] = report["owned_compiler_patch_sha256"]
+    # Reject drift before invoking Cargo, then check again after every build.
+    vendor = root / "vendor/mchprs"
+    for relative, digest in report["engine_source_files_sha256"].items():
+        if sha(vendor / relative) != digest:
+            raise ValueError("prepared engine source changed before build")
+    for runner in report["runners"].values():
+        manifest = Path(runner["manifest"])
+        if sha(manifest) != runner["manifest_sha256"] or sha(manifest.with_name("Cargo.lock")) != runner["lock_sha256"]:
+            raise ValueError("prepared manifest or lock changed before build")
+        for relative, digest in runner["source_files_sha256"].items():
+            if sha(manifest.parent / relative) != digest:
+                raise ValueError("prepared harness source changed before build")
+    for runner in report["runners"].values():
+        environment["SHAMA_SPARSE_RUNTIME_SOURCE_SHA256"] = runner["source_set_sha256"]
+        for action in (["build", "test"] if run_tests else ["build"]):
+            command = ["cargo", action, "--offline", "--locked", "--release", "--manifest-path", runner["manifest"]]
+            if runner["features"]:
+                command += ["--features", ",".join(runner["features"])]
+            subprocess.run(command, env=environment, check=True)
+        for relative, digest in runner["source_files_sha256"].items():
+            if sha(Path(runner["manifest"]).parent / relative) != digest:
+                raise ValueError("prepared harness source changed during build")
+        if sha(Path(runner["manifest"])) != runner["manifest_sha256"] or sha(Path(runner["manifest"]).with_name("Cargo.lock")) != runner["lock_sha256"]:
+            raise ValueError("prepared manifest or lock changed during build")
+        binary = target / "release" / runner["binary_name"]
+        runner["binary_sha256"] = sha(binary)
+        runner["binary"] = str(binary)
+    vendor = root / "vendor/mchprs"
+    for relative, digest in report["engine_source_files_sha256"].items():
+        if sha(vendor / relative) != digest:
+            raise ValueError("prepared engine source changed during build")
+    for relative, digest in report["redstone_source_unchanged_sha256"].items():
+        if sha(vendor / relative) != digest:
+            raise ValueError("redstone source changed during build")
+    for relative, digest in report.get("owned_compiler_files_sha256", {}).items():
+        if sha(vendor / relative) != digest:
+            raise ValueError("owned compiler source changed during build")
+    (root / "terrain-engine-provenance.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":
@@ -178,11 +313,10 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, required=True, help="unchanged pinned MCHPRS checkout")
     parser.add_argument("--output", type=Path, required=True, help="private generated engine/build directory")
     parser.add_argument("--build", action="store_true", help="build both terrain harnesses offline using cached Rust dependencies")
+    parser.add_argument("--compiled", action="store_true", help="prepare the audited owned Direct engine; normal runtime selection stays interpreted")
+    parser.add_argument("--test", action="store_true", help="also run the existing prepared Rust unit tests")
     args = parser.parse_args()
-    report = prepare(args.source, args.output)
-    if args.build:
-        environment = dict(os.environ, SHAMA_TERRAIN_PATCH_SHA256=report["patch_sha256"])
-        for runner in report["runners"].values():
-            subprocess.run(["cargo", "build", "--offline", "--release", "--manifest-path", runner["manifest"]],
-                           env=environment, check=True)
+    report = prepare(args.source, args.output, owned_compiler=args.compiled)
+    if args.build or args.test:
+        build_prepared(report, args.output.resolve(), run_tests=args.test)
     print(json.dumps({key: value for key, value in report.items() if key != "redstone_source_unchanged_sha256"}, indent=2))

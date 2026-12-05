@@ -6,7 +6,7 @@ use mchprs_world::{testing::TestWorld, World};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{self, BufReader};
-#[cfg(feature = "compiled")]
+#[cfg(feature = "owned_compiler")]
 use mchprs_redpiler::{Compiler, CompilerOptions};
 
 #[derive(Deserialize)]
@@ -76,7 +76,7 @@ enum Backend {
 
 enum Runtime {
     Interpreted,
-    #[cfg(feature = "compiled")]
+    #[cfg(feature = "owned_compiler")]
     Compiled {
         compiler: Box<Compiler>,
         bounds: (BlockPos, BlockPos),
@@ -85,12 +85,19 @@ enum Runtime {
 }
 
 impl Runtime {
-    fn new(_world: &mut TestWorld, backend: Backend) -> Self {
+    fn new(world: &mut TestWorld, backend: Backend) -> Self {
+        Self::new_with_provenance(world, backend, option_env!("SHAMA_COMPILER_PATCH_SHA256"))
+    }
+
+    fn new_with_provenance(_world: &mut TestWorld, backend: Backend, _provenance: Option<&str>) -> Self {
         match backend {
             Backend::Interpreted => Self::Interpreted,
             Backend::Compiled => {
-                #[cfg(feature = "compiled")]
+                #[cfg(feature = "owned_compiler")]
                 {
+                    let patch = _provenance.expect("owned compiler patch provenance is required");
+                    assert!(patch.len() == 64 && patch.bytes().all(|byte| byte.is_ascii_hexdigit()),
+                        "invalid owned compiler patch provenance");
                     let world = _world;
                     let mut compiler = Box::<Compiler>::default();
                     let bounds = (BlockPos::new(0, 0, 0), BlockPos::new(
@@ -104,8 +111,8 @@ impl Runtime {
                     compiler.flush(world);
                     Self::Compiled { compiler, bounds, observations_dirty: false }
                 }
-                #[cfg(not(feature = "compiled"))]
-                panic!("compiled backend requires building with --features compiled")
+                #[cfg(not(feature = "owned_compiler"))]
+                panic!("compiled backend requires a prepared owned engine (--features owned_compiler)")
             }
         }
     }
@@ -113,7 +120,7 @@ impl Runtime {
     fn tick(&mut self, world: &mut TestWorld) {
         match self {
             Self::Interpreted => tick(world),
-            #[cfg(feature = "compiled")]
+            #[cfg(feature = "owned_compiler")]
             Self::Compiled { compiler, observations_dirty, .. } => {
                 compiler.tick();
                 compiler.flush(world);
@@ -125,7 +132,7 @@ impl Runtime {
     fn use_block(&mut self, world: &mut TestWorld, p: BlockPos) {
         match self {
             Self::Interpreted => use_block(world, p),
-            #[cfg(feature = "compiled")]
+            #[cfg(feature = "owned_compiler")]
             Self::Compiled { compiler, observations_dirty, .. } => {
                 assert!(matches!(world.get_block(p), Block::Lever { .. } | Block::StoneButton { .. }),
                     "compiled use_blocks requires a lever or stone button: {p:?}");
@@ -137,7 +144,7 @@ impl Runtime {
     }
 
     fn publish_observations(&mut self, _world: &mut TestWorld, _needs_block_entities: bool) {
-        #[cfg(feature = "compiled")]
+        #[cfg(feature = "owned_compiler")]
         if let Self::Compiled { compiler, bounds, observations_dirty } = self {
             if !_needs_block_entities || !*observations_dirty {
                 return;
@@ -161,10 +168,12 @@ impl Runtime {
     fn has_pending_ticks(&mut self, world: &TestWorld) -> bool {
         match self {
             Self::Interpreted => !world.to_be_ticked.is_empty(),
-            #[cfg(feature = "compiled")]
+            #[cfg(feature = "owned_compiler")]
             Self::Compiled { compiler, .. } => {
                 assert!(world.to_be_ticked.is_empty(), "interpreted tick queue acquired ticks during compiled execution");
-                compiler.has_pending_ticks()
+                let pending=compiler.has_pending_ticks();
+                assert_eq!(pending,compiler.pending_tick_count()!=0,"owned compiler queue API mismatch");
+                pending
             }
         }
     }
@@ -172,7 +181,7 @@ impl Runtime {
     fn name(&self) -> &'static str {
         match self {
             Self::Interpreted => "interpreted",
-            #[cfg(feature = "compiled")]
+            #[cfg(feature = "owned_compiler")]
             Self::Compiled { .. } => "compiled_direct",
         }
     }
@@ -180,7 +189,7 @@ impl Runtime {
 
 fn validate_backend(case: &Case, world: &TestWorld) {
     if case.backend == Backend::Compiled {
-        assert!(cfg!(feature = "compiled"), "compiled backend requires building with --features compiled");
+        assert!(cfg!(feature = "owned_compiler"), "compiled backend requires a prepared owned engine (--features owned_compiler)");
         for step in &case.steps {
             assert!(step.drive.is_empty(), "compiled backend does not support drive topology changes; use actual lever/button blocks");
             for point in &step.use_blocks {
@@ -288,6 +297,7 @@ fn main() {
     println!("{}", serde_json::json!({
         "runtime": "MCHPRS redstone", "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
         "steps": case.steps.len(), "ticks": total_ticks, "status": "passed", "traces": traces,
+        "owned_compiler_patch_sha256":if cfg!(feature="owned_compiler") {option_env!("SHAMA_COMPILER_PATCH_SHA256")} else {None},
         "backend": runtime.name(), "has_pending_ticks_after_scenario": runtime.has_pending_ticks(&world),
     }));
 }
@@ -300,7 +310,7 @@ mod tests {
 
     fn backends() -> Vec<Backend> {
         let mut backends = vec![Backend::Interpreted];
-        if cfg!(feature = "compiled") {
+        if cfg!(feature = "owned_compiler") {
             backends.push(Backend::Compiled);
         }
         backends
@@ -317,9 +327,9 @@ mod tests {
         world
     }
 
-    #[cfg(not(feature = "compiled"))]
+    #[cfg(not(feature = "owned_compiler"))]
     #[test]
-    #[should_panic(expected = "compiled backend requires building with --features compiled")]
+    #[should_panic(expected = "compiled backend requires a prepared owned engine (--features owned_compiler)")]
     fn compiled_backend_requires_the_explicit_cargo_feature() {
         let mut world = TestWorld::new(3, 3, 3);
         Runtime::new(&mut world, Backend::Compiled);
@@ -425,7 +435,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "compiled")]
+    #[cfg(feature = "owned_compiler")]
     #[test]
     fn comparator_publication_preserves_strength_only_transitions_and_native_tick_delays() {
         use mchprs_blocks::block_entities::BlockEntity;
@@ -507,7 +517,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "compiled")]
+    #[cfg(feature = "owned_compiler")]
     #[test]
     fn compiled_backend_transfers_a_native_scheduled_release_without_losing_or_double_ticking_it() {
         let p = BlockPos::new(16, 16, 16);
@@ -540,4 +550,74 @@ mod tests {
         assert_eq!(world.get_block(p), off);
         assert!(!runtime.has_pending_ticks(&world));
     }
+    #[cfg(feature = "owned_compiler")]
+    #[test]
+    #[should_panic(expected="unmapped native scheduled tick")]
+    fn owned_backend_rejects_unmapped_pending_work() {
+        let mut world=TestWorld::new(2,2,2);
+        world.schedule_tick(BlockPos::new(0,0,0),17,mchprs_world::TickPriority::Normal);
+        Runtime::new(&mut world,Backend::Compiled);
+    }
+    #[cfg(feature = "owned_compiler")]
+    #[test]
+    fn owned_backend_native_button_delays_include_zero_sixteen_seventeen_and_u32_max() {
+        let point=BlockPos::new(16,16,16);
+        for delay in [0,1,16,17,u32::MAX] {
+            let mut traces=Vec::new();
+            for backend in backends() {
+                let mut world=mounted_world(point,LeverFace::Floor,BlockDirection::West);
+                world.set_block(point,Block::StoneButton{face:LeverFace::Floor,facing:BlockDirection::West,powered:true});
+                world.schedule_tick(point,delay,mchprs_world::TickPriority::Normal);
+                let mut runtime=Runtime::new(&mut world,backend);let mut trace=Vec::new();
+                for _ in 0..18 {
+                    runtime.tick(&mut world);runtime.publish_observations(&mut world,true);
+                    trace.push((world.get_block(point),runtime.has_pending_ticks(&world)));
+                }
+                traces.push(trace);
+            }
+            assert_eq!(traces[0],traces[1],"native delay={delay}");
+        }
+    }
+
+    #[cfg(feature = "owned_compiler")]
+    #[test]
+    fn compiled_provenance_rejection_precedes_queue_consumption_and_activation() {
+        let mut world=TestWorld::new(1,1,1);
+        let point=BlockPos::new(1,1,1);
+        world.set_block(point,Block::StoneButton{face:LeverFace::Floor,facing:BlockDirection::West,powered:true});
+        world.schedule_tick(point,17,mchprs_world::TickPriority::Normal);
+        let original=world.to_be_ticked.clone();
+        let nonhex="g".repeat(64);
+        let short="a".repeat(63);
+        let long="a".repeat(65);
+        for provenance in [None,Some(""),Some("unknown"),Some(nonhex.as_str()),Some(short.as_str()),Some(long.as_str())] {
+            let failure=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                Runtime::new_with_provenance(&mut world,Backend::Compiled,provenance)))
+                .err().expect("invalid provenance must reject compiled construction");
+            let message=failure.downcast_ref::<String>().map(String::as_str)
+                .or_else(||failure.downcast_ref::<&str>().copied()).expect("panic message");
+            assert!(message.contains(if provenance.is_none() {"owned compiler patch provenance is required"}
+                else {"invalid owned compiler patch provenance"}),"{message}");
+            assert_eq!(world.to_be_ticked,original,"rejected provenance consumed native work");
+            assert!(matches!(world.get_block(point),Block::StoneButton{powered:true,..}));
+        }
+    }
+
+    #[cfg(feature = "owned_compiler")]
+    #[test]
+    fn compiled_provenance_accepts_current_bound_digest_and_valid_hex() {
+        let current=option_env!("SHAMA_COMPILER_PATCH_SHA256").expect("current bound compiler digest");
+        let uppercase=current.to_ascii_uppercase();
+        for provenance in [current,uppercase.as_str()] {
+            let mut world=TestWorld::new(1,1,1);
+            let point=BlockPos::new(1,1,1);
+            world.set_block(point,Block::StoneButton{face:LeverFace::Floor,facing:BlockDirection::West,powered:true});
+            world.schedule_tick(point,17,mchprs_world::TickPriority::Normal);
+            let mut runtime=Runtime::new_with_provenance(&mut world,Backend::Compiled,Some(provenance));
+            assert_eq!(runtime.name(),"compiled_direct");
+            assert!(world.to_be_ticked.is_empty());
+            assert!(runtime.has_pending_ticks(&world));
+        }
+    }
+
 }

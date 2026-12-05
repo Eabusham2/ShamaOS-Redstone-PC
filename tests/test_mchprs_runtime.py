@@ -175,14 +175,18 @@ def test_actual_button_repeated_uses_keep_native_release_and_can_press_again():
     assert result["traces"]["lever"] == [True] * 10 + [False] * 14
 
 
-def test_actual_saved_actuators_keep_identity_and_accept_native_use_after_fresh_reopen(tmp_path):
+@pytest.mark.parametrize("backend", ("interpreted", "compiled"))
+def test_actual_saved_actuators_keep_identity_and_accept_native_use_after_fresh_reopen(tmp_path, backend):
     from mchprs_snapshot_fixture import execute
     from shamaos.mchprs_import import export_world
     from shamaos.mchprs_snapshot import restore_snapshot
     from shamaos.worldio import NativeWorldReader, NativeWorldWriter
 
-    runner = os.environ.get("SHAMA_MCHPRS_TERRAIN_RUNNER")
+    variable = "SHAMA_MCHPRS_SPARSE_COMPILED_RUNNER" if backend == "compiled" else "SHAMA_MCHPRS_TERRAIN_RUNNER"
+    runner = os.environ.get(variable)
     if not runner or not Path(runner).is_file():
+        if backend == "compiled" and os.environ.get("SHAMA_REQUIRE_OWNED_RUNTIME") == "1":
+            pytest.fail("required prepared owned sparse runner is unavailable")
         pytest.skip("native terrain runner unavailable; actuator persistence is unverified")
     button, lever = Vec3(32, 64, 32), Vec3(36, 64, 32)
     button_state = BlockState.of("minecraft:stone_button", face="floor", facing="south", powered="false")
@@ -198,7 +202,7 @@ def test_actual_saved_actuators_keep_identity_and_accept_native_use_after_fresh_
     stream = tmp_path / "source.jsonl"
     export_world(source, stream)
     outputs = {"button": coordinates(button), "lever": coordinates(lever)}
-    first = execute(Path(runner), stream, {"outputs": outputs, "initial_ticks": 0, "steps": [
+    first = execute(Path(runner), stream, {"backend": backend, "outputs": outputs, "initial_ticks": 0, "steps": [
         {"use_blocks": [coordinates(button), coordinates(lever)], "ticks": 4,
          "expect": {"button": True, "lever": True}},
         {"use_blocks": [coordinates(button)], "ticks": 6,
@@ -212,12 +216,14 @@ def test_actual_saved_actuators_keep_identity_and_accept_native_use_after_fresh_
     assert reader.get_block(lever) == BlockState.of("minecraft:lever", face="wall", facing="east", powered="true")
     fresh_stream = tmp_path / "reopened.jsonl"
     export_world(reopened, fresh_stream)
-    second = execute(Path(runner), fresh_stream, {"outputs": outputs, "initial_ticks": 0, "steps": [
+    second = execute(Path(runner), fresh_stream, {"backend": "interpreted", "outputs": outputs, "initial_ticks": 0, "steps": [
         {"ticks": 20, "expect": {"button": False, "lever": True}, "continuous": True},
         {"use_blocks": [coordinates(button), coordinates(lever)], "ticks": 9,
          "expect": {"button": True, "lever": False}, "continuous": True},
         {"ticks": 1, "expect": {"button": False, "lever": False}},
     ]}, tmp_path, "fresh-actuators")
+    assert first["backend"] == ("compiled_direct" if backend == "compiled" else "interpreted")
+    assert second["backend"] == "interpreted"
     assert first["complete_machine_runtime_verified"] is second["complete_machine_runtime_verified"] is False
 
 
@@ -225,6 +231,8 @@ def test_actual_saved_actuators_keep_identity_and_accept_native_use_after_fresh_
 def compiled_runner():
     runner = os.environ.get("SHAMA_MCHPRS_COMPILED_RUNNER")
     if not runner or not Path(runner).is_file():
+        if os.environ.get("SHAMA_REQUIRE_OWNED_RUNTIME") == "1":
+            pytest.fail("required prepared owned Direct runner is unavailable")
         pytest.skip("optional compiled MCHPRS runner unavailable; Direct graph behavior is unverified")
     return runner
 

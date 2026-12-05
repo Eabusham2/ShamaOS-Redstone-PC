@@ -206,6 +206,9 @@ impl StoredChunk {
         self.native.get().map_or_else(|| self.entities.len(), |chunk| chunk.block_entities.len())
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_materialized(&self)->bool { self.native.get().is_some() }
+
     pub fn native(&self) -> &Chunk {
         self.native.get_or_init(|| {
             // World requires an actual upstream Chunk reference. Redstone uses

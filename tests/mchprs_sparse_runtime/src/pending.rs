@@ -15,6 +15,9 @@ impl PendingTicks {
     pub(crate) fn is_empty(&self) -> bool { self.entries.is_empty() }
     pub(crate) fn contains(&self, position: BlockPos) -> bool { self.positions.contains_key(&position) }
 
+    #[cfg(feature = "owned_compiler")]
+    pub(crate) fn into_entries(self) -> Vec<TickEntry> { self.entries.into_iter().collect() }
+
     pub(crate) fn push(&mut self, entry: TickEntry) {
         *self.positions.entry(entry.pos).or_insert(0) += 1;
         self.entries.push_back(entry);

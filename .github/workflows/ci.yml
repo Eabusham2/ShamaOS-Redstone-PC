@@ -236,7 +236,9 @@ jobs:
     env:
       PYTHONPATH: src:tests
       SHAMA_MCHPRS_RUNNER: ${{ github.workspace }}/tests/mchprs_runtime/target/release/shama-redstone-check
-      SHAMA_MCHPRS_COMPILED_RUNNER: ${{ github.workspace }}/tests/mchprs_runtime/target/release/shama-redstone-check
+      SHAMA_MCHPRS_COMPILED_RUNNER: ${{ github.workspace }}/build/mchprs-owned/target/release/shama-dense-world-check-terrain-owned
+      SHAMA_MCHPRS_SPARSE_COMPILED_RUNNER: ${{ github.workspace }}/build/mchprs-owned/target/release/shama-sparse-world-check-terrain-owned
+      SHAMA_REQUIRE_OWNED_RUNTIME: "1"
       SHAMA_MCHPRS_SPARSE_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-sparse-world-check
       SHAMA_MCHPRS_TERRAIN_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-sparse-world-check-terrain
       SHAMA_MCHPRS_DENSE_TERRAIN_RUNNER: ${{ github.workspace }}/tests/mchprs_sparse_runtime/target/release/shama-dense-world-check-terrain
@@ -256,7 +258,7 @@ jobs:
             ~/.cargo/git
             tests/mchprs_runtime/target
             tests/mchprs_sparse_runtime/target
-          key: mchprs-runtime-${{ runner.os }}-${{ hashFiles('tests/mchprs_runtime/Cargo.toml', 'tests/mchprs_runtime/Cargo.lock', 'tests/mchprs_runtime/src/**', 'tests/mchprs_sparse_runtime/Cargo.toml', 'tests/mchprs_sparse_runtime/Cargo.lock', 'tests/mchprs_sparse_runtime/src/**', 'tests/mchprs_sparse_runtime/native-terrain-registry.patch', 'tests/mchprs_sparse_runtime/pinned-source-provenance.json', 'tools/prepare_mchprs_terrain_registry.py') }}
+          key: mchprs-runtime-${{ runner.os }}-${{ hashFiles('tests/mchprs_runtime/Cargo.toml', 'tests/mchprs_runtime/Cargo.lock', 'tests/mchprs_runtime/src/**', 'tests/mchprs_sparse_runtime/Cargo.toml', 'tests/mchprs_sparse_runtime/Cargo.lock', 'tests/mchprs_sparse_runtime/src/**', 'tests/mchprs_sparse_runtime/native-terrain-registry.patch', 'tests/mchprs_sparse_runtime/pinned-source-provenance.json', 'tools/prepare_mchprs_terrain_registry.py', 'tools/mchprs-owned-compiler.patch') }}
       - name: Install actual HDL and Python test tools
         run: |
           sudo apt-get update
@@ -282,6 +284,7 @@ jobs:
           cargo test --locked --release --manifest-path tests/mchprs_sparse_runtime/Cargo.toml
           python - <<'PY'
           import json
+          import hashlib
           import subprocess
           import sys
           from pathlib import Path
@@ -291,10 +294,27 @@ jobs:
           ], text=True))
           package = next(p for p in metadata['packages'] if p['name'] == 'mchprs_blocks')
           source = Path(package['manifest_path']).parents[2]
+          with Path(__import__('os').environ['GITHUB_ENV']).open('a') as environment:
+              environment.write('SHAMA_PINNED_MCHPRS_SOURCE=' + str(source) + '\n')
           subprocess.run([
               sys.executable, 'tools/prepare_mchprs_terrain_registry.py',
               '--source', str(source), '--output', 'build/mchprs-terrain', '--build',
           ], check=True)
+          subprocess.run([
+              sys.executable, 'tools/prepare_mchprs_terrain_registry.py',
+              '--source', str(source), '--output', 'build/mchprs-owned',
+              '--compiled', '--build', '--test',
+          ], check=True)
+          owned_patch = Path('tools/mchprs-owned-compiler.patch').read_bytes()
+          expected_patch = json.loads(Path('build/mchprs-owned/terrain-engine-provenance.json').read_text())['owned_compiler_patch_sha256']
+          assert hashlib.sha256(owned_patch).hexdigest() == expected_patch
+          Path('build/mchprs-owned/mchprs-owned-compiler.patch').write_bytes(owned_patch)
+          subprocess.run([
+              'cargo', 'test', '--offline', '--locked', '--release',
+              '--manifest-path', 'build/mchprs-owned/terrain-owned-runner/Cargo.toml',
+              '-p', 'mchprs_redpiler',
+          ], env={**__import__('os').environ, 'CARGO_BUILD_JOBS': '1',
+                  'CARGO_TARGET_DIR': str(Path('build/mchprs-owned/target').resolve())}, check=True)
           PY
       - name: Run every assigned required regression
         run: >-
@@ -322,6 +342,14 @@ jobs:
             build/mchprs-terrain/native-terrain-registry.patch
             build/mchprs-terrain/dense-terrain-runner/Cargo.toml
             build/mchprs-terrain/dense-terrain-runner/Cargo.lock
+            build/mchprs-owned/terrain-engine-provenance.json
+            build/mchprs-owned/terrain-owned-runner/Cargo.toml
+            build/mchprs-owned/terrain-owned-runner/Cargo.lock
+            build/mchprs-owned/dense-terrain-owned-runner/Cargo.toml
+            build/mchprs-owned/dense-terrain-owned-runner/Cargo.lock
+            build/mchprs-owned/target/release/shama-sparse-world-check-terrain-owned
+            build/mchprs-owned/target/release/shama-dense-world-check-terrain-owned
+            build/mchprs-owned/mchprs-owned-compiler.patch
           retention-days: 14
           if-no-files-found: error
       - name: Archive processor and OS integration results

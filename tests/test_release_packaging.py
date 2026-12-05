@@ -362,25 +362,117 @@ def test_ci_matrix_covers_the_actual_direct_production_children():
     assert "artifacts/partition-${{ matrix.instance }}-${{ matrix.module }}-u_*.yosys.log" in workflow
 
 
+@pytest.fixture
+def component_artifact_layout(tmp_path):
+    """Materialize v4's concrete multi-path root and subsequent download."""
+    import posixpath
+    from pathlib import PurePosixPath
+
+    def download(search_paths, destination):
+        # These CI inputs are concrete paths. Wildcard roots need a different
+        # glob model and must not silently pass this contract guard.
+        assert search_paths and all(not any(char in path for char in "*?![]") for path in search_paths)
+        artifact_root = PurePosixPath(posixpath.commonpath(search_paths))
+        report = PurePosixPath("build/required/components/report.json")
+        member = report.relative_to(artifact_root)
+        checkout = tmp_path / "downloaded-job"
+        target = checkout / Path(destination) / Path(member)
+        target.parent.mkdir(parents=True)
+        target.write_text(json.dumps({"partition": "components", "fixture": "artifact-layout-only"}))
+        return artifact_root, member, checkout, target
+
+    return download
+
+
+def test_components_artifact_download_preserves_the_aggregate_report_path(component_artifact_layout):
+    import re
+    from pathlib import PurePosixPath
+
+    workflow = Path(".github/workflows/ci.yml").read_text()
+    upload = workflow.split("      - name: Archive circuit results and saved-world fixtures\n", 1)[1]
+    upload = upload.split("      - name: Archive processor and OS integration results\n", 1)[0]
+    paths = upload.split("          path: |\n", 1)[1].split("          retention-days:", 1)[0]
+    paths = [line.strip() for line in paths.splitlines() if line.strip()]
+    aggregate = workflow.split("\n  behavioral-and-redstone:", 1)[1]
+    name = re.escape("name: shamaos-behavior-components-${{ github.sha }}")
+    destination = re.search(name + r"\n\s+path: (\S+)", aggregate).group(1)
+    reports = re.search(r"^\s+--reports (\S+)", aggregate, re.MULTILINE).group(1)
+    artifact_root, member, checkout, downloaded = component_artifact_layout(paths, destination)
+    expected = checkout / reports / "components/report.json"
+    assert artifact_root == PurePosixPath("build"), "components artifact must retain build/ as its root"
+    assert member == PurePosixPath("required/components/report.json")
+    assert downloaded == expected
+    # This is the same filesystem location read by required_regressions verify,
+    # not merely the occurrence of a path string in the workflow.
+    assert json.loads(expected.read_text())["partition"] == "components"
+
+
+def test_repo_root_patch_upload_reproduces_the_old_double_build_prefix(component_artifact_layout):
+    from pathlib import PurePosixPath
+
+    old_paths = ["build/required/components", "build/mchprs-owned/terrain-engine-provenance.json",
+                 "tools/mchprs-owned-compiler.patch"]
+    artifact_root, member, checkout, downloaded = component_artifact_layout(old_paths, "build/combined")
+    assert artifact_root == PurePosixPath(".")
+    assert member == PurePosixPath("build/required/components/report.json")
+    assert downloaded == checkout / "build/combined/build/required/components/report.json"
+    expected = checkout / "build/combined/required/components/report.json"
+    assert not expected.exists()
+    with pytest.raises(FileNotFoundError):
+        expected.read_text()
+
+
+def test_components_staged_owned_patch_matches_the_recorded_digest(tmp_path, monkeypatch):
+    import ast
+    import hashlib
+    import textwrap
+
+    workflow = Path(".github/workflows/ci.yml").read_text()
+    step = workflow.split("      - name: Build streamed and dense native-world terrain engines\n", 1)[1]
+    step = step.split("      - name: Run every assigned required regression\n", 1)[0]
+    program = step.split("python - <<'PY'\n", 1)[1].split("          PY\n", 1)[0]
+    tree = ast.parse(textwrap.dedent(program))
+    start = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Assign)
+                 and any(isinstance(target, ast.Name) and target.id == "owned_patch" for target in node.targets))
+    staging = ast.Module(body=tree.body[start:start + 4], type_ignores=[])
+    patch = Path("tools/mchprs-owned-compiler.patch").read_bytes()
+    digest = hashlib.sha256(patch).hexdigest()
+    pinned = json.loads(Path("tests/mchprs_sparse_runtime/pinned-source-provenance.json").read_text())
+    assert digest == pinned["owned_compiler"]["patch_sha256"]
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/mchprs-owned-compiler.patch").write_bytes(patch)
+    metadata = tmp_path / "build/mchprs-owned/terrain-engine-provenance.json"
+    metadata.parent.mkdir(parents=True)
+    metadata.write_text(json.dumps({"owned_compiler_patch_sha256": digest}))
+    monkeypatch.chdir(tmp_path)
+    # Execute the actual CI staging statements, without running Cargo or a native world.
+    exec(compile(staging, "ci-owned-patch-staging", "exec"),
+         {"Path": Path, "json": json, "hashlib": hashlib})
+    staged = Path("build/mchprs-owned/mchprs-owned-compiler.patch")
+    assert staged.read_bytes() == patch
+    assert hashlib.sha256(staged.read_bytes()).hexdigest() == digest
+
+
 def test_required_native_ci_builds_and_exports_the_compiled_capable_runner():
     import re
-    import shlex
     import tomllib
 
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     section = workflow.split("\n  behavioral-partitions:", 1)[1].split("\n  behavioral-and-redstone:", 1)[0]
-    manifest_path = Path("tests/mchprs_runtime/Cargo.toml")
-    package = tomllib.loads(manifest_path.read_text(encoding="utf-8"))["package"]["name"]
-    binary = "${{ github.workspace }}/" + (manifest_path.parent / "target/release" / package).as_posix()
-    environment = dict(re.findall(r"^      (SHAMA_MCHPRS_\w+): (.+)$", section, re.MULTILINE))
-    assert environment["SHAMA_MCHPRS_RUNNER"] == environment["SHAMA_MCHPRS_COMPILED_RUNNER"] == binary
-    commands = [shlex.split(line.strip()) for line in section.splitlines() if line.strip().startswith("cargo ")]
-    ordinary = [command for command in commands if "--manifest-path" in command
-                and command[command.index("--manifest-path") + 1] == manifest_path.as_posix()]
-    for action in ("build", "test"):
-        command, = [command for command in ordinary if command[1] == action]
-        assert {"--locked", "--release", "--features"} <= set(command)
-        assert "compiled" in command[command.index("--features") + 1].split(",")
+    environment = dict(re.findall(r"^      (SHAMA_\w+): (.+)$", section, re.MULTILINE))
+    assert environment["SHAMA_REQUIRE_OWNED_RUNTIME"] == '"1"'
+    for kind, binary in [("COMPILED", "shama-dense-world-check-terrain-owned"),
+                         ("SPARSE_COMPILED", "shama-sparse-world-check-terrain-owned")]:
+        assert environment["SHAMA_MCHPRS_" + kind + "_RUNNER"] == "${{ github.workspace }}/build/mchprs-owned/target/release/" + binary
+        assert "build/mchprs-owned/target/release/" + binary in section
+    assert "'--compiled', '--build', '--test'" in section
+    assert "'build/mchprs-owned/terrain-owned-runner/Cargo.toml'" in section
+    assert "'-p', 'mchprs_redpiler'" in section
+    assert "tools/mchprs-owned-compiler.patch" in section
+    for name in ["mchprs_runtime", "mchprs_sparse_runtime"]:
+        manifest = tomllib.loads((Path("tests") / name / "Cargo.toml").read_text())
+        assert manifest["features"]["owned_compiler"] == ["compiled"]
+        assert "patch" not in manifest  # Normal builds never point into a private checkout.
 
 
 def labeled_candidate(tmp_path):
