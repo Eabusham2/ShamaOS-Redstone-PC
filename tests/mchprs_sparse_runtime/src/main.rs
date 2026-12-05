@@ -7,8 +7,8 @@ use mchprs_world::storage::{Chunk, ChunkSection};
 use mchprs_world::{TickEntry, TickPriority, World};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::Instant;
 
@@ -75,6 +75,156 @@ fn finish_hash(hasher: Child) -> String {
     let digest = output.split_whitespace().next().expect("missing stream hash");
     assert!(digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()), "invalid stream hash");
     digest.to_string()
+}
+
+const TRACE_SCHEMA: &str = "shama-mchprs-trace-jsonl-v1";
+
+fn trace_source_sha256() -> String {
+    // Bind the actual compile-time local harness, including its locked manifest.
+    // Filename + NUL + little-endian u64 byte length + bytes, in this order.
+    let sources = [
+        ("Cargo.toml", include_bytes!("../Cargo.toml").as_slice()),
+        ("Cargo.lock", include_bytes!("../Cargo.lock").as_slice()),
+        ("src/lazy_storage.rs", include_bytes!("lazy_storage.rs").as_slice()),
+        ("src/main.rs", include_bytes!("main.rs").as_slice()),
+        ("src/pending.rs", include_bytes!("pending.rs").as_slice()),
+        ("src/snapshot.rs", include_bytes!("snapshot.rs").as_slice()),
+    ];
+    let mut hasher=Command::new("sha256sum").stdin(Stdio::piped()).stdout(Stdio::piped())
+        .spawn().expect("trace source hash process");
+    {
+        let input=hasher.stdin.as_mut().unwrap();
+        for (name,bytes) in sources {
+            input.write_all(name.as_bytes()).unwrap();input.write_all(&[0]).unwrap();
+            input.write_all(&(bytes.len() as u64).to_le_bytes()).unwrap();input.write_all(bytes).unwrap();
+        }
+    }
+    drop(hasher.stdin.take());
+    finish_hash(hasher)
+}
+
+struct RunOptions {
+    maximum_chunks: usize,
+    snapshot_path: Option<String>,
+    trace_path: Option<String>,
+}
+
+fn parse_run_options(args:&[String]) -> RunOptions {
+    assert!(args.len()>=3,"usage: sparse-runner WORLD.jsonl SCENARIO.json [MAX_CHUNKS] [--snapshot OUTPUT.jsonl] [--trace-jsonl TRACE.jsonl]");
+    let mut index=3;
+    let maximum_chunks=if args.get(index).is_some_and(|value|!value.starts_with("--")) {
+        index+=1;args[index-1].parse().expect("MAX_CHUNKS")
+    } else {100_000};
+    let (mut snapshot_path,mut trace_path)=(None,None);
+    while index<args.len() {
+        let value=args.get(index+1).expect("missing sparse runner option path").clone();
+        match args[index].as_str() {
+            "--snapshot"=>{assert!(snapshot_path.is_none(),"duplicate snapshot output");snapshot_path=Some(value);},
+            "--trace-jsonl"=>{assert!(trace_path.is_none(),"duplicate trace output");trace_path=Some(value);},
+            _=>panic!("invalid sparse runner arguments"),
+        }
+        index+=2;
+    }
+    RunOptions {maximum_chunks,snapshot_path,trace_path}
+}
+
+struct TraceWriter {
+    path: String,
+    output: BufWriter<File>,
+    hash_input: Option<BufWriter<ChildStdin>>,
+    hasher: Option<Child>,
+    bytes: u64,
+    samples: u64,
+    expected_samples: u64,
+    initial_ticks: u64,
+    contacts: usize,
+    bits: Vec<u8>,
+    header: serde_json::Value,
+}
+
+impl Write for TraceWriter {
+    fn write(&mut self,bytes:&[u8])->std::io::Result<usize> {
+        self.output.write_all(bytes)?;
+        self.hash_input.as_mut().expect("trace hash input closed").write_all(bytes)?;
+        self.bytes=self.bytes.checked_add(bytes.len() as u64).expect("trace byte count overflow");
+        Ok(bytes.len())
+    }
+    fn flush(&mut self)->std::io::Result<()> {
+        self.output.flush()?;
+        if let Some(input)=self.hash_input.as_mut() {input.flush()?;}
+        Ok(())
+    }
+}
+
+impl TraceWriter {
+    fn new(path:&str,header:serde_json::Value)->Self {
+        assert_eq!(header["kind"],"header");assert_eq!(header["schema"],TRACE_SCHEMA);
+        let contacts=header["contacts"].as_array().expect("trace contact inventory").len();
+        let expected_samples=header["sample_count"].as_u64().expect("trace sample count");
+        let initial_ticks=header["initial_ticks"].as_u64().expect("initial trace ticks");
+        assert!(contacts>0 && expected_samples>0,"trace requires every selected contact and observed tick");
+        initial_ticks.checked_add(expected_samples).expect("trace total tick overflow");
+        expected_samples.checked_mul(contacts as u64).expect("trace observation count overflow");
+        let output=OpenOptions::new().create_new(true).write(true).open(path)
+            .expect("exclusive trace output; existing files are never overwritten");
+        let mut hasher=Command::new("sha256sum").stdin(Stdio::piped()).stdout(Stdio::piped())
+            .spawn().expect("trace hash process");
+        let hash_input=BufWriter::new(hasher.stdin.take().unwrap());
+        let mut result=Self {path:path.to_string(),output:BufWriter::new(output),hash_input:Some(hash_input),
+            hasher:Some(hasher),bytes:0,samples:0,expected_samples,initial_ticks,contacts,
+            bits:vec![0;contacts.div_ceil(8)],header};
+        result.record(&result.header.clone());
+        result
+    }
+    fn record(&mut self,value:&serde_json::Value) {
+        serde_json::to_writer(&mut *self,value).expect("trace JSON record write");
+        self.write_all(b"\n").expect("trace newline write");
+        // Keep every completed record available after an assertion/panic. There
+        // is no replacement/cleanup path that could erase an incomplete trace.
+        self.flush().expect("trace record flush");
+    }
+    fn sample(&mut self,tick:usize,values:impl IntoIterator<Item=bool>) {
+        assert!(self.samples<self.expected_samples,"extra trace sample");
+        assert_eq!(tick as u64,self.initial_ticks+self.samples+1,"missing/reordered actual trace tick");
+        self.bits.fill(0);
+        let mut count=0;
+        for (index,value) in values.into_iter().enumerate() {
+            assert!(index<self.contacts,"extra trace contact");
+            if value {self.bits[index/8]|=1<<(index%8);}
+            count+=1;
+        }
+        assert_eq!(count,self.contacts,"missing trace contact");
+        const HEX:&[u8;16]=b"0123456789abcdef";
+        let mut packed=String::with_capacity(self.bits.len()*2);
+        for byte in &self.bits {packed.push(HEX[(byte>>4) as usize] as char);packed.push(HEX[(byte&15) as usize] as char);}
+        self.record(&serde_json::json!({"kind":"sample","sequence":self.samples,"tick":tick,"bits":packed}));
+        self.samples+=1;
+    }
+    fn finish(mut self,mut footer:serde_json::Value)->serde_json::Value {
+        assert_eq!(self.samples,self.expected_samples,"incomplete actual trace");
+        assert_eq!(footer["backend"],self.header["backend"],"trace backend changed");
+        footer["kind"]=serde_json::json!("complete");
+        footer["samples"]=serde_json::json!(self.samples);
+        footer["contacts"]=serde_json::json!(self.contacts);
+        footer["observations"]=serde_json::json!(self.samples*self.contacts as u64);
+        footer["ticks"]=serde_json::json!(self.initial_ticks+self.samples);
+        self.record(&footer);
+        self.output.get_ref().sync_all().expect("trace file fsync");
+        assert_eq!(self.output.get_ref().metadata().unwrap().len(),self.bytes,"trace output byte count changed");
+        drop(self.hash_input.take());
+        let digest=finish_hash(self.hasher.take().unwrap());
+        serde_json::json!({"path":self.path,"schema":TRACE_SCHEMA,"sha256":digest,"bytes":self.bytes,
+            "header":self.header,"samples":self.samples,"contacts":self.contacts,
+            "observations":self.samples*self.contacts as u64})
+    }
+}
+
+impl Drop for TraceWriter {
+    fn drop(&mut self) {
+        let _=self.flush();
+        drop(self.hash_input.take());
+        if let Some(mut hasher)=self.hasher.take() {let _=hasher.wait();}
+    }
 }
 
 #[derive(Deserialize)]
@@ -578,14 +728,10 @@ fn main() {
         println!("{}",serde_json::json!({"states":states}));
         return;
     }
-    assert!((3..=6).contains(&args.len()),"usage: sparse-runner WORLD.jsonl SCENARIO.json [MAX_CHUNKS] [--snapshot OUTPUT.jsonl]");
-    let (maximum_chunks, snapshot_path) = match args.len() {
-        3 => (100_000, None),
-        4 => (args[3].parse().expect("MAX_CHUNKS"), None),
-        5 if args[3] == "--snapshot" => (100_000, Some(args[4].as_str())),
-        6 if args[4] == "--snapshot" => (args[3].parse().expect("MAX_CHUNKS"), Some(args[5].as_str())),
-        _ => panic!("invalid sparse runner arguments"),
-    };
+    let options=parse_run_options(&args);
+    let maximum_chunks=options.maximum_chunks;
+    let snapshot_path=options.snapshot_path.as_deref();
+    let trace_path=options.trace_path.as_deref();
     let started=Instant::now();
     progress("starting",0,started);
     if std::env::var_os("SHAMA_NATIVE_PROGRESS").is_some() {
@@ -652,7 +798,16 @@ fn main() {
     let scenario:Scenario=serde_json::from_reader(scenario_reader).expect("scenario JSON");
     let scenario_sha256=finish_hash(scenario_hasher);
     let assertions=validate_scenario(&world,&scenario);
-    let trace_points=trace_points(&scenario);
+    let mut trace_points=trace_points(&scenario);
+    let stream_samples=trace_path.map(|_| {
+        assert!(scenario.capture_trace,"--trace-jsonl requires capture_trace=true");
+        assert!(source.is_object() && !source.as_object().unwrap().is_empty(),"streamed trace requires native source provenance");
+        let count=scenario.steps.iter().fold(0usize,|count,step|count.checked_add(step.ticks).expect("trace tick count overflow"));
+        assert!(count>0,"streamed trace has no observed scenario ticks");
+        scenario.initial_ticks.checked_add(count).expect("trace total tick count overflow");
+        if scenario.trace_outputs.is_none() {trace_points.sort_unstable_by(|a,b|a.0.cmp(b.0));}
+        count
+    });
     let loaded=Instant::now();
     progress("import-complete",seen.len(),started);
     let loaded_chunks=world.chunks.len();
@@ -682,10 +837,29 @@ fn main() {
         let block=world.get_block(native_pos(*p)); block.is_solid() || matches!(block,Block::Comparator(_))
     });
     let mut runtime=Runtime::new(&mut world,scenario.backend);
+    let mut trace_stream=trace_path.map(|path| {
+        if scenario.backend==Backend::Compiled {
+            assert!(option_env!("SHAMA_SPARSE_RUNTIME_SOURCE_SHA256").is_some(),"streamed compiled trace requires prepared runtime source provenance");
+        }
+        let header=serde_json::json!({"kind":"header","schema":TRACE_SCHEMA,"encoding":"lsb0-hex",
+            "source":source,"imported_stream_sha256":imported_stream_sha256,"scenario_sha256":scenario_sha256,
+            "runner_source_sha256":trace_source_sha256(),"runner_source_kind":"named-sparse-harness-v1",
+            "engine_revision":"f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "engine_registry":engine_registry,"engine_registry_patch_sha256":option_env!("SHAMA_TERRAIN_PATCH_SHA256"),
+            "owned_compiler_patch_sha256":if cfg!(feature="owned_compiler") {option_env!("SHAMA_COMPILER_PATCH_SHA256")} else {None},
+            "owned_sparse_runtime_source_sha256":option_env!("SHAMA_SPARSE_RUNTIME_SOURCE_SHA256"),
+            "requested_backend":scenario.backend,"backend":runtime.name(),"native_to_runtime_translation_y":Y_OFFSET,
+            "trace_mode":if scenario.trace_outputs.is_some() {"selected"} else {"all"},
+            "declared_outputs":scenario.outputs.len(),"initial_ticks":scenario.initial_ticks,"sample_count":stream_samples.unwrap(),
+            "contacts":trace_points.iter().map(|(name,p)|serde_json::json!({"name":name,"pos":[p.x,p.y-Y_OFFSET,p.z]})).collect::<Vec<_>>()});
+        TraceWriter::new(path,header)
+    });
     let execution_started=Instant::now();
     for _ in 0..scenario.initial_ticks {runtime.tick(&mut world);}
     let mut ticks=scenario.initial_ticks;
-    let mut traces:HashMap<String,Vec<bool>>=trace_points.iter().map(|(name,_)|((*name).to_string(),Vec::new())).collect();
+    let mut traces:HashMap<String,Vec<bool>>=if trace_stream.is_none() {
+        trace_points.iter().map(|(name,_)|((*name).to_string(),Vec::new())).collect()
+    } else {HashMap::new()};
     for (index,step) in scenario.steps.iter().enumerate() {
         for (name,value) in &step.drive {
             let p=native_pos(*scenario.inputs.get(name).expect("unknown input name")).offset(BlockFace::South);
@@ -703,7 +877,11 @@ fn main() {
             if scenario.capture_trace {
                 // Read only selected trace coordinates. Full memory-bit
                 // assertions below still use the complete scenario output map.
-                for (name,p) in &trace_points {traces.get_mut(*name).unwrap().push(powered(&world,*p));}
+                if let Some(writer)=trace_stream.as_mut() {
+                    writer.sample(ticks,trace_points.iter().map(|(_,p)|powered(&world,*p)));
+                } else {
+                    for (name,p) in &trace_points {traces.get_mut(*name).unwrap().push(powered(&world,*p));}
+                }
             }
             if step.continuous {verify(&world,&scenario,&step.expect,index,offset);}
         }
@@ -716,6 +894,11 @@ fn main() {
     let scheduled_total=runtime.scheduled_total(&world);
     let snapshot_report = snapshot_path.map(|path| snapshot::save(&world, path, surface_y, &source,
         &imported_stream_sha256, &scenario_sha256, ticks, runtime.name(), scheduled_total));
+    let trace_report=trace_stream.map(|writer|writer.finish(serde_json::json!({
+        "backend":runtime.name(),"pending_ticks_after_scenario":runtime.pending_count(&world),
+        "has_pending_ticks_after_scenario":runtime.has_pending_ticks(&world),
+        "scheduled_ticks_total":scheduled_total,"peak_pending_ticks":runtime.peak_pending(&world),
+        "compiler":runtime.metadata(),"snapshot_requested":snapshot_path.is_some()})));
     let mut report=serde_json::json!({
         "kind":"streamed-native-anvil-sparse-mchprs-runtime","status":if assertions>0 {"passed"} else {"executed-trace-only"},
         "assertions":assertions,"imported_stream_sha256":imported_stream_sha256,"scenario_sha256":scenario_sha256,
@@ -749,6 +932,10 @@ fn main() {
         },
         "traces":traces
     });
+    if let Some(trace)=trace_report {
+        report["trace_jsonl"]=trace;
+        report["trace_capture"]["storage"]=serde_json::json!("jsonl");
+    }
     report["peak_rss_kib"]=serde_json::json!(rss_kib("VmHWM:"));
     progress("report-assembled",ticks,started);
     println!("{}",report);
@@ -757,6 +944,60 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trace_arguments_preserve_legacy_forms_and_reject_duplicate_outputs() {
+        let parse=|tail:&[&str]| {
+            let mut args=vec!["runner".to_string(),"world".to_string(),"scenario".to_string()];
+            args.extend(tail.iter().map(|s|s.to_string()));parse_run_options(&args)
+        };
+        let plain=parse(&[]);assert_eq!(plain.maximum_chunks,100_000);
+        assert!(plain.snapshot_path.is_none() && plain.trace_path.is_none());
+        let selected=parse(&["4","--trace-jsonl","trace","--snapshot","snapshot"]);
+        assert_eq!(selected.maximum_chunks,4);
+        assert_eq!(selected.trace_path.as_deref(),Some("trace"));
+        assert_eq!(selected.snapshot_path.as_deref(),Some("snapshot"));
+        assert_eq!(parse(&["--snapshot","snapshot"]).snapshot_path.as_deref(),Some("snapshot"));
+        for tail in [vec!["--trace-jsonl"],vec!["--trace-jsonl","one","--trace-jsonl","two"],vec!["--unknown","file"]] {
+            assert!(std::panic::catch_unwind(||parse(&tail)).is_err());
+        }
+    }
+
+    #[test]
+    fn trace_writer_packs_every_contact_and_tick_and_never_overwrites() {
+        let directory=std::env::temp_dir().join(format!("shama-trace-writer-{}-{}",std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir(&directory).unwrap();
+        let path=directory.join("trace.jsonl");
+        let header=serde_json::json!({"kind":"header","schema":TRACE_SCHEMA,"initial_ticks":2,
+            "sample_count":3,"backend":"interpreted","contacts":(0..9).map(|i|
+                serde_json::json!({"name":format!("q{i}"),"pos":[1,0,i]})).collect::<Vec<_>>()});
+        let mut writer=TraceWriter::new(path.to_str().unwrap(),header);
+        writer.sample(3,(0..9).map(|i|i==0 || i==8));
+        writer.sample(4,(0..9).map(|i|i==1));
+        writer.sample(5,(0..9).map(|_|true));
+        assert_eq!(writer.bits.len(),2);
+        let summary=writer.finish(serde_json::json!({"backend":"interpreted"}));
+        let data=std::fs::read(&path).unwrap();
+        let rows:Vec<serde_json::Value>=std::str::from_utf8(&data).unwrap().lines()
+            .map(|line|serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(rows.len(),5);
+        assert_eq!(rows[1]["bits"],"0101");assert_eq!(rows[2]["bits"],"0200");assert_eq!(rows[3]["bits"],"ff01");
+        assert_eq!(rows[4]["samples"],3);assert_eq!(rows[4]["contacts"],9);
+        assert_eq!(rows[4]["observations"],27);assert_eq!(rows[4]["ticks"],5);
+        assert_eq!(summary["bytes"],data.len());assert_eq!(summary["schema"],TRACE_SCHEMA);
+        let (reader,hasher)=hashing_reader(path.to_str().unwrap());
+        let mut reader=reader;std::io::copy(&mut reader,&mut std::io::sink()).unwrap();drop(reader);
+        assert_eq!(summary["sha256"],finish_hash(hasher));
+        assert!(std::panic::catch_unwind(||TraceWriter::new(path.to_str().unwrap(),rows[0].clone())).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(),data);
+        let unfinished=directory.join("incomplete.jsonl");
+        {let mut writer=TraceWriter::new(unfinished.to_str().unwrap(),rows[0].clone());
+         writer.sample(3,(0..9).map(|_|false));}
+        let incomplete=std::fs::read_to_string(&unfinished).unwrap();
+        assert_eq!(incomplete.lines().count(),2);assert!(!incomplete.contains("\"kind\":\"complete\""));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn snapshot_reads_current_state_before_and_after_chunk_materialization() {

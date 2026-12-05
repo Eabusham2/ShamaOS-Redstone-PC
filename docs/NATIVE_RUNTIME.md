@@ -284,6 +284,95 @@ scenario remains `executed-trace-only`; selecting a trace does not establish an
 asserted pass. Tick scheduling, block updates, source hashing and native
 snapshot persistence are unchanged.
 
+### Bounded-memory streamed tick traces
+
+The sparse runner accepts explicit `--trace-jsonl PATH` alongside its existing
+world, scenario, maximum-chunk and optional snapshot arguments. The scenario
+must select `capture_trace: true` and execute at least one observed step tick.
+Without this option, the existing report fields and inline trace arrays retain
+their behavior. With it, every selected contact is observed at the same point
+after every step tick and written immediately; the runner retains one packed
+row, with memory proportional to contact count. There is no tick decimation,
+contact clipping, queue drain or additional engine tick. Initial settling ticks
+remain outside the observation window and are explicitly counted in the header.
+
+The destination is created exclusively and is never overwritten or removed on
+failure. Completed records are flushed as they are written. A failed assertion,
+I/O failure or refused snapshot leaves an incomplete trace; absence of a valid
+footer must never be treated as success. The complete footer is flushed and the
+file synced before the final report binds its whole-file SHA256 and byte count.
+Active pending callbacks are allowed in a completed trace and reported exactly;
+the existing snapshot path still requires quiescence.
+
+The JSONL schema is `shama-mchprs-trace-jsonl-v1`. Each line is one JSON object,
+terminated by a newline, with these exact record shapes:
+
+- The first `kind: "header"` record has `schema`, `encoding: "lsb0-hex"`,
+  `source` (the unchanged native import source object), `imported_stream_sha256`,
+  `scenario_sha256`, `runner_source_sha256`,
+  `runner_source_kind: "named-sparse-harness-v1"`, `engine_revision`,
+  `engine_registry`, `engine_registry_patch_sha256`,
+  `owned_compiler_patch_sha256`, `owned_sparse_runtime_source_sha256`,
+  `requested_backend`, `backend`, `native_to_runtime_translation_y: 64`,
+  `trace_mode`, `declared_outputs`, `initial_ticks`, `sample_count`, and ordered
+  `contacts: [{"name": "...", "pos": [x, y, z]}, ...]`. Positions use original
+  Java coordinates, before the runner's +64 Y translation. An explicit
+  `trace_outputs` order is preserved; all-output streaming uses sorted names.
+- Each `kind: "sample"` record has exactly `sequence`, `tick`, and `bits`.
+  Sequence starts at zero without gaps; absolute tick is
+  `initial_ticks + sequence + 1`. Bit `i` is contact `i`, stored least significant
+  bit first in byte `i // 8`. Hex is lowercase, two characters per byte; unused
+  high bits in the final byte are zero. Every selected contact is present in
+  every row.
+- The final `kind: "complete"` record has exactly `samples`, `contacts`,
+  `observations`, `ticks`, `backend`, `pending_ticks_after_scenario`,
+  `has_pending_ticks_after_scenario`, `scheduled_ticks_total`,
+  `peak_pending_ticks`, `compiler`, and `snapshot_requested`. Counts must agree
+  with the header and every observed row. `compiler` retains the actual backend
+  state from the ordinary runtime report, including compiled domain height and
+  snapshot-finalization state. No records or bytes may follow this footer.
+
+The local harness source digest binds compile-time files in this order:
+`Cargo.toml`, `Cargo.lock`, `src/lazy_storage.rs`, `src/main.rs`, `src/pending.rs`,
+`src/snapshot.rs`. SHA256 receives each UTF-8 filename, a NUL byte, its unsigned
+64-bit little-endian byte length, and its exact bytes. The existing prepared
+runtime source digest and pinned engine/terrain/owned-compiler fields retain
+their separate meanings; no engine rules or dependency versions change.
+
+Stream mode returns `traces: {}` and adds
+`trace_jsonl: {path, schema, sha256, bytes, header, samples, contacts, observations}`.
+Its `trace_capture` keeps the existing mode/count fields and adds
+`storage: "jsonl"`. The header in that report must be checked against the
+independently pinned world, scenario, harness, engine/backend and ordered contact
+inventory before being used as a reader binding.
+
+`shamaos.mchprs_trace.TraceReader` consumes the file without accumulating rows:
+
+```python
+with TraceReader(path, expected_sha256=trace_pin, expected_bytes=trace_bytes,
+                 expected_header=reviewed_header) as trace:
+    for row in trace:
+        observe(row.sequence, row.tick, row.bits, row.value("contact_name"))
+    assert trace.verified
+```
+
+The reader exposes read-only, recursively immutable `header`, ordered
+`contacts` as `(name, (x, y, z))` tuples, and `footer` only after verification.
+Samples have read-only `sequence`, `tick`, `bits: bytes` and `value(name)`.
+`verified` stays false until all records, exact bit lengths/unused bits, counts,
+backend state, footer, EOF, expected whole-file digest/length and open-file/path
+identity agree. An unconsumed context raises `TraceError`. Duplicate JSON keys,
+unknown fields, malformed coordinates, unsupported pins, reordered/missing rows,
+truncation, trailing records and same-content inode replacement are refused.
+Exact header binding preserves JSON value types recursively: Boolean `true`,
+integer `1` and number `1.0` cannot substitute for one another. Object key order
+is irrelevant; array/contact order remains exact. Expected bindings must contain
+JSON values, and footer counters must satisfy `pending <= peak <= scheduled`.
+Neither a trace label nor `verified` grants engine timing, loading, complete-world
+runtime or release acceptance; the complete-world release registry remains
+closed. The 1,692-label tiny packing check uses aliases on an eight-block
+circuit and is not evidence that all machine registers have run.
+
 The focused actual-engine regression is
 `tests/test_mchprs_sparse_trace.py`. It compares selected samples with filtering
 a full run, preserves complete native-memory boundary assertions and exact

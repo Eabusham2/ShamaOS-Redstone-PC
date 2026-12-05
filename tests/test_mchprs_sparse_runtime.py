@@ -491,3 +491,433 @@ def test_prepared_owned_engine_is_relative_exact_and_no_overwrite(tmp_path):
     owned_file.write_text(owned_file.read_text() + "\n// changed pinned compiler\n")
     with pytest.raises(ValueError, match="pinned engine source changed"):
         module.prepare(bad, tmp_path / "refuse", owned_compiler=True)
+
+
+def _trace_fixture_records(samples=3):
+    header = {"kind": "header", "schema": "shama-mchprs-trace-jsonl-v1", "encoding": "lsb0-hex",
+        "source": {"fixture": "actual-source-binding"}, "imported_stream_sha256": "a" * 64,
+        "scenario_sha256": "b" * 64, "runner_source_sha256": "c" * 64,
+        "runner_source_kind": "named-sparse-harness-v1",
+        "engine_revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+        "engine_registry": "unmodified pinned registry", "engine_registry_patch_sha256": None,
+        "owned_compiler_patch_sha256": None, "owned_sparse_runtime_source_sha256": None,
+        "requested_backend": "interpreted", "backend": "interpreted", "native_to_runtime_translation_y": 64,
+        "trace_mode": "all", "declared_outputs": 9, "initial_ticks": 2, "sample_count": samples,
+        "contacts": [{"name": f"q{index}", "pos": [1, 0, index]} for index in range(9)]}
+    rows = [{"kind": "sample", "sequence": sequence, "tick": sequence + 3,
+             "bits": ("0101", "0200", "ff01")[sequence % 3]} for sequence in range(samples)]
+    footer = {"kind": "complete", "samples": samples, "contacts": 9, "observations": samples * 9,
+        "ticks": samples + 2, "backend": "interpreted", "pending_ticks_after_scenario": 1,
+        "has_pending_ticks_after_scenario": True, "scheduled_ticks_total": 6, "peak_pending_ticks": 2,
+        "compiler": {"compile_seconds": 0.0, "publication_seconds": 0.0}, "snapshot_requested": False}
+    return [header, *rows, footer]
+
+
+def _write_trace_fixture(tmp_path, records=None, *, raw=None, header=None):
+    import hashlib
+
+    records = _trace_fixture_records() if records is None else records
+    path = tmp_path / "trace.jsonl"
+    data = ("".join(json.dumps(record, separators=(",", ":")) + "\n" for record in records).encode()
+            if raw is None else raw)
+    path.write_bytes(data)
+    return path, dict(expected_sha256=hashlib.sha256(data).hexdigest(), expected_bytes=len(data),
+                      expected_header=copy.deepcopy(records[0] if header is None else header))
+
+
+def test_stream_trace_reader_checks_every_sample_then_footer_before_verification(tmp_path):
+    from shamaos.mchprs_trace import TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path)
+    with TraceReader(path, **pins) as trace:
+        assert not trace.verified and trace.footer is None
+        assert trace.contacts == tuple((f"q{i}", (1, 0, i)) for i in range(9))
+        first = next(trace)
+        assert (first.sequence, first.tick, first.bits) == (0, 3, b"\x01\x01")
+        assert first.value("q0") and first.value("q8") and not first.value("q1")
+        assert not trace.verified
+        assert [(row.sequence, row.tick, row.bits) for row in trace] == [(1, 4, b"\x02\x00"), (2, 5, b"\xff\x01")]
+        assert trace.verified and trace.footer["observations"] == 27
+        with pytest.raises(TypeError):
+            trace.header["backend"] = "forged"
+
+
+def test_stream_trace_reader_provenance_and_verification_properties_are_read_only(tmp_path):
+    from shamaos.mchprs_trace import TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path)
+    with TraceReader(path, **pins) as trace:
+        for name in ("header", "contacts", "footer", "verified"):
+            with pytest.raises(AttributeError):
+                setattr(trace, name, True)
+        for _ in trace: pass
+        assert trace.verified
+
+
+@pytest.mark.parametrize("fault", ["schema", "world", "scenario", "source", "engine", "terrain", "backend",
+    "duplicate-contact", "height", "boolean-coordinate", "border", "all-contact-count",
+    "duplicate-sample", "reorder", "missing-sample", "tick-gap", "boolean-sequence", "bits-length",
+    "bits-hex", "unused-bits", "summary-only", "unknown-field", "footer-count", "footer-pending",
+    "duplicate-footer", "truncated", "missing-newline", "duplicate-key"])
+def test_stream_trace_reader_rejects_false_or_incomplete_evidence(tmp_path, fault):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    rows = _trace_fixture_records()
+    expected = copy.deepcopy(rows[0])
+    raw = None
+    if fault == "schema": rows[0]["schema"] = "invented"
+    elif fault == "world": rows[0]["imported_stream_sha256"] = "d" * 64
+    elif fault == "scenario": rows[0]["scenario_sha256"] = "e" * 64
+    elif fault == "source": rows[0]["source"] = {"other": True}
+    elif fault == "engine": rows[0]["engine_revision"] = "f" * 40
+    elif fault == "terrain": rows[0]["engine_registry_patch_sha256"] = "f" * 64
+    elif fault == "backend": rows[0]["backend"] = "compiled_direct"
+    elif fault == "duplicate-contact": rows[0]["contacts"][1]["name"] = "q0"
+    elif fault == "height": rows[0]["contacts"][0]["pos"][1] = 320
+    elif fault == "boolean-coordinate": rows[0]["contacts"][0]["pos"][0] = True
+    elif fault == "border": rows[0]["contacts"][0]["pos"][2] = 30_000_000
+    elif fault == "all-contact-count": rows[0]["declared_outputs"] = 10
+    elif fault == "duplicate-sample": rows.insert(2, copy.deepcopy(rows[1]))
+    elif fault == "reorder": rows[1], rows[2] = rows[2], rows[1]
+    elif fault == "missing-sample": rows.pop(2)
+    elif fault == "tick-gap": rows[2]["tick"] += 1
+    elif fault == "boolean-sequence": rows[1]["sequence"] = False
+    elif fault == "bits-length": rows[1]["bits"] = "01"
+    elif fault == "bits-hex": rows[1]["bits"] = "xx01"
+    elif fault == "unused-bits": rows[1]["bits"] = "0181"
+    elif fault == "summary-only": rows = [rows[0], rows[-1]]
+    elif fault == "unknown-field": rows[1]["accepted"] = True
+    elif fault == "footer-count": rows[-1]["observations"] -= 1
+    elif fault == "footer-pending": rows[-1]["has_pending_ticks_after_scenario"] = False
+    elif fault == "duplicate-footer": rows.append(copy.deepcopy(rows[-1]))
+    elif fault == "truncated": rows.pop()
+    else:
+        raw = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows).encode()
+        if fault == "missing-newline": raw = raw[:-1]
+        else: raw = raw.replace(b'"sequence":0', b'"sequence":0,"sequence":0', 1)
+    path, pins = _write_trace_fixture(tmp_path, rows, raw=raw, header=expected)
+    with pytest.raises(TraceError):
+        with TraceReader(path, **pins) as trace:
+            for _ in trace: pass
+
+
+@pytest.mark.parametrize("pin", ["expected_sha256", "expected_bytes"])
+def test_stream_trace_reader_requires_whole_file_hash_and_byte_pin(tmp_path, pin):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path)
+    pins[pin] = "0" * 64 if pin == "expected_sha256" else pins[pin] + 1
+    with pytest.raises(TraceError):
+        with TraceReader(path, **pins) as trace:
+            for _ in trace: pass
+
+
+def test_stream_trace_reader_refuses_early_consumption_and_replaced_same_content_inode(tmp_path):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path)
+    with pytest.raises(TraceError, match="fully consumed"):
+        with TraceReader(path, **pins) as trace:
+            next(trace)
+    assert not trace.verified
+    with pytest.raises(TraceError, match="identity|changed"):
+        with TraceReader(path, **pins) as trace:
+            next(trace)
+            replacement = tmp_path / "replacement.jsonl"
+            replacement.write_bytes(path.read_bytes())
+            replacement.replace(path)
+            for _ in trace: pass
+    assert not trace.verified
+
+
+def test_stream_trace_reader_memory_does_not_grow_with_sample_count(tmp_path):
+    import tracemalloc
+    from shamaos.mchprs_trace import TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path, _trace_fixture_records(10000))
+    tracemalloc.start()
+    try:
+        with TraceReader(path, **pins) as trace:
+            for row in trace: pass
+            assert row.sequence == 9999 and trace.verified
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 2 * 1024 * 1024
+
+
+@pytest.mark.parametrize("field", ["data-version-float", "region-bytes-bool", "region-present-int"])
+def test_stream_trace_reader_binds_nested_json_types_exactly(tmp_path, field):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    rows = _trace_fixture_records()
+    rows[0]["source"] = {"data_version": 3700, "regions": [{"bytes": 1, "present": True}]}
+    expected = copy.deepcopy(rows[0])
+    if field == "data-version-float":
+        rows[0]["source"]["data_version"] = 3700.0
+    elif field == "region-bytes-bool":
+        rows[0]["source"]["regions"][0]["bytes"] = True
+    else:
+        rows[0]["source"]["regions"][0]["present"] = 1
+    path, pins = _write_trace_fixture(tmp_path, rows, header=expected)
+    with pytest.raises(TraceError, match="header differs"):
+        with TraceReader(path, **pins) as trace:
+            for _ in trace: pass
+
+
+@pytest.mark.parametrize("invalid", ["tuple-array", "integer-object-key"])
+def test_stream_trace_reader_rejects_non_json_expected_binding_types(tmp_path, invalid):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    rows = _trace_fixture_records()
+    rows[0]["source"] = {"regions": []} if invalid == "tuple-array" else {"1": "region"}
+    expected = copy.deepcopy(rows[0])
+    expected["source"] = {"regions": ()} if invalid == "tuple-array" else {1: "region"}
+    path, pins = _write_trace_fixture(tmp_path, rows, header=expected)
+    with pytest.raises(TraceError):
+        with TraceReader(path, **pins) as trace:
+            for _ in trace: pass
+
+
+def test_stream_trace_reader_ignores_json_object_key_order_without_changing_array_order(tmp_path):
+    from shamaos.mchprs_trace import TraceReader
+
+    rows = _trace_fixture_records()
+    rows[0]["source"] = {"data_version": 3700, "regions": [{"bytes": 1, "present": True}]}
+    expected = copy.deepcopy(rows[0])
+    expected["source"] = {"regions": [{"present": True, "bytes": 1}], "data_version": 3700}
+    expected = dict(reversed(list(expected.items())))
+    path, pins = _write_trace_fixture(tmp_path, rows, header=expected)
+    with TraceReader(path, **pins) as trace:
+        for _ in trace: pass
+        assert trace.verified
+
+
+def test_stream_trace_reader_rejects_impossible_peak_pending_total(tmp_path):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    rows = _trace_fixture_records()
+    rows[-1]["peak_pending_ticks"] = 1000
+    assert rows[-1]["scheduled_ticks_total"] == 6 and rows[-1]["pending_ticks_after_scenario"] == 1
+    path, pins = _write_trace_fixture(tmp_path, rows)
+    with pytest.raises(TraceError, match="pending native backend state"):
+        with TraceReader(path, **pins) as trace:
+            for _ in trace: pass
+
+
+@pytest.fixture
+def tiny_stream_trace_world(tmp_path):
+    origin = Vec3(-15, -60, -15)
+    points = {"lever": origin, "wire": origin.offset(dx=1), "lamp": origin.offset(dx=2),
+              "button": origin.offset(dx=4)}
+    blocks = [Placement(point.offset(dy=-1), BlockState.of("minecraft:stone"), "tiny-support")
+              for point in points.values()]
+    blocks += [Placement(points["lever"], BlockState.of("minecraft:lever", face="floor", facing="south", powered="false"), "tiny-actuator"),
+        Placement(points["wire"], BlockState.of("minecraft:redstone_wire", north="none", south="none", east="none", west="none", power="0"), "tiny-wire"),
+        Placement(points["lamp"], BlockState.of("minecraft:redstone_lamp", lit="false"), "tiny-lamp"),
+        Placement(points["button"], BlockState.of("minecraft:stone_button", face="floor", facing="south", powered="false"), "tiny-actuator")]
+    world = tmp_path / "tiny-world"
+    with NativeWorldWriter(world, spawn=origin.offset(dy=2), spawn_platform=False) as writer:
+        for block in blocks: writer.set_block(block)
+        assert writer.validate()["status"] == "passed"
+    stream = tmp_path / "tiny-world.jsonl"
+    manifest = export_world(world, stream)
+    assert manifest["chunks"] <= 4 and manifest["nonair"] == 8
+    scenario = dict(inputs={}, outputs={name: _coords(point) for name, point in points.items()}, initial_ticks=2,
+        capture_trace=True, trace_outputs=["wire", "button", "lamp", "lever"], steps=[
+            {"use_blocks": [_coords(points["lever"]), _coords(points["button"])], "ticks": 1,
+             "expect": {"lever": True, "button": True}},
+            {"ticks": 2}, {"use_blocks": [_coords(points["lever"])], "ticks": 10,
+             "expect": {"lever": False, "button": False}},
+            {"use_blocks": [_coords(points["button"])], "ticks": 1, "expect": {"button": True}}])
+    return stream, scenario
+
+
+def _small_trace_run(stream, scenario, directory, *, trace=None, snapshot=None, succeeds=True):
+    import re
+    import signal
+    import sys
+
+    runner = _runner("SHAMA_MCHPRS_TRACE_RUNNER")
+    directory.mkdir()
+    scenario_path = directory / "scenario.json"
+    scenario_path.write_text(json.dumps(scenario, separators=(",", ":")))
+    command = [runner, str(stream), str(scenario_path), "4"]
+    if trace is not None: command += ["--trace-jsonl", str(trace)]
+    if snapshot is not None: command += ["--snapshot", str(snapshot)]
+    if sys.platform == "darwin":
+        command = ["/usr/bin/time", "-l", *command]
+    elif sys.platform.startswith("linux"):
+        command = ["/usr/bin/time", "-f", "SHAMA_MAX_RSS_KIB=%M", *command]
+    else:
+        pytest.skip("tiny native check requires a measured POSIX child RSS bound")
+    child = subprocess.Popen(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        output, errors = child.communicate(timeout=30)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)  # Only this test's own process group.
+        child.communicate()
+        pytest.fail("tiny trace runner exceeded its explicit 30 second limit")
+    if sys.platform == "darwin":
+        match = re.search(r"(?m)^\s*(\d+)\s+maximum resident set size\s*$", errors)
+        peak = int(match[1]) if match else None
+    else:
+        match = re.search(r"SHAMA_MAX_RSS_KIB=(\d+)", errors)
+        peak = int(match[1]) * 1024 if match else None
+    assert peak is not None and peak <= 256 * 1024 * 1024, errors[-4000:]
+    if not succeeds:
+        assert child.returncode != 0 and '"status":"passed"' not in output
+        return errors, scenario_path, peak
+    assert child.returncode == 0, output[-4000:] + errors[-4000:]
+    report = json.loads(output)
+    assert report["imported_stream_sha256"] == digest(stream)
+    assert report["scenario_sha256"] == digest(scenario_path)
+    assert report["loaded_chunks"] <= 4 and report["decoded_nonair_blocks"] == 8
+    assert report["complete_machine_runtime_verified"] is False
+    return report, scenario_path, peak
+
+
+def _expected_small_trace_header(stream, scenario, scenario_path):
+    import hashlib
+
+    crate = Path(os.environ["SHAMA_MCHPRS_TRACE_CRATE"])
+    source_set = hashlib.sha256()
+    for name in ("Cargo.toml", "Cargo.lock", "src/lazy_storage.rs", "src/main.rs", "src/pending.rs", "src/snapshot.rs"):
+        data = (crate / name).read_bytes()
+        source_set.update(name.encode() + b"\0" + len(data).to_bytes(8, "little") + data)
+    with stream.open() as incoming:
+        source = json.loads(next(incoming))["source"]
+    names = scenario.get("trace_outputs", sorted(scenario["outputs"]))
+    return dict(kind="header", schema="shama-mchprs-trace-jsonl-v1", encoding="lsb0-hex", source=source,
+        imported_stream_sha256=digest(stream), scenario_sha256=digest(scenario_path), runner_source_sha256=source_set.hexdigest(),
+        runner_source_kind="named-sparse-harness-v1", engine_revision="f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+        engine_registry="pinned registry plus explicit native bedrock/dirt/grass states",
+        engine_registry_patch_sha256="8ebd0e097d07e93a6b2b158e08ad19c2660b0b7e2521c6b6d34a4583a10bfbdc",
+        owned_compiler_patch_sha256="e83b3c24aac0bec97195972cf7e77ff23b3fd7748b36f6d8bb9b65c60af554a2",
+        owned_sparse_runtime_source_sha256=os.environ["SHAMA_MCHPRS_TRACE_SOURCE_SHA256"],
+        requested_backend=scenario.get("backend", "interpreted"),
+        backend="compiled_direct" if scenario.get("backend") == "compiled" else "interpreted",
+        native_to_runtime_translation_y=64, trace_mode="selected" if "trace_outputs" in scenario else "all",
+        declared_outputs=len(scenario["outputs"]), initial_ticks=scenario["initial_ticks"],
+        sample_count=sum(step["ticks"] for step in scenario["steps"]),
+        contacts=[dict(name=name, pos=scenario["outputs"][name]) for name in names])
+
+
+@pytest.mark.parametrize("backend", ["interpreted", "compiled"])
+def test_stream_trace_native_matches_every_default_sample_and_preserves_pending_work(tiny_stream_trace_world, tmp_path, backend):
+    from shamaos.mchprs_trace import TraceReader
+
+    stream, original = tiny_stream_trace_world
+    scenario = original | {"backend": backend}
+    legacy, _, _ = _small_trace_run(stream, scenario, tmp_path / "legacy")
+    path = tmp_path / "streamed.jsonl"
+    streamed, scenario_path, _ = _small_trace_run(stream, scenario, tmp_path / "streamed", trace=path)
+    assert "trace_jsonl" not in legacy and "storage" not in legacy["trace_capture"]
+    binding = streamed["trace_jsonl"]
+    expected = _expected_small_trace_header(stream, scenario, scenario_path)
+    assert binding["header"] == expected
+    assert streamed["traces"] == {} and streamed["trace_capture"]["storage"] == "jsonl"
+    assert binding["bytes"] == path.stat().st_size and binding["sha256"] == digest(path)
+    with TraceReader(path, expected_sha256=binding["sha256"], expected_bytes=binding["bytes"], expected_header=expected) as trace:
+        for row in trace:
+            for name, _ in trace.contacts:
+                assert row.value(name) == legacy["traces"][name][row.sequence]
+        assert trace.verified and trace.footer["pending_ticks_after_scenario"] > 0
+        for field in ("pending_ticks_after_scenario", "has_pending_ticks_after_scenario", "scheduled_ticks_total", "peak_pending_ticks"):
+            assert trace.footer[field] == streamed[field] == legacy[field]
+    assert streamed["ticks"] == legacy["ticks"] == 16
+    assert binding["samples"] == 14 and binding["contacts"] == 4 and binding["observations"] == 56
+
+
+def test_stream_trace_native_retains_all1692_contacts_in_exact_selected_order(tiny_stream_trace_world, tmp_path):
+    from shamaos.mchprs_trace import TraceReader
+
+    stream, original = tiny_stream_trace_world
+    base = original | {"backend": "compiled"}
+    reference, _, _ = _small_trace_run(stream, base, tmp_path / "reference")
+    names = list(base["outputs"])
+    # Many explicit labels exercise complete row packing on this same tiny
+    # circuit; these aliases make no claim about full-machine register coverage.
+    outputs = {f"contact{index:04d}": base["outputs"][names[index % 4]] for index in range(1692)}
+    scenario = base | {"outputs": outputs, "trace_outputs": sorted(outputs)}
+    scenario["steps"] = [{key: value for key, value in step.items() if key != "expect"} for step in base["steps"]]
+    path = tmp_path / "all1692.jsonl"
+    report, scenario_path, _ = _small_trace_run(stream, scenario, tmp_path / "all1692", trace=path)
+    binding = report["trace_jsonl"]
+    expected = _expected_small_trace_header(stream, scenario, scenario_path)
+    with TraceReader(path, expected_sha256=binding["sha256"], expected_bytes=binding["bytes"], expected_header=expected) as trace:
+        assert len(trace.contacts) == 1692
+        for row in trace:
+            assert len(row.bits) == 212
+            for index, (name, _) in enumerate(trace.contacts):
+                assert row.value(name) == reference["traces"][names[index % 4]][row.sequence]
+        assert trace.verified and trace.footer["observations"] == 1692 * 14
+    assert report["status"] == "executed-trace-only" and report["traces"] == {}
+
+
+def test_stream_trace_native_keeps_snapshot_bytes_and_refuses_pending_or_existing_outputs(tiny_stream_trace_world, tmp_path):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    stream, original = tiny_stream_trace_world
+    scenario = original | {"backend": "compiled", "steps": original["steps"][:-1]}
+    before, after = tmp_path / "legacy-snapshot.jsonl", tmp_path / "streamed-snapshot.jsonl"
+    legacy, _, _ = _small_trace_run(stream, scenario, tmp_path / "snapshot-legacy", snapshot=before)
+    path = tmp_path / "snapshot-trace.jsonl"
+    report, scenario_path, _ = _small_trace_run(stream, scenario, tmp_path / "snapshot-streamed", trace=path, snapshot=after)
+    assert before.read_bytes() == after.read_bytes()
+    binding = report["trace_jsonl"]
+    with TraceReader(path, expected_sha256=binding["sha256"], expected_bytes=binding["bytes"],
+            expected_header=_expected_small_trace_header(stream, scenario, scenario_path)) as trace:
+        for _ in trace: pass
+        assert trace.verified and trace.footer["snapshot_requested"] is True
+    existing = tmp_path / "existing-trace.jsonl"
+    existing.write_bytes(b"preserve original bytes")
+    _small_trace_run(stream, original, tmp_path / "no-overwrite", trace=existing, succeeds=False)
+    assert existing.read_bytes() == b"preserve original bytes"
+    incomplete = tmp_path / "pending-trace.jsonl"
+    refused = tmp_path / "refused-snapshot.jsonl"
+    _, scenario_path, _ = _small_trace_run(stream, original | {"backend": "compiled"},
+        tmp_path / "pending", trace=incomplete, snapshot=refused, succeeds=False)
+    assert incomplete.is_file() and not refused.exists()
+    with pytest.raises(TraceError, match="truncated|footer"):
+        with TraceReader(incomplete, expected_sha256=digest(incomplete), expected_bytes=incomplete.stat().st_size,
+                expected_header=_expected_small_trace_header(stream, original | {"backend": "compiled"}, scenario_path)) as trace:
+            for _ in trace: pass
+    wrong = copy.deepcopy(original)
+    wrong["steps"][0]["expect"]["lever"] = False
+    partial = tmp_path / "assertion-trace.jsonl"
+    _, scenario_path, _ = _small_trace_run(stream, wrong, tmp_path / "assertion-failure", trace=partial, succeeds=False)
+    rows = [json.loads(line) for line in partial.read_text().splitlines()]
+    assert len(rows) == 2 and rows[-1]["kind"] == "sample"
+    with pytest.raises(TraceError, match="truncated|footer"):
+        with TraceReader(partial, expected_sha256=digest(partial), expected_bytes=partial.stat().st_size,
+                expected_header=_expected_small_trace_header(stream, wrong, scenario_path)) as trace:
+            for _ in trace: pass
+
+
+@pytest.mark.parametrize("backend", ["unknown", None, "compiled"])
+def test_stream_trace_native_preserves_invalid_and_unprepared_backend_refusals(
+        tiny_stream_trace_world, tmp_path, monkeypatch, backend):
+    stream, original = tiny_stream_trace_world
+    if backend == "compiled":
+        monkeypatch.setenv("SHAMA_MCHPRS_TRACE_RUNNER", _runner("SHAMA_MCHPRS_TRACE_UNPREPARED_RUNNER"))
+    path = tmp_path / "refused-backend.jsonl"
+    errors, _, _ = _small_trace_run(stream, original | {"backend": backend}, tmp_path / "backend-refusal",
+                                   trace=path, succeeds=False)
+    assert ("prepared owned engine" if backend == "compiled" else "scenario JSON") in errors
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("fault", ["disabled", "no-observed-ticks"])
+def test_stream_trace_native_requires_explicit_capture_and_observed_ticks(tiny_stream_trace_world, tmp_path, fault):
+    stream, original = tiny_stream_trace_world
+    scenario = copy.deepcopy(original)
+    if fault == "disabled":
+        scenario["capture_trace"] = False
+        scenario.pop("trace_outputs")
+    else:
+        for step in scenario["steps"]: step["ticks"] = 0
+    path = tmp_path / "refused-empty-trace.jsonl"
+    errors, _, _ = _small_trace_run(stream, scenario, tmp_path / "trace-refusal", trace=path, succeeds=False)
+    assert ("requires capture_trace=true" if fault == "disabled" else "no observed scenario ticks") in errors
+    assert not path.exists()
