@@ -527,6 +527,77 @@ def _write_trace_fixture(tmp_path, records=None, *, raw=None, header=None):
                       expected_header=copy.deepcopy(records[0] if header is None else header))
 
 
+def _split_trace_stat_ctime(monkeypatch, path):
+    """Model Windows 3.12 fstat change time versus stat creation time."""
+    from types import SimpleNamespace
+
+    target = path.stat()
+    original_fstat, original_stat = os.fstat, Path.stat
+    changes = {"fd": {"st_ctime_ns": 1_000_000_000}, "path": {}}
+
+    def result(info, source):
+        if (info.st_dev, info.st_ino) != (target.st_dev, target.st_ino):
+            return info
+        values = {name: getattr(info, name) for name in dir(info) if name.startswith("st_")}
+        for name, delta in changes[source].items():
+            values[name] += delta
+        values["st_ctime"] = values["st_ctime_ns"] / 1_000_000_000
+        return SimpleNamespace(**values)
+
+    monkeypatch.setattr(os, "fstat", lambda fd: result(original_fstat(fd), "fd"))
+    monkeypatch.setattr(Path, "stat", lambda value, *args, **kwargs:
+                        result(original_stat(value, *args, **kwargs), "path"))
+    return changes
+
+
+def test_stream_trace_reader_accepts_stable_stat_fstat_ctime_difference(tmp_path, monkeypatch):
+    from shamaos.mchprs_trace import TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path)
+    _split_trace_stat_ctime(monkeypatch, path)
+    with TraceReader(path, **pins) as trace:
+        for _ in trace: pass
+        assert trace.verified and trace.footer["observations"] == 27
+
+
+@pytest.mark.parametrize("source", ["fd", "path"])
+def test_stream_trace_reader_retains_each_api_ctime_mutation_check(tmp_path, monkeypatch, source):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path)
+    changes = _split_trace_stat_ctime(monkeypatch, path)
+    with pytest.raises(TraceError, match="identity|changed"):
+        with TraceReader(path, **pins) as trace:
+            next(trace)
+            changes[source]["st_ctime_ns"] = changes[source].get("st_ctime_ns", 0) + 100
+            for _ in trace: pass
+    assert not trace.verified
+
+
+def test_stream_trace_reader_rejects_mtime_change_with_split_ctime(tmp_path, monkeypatch):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path)
+    _split_trace_stat_ctime(monkeypatch, path)
+    with pytest.raises(TraceError, match="identity|changed"):
+        with TraceReader(path, **pins) as trace:
+            next(trace)
+            info = path.stat()
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+            for _ in trace: pass
+    assert not trace.verified
+
+
+def test_stream_trace_reader_still_requires_path_to_identify_open_file(tmp_path, monkeypatch):
+    from shamaos.mchprs_trace import TraceError, TraceReader
+
+    path, pins = _write_trace_fixture(tmp_path)
+    changes = _split_trace_stat_ctime(monkeypatch, path)
+    changes["path"]["st_ino"] = 1
+    with pytest.raises(TraceError, match="identity|changed"):
+        TraceReader(path, **pins)
+
+
 def test_stream_trace_reader_checks_every_sample_then_footer_before_verification(tmp_path):
     from shamaos.mchprs_trace import TraceReader
 

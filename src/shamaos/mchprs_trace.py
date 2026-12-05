@@ -229,6 +229,10 @@ class TraceReader:
             if not stat.S_ISREG(info.st_mode) or info.st_size != expected_bytes:
                 raise TraceError("trace is not a regular file with the pinned byte count")
             self._initial = _identity(info)
+            # Windows CPython 3.12 exposes change time through fstat but creation
+            # time through stat as ctime. Retain both complete API snapshots;
+            # device, inode, size and mtime must still agree across the APIs.
+            self._path_initial = _identity(self.path.stat())
             self._check_identity()
             self._expected_sha256, self._expected_bytes = expected_sha256, expected_bytes
             self._digest, self._bytes, self._samples = hashlib.sha256(), 0, 0
@@ -268,9 +272,10 @@ class TraceReader:
     def _check_identity(self):
         try:
             if (self._stream is None or self._stream.closed
+                    or self._path_initial[:-1] != self._initial[:-1]
                     or _identity(os.fstat(self._stream.fileno())) != self._initial
-                    or _identity(self.path.stat()) != self._initial
-                    or _identity(self._resolved.stat()) != self._initial):
+                    or _identity(self.path.stat()) != self._path_initial
+                    or _identity(self._resolved.stat()) != self._path_initial):
                 raise TraceError("trace file identity changed while reading")
         except OSError as error:
             raise TraceError("trace file identity changed while reading") from error
