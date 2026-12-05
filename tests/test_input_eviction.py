@@ -268,9 +268,14 @@ def test_native_input_online_oracle_rejects_corrupt_or_incomplete_samples(damage
 
 def test_native_input_directed_epochs_match_all_source_registers(tmp_path):
     """Independently execute RTL for every state bit used by the native oracle."""
+    from shamaos.native_input_lifecycle import input_lifecycle_vectors
+    _assert_input_source_state_vectors(tmp_path, input_lifecycle_vectors())
+
+
+def _assert_input_source_state_vectors(tmp_path, vectors):
     if not shutil.which("iverilog") or not shutil.which("vvp"):
         pytest.skip("Icarus Verilog required for complete source input-state comparison")
-    from shamaos.native_input_lifecycle import STATE_WIDTHS, input_lifecycle_vectors
+    from shamaos.native_input_lifecycle import STATE_WIDTHS
     assignments, first = [], 0
     for name, width in STATE_WIDTHS.items():
         assignments.append(f"assign state[{first}+:{width}]=dut.{name};")
@@ -309,7 +314,6 @@ $finish;
 end
 endmodule
 """)
-    vectors = input_lifecycle_vectors()
     with (tmp_path / "native-input-vectors.hex").open("w") as stream:
         for vector in vectors:
             pins = (int(vector.reset) << 53 | vector.rows << 45 | vector.cols << 37 |
@@ -948,3 +952,408 @@ def test_native_input_snapshot_staging_retains_real_win32_publication_refusal(tm
     assert not list(tmp_path.glob(destination.name + ".partial-*"))
     assert (Path(contract["world_path"]) / "level.dat").read_bytes() == source_level
     assert sys.platform == actual_platform
+
+
+def _physical_input_state(*, count=2, previous_ack=0, captured_ack=1):
+    from shamaos.native_input_lifecycle import STATE_WIDTHS
+    state = dict.fromkeys(STATE_WIDTHS, 0)
+    state.update({f"fifo[{i}]": 0x4101 for i in range(count)})
+    state.update(count_storage=(1 << count) ^ 1, prev_event_ack=previous_ack,
+                 capture_epoch=(captured_ack << 26) | (0x4101 << 27))
+    return state
+
+
+@pytest.mark.parametrize("previous_ack,expected_count", ((0, 1), (1, 2)))
+def test_native_input_reconstruction_applies_pending_ack_once_and_preserves_history(previous_ack, expected_count):
+    from shamaos.native_input_lifecycle import InputQueue
+    saved = _physical_input_state(previous_ack=previous_ack)
+    resumed = InputQueue.from_physical_state(saved)
+    assert resumed.state == saved
+    assert len(resumed.records) == expected_count
+    observed = resumed.edge(ack=True, payload=0x4101)
+    assert observed >> 28 & 255 == expected_count
+    assert resumed.state["prev_event_ack"] == 1
+    assert len(resumed.records) == expected_count  # Held ACK cannot consume a second record.
+
+
+def test_native_input_reconstruction_preserves_a_pending_shift_without_repeating_it():
+    from shamaos.native_input_lifecycle import InputQueue
+    saved = _physical_input_state(count=0, captured_ack=0)
+    saved["capture_epoch"] = 128 | 128 << 8
+    resumed = InputQueue.from_physical_state(saved)
+    assert resumed.state["keyboard_shift"] == 0 and resumed.shift is True
+    resumed.edge(rows=128, cols=128)
+    assert resumed.state["keyboard_shift"] == 1
+    resumed.edge(rows=128, cols=128)
+    assert resumed.state["keyboard_shift"] == 1
+
+
+@pytest.mark.parametrize("damage", ("binary-count", "multi-hot", "empty-encoding", "unused-lane", "missing", "width", "boolean"))
+def test_native_input_reconstruction_rejects_malformed_physical_state(damage):
+    from shamaos.native_input_lifecycle import InputQueue
+    saved = _physical_input_state()
+    if damage == "binary-count": saved["count_storage"] = 2
+    elif damage == "multi-hot": saved["count_storage"] = 6
+    elif damage == "empty-encoding": saved["count_storage"] = 1
+    elif damage == "unused-lane": saved["fifo[15]"] = 0x4101
+    elif damage == "missing": del saved["capture_epoch"]
+    elif damage == "width": saved["capture_epoch"] = 1 << 53
+    else: saved["prev_event_ack"] = True
+    with pytest.raises(ValueError):
+        InputQueue.from_physical_state(saved)
+
+
+def test_native_input_occupied_predecessor_keeps_full_fifo_modifier_and_held_ack():
+    from shamaos.native_input_lifecycle import InputQueue, input_lifecycle_vectors
+    default = input_lifecycle_vectors()
+    assert len(default) == 1185 and default[-1].observed == 0
+    saved = input_lifecycle_vectors(terminal_mode="occupied")[-1].state
+    assert saved["count_storage"] == 65537
+    assert saved["keyboard_shift"] == saved["input_overflow"] == saved["prev_event_ack"] == 1
+    assert saved["capture_epoch"] >> 26 & 1 == 1
+    assert saved["prev_controller"] == 0x3ff
+    assert len(InputQueue.from_physical_state(saved).records) == 16
+
+
+def test_native_input_replay_reference_matches_uninterrupted_occupied_queue():
+    from shamaos.native_input_lifecycle import InputQueue, input_lifecycle_vectors
+    from shamaos.native_input_replay import _replay_vectors
+    queue = InputQueue()
+    predecessor = input_lifecycle_vectors(terminal_mode="occupied")
+    for epoch in predecessor:
+        queue.edge(reset=epoch.reset, rows=epoch.rows, cols=epoch.cols, controller=epoch.controller, ack=epoch.ack, payload=epoch.payload)
+    saved = dict(queue.state)
+    replay = _replay_vectors(saved, predecessor[-1].raw)
+    assert replay[0].state["count_storage"] == 65537
+    for epoch in replay:
+        observed = queue.edge(reset=epoch.reset, rows=epoch.rows, cols=epoch.cols, controller=epoch.controller, ack=epoch.ack, payload=epoch.payload)
+        assert observed == epoch.observed
+        assert queue.state == epoch.state
+
+
+def _warm_input_trace(binding, *, damage=None):
+    from types import SimpleNamespace
+    from shamaos.native_input_lifecycle import InputEpoch, InputQueue, INPUT_WIDTHS, _public_values
+    saved = _physical_input_state(previous_ack=1)
+    model = InputQueue.from_physical_state(saved)
+    raw = dict(rst=0, kb_rows=0, kb_cols=0, controller=0, event_ack=1, event_ack_data=0x4101)
+    levels = {label: bool(raw.get(port, 0) & (1 << bit)) for port in INPUT_WIDTHS
+              for bit, label in enumerate(binding["port_labels"][port])}
+    initial = dict.fromkeys(binding["contacts"], False)
+    for reg in binding["registers"]:
+        for name, labels in binding["state"].items():
+            if reg["Q"] in labels:
+                value = bool(saved[name] & (1 << labels.index(reg["Q"])))
+                initial[reg["D"]] = initial[reg["Q"]] = value
+    for port, value in _public_values(model.observed).items():
+        initial.update({label: bool(value & (1 << bit)) for bit, label in enumerate(binding["port_labels"][port])})
+    for label, value in levels.items():
+        initial[label] = initial[label.replace("input_port_", "input_actuator_", 1)] = value
+    epochs = tuple(InputEpoch("held", False, 0, 0, 0, True, 0x4101, model.edge(ack=True, payload=0x4101), dict(model.state))
+                   for _ in range(3))
+    clock = binding["actuators"][binding["port_labels"]["clk"][0]]
+    steps = [{"ticks": 34}] + [{"ticks": ticks, "use_blocks": [clock]} for ticks in (35, 35, 35, 35, 35, 101)]
+    contacts = tuple((name, tuple(point)) for name, point in binding["contacts"].items())
+
+    def rows():
+        for sequence in range(310):
+            tick, values = sequence+1, dict(initial)
+            high = 35 <= tick < 210 and (tick-35) % 70 < 35
+            for reg in binding["registers"]:
+                values[reg["C"]] = high
+            label = binding["port_labels"]["clk"][0]
+            values[label] = values[label.replace("input_port_", "input_actuator_", 1)] = high
+            if damage == "cold-zero" and tick == 1:
+                for reg in binding["registers"]: values[reg["Q"]] = False
+            if damage == "initial-public" and tick == 2:
+                values[binding["port_labels"]["event_valid"][0]] = False
+            packed = bytearray((len(contacts)+7)//8)
+            for index, (name, _) in enumerate(contacts):
+                packed[index//8] |= int(values[name]) << (index%8)
+            yield SimpleNamespace(sequence=sequence, tick=tick, bits=bytes(packed))
+    return saved, initial, levels, epochs, steps, contacts, rows()
+
+
+@pytest.mark.parametrize("damage", (None, "cold-zero", "initial-public"))
+def test_native_input_warm_checker_preserves_saved_q_and_every_initial_contact(damage):
+    from shamaos.native_input_lifecycle import _check_input_samples
+    binding, _, _, _ = _input_binding_fixture()
+    saved, initial, levels, epochs, steps, contacts, rows = _warm_input_trace(binding, damage=damage)
+    args = dict(sample_count=310, nominal_first_rise_rt=35, actuator_steps=steps, public_probe_offset_rt=57,
+                initial_contacts=initial, initial_state=saved, initial_levels=levels, initial_hold_rt=34)
+    if damage:
+        with pytest.raises(ValueError, match="initial contact"):
+            _check_input_samples(binding, epochs, contacts, rows, **args)
+    else:
+        result = _check_input_samples(binding, epochs, contacts, rows, **args)
+        assert result["saved_initial_state_checked"] is True
+        assert result["state_bit_checks"] == 1545 and result["native_acceptance"] is False
+
+
+def test_native_input_replay_scene_starts_with_saved_levers_and_no_host_seed():
+    from shamaos.native_input_lifecycle import input_lifecycle_vectors, _actuator_timeline
+    from shamaos.native_input_replay import _scenario
+    from shamaos.mchprs_trace import ENGINE_REVISION, TERRAIN_PATCH, OWNED_PATCH
+    binding, _, _, _ = _input_binding_fixture()
+    state = input_lifecycle_vectors(terminal_mode="occupied")[-1].state
+    saved, terminal, levels, *_ = _warm_input_trace(binding)
+    for name, labels in binding["state"].items():
+        terminal.update({label: bool(state[name] & (1 << bit)) for bit, label in enumerate(labels)})
+    context = dict(state=state, terminal=terminal, levels=levels, binding=binding)
+    pins = {"runner_source_sha256": "1"*64, "runner_source_kind": "named-sparse-harness-v1", "engine_revision": ENGINE_REVISION,
+        "engine_registry": "pinned registry plus explicit native bedrock/dirt/grass states", "engine_registry_patch_sha256": TERRAIN_PATCH,
+        "owned_compiler_patch_sha256": OWNED_PATCH, "owned_sparse_runtime_source_sha256": "2"*64,
+        "requested_backend": "compiled", "backend": "compiled_direct"}
+    scenario, _ = _scenario(context, runtime_pins=pins, public_probe_offset_rt=23, lead_in_rt=140, tail_rt=2100)
+    assert scenario["inputs"] == {} and "use_blocks" not in scenario["steps"][0]
+    assert all("drive" not in step for step in scenario["steps"])
+    assert scenario["steps"][0]["expect"][binding["state"]["count_storage"][0]] is True
+    edges, _ = _actuator_timeline(binding, scenario["steps"], sum(step["ticks"] for step in scenario["steps"]))
+    assert len(edges) == 55 and all(edges.values())
+    assert scenario["shama_input_lifecycle"]["process_independence_verified"] is False
+
+
+def test_native_input_replay_rejects_missing_chain_before_map_or_scene_access(tmp_path, monkeypatch):
+    import json
+    from shamaos import native_input_lifecycle as life
+    from shamaos.native_input_replay import prepare_input_replay, review_input_replay
+    paths = [tmp_path/name for name in ("predecessor.json", "result.json", "restore.json")]
+    for path in paths: path.write_text(json.dumps({"status": "passed"}))
+    def forbidden(*args, **kwargs): raise AssertionError("unverified chain must not read a production map")
+    monkeypatch.setattr(life, "load_input_binding", forbidden)
+    monkeypatch.setattr(life, "_world_inventory_pin", forbidden)
+    with pytest.raises(ValueError, match="chain"):
+        prepare_input_replay(*paths, runtime_pins={}, scenario_path=tmp_path/"new.json", contract_path=tmp_path/"new-contract.json", public_probe_offset_rt=23)
+    with pytest.raises(ValueError, match="contract"):
+        review_input_replay(paths[0], paths[1])
+    assert not (tmp_path/"new.json").exists()
+    with pytest.raises(TypeError, match="initial_state"):
+        prepare_input_replay(*paths, runtime_pins={}, scenario_path=tmp_path/"new.json", contract_path=tmp_path/"new-contract.json",
+                             public_probe_offset_rt=23, initial_state=_physical_input_state())
+
+
+@pytest.mark.parametrize("changed", ("level", "body", None))
+def test_native_input_replay_export_comparison_preserves_level_and_complete_body(tmp_path, changed):
+    import json
+    from shamaos.native_input_replay import _same_export_body
+    first, second = tmp_path/"first.jsonl", tmp_path/"second.jsonl"
+    header = {"kind": "header", "schema": "shama-native-anvil-sections-v2", "surface_y": -61,
+              "source": {"native_world": "/first", "level_dat_sha256": "1"*64, "data_version": 3700, "saved_native_pending_ticks": 0}}
+    body = [{"kind": "complete", "chunks": 1, "sections": 24, "nonair": 1, "comparators": 0}]
+    first.write_text("".join(json.dumps(row)+"\n" for row in [header, *body]))
+    other = json.loads(json.dumps(header))
+    other["source"]["native_world"] = "/second"
+    if changed == "level": other["source"]["level_dat_sha256"] = "2"*64
+    if changed == "body": body[0]["nonair"] = 2
+    second.write_text("".join(json.dumps(row)+"\n" for row in [other, *body]))
+    if changed:
+        with pytest.raises(ValueError): _same_export_body(first, second)
+    else:
+        _same_export_body(first, second)
+
+
+def test_native_input_replay_source_rtl_matches_uninterrupted_occupied_state(tmp_path):
+    """One bounded RTL execution crosses the saved boundary without DUT seeds."""
+    from shamaos.native_input_lifecycle import input_lifecycle_vectors
+    from shamaos.native_input_replay import _replay_vectors
+    prefix = input_lifecycle_vectors(terminal_mode="occupied")
+    replay = _replay_vectors(prefix[-1].state, prefix[-1].raw)
+    assert prefix[-1].state["count_storage"] == replay[0].state["count_storage"] == 65537
+    _assert_input_source_state_vectors(tmp_path, prefix + replay)
+
+
+def _replay_closure_files(tmp_path):
+    """Plain guard/publication files only; no native trace or acceptance fixture."""
+    from shamaos import native_input_lifecycle as life
+    worlds = {}
+    for name in ("original", "reopened"):
+        world = tmp_path/name
+        world.mkdir()
+        (world/"level.dat").write_bytes(b"immutable unit-world content")
+        pin, stamps = life._world_inventory_pin(world)
+        worlds[name] = (str(world), pin, stamps)
+    records = {}
+    for name in ("contract", "result", "restore", "replay-contract", "replay-result", "replay-scenario", "replay-source", "replay-trace", "last"):
+        path = tmp_path/(name+".unit")
+        path.write_bytes(name.encode())
+        records[name] = life._file_record(path)
+    return {"world": worlds["reopened"][0], "world_pin": worlds["reopened"][1], "stamps": worlds["reopened"][2],
+            "original_world": worlds["original"][0], "original_pin": worlds["original"][1], "original_stamps": worlds["original"][2],
+            "records": records, "identities": {r["path"]: life._signature(Path(r["path"])) for r in records.values()},
+            "pins": {key: records[key] for key in ("contract", "result", "restore")},
+            "state": _physical_input_state(), "terminal": {"unit-only": True}, "stream": records["last"]}
+
+
+@pytest.mark.parametrize("changed", ("original-world", "original-world-late", "reopened-world", "earlier-record", "replay-trace"))
+def test_native_input_replay_closure_rejects_review_guard_window_counterexamples(tmp_path, monkeypatch, changed):
+    from shamaos import native_input_lifecycle as life
+    from shamaos.native_input_replay import _check_chain
+    context = _replay_closure_files(tmp_path)
+    real, called = life._file_record, []
+    if changed == "original-world":
+        (Path(context["original_world"])/"level.dat").write_bytes(b"changed original save")
+    else:
+        def change_during_last_hash(path, *args, **kwargs):
+            result = real(path, *args, **kwargs)
+            if str(path) == context["records"]["last"]["path"] and not called:
+                called.append(path)
+                if changed == "original-world-late": target = Path(context["original_world"])/"level.dat"
+                elif changed == "reopened-world": target = Path(context["world"])/"level.dat"
+                else: target = Path(context["records"]["contract" if changed == "earlier-record" else "replay-trace"]["path"])
+                target.write_bytes(b"changed during later substantive hashing")
+            return result
+        monkeypatch.setattr(life, "_file_record", change_during_last_hash)
+    with pytest.raises(ValueError, match="changed|identity|inventory"):
+        _check_chain(context)
+
+
+@pytest.mark.parametrize("name", ("replay-contract", "replay-result", "replay-scenario", "replay-source", "replay-trace"))
+def test_native_input_replay_closure_rejects_identical_owned_file_replacements_in_final_window(tmp_path, monkeypatch, name):
+    from shamaos import native_input_lifecycle as life
+    from shamaos.native_input_replay import _check_chain
+    context = _replay_closure_files(tmp_path)
+    real, called = life._file_record, []
+    def replace_after_later_hash(path, *args, **kwargs):
+        result = real(path, *args, **kwargs)
+        if str(path) == context["records"]["last"]["path"] and not called:
+            called.append(path)
+            target = Path(context["records"][name]["path"])
+            replacement = tmp_path/"identical-replacement"
+            replacement.write_bytes(target.read_bytes())
+            replacement.replace(target)
+        return result
+    monkeypatch.setattr(life, "_file_record", replace_after_later_hash)
+    with pytest.raises(ValueError, match="identity|changed"):
+        _check_chain(context)
+
+
+@pytest.mark.parametrize("replacement", (False, True))
+def test_native_input_replay_preparation_rejects_review_output_rebinding_counterexample(tmp_path, monkeypatch, replacement):
+    from shamaos import native_input_replay as replay
+    context = _replay_closure_files(tmp_path)
+    scenario, contract = tmp_path/"new-scenario.json", tmp_path/"new-contract.json"
+    monkeypatch.setattr(replay, "_chain", lambda *args: context)
+    monkeypatch.setattr(replay, "_scenario", lambda *args, **kwargs: ({"synthetic_publication_unit_only": True}, ()))
+    real, fired = replay._check_chain, []
+    def change_after_final_substantive_check(*args, **kwargs):
+        result = real(*args, **kwargs)
+        if scenario.exists() and contract.exists() and not fired:
+            fired.append(True)
+            for index, target in enumerate((scenario, contract)):
+                if replacement:
+                    new = tmp_path/("same-bytes-"+str(index))
+                    new.write_bytes(target.read_bytes())
+                    new.replace(target)
+                else:
+                    target.write_bytes(b"changed new output after substantive checks\n")
+        return result
+    monkeypatch.setattr(replay, "_check_chain", change_after_final_substantive_check)
+    with pytest.raises(ValueError, match="identity|changed|differs"):
+        replay.prepare_input_replay("unit-contract", "unit-result", "unit-restore", runtime_pins={},
+            scenario_path=scenario, contract_path=contract, public_probe_offset_rt=23)
+    assert fired
+
+
+@pytest.mark.parametrize("which", ("original_world", "world"))
+def test_native_input_replay_preparation_refuses_outputs_inside_immutable_worlds(tmp_path, monkeypatch, which):
+    from shamaos import native_input_replay as replay
+    context = _replay_closure_files(tmp_path)
+    scenario, contract = Path(context[which])/"must-not-write.json", tmp_path/"new-contract.json"
+    monkeypatch.setattr(replay, "_chain", lambda *args: context)
+    monkeypatch.setattr(replay, "_scenario", lambda *args, **kwargs: ({"synthetic_publication_unit_only": True}, ()))
+    with pytest.raises(ValueError):
+        replay.prepare_input_replay("unit-contract", "unit-result", "unit-restore", runtime_pins={},
+            scenario_path=scenario, contract_path=contract, public_probe_offset_rt=23)
+    assert not scenario.exists()
+
+
+def test_native_input_replay_opening_identity_cannot_adopt_same_byte_replacement(tmp_path, monkeypatch):
+    from shamaos import native_input_replay as replay
+    target = tmp_path/"opening.unit"
+    target.write_bytes(b"same bytes")
+    original = replay.life._file_record
+    def replace_after_read(path, *args, **kwargs):
+        pin = original(path, *args, **kwargs)
+        replacement = tmp_path/"new-inode.unit"
+        replacement.write_bytes(target.read_bytes())
+        replacement.replace(target)
+        return pin
+    monkeypatch.setattr(replay.life, "_file_record", replace_after_read)
+    with pytest.raises(ValueError, match="identity changed"):
+        replay._opened_file(target)
+
+
+def test_native_input_replay_canonical_output_keeps_the_opening_fd_identity(tmp_path, monkeypatch):
+    from shamaos import native_input_replay as replay
+    target = tmp_path/"new-output.json"
+    original = replay.os.fsync
+    def replace_after_flush(descriptor):
+        original(descriptor)
+        replacement = tmp_path/"new-output-inode"
+        replacement.write_bytes(target.read_bytes())
+        replacement.replace(target)
+    monkeypatch.setattr(replay.os, "fsync", replace_after_flush)
+    with pytest.raises(ValueError, match="replaced"):
+        replay._write_canonical_new(target, b'{"unit_only":true}\n', limit=1024)
+
+
+def test_native_input_replay_closure_positive_keeps_canonical_outputs_and_false_flags(tmp_path, monkeypatch):
+    from shamaos import native_input_replay as replay
+    context = _replay_closure_files(tmp_path)
+    scenario, contract = tmp_path/"new-scenario.json", tmp_path/"new-contract.json"
+    monkeypatch.setattr(replay, "_chain", lambda *args: context)
+    monkeypatch.setattr(replay, "_scenario", lambda *args, **kwargs: ({"synthetic_publication_unit_only": True}, ()))
+    prepared = replay.prepare_input_replay("unit-contract", "unit-result", "unit-restore", runtime_pins={},
+        scenario_path=scenario, contract_path=contract, public_probe_offset_rt=23)
+    assert prepared["scenario"] == replay.life._file_record(scenario)
+    assert prepared["contract"] == replay.life._file_record(contract)
+    assert prepared["native_persistence_verified"] is False and prepared["process_independence_verified"] is False
+
+
+@pytest.mark.parametrize("entry", ("review", "predecessor"))
+def test_native_input_replay_initial_alias_keeps_first_opening_before_map_access(tmp_path, monkeypatch, entry):
+    """Pre-map negative probe only; no trace is parsed or native pass issued."""
+    import json
+    from shamaos import native_input_replay as replay
+    life = replay.life
+    descriptor_file = tmp_path/"unit-descriptor.json"
+    descriptor_file.write_text('{"unit_only":true}')
+    descriptor = life._file_record(descriptor_file)
+    combined, restore = tmp_path/"combined.json", tmp_path/"restore.json"
+    if entry == "review":
+        data = {"schema": "shama-input-replay-contract-v1", "strict_gates": life.GATES, "process_independence_verified": False,
+                "scenario": descriptor, "replay_source": life._file_record(replay.__file__), "trace_jsonl": descriptor,
+                "predecessor": {role: {"path": "must-not-bind"} for role in ("contract", "result", "restore")}}
+    else:
+        data = {"schema": "shama-full-input-native-lifecycle-v3", "terminal_mode": "occupied", "strict_gates": life.GATES,
+                "native_execution_verified": False, "input_source_sha256": life.INPUT_SOURCE_SHA256, "mapped_input_sha256": life.INPUT_MAP_SHA256,
+                "files": {role: descriptor for role in ("source", "mapped", "oracle", "placement_result", "placement", "register_pins", "world_stream", "scenario")},
+                "snapshot": descriptor, "trace_jsonl": descriptor}
+    combined.write_text(json.dumps(data))
+    pin = life._file_record(combined)
+    restore.write_text(json.dumps({"status": "input-native-save-reopened-unqualified", "predecessor_native_epoch_verified": True,
+        "predecessor_contract": pin, "predecessor_result": pin,
+        **{name: False for name in ("native_persistence_verified", "qualified_input_component", "whole_machine_verified", "native_acceptance")},
+        "reopened_stream": descriptor}))
+    opened, reached = [], []
+    real_open = replay._opened_file
+    def replace_between_alias_opens(path, *args, **kwargs):
+        same = Path(path).resolve() == combined.resolve()
+        if same and len(opened) == 1:
+            replacement = tmp_path/"same-content-new-inode"
+            replacement.write_bytes(combined.read_bytes())
+            replacement.replace(combined)
+        record, identity = real_open(path, *args, **kwargs)
+        if same: opened.append(identity)
+        return record, identity
+    def forbidden_binding(*args, **kwargs):
+        reached.append(True)
+        raise AssertionError("aliased opening reached production binding")
+    monkeypatch.setattr(replay, "_opened_file", replace_between_alias_opens)
+    if entry == "review": monkeypatch.setattr(replay, "_chain", forbidden_binding)
+    else: monkeypatch.setattr(life, "review_input_lifecycle", forbidden_binding)
+    with pytest.raises(ValueError, match="opening|identity"):
+        if entry == "review": replay.review_input_replay(combined, combined)
+        else: replay._chain(combined, combined, restore)
+    assert len(opened) == 2 and opened[0] != opened[1]
+    assert not reached

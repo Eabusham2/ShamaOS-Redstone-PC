@@ -68,6 +68,42 @@ class InputQueue:
         self.prev_controller = self.prev_rows = self.prev_cols = 0
         self.edges = 0
         self.state = {}
+        self.observed = 0
+
+    @classmethod
+    def from_physical_state(cls, state):
+        """Reference reconstruction only; no native evidence or host seed API.
+
+        Physical Q is one epoch behind this chronological object's logical
+        state. Apply the saved capture exactly once with the saved history,
+        using the existing algorithm, while retaining the original visible Q.
+        """
+        if (not isinstance(state, Mapping) or set(state) != set(STATE_WIDTHS)
+                or any(type(state[name]) is not int or not 0 <= state[name] < 1 << width
+                       for name, width in STATE_WIDTHS.items())):
+            raise ValueError("reconstruction requires every exact bounded physical input state word")
+        one_hot = state["count_storage"] ^ 1
+        if one_hot == 0 or one_hot.bit_count() != 1:
+            raise ValueError("count_storage must contain a complemented empty one-hot occupancy")
+        count = one_hot.bit_length() - 1
+        if count > 16 or any(state[f"fifo[{i}]"] for i in range(count, 16)):
+            raise ValueError("physical occupancy or unused FIFO lanes are invalid")
+        records = [state[f"fifo[{i}]"] for i in range(count)]
+        if any(not ((record & 255) == 1 and (record >> 8 & 255) in KEYS[0:63] + KEYS[64:127]
+                    or 0x10 <= (record & 255) <= 0x19 and (record >> 8 & 255) == 0) for record in records):
+            raise ValueError("occupied physical FIFO contains an invalid record")
+        model = cls()
+        model.records = records
+        model.shift, model.overflow = bool(state["keyboard_shift"]), bool(state["input_overflow"])
+        model.prev_rows, model.prev_cols = state["prev_rows"], state["prev_cols"]
+        model.prev_controller, model.prev_ack = state["prev_controller"], bool(state["prev_event_ack"])
+        capture = state["capture_epoch"]
+        model.edge(rows=capture & 255, cols=capture >> 8 & 255, controller=capture >> 16 & 1023,
+                   ack=bool(capture >> 26 & 1), payload=capture >> 27)
+        if model.state != dict(state):
+            raise ValueError("physical input reconstruction changed saved Q state")
+        model.edges = 0
+        return model
 
     def edge(self, *, reset=False, rows=0, cols=0, controller=0, ack=False, payload=0):
         if (type(reset) is not bool or type(ack) is not bool
@@ -127,6 +163,7 @@ class InputQueue:
         if self.stream is not None:
             self.stream.write(f"{pins:x} {observed:x}\n")
         self.edges += 1
+        self.observed = observed
         return observed
 
     def type_key(self, column):
@@ -156,8 +193,10 @@ class InputEpoch:
                 "controller": self.controller, "event_ack": int(self.ack), "event_ack_data": self.payload}
 
 
-def input_lifecycle_vectors():
+def input_lifecycle_vectors(*, terminal_mode="empty"):
     """Deterministic full-depth directed cases; no internal state is seeded."""
+    if terminal_mode not in ("empty", "occupied"):
+        raise ValueError("input terminal mode must be empty or occupied")
     queue, vectors = InputQueue(16), []
 
     def edge(label="release", **pins):
@@ -265,9 +304,20 @@ def input_lifecycle_vectors():
             payload = queue.records[-1]
             edge("non-head-drain", ack=True, payload=payload)
             edge()
-    edge("final-reset", reset=True)
-    for _ in range(3):
-        edge("final-empty")
+    if terminal_mode == "empty":
+        edge("final-reset", reset=True)
+        for _ in range(3):
+            edge("final-empty")
+    else:
+        edge("persist-reset", reset=True)
+        key(63, "persist-shift")
+        for _ in range(16):
+            key(0, "persist-duplicate")
+        held = dict(controller=0x3ff, rows=1, cols=1)
+        edge("persist-urgent-overflow", **held)
+        edge("persist-ack-prime", ack=True, payload=0x3ffffef, **held)
+        edge("persist-held-valid-ack", ack=True, payload=queue.records[0], **held)
+        edge("persist-held-valid-ack", ack=True, payload=queue.records[0], **held)
     if len(vectors) > 2048:
         raise ValueError("directed production input lifecycle exceeds its 2048-epoch bound")
     return tuple(vectors)
@@ -405,7 +455,14 @@ def _public_probe_setting(offset):
             "measured_or_calibrated_facade_latency": False, "public_transport_qualified": False}
 
 
-def build_input_scenario(binding, *, public_probe_offset_rt, lead_in_rt=140, tail_rt=2100, backend="compiled"):
+def build_input_scenario(binding, *, public_probe_offset_rt, lead_in_rt=140, tail_rt=2100, backend="compiled", terminal_mode="empty"):
+    return _build_input_scene(binding, input_lifecycle_vectors(terminal_mode=terminal_mode),
+        public_probe_offset_rt=public_probe_offset_rt, lead_in_rt=lead_in_rt, tail_rt=tail_rt,
+        backend=backend, terminal_mode=terminal_mode)
+
+
+def _build_input_scene(binding, vectors, *, public_probe_offset_rt, lead_in_rt=140, tail_rt=2100,
+                        backend="compiled", terminal_mode="empty", initial_levels=None, initial_contacts=None):
     """Toggle saved public-input levers; never use dynamic drives or state seeds.
 
     Public probe phase and settling are requested budgets, not measured path or
@@ -415,9 +472,10 @@ def build_input_scenario(binding, *, public_probe_offset_rt, lead_in_rt=140, tai
     if (any(type(value) is not int or not 140 <= value <= 1_000_000 for value in (lead_in_rt, tail_rt))
             or backend not in ("compiled", "interpreted")):
         raise ValueError("input scene needs explicit bounded settling budgets and a supported native backend")
-    vectors = input_lifecycle_vectors()
     public_probe = _public_probe_setting(public_probe_offset_rt)
-    levels = {label: False for label in binding["actuators"]}
+    levels = dict.fromkeys(binding["actuators"], False) if initial_levels is None else dict(initial_levels)
+    if set(levels) != set(binding["actuators"]) or any(type(value) is not bool for value in levels.values()):
+        raise ValueError("scene needs exact saved actuator levels")
 
     def level_step(raw, clock, ticks):
         wanted = {}
@@ -433,15 +491,22 @@ def build_input_scenario(binding, *, public_probe_offset_rt, lead_in_rt=140, tai
             step["use_blocks"] = uses
         return step
 
-    steps = [level_step({}, False, lead_in_rt)]
+    held = {port: sum(int(levels[label]) << bit for bit, label in enumerate(binding["port_labels"][port]))
+            for port in INPUT_WIDTHS if port != "clk"}
+    if levels[binding["port_labels"]["clk"][0]]:
+        raise ValueError("continuation requires a quiescent saved low clock")
+    steps = [level_step(held, False, lead_in_rt)]
+    if initial_contacts is not None:
+        steps[0]["expect"].update(initial_contacts)
     for vector in vectors:
         steps.append(level_step(vector.raw, False, 35))
         steps.append(level_step(vector.raw, True, 35))
-    tail = level_step({}, False, tail_rt)
-    tail["expect"].update({label: False for port in OUTPUT_WIDTHS for label in binding["port_labels"][port]})
+    tail = level_step({} if terminal_mode == "empty" else vectors[-1].raw, False, tail_rt)
+    tail["expect"].update({label: bool(value & (1 << bit)) for port, value in _public_values(vectors[-1].observed).items()
+                         for bit, label in enumerate(binding["port_labels"][port])})
     steps.append(tail)
     identity = [{"label": v.label, **v.raw} for v in vectors]
-    return {"backend": backend, "inputs": {}, "outputs": dict(binding["contacts"]),
+    scenario = {"backend": backend, "inputs": {}, "outputs": dict(binding["contacts"]),
             "trace_outputs": sorted(binding["contacts"]),
             "initial_ticks": 0, "capture_trace": True, "steps": steps,
             "shama_input_lifecycle": {"schema": "shama-input-lifecycle-stimulus-v2",
@@ -450,6 +515,9 @@ def build_input_scenario(binding, *, public_probe_offset_rt, lead_in_rt=140, tai
                 "strict_gates": GATES, "public_probe": public_probe,
                 "settling_scope": "requested lead/tail budgets; not measured startup or transport latency",
                 "internal_host_drives": False}}
+    if terminal_mode != "empty":
+        scenario["shama_input_lifecycle"].update(schema="shama-input-lifecycle-stimulus-v3", terminal_mode=terminal_mode)
+    return scenario
 
 
 def _public_values(observed):
@@ -482,7 +550,8 @@ def _actuator_timeline(binding, steps, sample_count):
 
 
 def _check_input_samples(binding, epochs, contacts, samples, *, sample_count,
-                         nominal_first_rise_rt, actuator_steps, public_probe_offset_rt):
+                         nominal_first_rise_rt, actuator_steps, public_probe_offset_rt,
+                         initial_contacts=None, initial_state=None, initial_levels=None, initial_hold_rt=0):
     """Consume packed rows once, retaining only current state and apertures.
 
     A successful return is only a sample check. Production review additionally
@@ -506,6 +575,23 @@ def _check_input_samples(binding, epochs, contacts, samples, *, sample_count,
         actual_contacts[name] = index
     if set(actual_contacts) != set(expected_contacts):
         raise ValueError("all actual D/C/Q, original ports and saved actuators must be observed")
+    resumed = initial_contacts is not None
+    if resumed:
+        InputQueue.from_physical_state(initial_state)
+        if (set(initial_contacts) != set(expected_contacts) or any(type(v) is not bool for v in initial_contacts.values())
+                or set(initial_levels or {}) != set(binding["actuators"])
+                or any(type(v) is not bool for v in initial_levels.values())
+                or type(initial_hold_rt) is not int or not 12 <= initial_hold_rt < sample_count):
+            raise ValueError("replay needs a complete verified saved state/contact/lever boundary")
+        for name, labels in binding["state"].items():
+            if sum(int(initial_contacts[label]) << bit for bit, label in enumerate(labels)) != initial_state[name]:
+                raise ValueError("saved initial Q contacts differ from the physical reference state")
+    elif initial_state is not None or initial_levels is not None or initial_hold_rt:
+        raise ValueError("partial replay initial evidence cannot replace a cold boundary")
+    else:
+        initial_levels = dict.fromkeys(binding["actuators"], False)
+    if any(initial_levels[label] != (initial_contacts[label] if resumed else False) for label in initial_levels):
+        raise ValueError("saved facade and actuator levels disagree")
     count = len(actual_contacts)
     byte_count = (count + 7) // 8
 
@@ -524,6 +610,12 @@ def _check_input_samples(binding, epochs, contacts, samples, *, sample_count,
     capture_ordinals = [q_ordinal[label] for label in binding["state"]["capture_epoch"]]
     output_indices = {name: [index_of(label) for label in binding["port_labels"][name]] for name in OUTPUT_WIDTHS}
     d_previous, c_previous, q_previous = [False] * 515, [False] * 515, [False] * 515
+    if resumed:
+        d_previous = [initial_contacts[row["D"]] for row in registers]
+        c_previous = [initial_contacts[row["C"]] for row in registers]
+        q_previous = [initial_contacts[row["Q"]] for row in registers]
+        if any(c_previous):
+            raise ValueError("replay requires a verified low receiving clock boundary")
     last_d_change, last_capture = [0] * 515, [None] * 515
     first_rise = last_clock_edge = q_due = public_due = None
     capture_values = expected_state = expected_public = None
@@ -532,9 +624,9 @@ def _check_input_samples(binding, epochs, contacts, samples, *, sample_count,
     actuator_levels, step_index, step_end = {}, 0, 0
     actor_indices = {label: index_of(label.replace("input_port_", "input_actuator_", 1))
                      for label in binding["actuators"]}
-    actuator_levels = dict.fromkeys(actor_indices, False)
+    actuator_levels = dict(initial_levels)
     facade_indices = {label: index_of(label) for label in actor_indices}
-    facade_previous = dict.fromkeys(actor_indices, False)
+    facade_previous = dict(initial_levels)
     facade_phase = dict.fromkeys(actor_indices)
     facade_edges_seen = dict.fromkeys(actor_indices, 0)
     receiving_edges, clock_facade_to_C = 0, None
@@ -551,6 +643,9 @@ def _check_input_samples(binding, epochs, contacts, samples, *, sample_count,
 
         def bit_at(index):
             return bool(packed[index >> 3] & (1 << (index & 7)))
+        if resumed and tick <= initial_hold_rt:
+            if any(bit_at(actual_contacts[name]) != value for name, value in initial_contacts.items()):
+                raise ValueError("reopened initial contact changed before the first new stimulus: " + str(tick))
 
         if actuator_steps is not None:
             if tick > step_end:
@@ -598,7 +693,7 @@ def _check_input_samples(binding, epochs, contacts, samples, *, sample_count,
             d_values.append(d)
             c_values.append(c)
             q_values.append(q)
-            if rows_seen == 0 and (c or q):
+            if not resumed and rows_seen == 0 and (c or q):
                 raise ValueError("native input must begin with all literal clocks and DFF Qs low")
             if d != d_previous[index]:
                 if last_capture[index] is not None:
@@ -643,7 +738,7 @@ def _check_input_samples(binding, epochs, contacts, samples, *, sample_count,
                         continue
                     for bit, label in enumerate(binding["port_labels"][port]):
                         ordinal = bisect_right(actor_edges[label], source_rise)
-                        if bool(ordinal % 2) != bool(epoch.raw[port] & (1 << bit)):
+                        if (bool(ordinal % 2) ^ initial_levels[label]) != bool(epoch.raw[port] & (1 << bit)):
                             raise ValueError("raw epoch differs from the checked saved-actuator command")
                         if ordinal and (port == "rst" or not epoch.reset):
                             if (facade_phase[label] is None or
@@ -703,6 +798,7 @@ def _check_input_samples(binding, epochs, contacts, samples, *, sample_count,
             "clock_facade_to_C_phase_rt": clock_facade_to_C,
             "facade_scope": "complete causal uniform waveform transfer over this recorded saved-lever scene only",
             "public_probe": public_probe, "public_transport_qualified": False,
+            "saved_initial_state_checked": resumed,
             "strict_gates": dict(GATES)}
 
 
@@ -894,7 +990,7 @@ def _expected_trace_header(binding, scenario, *, source, stream_sha256, scenario
 
 def prepare_input_lifecycle(*, source_path, mapped_path, placement_result_path, world_path,
                             world_stream_path, runtime_pins, scenario_path, contract_path,
-                            public_probe_offset_rt, backend="compiled", lead_in_rt=140, tail_rt=2100):
+                            public_probe_offset_rt, backend="compiled", lead_in_rt=140, tail_rt=2100, terminal_mode="empty"):
     """Write a concrete hash-bound physical scene/contract before a native run.
 
     ``runtime_pins`` comes from the independently prepared runner, not from its
@@ -913,7 +1009,7 @@ def prepare_input_lifecycle(*, source_path, mapped_path, placement_result_path, 
         raise ValueError("native world export changed before lifecycle preparation")
     source = verified_export["source"]
     scenario = build_input_scenario(binding, public_probe_offset_rt=public_probe_offset_rt,
-                                     backend=backend, lead_in_rt=lead_in_rt, tail_rt=tail_rt)
+                                     backend=backend, lead_in_rt=lead_in_rt, tail_rt=tail_rt, terminal_mode=terminal_mode)
     with Path(scenario_path).open("xb") as stream:
         stream.write(_canonical(scenario) + b"\n")
     files["scenario"] = _file_record(scenario_path, limit=8 * 1024**2)
@@ -924,9 +1020,11 @@ def prepare_input_lifecycle(*, source_path, mapped_path, placement_result_path, 
                 "lead_in_rt": lead_in_rt, "tail_rt": tail_rt, "binding_sha256": _json_sha(binding),
                 "input_source_sha256": INPUT_SOURCE_SHA256, "mapped_input_sha256": INPUT_MAP_SHA256,
                 "strict_gates": dict(GATES), "native_execution_verified": False}
+    if terminal_mode == "occupied":
+        contract.update(schema="shama-full-input-native-lifecycle-v3", terminal_mode="occupied")
     with Path(contract_path).open("xb") as stream:
         stream.write(_canonical(contract) + b"\n")
-    return {"status": "prepared-native-input-lifecycle-not-executed", "epochs": len(input_lifecycle_vectors()),
+    return {"status": "prepared-native-input-lifecycle-not-executed", "epochs": len(input_lifecycle_vectors(terminal_mode=terminal_mode)),
             "observations_per_tick": len(binding["contacts"]), "scenario": files["scenario"],
             "contract": _file_record(contract_path, limit=4 * 1024**2), "native_acceptance": False}
 
@@ -940,13 +1038,13 @@ def _plain(value):
 
 
 def _consume_verified_input_trace(reader, binding, epochs, expected_header, *, nominal_first_rise_rt,
-                                  actuator_steps, public_probe_offset_rt, expected_footer=None):
+                                  actuator_steps, public_probe_offset_rt, expected_footer=None, **initial):
     if _plain(reader.header) != expected_header or expected_header["initial_ticks"] != 0:
         raise ValueError("native input trace header differs from independent pre-run source/scenario/backend pins")
     result = _check_input_samples(binding, epochs, reader.contacts, iter(reader),
                                  sample_count=expected_header["sample_count"],
                                  nominal_first_rise_rt=nominal_first_rise_rt, actuator_steps=actuator_steps,
-                                 public_probe_offset_rt=public_probe_offset_rt)
+                                 public_probe_offset_rt=public_probe_offset_rt, **initial)
     if reader.verified is not True:
         raise ValueError("native input trace requires a fully verified footer, EOF, digest and file identity")
     if expected_footer is not None:
@@ -996,6 +1094,37 @@ def check_legacy_input_samples(binding, epochs, report, *, nominal_first_rise_rt
                                 public_probe_offset_rt=public_probe_offset_rt) | {"trace_verified": False}
 
 
+def _read_input_native_result(result_path, *, scenario, binding, header, runtime_pins, verified_export):
+    """Shared exact native import/scenario/report boundary for cold and replay runs."""
+    source = verified_export["source"]
+    result_record = _file_record(result_path, limit=4 * 1024**2)
+    report = _read_json(result_record)
+    _check_import_inventory(report, verified_export)
+    assertions = sum(len(step["expect"]) for step in scenario["steps"])
+    if (report.get("kind") != "streamed-native-anvil-sparse-mchprs-runtime"
+            or report.get("status") != "passed" or report.get("traces") != {}
+            or type(report.get("pending_ticks_after_scenario")) is not int or report["pending_ticks_after_scenario"] != 0
+            or report.get("has_pending_ticks_after_scenario") is not False
+            or report.get("source") != source or report.get("scenario_sha256") != header["scenario_sha256"]
+            or report.get("imported_stream_sha256") != header["imported_stream_sha256"]
+            or report.get("complete_machine_runtime_verified") is not False
+            or type(report.get("assertions")) is not int or report["assertions"] != assertions
+            or report.get("steps") != len(scenario["steps"]) or report.get("ticks") != header["sample_count"]
+            or type(report.get("decoded_nonair_blocks")) is not int or report["decoded_nonair_blocks"] <= 0
+            or report.get("initialized_nonair_blocks") != report["decoded_nonair_blocks"]):
+        raise ValueError("actual native input result lacks full physical actuation, import, execution or quiescence evidence")
+    for key, value in runtime_pins.items():
+        if key not in ("runner_source_kind", "runner_source_sha256") and report.get(key) != value:
+            raise ValueError("native input report engine/source/backend identity differs from the pre-run authority")
+    trace = report["trace_jsonl"]
+    if (trace.get("schema") != header["schema"] or trace.get("header") != header
+            or trace.get("samples") != header["sample_count"] or trace.get("contacts") != len(binding["contacts"])
+            or trace.get("observations") != header["sample_count"] * len(binding["contacts"])
+            or not Path(trace["path"]).is_absolute()):
+        raise ValueError("native input needs a complete independently bound streaming trace")
+    return result_record, report
+
+
 def review_input_lifecycle(contract_path, result_path):
     """Review one actual full-production recording without starting an engine.
 
@@ -1006,7 +1135,8 @@ def review_input_lifecycle(contract_path, result_path):
     from .mchprs_trace import TraceReader
     contract_record = _file_record(contract_path, limit=4 * 1024**2)
     contract = _read_json(contract_record)
-    if (contract.get("schema") != "shama-full-input-native-lifecycle-v2"
+    terminal_mode = contract.get("terminal_mode", "empty")
+    if (contract.get("schema") != {"empty": "shama-full-input-native-lifecycle-v2", "occupied": "shama-full-input-native-lifecycle-v3"}.get(terminal_mode)
             or contract.get("input_source_sha256") != INPUT_SOURCE_SHA256
             or contract.get("mapped_input_sha256") != INPUT_MAP_SHA256
             or contract.get("strict_gates") != GATES or contract.get("native_execution_verified") is not False):
@@ -1028,40 +1158,18 @@ def review_input_lifecycle(contract_path, result_path):
         raise ValueError("saved input world source differs from the pre-run contract")
     scenario = _read_json(files["scenario"], limit=8 * 1024**2)
     expected_scenario = build_input_scenario(binding, public_probe_offset_rt=contract["public_probe_offset_rt"], backend=contract["backend"],
-                                             lead_in_rt=contract["lead_in_rt"], tail_rt=contract["tail_rt"])
+                                             lead_in_rt=contract["lead_in_rt"], tail_rt=contract["tail_rt"], terminal_mode=terminal_mode)
     if scenario != expected_scenario:
         raise ValueError("input scenario was shortened, retimed, substituted or given internal host drives")
     header = _expected_trace_header(binding, scenario, source=source,
                                      stream_sha256=files["world_stream"]["sha256"],
                                      scenario_sha256=files["scenario"]["sha256"], runtime_pins=contract["runtime_pins"])
-    result_record = _file_record(result_path, limit=4 * 1024**2)
-    report = _read_json(result_record)
-    _check_import_inventory(report, verified_export)
-    assertions = sum(len(step["expect"]) for step in scenario["steps"])
-    if (report.get("kind") != "streamed-native-anvil-sparse-mchprs-runtime"
-            or report.get("status") != "passed" or report.get("traces") != {}
-            or type(report.get("pending_ticks_after_scenario")) is not int or report["pending_ticks_after_scenario"] != 0
-            or report.get("has_pending_ticks_after_scenario") is not False
-            or report.get("source") != source or report.get("scenario_sha256") != files["scenario"]["sha256"]
-            or report.get("imported_stream_sha256") != files["world_stream"]["sha256"]
-            or report.get("complete_machine_runtime_verified") is not False
-            or type(report.get("assertions")) is not int or report["assertions"] != assertions
-            or report.get("steps") != len(scenario["steps"]) or report.get("ticks") != header["sample_count"]
-            or type(report.get("decoded_nonair_blocks")) is not int or report["decoded_nonair_blocks"] <= 0
-            or report.get("initialized_nonair_blocks") != report["decoded_nonair_blocks"]):
-        raise ValueError("actual native input result lacks full physical actuation, import, execution or quiescence evidence")
-    for key, value in contract["runtime_pins"].items():
-        if key not in ("runner_source_kind", "runner_source_sha256") and report.get(key) != value:
-            raise ValueError("native input report engine/source/backend identity differs from the pre-run authority")
+    result_record, report = _read_input_native_result(result_path, scenario=scenario, binding=binding, header=header,
+        runtime_pins=contract["runtime_pins"], verified_export=verified_export)
     trace = report["trace_jsonl"]
-    if (trace.get("schema") != header["schema"] or trace.get("header") != header
-            or trace.get("samples") != header["sample_count"] or trace.get("contacts") != len(binding["contacts"])
-            or trace.get("observations") != header["sample_count"] * len(binding["contacts"])
-            or not Path(trace["path"]).is_absolute()):
-        raise ValueError("native input needs a complete independently bound streaming trace")
     with TraceReader(Path(trace["path"]), expected_sha256=trace["sha256"], expected_bytes=trace["bytes"],
                      expected_header=header) as reader:
-        checked = _consume_verified_input_trace(reader, binding, input_lifecycle_vectors(), header,
+        checked = _consume_verified_input_trace(reader, binding, input_lifecycle_vectors(terminal_mode=terminal_mode), header,
                                                 nominal_first_rise_rt=contract["lead_in_rt"] + 36,
                                                 actuator_steps=scenario["steps"],
                                                 public_probe_offset_rt=contract["public_probe_offset_rt"],
@@ -1094,16 +1202,19 @@ def _exact_json(left, right):
     return _canonical(left) == _canonical(right)
 
 
+def _world_identity_stamps(world):
+    """Metadata-only complete inventory pass; performs no later content hashing."""
+    world = Path(world).resolve(strict=True)
+    return {str(path.relative_to(world)): _signature(path)
+            for path in (world, *sorted(world.rglob("*")))}
+
+
 def _world_inventory_pin(world):
     from .release_io import file_inventory, inventory_digest
     world = Path(world).resolve(strict=True)
-
-    def stamps():
-        return {str(path.relative_to(world)): _signature(path)
-                for path in (world, *sorted(world.rglob("*")))}
-    before = stamps()
+    before = _world_identity_stamps(world)
     files = file_inventory(world)
-    if before != stamps():
+    if before != _world_identity_stamps(world):
         raise ValueError("native world changed while binding its complete file inventory")
     return {"files": files, "sha256": inventory_digest(files)}, before
 

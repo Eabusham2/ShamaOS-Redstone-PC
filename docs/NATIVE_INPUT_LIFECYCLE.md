@@ -239,3 +239,94 @@ export's level/region hashes and matched contacts. Changes or replacements
 cause refusal rather than a new baseline. Checks run immediately before and
 after linking the receipt; a failed publication removes only the bridge's own
 fresh receipt link. Internal identity guards are not serialized as state seeds.
+
+## Occupied predecessor and reopened continuation
+
+The default lifecycle still uses the unchanged 1,185-epoch empty/reset terminal
+sequence. To deliberately preserve work for a continuation, pass
+`terminal_mode="occupied"` to `prepare_input_lifecycle`. The occupied v3 scene
+uses the same saved levers and complete directed lifecycle, then leaves all
+sixteen FIFO lanes occupied, Shift and sticky overflow set, and a held valid ACK
+with nonzero capture/history. Its final clock is low; the other saved lever
+levels stay as physically driven. The v3 contract and scenario bind that exact
+terminal mode. `review_input_lifecycle` and the restore bridge revalidate it
+through the same source, map, timing, snapshot and complete-contact gates.
+The current occupied profile is 1,220 epochs; its continuation is 69 epochs.
+The default empty profile remains 1,185 epochs.
+
+After a genuine occupied predecessor and verified restore receipt exist:
+
+```python
+from shamaos.native_input_replay import prepare_input_replay, review_input_replay
+
+prepare_input_replay(
+    predecessor_contract, predecessor_result, verified_restore_receipt,
+    runtime_pins=independently_prepared_second_runner_pins,
+    scenario_path=new_scenario, contract_path=new_replay_contract,
+    public_probe_offset_rt=23,
+)
+# Root/operator separately executes the actual runner on the bound reopened
+# stream and exact new scenario, retaining its complete streaming result.
+checked = review_input_replay(new_replay_contract, actual_second_result)
+```
+
+These production APIs accept file chains, never a caller Q/state dictionary.
+They re-run the predecessor review, independently restore the original reported
+snapshot, and compare the actual reopened canonical contents with that freshly
+validated reference. The copied level/source configuration and complete body
+must agree; distinct save paths or region serialization timestamps do not
+authorize changed states. Existing restore inventory/contact/Q claims must
+match recomputed results. All predecessor, snapshot, trace, source, save and
+stream pins/identities remain guarded through final return. Missing or forged
+chain labels fail before loading a production map or scene.
+
+The reference reconstructs all 515 physical semantic bits. `count_storage` is
+strictly complemented one-hot occupancy, with zero unused FIFO lanes. Saved
+capture/history, previous ACK, matrix/controller history, modifier and overflow
+are retained. The saved capture is applied exactly once to obtain the pending
+logical update; the first new raw epoch becomes the next capture rather than
+dropping or double-applying the old one. The continuation exercises held,
+changed-payload, exact and stale ACKs, surviving/urgent records, drain/refill,
+matrix/Shift and late reset after retained-state behavior has been checked.
+
+Replay has zero hidden initial ticks. Its first requested hold checks every
+one of the 1,692 saved contacts, including nonzero Q and current D, public
+facade and saved actuator levels, before any new stimulus. New actions toggle
+the saved lever levels; no cold-zero restart or internal drive occurs. Receiving
+Q remains unchanged until actual C+7. All 515 state bits, every original
+waveform, complete 35/35/70 clock, 12/12 apertures, and the explicitly scoped
+public probe remain checked by the shared streaming verifier. This continuation
+interface requires a verified low-clock, reset-deasserted boundary, which the
+occupied predecessor deliberately supplies; unsupported boundaries fail without
+silently changing saved state.
+
+`input-replay-epoch-passed-process-unqualified` means a bound replay recording
+passed these source/state/timing checks. It keeps process independence and
+native persistence explicitly false: this API has no independently bound launch
+authority and invents no PID proof. Component, whole-machine and release
+qualification also stay false. Actual full 515-register execution and genuine
+fresh-process persistence evidence remain separate from source-RTL comparisons
+or Root's independent tiny one-chunk engine fixture.
+
+Replay closure retains both native worlds: the original save inventory and
+opening identities come from the independently verified fresh restore, and
+the reopened save retains its own verified inventory/identities. The restore
+receipt's original-world inventory must match that recomputed authority.
+Neither world is replaced by a later observed baseline.
+
+All predecessor files and all replay-owned contract, result, scenario, checker
+source and trace files retain expected SHA/size and opening identities. After
+substantive hashing and contact/export checks, a metadata-only closing pass
+checks both complete world inventories and every file signature. The new replay
+trace remains guarded after potentially lengthy predecessor/world checks.
+If role paths alias, every insertion must agree with the first retained opening;
+a same-byte replacement between aliased opens is refused before binding rather
+than overwriting that immutable baseline.
+
+Prepared scenario/contract pins are computed from their exact canonical bytes
+before creation. The opening file descriptor's inode and written signature are
+retained through publication and final closure. Outputs must be distinct and
+outside both immutable worlds. A late content change or byte-identical
+replacement causes refusal; preparation never adopts a late contract hash or
+returns a stale scenario pin. These guards remain private evidence machinery,
+not state seeds or new native/process qualification.
