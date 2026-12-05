@@ -510,7 +510,17 @@ region inventory and all native-source, ownership-source and input-snapshot
 hashes/identities immediately before publication. Late source changes leave no
 published destination.
 Every original saved chunk must remain present; additional chunks created by
-actual drive-pad activity are allowed. Failed restores remove only their own
+actual drive-pad activity are allowed. Source chunk coordinates and output
+state/entity digests are held in a private temporary SQLite index, with a 2 MiB
+page cache, file-backed temporary work and mmap disabled. Indexed duplicate and
+omission checks, ordered full output readback and the original sorted-coordinate
+inventory digest are preserved without whole-world Python sets/dictionaries.
+The output-region cache retains at most 32 region objects; revisiting an evicted
+region reads its persisted header, and every emitted region is compacted once.
+The work index lives outside the published save and is removed on success or
+failure. Source/provenance metadata still scales with region-file count; these
+changes do not establish production-scale restore resource fit.
+Failed restores remove only their own
 temporary directory. Publication uses Linux `renameat2(RENAME_NOREPLACE)`, which
 also rejects a destination that appears after validation; systems or filesystems
 without that atomic operation fail explicitly instead of falling back to a

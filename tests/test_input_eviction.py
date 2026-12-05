@@ -641,6 +641,39 @@ def test_native_input_complete_export_checks_source_end_and_cleans_temporary_exp
     assert temporary and all(not directory.exists() for directory in temporary)
 
 
+@pytest.fixture(params=("host", "win32"), ids=("host-publisher", "unit-win32-publisher"))
+def tiny_input_fixture_publication(request, tmp_path, monkeypatch):
+    """Keep tiny unit plumbing portable; this is NOT Windows native support."""
+    import json
+    import os
+    import sys
+    from types import SimpleNamespace
+    from shamaos import mchprs_snapshot
+    from shamaos.worldio import WorldWriteError, _Region
+    actual_platform = sys.platform
+    if request.param == "win32":
+        # Replace this module's reference only; changing global sys.platform
+        # would also change pathlib/pytest behavior and invalidate the test.
+        monkeypatch.setattr(mchprs_snapshot, "sys", SimpleNamespace(platform="win32"))
+    if not (mchprs_snapshot.sys.platform.startswith("linux") or mchprs_snapshot.sys.platform == "darwin"):
+        def publish_tiny_unit_fixture(source, target):
+            # Unit-only directory plumbing, confined to this test's one-chunk
+            # synthetic save. No production atomicity/platform claim follows.
+            source, target = Path(source).resolve(), Path(target).resolve()
+            assert source.is_relative_to(tmp_path.resolve()) and target.is_relative_to(tmp_path.resolve())
+            assert source.is_dir() and list((source / "region").glob("*.mca")) == [source / "region/r.0.0.mca"]
+            assert set(_Region(source / "region/r.0.0.mca").locations()) == {0}
+            checked = json.loads((source / "shamaos/quiescent-snapshot.json").read_text())
+            assert checked["status"] == "quiescent-snapshot-native-readback-passed"
+            assert checked["chunks"] == 1 and checked["sections"] == 24 and checked["pending_scheduled_ticks"] == 0
+            if os.path.lexists(target):
+                raise WorldWriteError("tiny unit fixture destination already exists")
+            source.rename(target)
+        monkeypatch.setattr(mchprs_snapshot, "_publish_no_replace", publish_tiny_unit_fixture)
+    yield
+    assert sys.platform == actual_platform
+
+
 def _tiny_input_persistence_fixture(tmp_path):
     """Synthetic snapshot + trace integrity fixture; no native engine was run."""
     import hashlib
@@ -721,7 +754,7 @@ def _tiny_input_persistence_fixture(tmp_path):
     return binding, contract, report, header, snapshot
 
 
-def test_native_input_snapshot_bridge_restores_verified_terminal_contacts_and_analog_strength(tmp_path):
+def test_native_input_snapshot_bridge_restores_verified_terminal_contacts_and_analog_strength(tmp_path, tiny_input_fixture_publication):
     from shamaos.native_input_lifecycle import _restore_input_snapshot
     from shamaos.worldio import _Region
     binding, contract, report, header, _ = _tiny_input_persistence_fixture(tmp_path)
@@ -737,7 +770,7 @@ def test_native_input_snapshot_bridge_restores_verified_terminal_contacts_and_an
 
 
 @pytest.mark.parametrize("damage", ("sha", "backend", "source", "pending", "trace-footer", "contact", "D-contact", "public-contact", "actor-contact", "clock-end", "missing-section"))
-def test_native_input_snapshot_bridge_rejects_substitution_or_unmatched_terminal_state(tmp_path, damage):
+def test_native_input_snapshot_bridge_rejects_substitution_or_unmatched_terminal_state(tmp_path, damage, tiny_input_fixture_publication):
     import json
     from shamaos.native_input_lifecycle import _file_record, _restore_input_snapshot
     binding, contract, report, header, snapshot = _tiny_input_persistence_fixture(tmp_path)
@@ -778,7 +811,7 @@ def test_native_input_snapshot_bridge_rejects_substitution_or_unmatched_terminal
 
 
 @pytest.mark.parametrize("existing", ("world", "stream"))
-def test_native_input_snapshot_bridge_never_overwrites_outputs(tmp_path, existing):
+def test_native_input_snapshot_bridge_never_overwrites_outputs(tmp_path, existing, tiny_input_fixture_publication):
     from shamaos.native_input_lifecycle import _restore_input_snapshot
     binding, contract, report, header, _ = _tiny_input_persistence_fixture(tmp_path)
     restored, exported = tmp_path / "restored-world", tmp_path / "restored.jsonl"
@@ -807,7 +840,7 @@ def test_native_input_public_restore_requires_full_actual_predecessor_evidence(t
 
 
 @pytest.mark.parametrize("changed", ("snapshot", "trace", "source-world"))
-def test_native_input_snapshot_bridge_rejects_byte_identical_predecessor_changes_before_publication(tmp_path, monkeypatch, changed):
+def test_native_input_snapshot_bridge_rejects_byte_identical_predecessor_changes_before_publication(tmp_path, monkeypatch, changed, tiny_input_fixture_publication):
     from shamaos import mchprs_snapshot
     from shamaos.native_input_lifecycle import _restore_input_snapshot
     binding, contract, report, header, snapshot = _tiny_input_persistence_fixture(tmp_path)
@@ -827,7 +860,7 @@ def test_native_input_snapshot_bridge_rejects_byte_identical_predecessor_changes
 
 
 @pytest.mark.parametrize("changed", ("published-stream", "published-world"))
-def test_native_input_snapshot_bridge_rejects_review_late_output_rebinding_counterexamples(tmp_path, monkeypatch, changed):
+def test_native_input_snapshot_bridge_rejects_review_late_output_rebinding_counterexamples(tmp_path, monkeypatch, changed, tiny_input_fixture_publication):
     import os
     from shamaos.native_input_lifecycle import _restore_input_snapshot
     binding, contract, report, header, _ = _tiny_input_persistence_fixture(tmp_path)
@@ -852,7 +885,7 @@ def test_native_input_snapshot_bridge_rejects_review_late_output_rebinding_count
 
 
 @pytest.mark.parametrize("changed", (None, "stream", "world", "receipt-link"))
-def test_native_input_restore_receipt_rechecks_immutable_output_pins(tmp_path, monkeypatch, changed):
+def test_native_input_restore_receipt_rechecks_immutable_output_pins(tmp_path, monkeypatch, changed, tiny_input_fixture_publication):
     import json
     import os
     from shamaos.native_input_lifecycle import _restore_input_snapshot, _write_input_restore_receipt
@@ -883,3 +916,35 @@ def test_native_input_restore_receipt_rechecks_immutable_output_pins(tmp_path, m
         assert result["reopened_stream"]["sha256"] == saved["reopened_export"]["stream_sha256"]
         assert saved["reopened_world_inventory"]["files"]["level.dat"]["sha256"] == saved["reopened_export"]["source"]["level_dat_sha256"]
         assert saved["native_persistence_verified"] is False
+
+
+def test_native_input_snapshot_staging_retains_real_win32_publication_refusal(tmp_path, monkeypatch):
+    """Validate staging first, then keep the REAL unsupported-host refusal."""
+    import sys
+    from types import SimpleNamespace
+    from shamaos import mchprs_snapshot
+    from shamaos.native_input_lifecycle import _saved_input_contact_states, _input_snapshot_trace_terminal
+    from shamaos.worldio import WorldWriteError, _Region
+    binding, contract, report, header, snapshot = _tiny_input_persistence_fixture(tmp_path)
+    source_level = (Path(contract["world_path"]) / "level.dat").read_bytes()
+    terminal = _input_snapshot_trace_terminal(binding, report, header)
+    real_publisher, checked = mchprs_snapshot._publish_no_replace, []
+    actual_platform = sys.platform
+    monkeypatch.setattr(mchprs_snapshot, "sys", SimpleNamespace(platform="win32"))
+
+    def verify_then_publish(staged, target):
+        state = _saved_input_contact_states(contract["world_path"], staged, binding, terminal)
+        assert state["count_storage"] == 3
+        assert _Region(staged / "region/r.0.0.mca").read(0)["block_entities"][0]["OutputSignal"] == 7
+        checked.append(target)
+        return real_publisher(staged, target)
+    monkeypatch.setattr(mchprs_snapshot, "_publish_no_replace", verify_then_publish)
+    destination = tmp_path / "real-win32-must-refuse"
+    with pytest.raises(WorldWriteError, match="requires Linux renameat2 or macOS renamex_np"):
+        mchprs_snapshot.restore_snapshot(snapshot, Path(contract["world_path"]), destination,
+                                          expected_sha256=report["snapshot"]["sha256"])
+    assert checked == [destination]
+    assert not destination.exists()
+    assert not list(tmp_path.glob(destination.name + ".partial-*"))
+    assert (Path(contract["world_path"]) / "level.dat").read_bytes() == source_level
+    assert sys.platform == actual_platform

@@ -322,8 +322,43 @@ def _small_quiescent_snapshot(directory, air_encoding='uniform'):
     return path, source, rows
 
 
-def test_snapshot_restores_proven_owned_air_without_initial_state_rebaseline(tmp_path):
+@pytest.fixture(params=('host', 'win32'))
+def small_snapshot_publication_platform(request, monkeypatch):
+    if request.param == 'win32':
+        from types import SimpleNamespace
+        monkeypatch.setattr(snapshot_module, 'sys', SimpleNamespace(platform='win32'))
+    return request.param
+
+
+def _check_small_snapshot_publication(monkeypatch, path, source, destination, verify):
+    """Inspect a tiny verified save, then exercise the real platform gate."""
+    publication = snapshot_module._publish_no_replace
+    checked = []
+
+    def verify_then_publish(staged, target):
+        assert target == destination
+        report = json.loads((staged / 'shamaos/quiescent-snapshot.json').read_bytes())
+        verify(staged, report)
+        checked.append(report)
+        publication(staged, target)
+
+    monkeypatch.setattr(snapshot_module, '_publish_no_replace', verify_then_publish)
+    platform = snapshot_module.sys.platform
+    if platform.startswith('linux') or platform == 'darwin':
+        report = restore_snapshot(path, source, destination, expected_sha256=digest(path))
+        assert report['status'] == 'quiescent-snapshot-native-readback-passed'
+        assert destination.is_dir()
+    else:
+        with pytest.raises(WorldWriteError, match='atomic native snapshot publication requires'):
+            restore_snapshot(path, source, destination, expected_sha256=digest(path))
+        assert not destination.exists()
+    assert len(checked) == 1  # Assertions above ran even when publication was refused.
+    assert not list(destination.parent.glob(destination.name + '.partial-*'))
+
+
+def test_snapshot_restores_proven_owned_air_without_initial_state_rebaseline(tmp_path, monkeypatch, small_snapshot_publication_platform):
     import sqlite3
+    import shutil
     from contextlib import closing
     from shamaos.schematic import owned_sections
     from shamaos.worldio import NativeWorldReader, validate_native_world
@@ -339,54 +374,64 @@ def test_snapshot_restores_proven_owned_air_without_initial_state_rebaseline(tmp
                     state['name'] = 'minecraft:black_concrete'
     path = rewrite(tmp_path, rows)
     destination = tmp_path / 'restored'
-    report = restore_snapshot(path, source, destination, expected_sha256=digest(path))
-    ownership = report['ownership']
-    assert ownership['snapshot_sha256'] == digest(path)
-    assert ownership['indexed_chunks'] == 2 and ownership['assigned_blocks'] == 4
-    assert not (destination / 'shamaos' / 'expected.sqlite3').exists()
-    with pytest.raises(WorldWriteError, match='expected-block validation ledger'):
-        validate_native_world(destination)
-    index = destination / 'shamaos' / ownership['index']
-    with closing(sqlite3.connect(index)) as db:
-        assert 'digest' not in {row[1] for row in db.execute('PRAGMA table_info(chunks)')}
-    for region_path in (destination / 'region').glob('*.mca'):
-        region = _Region(region_path)
-        for slot in region.locations():
-            root = region.read(slot)
-            for section in root['sections']:
-                section.pop('shamaos_written', None)
-            region.write(slot, root)
-        region.compact()
-    reader = NativeWorldReader(destination, max_cached_chunks=1)
-    assert reader.get_block(Vec3(32, 64, 48)).name == 'minecraft:black_concrete'
-    section = reader.chunk(-1, -1).sections[0]
-    assert section.assigned[31] & 128  # (-1, 0, -1), including negative local coordinates.
-    assert not reader.chunk(4, -3).sections  # Extra runtime-created air stays unowned.
-    assert sum(len(cells) for _cx, _sy, _cz, _s, cells, _ticks in owned_sections(destination)) == 4
-    index.unlink()
-    with pytest.raises(WorldWriteError, match='ownership'):
-        NativeWorldReader(destination)
+
+    def verify(staged, report):
+        ownership = report['ownership']
+        assert ownership['snapshot_sha256'] == digest(path)
+        assert ownership['indexed_chunks'] == 2 and ownership['assigned_blocks'] == 4
+        assert not (staged / 'shamaos' / 'expected.sqlite3').exists()
+        with pytest.raises(WorldWriteError, match='expected-block validation ledger'):
+            validate_native_world(staged)
+        # A tiny unit-only copy permits native reserialization and index-loss
+        # checks without corrupting the verified save sent to the real publisher.
+        baseline = tmp_path / 'unit-native-reserialization'
+        shutil.copytree(staged, baseline)
+        index = baseline / 'shamaos' / ownership['index']
+        with closing(sqlite3.connect(index)) as db:
+            assert 'digest' not in {row[1] for row in db.execute('PRAGMA table_info(chunks)')}
+        for region_path in (baseline / 'region').glob('*.mca'):
+            region = _Region(region_path)
+            for slot in region.locations():
+                root = region.read(slot)
+                for section in root['sections']:
+                    section.pop('shamaos_written', None)
+                region.write(slot, root)
+            region.compact()
+        reader = NativeWorldReader(baseline, max_cached_chunks=1)
+        assert reader.get_block(Vec3(32, 64, 48)).name == 'minecraft:black_concrete'
+        section = reader.chunk(-1, -1).sections[0]
+        assert section.assigned[31] & 128  # (-1, 0, -1), including negative local coordinates.
+        assert not reader.chunk(4, -3).sections  # Extra runtime-created air stays unowned.
+        assert sum(len(cells) for _cx, _sy, _cz, _s, cells, _ticks in owned_sections(baseline)) == 4
+        index.unlink()
+        with pytest.raises(WorldWriteError, match='ownership'):
+            NativeWorldReader(baseline)
+
+    _check_small_snapshot_publication(monkeypatch, path, source, destination, verify)
 
 
-def test_generic_snapshot_does_not_infer_placement_ownership_from_native_nonair(tmp_path):
+def test_generic_snapshot_does_not_infer_placement_ownership_from_native_nonair(tmp_path, monkeypatch, small_snapshot_publication_platform):
     import shutil
     from shamaos.worldio import NativeWorldReader
 
     path, source, _rows = _small_quiescent_snapshot(tmp_path)
     shutil.rmtree(source / 'shamaos')
     destination = tmp_path / 'unowned-restored'
-    report = restore_snapshot(path, source, destination, expected_sha256=digest(path))
-    assert 'ownership' not in report
-    assert not (destination / 'shamaos' / 'snapshot-ownership.sqlite3').exists()
-    reader = NativeWorldReader(destination)
-    assert reader.get_block(Vec3(32, 64, 48)).name == 'minecraft:stone'
-    assert all(not any(section.assigned) for section in reader.chunk(2, 3).sections.values())
-    assert not reader.chunk(-1, -1).sections
-    with pytest.raises(WorldWriteError, match='no placement ownership ledger'):
-        list(reader.owned_chunks())
+
+    def verify(staged, report):
+        assert 'ownership' not in report
+        assert not (staged / 'shamaos' / 'snapshot-ownership.sqlite3').exists()
+        reader = NativeWorldReader(staged)
+        assert reader.get_block(Vec3(32, 64, 48)).name == 'minecraft:stone'
+        assert all(not any(section.assigned) for section in reader.chunk(2, 3).sections.values())
+        assert not reader.chunk(-1, -1).sections
+        with pytest.raises(WorldWriteError, match='no placement ownership ledger'):
+            list(reader.owned_chunks())
+
+    _check_small_snapshot_publication(monkeypatch, path, source, destination, verify)
 
 
-def test_snapshot_ownership_provenance_includes_committed_sqlite_wal_bytes(tmp_path):
+def test_snapshot_ownership_provenance_includes_committed_sqlite_wal_bytes(tmp_path, monkeypatch, small_snapshot_publication_platform):
     import sqlite3
     import zlib
     from contextlib import closing
@@ -401,42 +446,53 @@ def test_snapshot_ownership_provenance_includes_committed_sqlite_wal_bytes(tmp_p
         connection.commit()
         wal = ledger.with_name(ledger.name + '-wal')
         assert wal.is_file() and wal.stat().st_size
-        report = restore_snapshot(path, source, tmp_path / 'restored', expected_sha256=digest(path))
-        sources = {item['file']: item for item in report['ownership']['source_ownership_files']}
-        assert sources['shamaos/expected.sqlite3-wal']['sha256'] == digest(wal)
+        def verify(staged, report):
+            sources = {item['file']: item for item in report['ownership']['source_ownership_files']}
+            assert sources['shamaos/expected.sqlite3-wal']['sha256'] == digest(wal)
+
+        _check_small_snapshot_publication(monkeypatch, path, source, tmp_path / 'restored', verify)
 
 
 @pytest.mark.parametrize('corruption', ('missing-row', 'changed-provenance', 'bad-mask-hash', 'wrong-snapshot',
                                        'unindexed-chunks', 'unindexed-masks'))
-def test_snapshot_ownership_index_and_provenance_fail_closed(tmp_path, corruption):
+def test_snapshot_ownership_index_and_provenance_fail_closed(tmp_path, monkeypatch, corruption, small_snapshot_publication_platform):
     import sqlite3
+    import shutil
     from contextlib import closing
     from shamaos.worldio import NativeWorldReader
 
     path, source, _rows = _small_quiescent_snapshot(tmp_path)
     destination = tmp_path / 'restored'
-    restore_snapshot(path, source, destination, expected_sha256=digest(path))
-    index = destination / 'shamaos' / 'snapshot-ownership.sqlite3'
-    if corruption == 'wrong-snapshot':
-        marker = destination / 'shamaos' / 'quiescent-snapshot.json'
-        report = json.loads(marker.read_text())
-        report['ownership']['snapshot_sha256'] = '0' * 64
-        marker.write_text(json.dumps(report))
-    else:
-        with closing(sqlite3.connect(index)) as db:
-            if corruption == 'missing-row':
-                db.execute('DELETE FROM ownership WHERE x=-1 AND z=-1')
-            elif corruption == 'changed-provenance':
-                db.execute("UPDATE ownership_provenance SET provenance='{}'")
-            elif corruption.startswith('unindexed-'):
-                table = 'chunks' if corruption == 'unindexed-chunks' else 'ownership'
-                db.execute(f'ALTER TABLE {table} RENAME TO original_{table}')
-                db.execute(f'CREATE TABLE {table} AS SELECT * FROM original_{table}')
-            else:
-                db.execute('UPDATE ownership SET sha256=? WHERE x=-1 AND z=-1', (bytes(32),))
-            db.commit()
-    with pytest.raises(WorldWriteError, match='ownership'):
-        NativeWorldReader(destination).chunk(-1, -1)
+
+    def verify(staged, report):
+        # Corrupt only a tiny unit baseline copied from verified staging. The
+        # original staging still goes through the real platform-gated publisher.
+        baseline = tmp_path / 'unit-corrupt-index-baseline'
+        shutil.copytree(staged, baseline)
+        assert NativeWorldReader(baseline).chunk(-1, -1).sections[0].assigned[31] & 128
+        index = baseline / 'shamaos' / 'snapshot-ownership.sqlite3'
+        if corruption == 'wrong-snapshot':
+            marker = baseline / 'shamaos' / 'quiescent-snapshot.json'
+            corrupted_report = json.loads(marker.read_text())
+            corrupted_report['ownership']['snapshot_sha256'] = '0' * 64
+            marker.write_text(json.dumps(corrupted_report))
+        else:
+            with closing(sqlite3.connect(index)) as db:
+                if corruption == 'missing-row':
+                    db.execute('DELETE FROM ownership WHERE x=-1 AND z=-1')
+                elif corruption == 'changed-provenance':
+                    db.execute("UPDATE ownership_provenance SET provenance='{}'")
+                elif corruption.startswith('unindexed-'):
+                    table = 'chunks' if corruption == 'unindexed-chunks' else 'ownership'
+                    db.execute(f'ALTER TABLE {table} RENAME TO original_{table}')
+                    db.execute(f'CREATE TABLE {table} AS SELECT * FROM original_{table}')
+                else:
+                    db.execute('UPDATE ownership SET sha256=? WHERE x=-1 AND z=-1', (bytes(32),))
+                db.commit()
+        with pytest.raises(WorldWriteError, match='ownership'):
+            NativeWorldReader(baseline).chunk(-1, -1)
+
+    _check_small_snapshot_publication(monkeypatch, path, source, destination, verify)
 
 
 @pytest.mark.parametrize('change', ('ownership-metadata', 'native-chunk'))

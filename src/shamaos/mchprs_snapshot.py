@@ -6,6 +6,7 @@ It never serializes a nonempty engine tick queue or overwrites the source world.
 from __future__ import annotations
 
 from array import array
+from collections import OrderedDict
 from contextlib import ExitStack
 import ctypes
 import errno
@@ -23,6 +24,7 @@ import nbtlib
 
 from .mchprs_import import _snapshot, digest
 from .model import BlockState, Vec3
+from .snapshot_inventory import SnapshotInventory
 from .worldio import (
     AIR, JAVA_DATA_VERSION, OWNERSHIP_FORMAT, NativeWorldReader, WorldWriteError, _Chunk, _Region,
     _Section, _chunk_nbt, _create_ownership_ledger, _decode_chunk, _store_ownership,
@@ -139,18 +141,16 @@ def _publish_no_replace(source: Path, destination: Path) -> None:
         raise OSError(error, os.strerror(error), str(destination))
 
 
-def _source_chunk_inventory(region_files: list[Path]) -> set[tuple[int, int]]:
-    chunks = set()
+def _source_chunk_inventory(region_files: list[Path], inventory: SnapshotInventory) -> None:
     for path in region_files:
         match = re.fullmatch(r"r\.(-?\d+)\.(-?\d+)\.mca", path.name)
         if match is None:
             raise WorldWriteError(f"invalid snapshot source region filename: {path.name}")
         rx, rz = map(int, match.groups())
         for index in _Region(path).locations():
-            chunks.add((rx * 32 + (index & 31), rz * 32 + (index >> 5)))
-    if not chunks:
+            inventory.add_source(rx * 32 + (index & 31), rz * 32 + (index >> 5))
+    if not inventory.source_count:
         raise WorldWriteError("snapshot source has no saved native chunks")
-    return chunks
 
 
 def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, expected_sha256: str,
@@ -170,11 +170,10 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
     current = None
     section_ids = set()
     entities = {}
-    expected_chunks = {}
-    regions = {}
+    inventory = None
+    regions = OrderedDict()
     temporary = None
     header = None
-    source_chunks = set()
     source_reader = None
     native_sources = {}
     ownership_connection = None
@@ -187,7 +186,7 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
             return
         if section_ids != set(range(-4, 20)):
             raise WorldWriteError("snapshot chunk is missing a native height section")
-        if ownership_connection is not None and (current.x, current.z) in source_chunks:
+        if ownership_connection is not None and inventory.has_source(current.x, current.z):
             source_root = _Region(source_world / "region" / f"r.{current.x // 32}.{current.z // 32}.mca").read(
                 (current.x & 31) + (current.z & 31) * 32)
             if source_root is None:
@@ -219,13 +218,13 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
         decoded = _decode_chunk(root, current.x, current.z)
         if decoded.fingerprint() != current.fingerprint():
             raise WorldWriteError("snapshot-to-NBT conversion changed actual section states")
-        key = (current.x, current.z)
-        if key in expected_chunks:
-            raise WorldWriteError("snapshot repeats a native chunk")
-        expected_chunks[key] = (current.fingerprint(), _entity_fingerprint(root))
+        inventory.record_output(current.x, current.z, current.fingerprint(), _entity_fingerprint(root))
         region_key = (current.x // 32, current.z // 32)
         if region_key not in regions:
             regions[region_key] = _Region(temporary / "region" / f"r.{region_key[0]}.{region_key[1]}.mca")
+        regions.move_to_end(region_key)
+        if len(regions) > 32:
+            regions.popitem(last=False)
         regions[region_key].write((current.x & 31) + (current.z & 31) * 32, root)
         counts["chunks"] += 1
         current, entities, section_ids = None, {}, set()
@@ -272,8 +271,11 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
                 if actual_regions != source["regions"]:
                     raise WorldWriteError("snapshot source region inventory or content changed")
                 ownership_sources = {path: _snapshot(path) for path in reader.ownership_source_files}
-                source_chunks = _source_chunk_inventory(source_regions)
                 destination.parent.mkdir(parents=True, exist_ok=True)
+                inventory_directory = Path(cleanup.enter_context(tempfile.TemporaryDirectory(
+                    prefix="shama-snapshot-inventory-", dir=destination.parent)))
+                inventory = cleanup.enter_context(SnapshotInventory(inventory_directory / "inventory.sqlite3"))
+                _source_chunk_inventory(source_regions, inventory)
                 temporary = Path(tempfile.mkdtemp(prefix=destination.name + ".partial-", dir=destination.parent))
                 identity = temporary.stat()
                 cleanup.callback(_cleanup_owned_directory, temporary, (identity.st_dev, identity.st_ino))
@@ -336,14 +338,15 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
                 raise WorldWriteError(f"unsupported snapshot record {kind}")
     if not completed:
         raise WorldWriteError("truncated snapshot: missing completion marker")
-    missing = source_chunks.difference(expected_chunks)
+    missing = inventory.missing_source_count()
     if missing:
-        raise WorldWriteError(f"snapshot omits {len(missing)} original saved native chunks")
+        raise WorldWriteError(f"snapshot omits {missing} original saved native chunks")
     if stream_hash.hexdigest() != expected_sha256:
         raise WorldWriteError("snapshot bytes differ from the actual runner's reported SHA-256")
-    for region in regions.values():
-        region.compact()
-    for (cx, cz), (fingerprint, comparator_states_sha256) in expected_chunks.items():
+    regions.clear()
+    for path in (temporary / "region").glob("*.mca"):
+        _Region(path).compact()
+    for cx, cz, fingerprint, comparator_states_sha256 in inventory.outputs():
         reopened = _Region(temporary / "region" / f"r.{cx // 32}.{cz // 32}.mca")
         root = reopened.read((cx & 31) + (cz & 31) * 32)
         if root is None or _decode_chunk(root, cx, cz).fingerprint() != fingerprint or _entity_fingerprint(root) != comparator_states_sha256:
@@ -355,10 +358,10 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
               "engine_registry_patch_sha256": header["engine_registry_patch_sha256"],
               "parent_imported_stream_sha256": header["imported_stream_sha256"],
               "parent_scenario_sha256": header["scenario_sha256"],
-              "original_source_chunks": len(source_chunks),
-              "additional_runtime_chunks": len(expected_chunks) - len(source_chunks),
+              "original_source_chunks": inventory.source_count,
+              "additional_runtime_chunks": inventory.output_count - inventory.source_count,
               "original_chunk_inventory_preserved": True,
-              "original_chunk_inventory_sha256": hashlib.sha256(json.dumps(sorted(source_chunks), separators=(",", ":")).encode()).hexdigest(),
+              "original_chunk_inventory_sha256": inventory.source_digest(),
               "pending_scheduled_ticks": 0, "complete_machine_runtime_verified": False}
     if ownership_connection is not None and not ownership_counts["indexed_chunks"]:
         ownership_connection.close()

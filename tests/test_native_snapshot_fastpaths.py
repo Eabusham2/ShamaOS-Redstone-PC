@@ -2,12 +2,145 @@
 from array import array
 import hashlib
 import io
+import json
+import sqlite3
+import weakref
 
 import pytest
 
 from shamaos import mchprs_snapshot as snapshot
 from shamaos import worldio
 from shamaos.model import BlockState
+
+
+def test_snapshot_inventory_preserves_sorted_source_digest_and_streamed_readback(tmp_path):
+    from shamaos.snapshot_inventory import SnapshotInventory
+
+    points = [(32, -1), (-33, 45), (0, 0), (-1, -1)]
+    with SnapshotInventory(tmp_path / "inventory.sqlite3") as inventory:
+        for x, z in points:
+            inventory.add_source(x, z)
+        assert inventory.source_count == 4
+        assert inventory.source_digest() == hashlib.sha256(
+            json.dumps(sorted(points), separators=(",", ":")).encode()).hexdigest()
+        assert inventory.has_source(-33, 45)
+        assert not inventory.has_source(45, -33)
+        for i, (x, z) in enumerate(reversed(points)):
+            inventory.record_output(x, z, (f"{i:064x}", i), f"{i + 10:064x}")
+        assert inventory.output_count == 4 and inventory.missing_source_count() == 0
+        output = inventory.outputs()
+        assert iter(output) is output
+        assert [(x, z) for x, z, fingerprint, entities in output] == sorted(points)
+
+
+def test_snapshot_inventory_rejects_duplicates_and_detects_substituted_source_chunks(tmp_path):
+    from shamaos.snapshot_inventory import SnapshotInventory
+
+    with SnapshotInventory(tmp_path / "inventory.sqlite3") as inventory:
+        inventory.add_source(-4, 7)
+        inventory.add_source(8, 9)
+        inventory.record_output(-4, 7, ("a" * 64, 4), "b" * 64)
+        inventory.record_output(80, 90, ("c" * 64, 0), "d" * 64)
+        assert inventory.output_count == inventory.source_count == 2
+        assert inventory.missing_source_count() == 1
+        with pytest.raises(worldio.WorldWriteError, match="repeats a native chunk"):
+            inventory.record_output(-4, 7, ("e" * 64, 9), "f" * 64)
+        assert inventory.output_count == 2
+        assert next(inventory.outputs()) == (-4, 7, ("a" * 64, 4), "b" * 64)
+
+
+@pytest.mark.parametrize("publication_platform", ("host", "unsupported"))
+def test_snapshot_restore_bounds_region_objects_and_reopens_evicted_regions(tmp_path, monkeypatch, publication_platform):
+    from types import SimpleNamespace
+    from test_mchprs_snapshot import _small_quiescent_snapshot
+    from shamaos.mchprs_import import digest
+
+    path, source, rows = _small_quiescent_snapshot(tmp_path)
+    # Touch more regions than the cache, then return to the first new region
+    # at a different chunk slot. Both slots must survive independent readback.
+    chunks = [(32 * i, 96) for i in range(1, 41)] + [(33, 96)]
+    extra = [{"kind": "uniform_section", "chunk": [x, z], "y": sy,
+              "state": state_record(AIR), "nonair": 0}
+             for x, z in chunks for sy in range(-4, 20)]
+    footer = rows[-1] | {"chunks": rows[-1]["chunks"] + len(chunks),
+                        "sections": rows[-1]["sections"] + len(extra)}
+    path.write_text("".join(json.dumps(row, separators=(",", ":")) + "\n"
+                            for row in [*rows[:-1], *extra, footer]))
+    live = weakref.WeakSet()
+    peak = 0
+
+    class ObservedRegion(worldio._Region):
+        def __init__(self, region_path):
+            nonlocal peak
+            super().__init__(region_path)
+            if region_path.parent.parent.name.startswith("bounded.partial-"):
+                live.add(self)
+                peak = max(peak, len(live))
+
+    monkeypatch.setattr(snapshot, "_Region", ObservedRegion)
+    destination = tmp_path / "bounded"
+    publish = snapshot._publish_no_replace
+    checked = []
+
+    def verify_then_publish(staged, target):
+        checked.append(json.loads((staged / "shamaos/quiescent-snapshot.json").read_bytes()))
+        revisited = worldio._Region(staged / "region" / "r.1.3.mca")
+        assert revisited.read(0) is not None and revisited.read(1) is not None
+        publish(staged, target)
+
+    monkeypatch.setattr(snapshot, "_publish_no_replace", verify_then_publish)
+    if publication_platform == "unsupported":
+        monkeypatch.setattr(snapshot, "sys", SimpleNamespace(platform="unsupported-test"))
+    supported = snapshot.sys.platform.startswith("linux") or snapshot.sys.platform == "darwin"
+    if supported:
+        snapshot.restore_snapshot(path, source, destination, expected_sha256=digest(path))
+        assert destination.is_dir()
+    else:
+        with pytest.raises(worldio.WorldWriteError, match="atomic native snapshot publication"):
+            snapshot.restore_snapshot(path, source, destination, expected_sha256=digest(path))
+        assert not destination.exists()
+    assert len(checked) == 1
+    result = checked[0]
+    assert peak <= 34  # 32 cached plus the current compaction/readback objects.
+    assert result["chunks"] == footer["chunks"]
+    assert result["additional_runtime_chunks"] == len(chunks) + 1
+    assert not list(tmp_path.glob("*inventory*"))
+    assert not list(tmp_path.glob("bounded.partial-*"))
+
+
+@pytest.mark.parametrize("damage", ("omit-original", "repeat-chunk", "inventory-io"))
+def test_snapshot_disk_inventory_failures_publish_nothing_and_remove_work_files(tmp_path, monkeypatch, damage):
+    from test_mchprs_snapshot import _small_quiescent_snapshot
+    from shamaos.mchprs_import import digest
+    from shamaos.snapshot_inventory import SnapshotInventory
+
+    path, source, rows = _small_quiescent_snapshot(tmp_path)
+    if damage == "omit-original":
+        # Replace a complete original AIR chunk with a different runtime chunk:
+        # total counts alone cannot establish original-chunk preservation.
+        for row in rows:
+            if row.get("chunk") == [-1, -1]:
+                row["chunk"] = [5, 5]
+        message = "omits 1 original"
+    elif damage == "repeat-chunk":
+        duplicate = [row for row in rows[1:-1] if row.get("chunk") == [4, -3]]
+        separator = [row | {"chunk": [5, 5]} for row in duplicate]
+        rows[-1]["chunks"] += 2
+        rows[-1]["sections"] += 2 * len(duplicate)
+        rows = [*rows[:-1], *separator, *duplicate, rows[-1]]
+        message = "repeats a native chunk"
+    else:
+        def fail_record(*args):
+            raise sqlite3.OperationalError("test inventory write failure")
+        monkeypatch.setattr(SnapshotInventory, "record_output", fail_record)
+        message = "test inventory write failure"
+    path.write_text("".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows))
+    destination = tmp_path / "refused"
+    with pytest.raises(worldio.WorldWriteError, match=message):
+        snapshot.restore_snapshot(path, source, destination, expected_sha256=digest(path))
+    assert not destination.exists()
+    assert not list(tmp_path.glob("refused.partial-*"))
+    assert not list(tmp_path.glob("shama-snapshot-inventory-*"))
 
 
 AIR = worldio.AIR
