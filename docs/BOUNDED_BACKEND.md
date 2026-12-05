@@ -37,16 +37,32 @@ The bounded implementation is installable under `src/shamaos` and does not
 import experiment modules.
 
 Complete ordinary bounded partitions can also be assembled from verified local
-checkpoints with `bounded_checkpoint.seal_partition`. Each fresh process loads
-and audits one complete graph, plan and placement, including original ports and
-fresh clock matching, before creating its placement-only cache. The returned
+checkpoints with `bounded_checkpoint.seal_partition`, which accepts an ordinary
+complete `BoundedPartition` pickle. Workers that retain a placement-only
+`EgressCluster` pickle and a separate `(Graph, plan)` pickle use
+`bounded_checkpoint.seal_placement(artifact, *, expected_sha256, mapped,
+mapped_sha256, graph_plan, graph_plan_sha256, top, surface_y, maximum_y,
+emitter_source_sha256, cache)`. Both APIs audit one complete component in each
+fresh process, including original ports and fresh clock matching, before
+creating its placement-only cache. The returned
 facade releases that graph and plan. It retains ports, bounds, routing contacts,
 appearance metadata and a disk-backed native-cell index; emission loads one
 placement tree at a time. A partially consumed stream prevents another component
 load until it is closed.
 
-Checkpoint recovery requires the producer's artifact and mapped-file digests,
-plus `emitter_source_pins` from its verified frozen `src/shamaos` directory.
+Separate placement ingestion requires all three input digests and an explicit
+top and above-grass envelope. It releases the bundle's cached Graph before
+reading a fresh complete Graph from the actual pinned map, then audits the
+retained complete plan against that graph before loading the placement. A
+byte-identical relocated map works without the original producer path; all other
+plan-source metadata must match the freshly read map. A cached
+graph's claimed map hash, a plan summary, or an acceptance flag cannot establish
+actual mapped-cell or original-port conservation. Ingestion never translates or
+repairs geometry and does not write another whole-partition pickle.
+
+Checkpoint recovery requires the producer's artifact, mapped-file and, for a
+separate placement, graph/plan-file digests, plus `emitter_source_pins` from its
+verified frozen `src/shamaos` directory.
 The fixed contract hashes native cells, route emitters and hierarchy emission.
 Planner-only changes can remain compatible when those exact emitters agree;
 changed geometry sources are rejected. Current audit sources, mapped input,
@@ -73,8 +89,9 @@ placement stream. Factory exceptions propagate; preparation never retries throug
 synthesis after a checkpoint failure. This is a Python seam, with no new CLI flag
 or configuration format.
 
-A trusted local factory must serially call `seal_partition` for each complete
-ordinary component and bind every shell macro through `prepare_bounded_logic`.
+A trusted local factory must serially call `seal_partition` or `seal_placement`
+for each complete ordinary component and bind every shell macro through
+`prepare_bounded_logic`.
 Specialized clock/startup/STEP components retain their existing qualified
 factories and native geometry checks. `prepare_system` then constructs the same
 controls, memory backbones, display connections, global nets and routing contract.

@@ -84,7 +84,7 @@ from shamaos.hardware.bounded_facade import EgressCluster
 from shamaos.hardware.external_router import _Escape
 from shamaos.hardware.interfaces import RoutingInterfaces
 from shamaos.hardware.local_router import LocalTile
-from shamaos.hardware.partition_planner import Graph
+from shamaos.hardware.partition_planner import Graph, audit_plan
 from shamaos.model import BlockState, Box, Placement, Vec3
 from shamaos.resource_accounting import _cell_counts
 from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
@@ -380,18 +380,88 @@ def seal_partition(artifact, *, expected_sha256, mapped, mapped_sha256,
     Expected hashes come from the producer handoff, never from an acceptance
     Boolean. Persisted proof reports cannot be loaded as sealed components.
     """
+    artifact, mapped = Path(artifact).resolve(), Path(mapped).resolve()
+    def load_part():
+        with checked_stream(artifact, expected_sha256) as stream:
+            part = pickle.load(stream)
+        checked_dataclass(part, BoundedPartition)
+        return part
+    return _seal_component(artifact, expected_sha256=expected_sha256, mapped=mapped,
+        mapped_sha256=mapped_sha256, emitter_source_sha256=emitter_source_sha256,
+        cache=cache, load_part=load_part)
+
+
+def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
+                   graph_plan, graph_plan_sha256, top, surface_y, maximum_y,
+                   emitter_source_sha256, cache):
+    """Seal a pinned EgressCluster and separate pinned ``(Graph, plan)`` bundle.
+
+    The bundle's cached Graph is discarded before rebuilding from the actual
+    mapped bytes. Its path and claimed content identity cannot grant coverage.
+    The complete retained plan and unchanged geometry must pass current audits;
+    no whole-partition pickle or persisted acceptance label is produced.
+    """
+    if (graph_plan is None or not isinstance(graph_plan_sha256, str)
+            or len(graph_plan_sha256) != 64
+            or any(c not in "0123456789abcdef" for c in graph_plan_sha256)):
+        raise ValueError("pinned graph/plan path and SHA256 pin are required together")
+    if not isinstance(top, str) or not top:
+        raise ValueError("an explicit mapped top is required")
+    if (type(surface_y) is not int or type(maximum_y) is not int
+            or not -64 <= surface_y < maximum_y <= 319):
+        raise ValueError("an explicit valid above-grass world envelope is required")
+    artifact, mapped = Path(artifact).resolve(), Path(mapped).resolve()
+    graph_plan = Path(graph_plan).resolve()
+    def load_part():
+        with checked_stream(graph_plan, graph_plan_sha256) as stream:
+            bundle = pickle.load(stream)
+        if type(bundle) is not tuple or len(bundle) != 2 or type(bundle[1]) is not dict:
+            raise ValueError("ordinary complete (Graph, plan) bundle required")
+        cached_graph, plan = bundle
+        checked_dataclass(cached_graph, Graph)
+        cached_ref = weakref.ref(cached_graph)
+        bundle = cached_graph = None
+        gc.collect()
+        if cached_ref() is not None:
+            raise ValueError("cached Graph retained by graph/plan bundle")
+        # Hash before decoding and check both the open input and pathname again.
+        # A relocated byte-identical map is the fresh graph's actual source.
+        with checked_stream(mapped, mapped_sha256):
+            graph = Graph.read(mapped, top)
+        if graph.source["container_sha256"] != mapped_sha256 or graph.source["top"] != top:
+            raise ValueError("fresh graph does not match pinned mapped source/top")
+        try:
+            source = plan["source"]
+            if (type(source) is not dict or {k: v for k, v in source.items() if k != "path"}
+                    != {k: v for k, v in graph.source.items() if k != "path"}):
+                raise ValueError("retained plan provenance does not match actual pinned mapped source")
+            audit_plan(graph, plan)
+        except (KeyError, IndexError, TypeError) as error:
+            raise ValueError("ordinary complete graph/plan records required") from error
+        with checked_stream(artifact, expected_sha256) as stream:
+            placed = pickle.load(stream)
+        checked_dataclass(placed, EgressCluster)
+        return BoundedPartition(graph, plan, placed, surface_y, maximum_y)
+    return _seal_component(artifact, expected_sha256=expected_sha256, mapped=mapped,
+        mapped_sha256=mapped_sha256, emitter_source_sha256=emitter_source_sha256,
+        cache=cache, load_part=load_part, extra_pins={str(graph_plan): graph_plan_sha256})
+
+
+def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
+                    emitter_source_sha256, cache, load_part, extra_pins=None):
+    """Share the real whole-component audit and geometry-only projection."""
     if emitter_source_sha256 != emitter_source_pins():
         raise ValueError("producer geometry source pins differ from the current emission contract")
-    artifact, mapped, cache = Path(artifact).resolve(), Path(mapped).resolve(), Path(cache).resolve()
-    cache.mkdir(parents=True, exist_ok=False)
-    pins = {**BOOT_SOURCES, str(artifact): expected_sha256, str(mapped): mapped_sha256}
+    cache = Path(cache).resolve()
+    pins = {**BOOT_SOURCES, str(artifact): expected_sha256, str(mapped): mapped_sha256,
+            **(extra_pins or {})}
     with serial_lease():
         verify_loaded_sources()
         verify_files(pins)
+        cache.mkdir(parents=True, exist_ok=False)
         part = None
         try:
-            with checked_stream(artifact, expected_sha256) as stream:
-                part = pickle.load(stream)
+            part = load_part()
             checked_dataclass(part, BoundedPartition)
             if type(part.graph) is not Graph:
                 raise ValueError("ordinary complete mapped Graph required")

@@ -624,3 +624,223 @@ def test_checkpoint_publication_syncs_file_before_replace_without_unsupported_di
     assert ("directory sync" in events) == (platform != "win32")
     assert ("directory close" in events) == (platform != "win32")
     assert not target.with_suffix(".pickle.partial").exists()
+
+
+@pytest.fixture
+def separate_checkpoint_inputs(bounded_prepared, tmp_path):
+    import pickle
+    from shamaos import bounded_checkpoint as checkpoint
+
+    original = dict(bounded_prepared[0].logic.partitions)["u_pipeline"]
+    mapped = tmp_path / "relocated-mapped.json"
+    mapped.write_bytes(Path(original.graph.source["path"]).read_bytes())
+    graph, plan = deepcopy((original.graph, original.plan))
+    # The retained producer directory need not survive. Content is the pin.
+    graph.source["path"] = plan["source"]["path"] = str(tmp_path / "absent-producer/mapped.json")
+    bundle = tmp_path / "graph-plan.pickle"
+    bundle.write_bytes(pickle.dumps((graph, plan), protocol=5))
+    artifact = tmp_path / "placement.pickle"
+    artifact.write_bytes(pickle.dumps(original.placed, protocol=5))
+    return original, dict(artifact=artifact, expected_sha256=checkpoint.sha(artifact),
+        mapped=mapped, mapped_sha256=checkpoint.sha(mapped), graph_plan=bundle,
+        graph_plan_sha256=checkpoint.sha(bundle), top="pipeline", surface_y=original.surface_y,
+        maximum_y=original.maximum_y, emitter_source_sha256=checkpoint.emitter_source_pins(),
+        cache=tmp_path / "separate-sealed")
+
+
+def test_separate_checkpoint_preserves_relocated_map_geometry_and_original_ports(separate_checkpoint_inputs):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    original, inputs = separate_checkpoint_inputs
+    component = checkpoint.seal_placement(**inputs)
+    assert component.top == "pipeline"
+    assert component.input_ports == original.input_ports
+    assert component.output_ports == original.output_ports
+    assert len(component.output_ports["q"]) == 2
+    assert dict(component.cell_types) == original.cell_types
+    assert component.native_cell_counts()["cells"] == 3
+    assert component.routing_interfaces() == original.routing_interfaces()
+    assert list(component.iter_placements()) == list(original.iter_placements())
+    assert component.manifest()["original_mapped_source"]["path"] == str(inputs["mapped"])
+    assert component.manifest()["complete_machine_runtime_verified"] is False
+    assert not any(hasattr(component, name) for name in ("graph", "plan", "placed"))
+    assert component._proof.graph_ref() is None
+
+
+def test_separate_checkpoint_releases_cached_graph_before_actual_map_and_placement(
+        separate_checkpoint_inputs, monkeypatch):
+    import weakref
+    from shamaos import bounded_checkpoint as checkpoint
+
+    _, inputs = separate_checkpoint_inputs
+    cached, fresh, loaded = [], [], []
+    load, read = checkpoint.pickle.load, checkpoint.Graph.read
+    def observe_load(stream):
+        value = load(stream)
+        loaded.append(Path(stream.name))
+        if Path(stream.name) == inputs["graph_plan"]:
+            cached.append(weakref.ref(value[0]))
+        else:
+            assert cached[0]() is None
+            assert len(fresh) == 1 and fresh[0]() is not None
+        return value
+    def observe_read(cls, path, top):
+        assert cached[0]() is None
+        graph = read(path, top)
+        fresh.append(weakref.ref(graph))
+        return graph
+    monkeypatch.setattr(checkpoint.pickle, "load", observe_load)
+    monkeypatch.setattr(checkpoint.Graph, "read", classmethod(observe_read))
+    component = checkpoint.seal_placement(**inputs)
+    assert loaded == [inputs["graph_plan"], inputs["artifact"]]
+    assert cached[0]() is None and fresh[0]() is None
+    assert component._proof.graph_ref() is None
+
+
+@pytest.mark.parametrize("pin", ["expected_sha256", "mapped_sha256", "graph_plan_sha256"])
+def test_separate_checkpoint_checks_every_input_pin_before_pickle_decode(
+        separate_checkpoint_inputs, monkeypatch, pin):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    _, inputs = separate_checkpoint_inputs
+    inputs[pin] = "0" * 64
+    monkeypatch.setattr(checkpoint.pickle, "load", lambda stream: pytest.fail("unchecked pickle decoded"))
+    with pytest.raises(ValueError, match="pinned component file/source changed"):
+        checkpoint.seal_placement(**inputs)
+
+
+@pytest.mark.parametrize("missing", ["graph_plan", "graph_plan_sha256"])
+def test_separate_checkpoint_requires_paired_bundle_pins(separate_checkpoint_inputs, monkeypatch, missing):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    _, inputs = separate_checkpoint_inputs
+    inputs[missing] = None
+    monkeypatch.setattr(checkpoint.pickle, "load", lambda stream: pytest.fail("unpinned bundle decoded"))
+    with pytest.raises(ValueError, match="graph.plan.*pin|pinned graph.plan"):
+        checkpoint.seal_placement(**inputs)
+
+
+@pytest.mark.parametrize("fault", ["wrong-top", "missing-top", "height", "surface", "boolean-envelope",
+                                   "wrong-bundle", "wrong-placement", "summary-plan", "incomplete-plan",
+                                   "wrong-plan-map-hash"])
+def test_separate_checkpoint_rejects_wrong_identity_payload_plan_and_envelope(separate_checkpoint_inputs, fault):
+    import pickle
+    from shamaos import bounded_checkpoint as checkpoint
+
+    original, inputs = separate_checkpoint_inputs
+    if fault == "wrong-top":
+        inputs["top"] = "another_top"
+    elif fault == "missing-top":
+        inputs["top"] = ""
+    elif fault == "height":
+        inputs["maximum_y"] = 320
+    elif fault == "surface":
+        inputs["surface_y"] = original.bounds.min.y
+    elif fault == "boolean-envelope":
+        inputs["surface_y"] = False
+    elif fault == "wrong-placement":
+        inputs["artifact"].write_bytes(pickle.dumps({"accepted": True, "placed": original.placed}, protocol=5))
+        inputs["expected_sha256"] = checkpoint.sha(inputs["artifact"])
+    else:
+        graph, plan = deepcopy((original.graph, original.plan))
+        if fault == "wrong-bundle":
+            value = original
+        elif fault == "summary-plan":
+            value = (graph, {"summary": plan["summary"]})
+        elif fault == "wrong-plan-map-hash":
+            plan["source"]["container_sha256"] = "0" * 64
+            value = (graph, plan)
+        else:
+            plan["signals"].pop()
+            value = (graph, plan)
+        inputs["graph_plan"].write_bytes(pickle.dumps(value, protocol=5))
+        inputs["graph_plan_sha256"] = checkpoint.sha(inputs["graph_plan"])
+    with pytest.raises(ValueError):
+        checkpoint.seal_placement(**inputs)
+
+
+@pytest.mark.parametrize("fault", ["missing-cell", "missing-port", "missing-clock-matching"])
+def test_separate_checkpoint_freshly_audits_complete_placement(separate_checkpoint_inputs, fault):
+    import pickle
+    from shamaos import bounded_checkpoint as checkpoint
+
+    original, inputs = separate_checkpoint_inputs
+    placed = deepcopy(original.placed)
+    if fault == "missing-cell":
+        tile = next(tile for tile in placed.all_modules().values() if tile.physical.cell_types)
+        name = next(iter(tile.physical.cell_types))
+        del tile.physical.cell_types[name]
+        del tile.physical.cell_origins[name]
+    elif fault == "missing-port":
+        placed.ports.pop(next(iter(placed.ports)))
+    else:
+        for tile in placed.all_modules().values():
+            tile.overrides.clear(); tile.clock_delays.clear(); tile._balanced_positions.clear()
+    inputs["artifact"].write_bytes(pickle.dumps(placed, protocol=5))
+    inputs["expected_sha256"] = checkpoint.sha(inputs["artifact"])
+    with pytest.raises(ValueError):
+        checkpoint.seal_placement(**inputs)
+    assert checkpoint.sha(inputs["artifact"]) == inputs["expected_sha256"]
+
+
+def test_separate_checkpoint_does_not_trust_partial_cached_graph_claiming_full_map(
+        separate_checkpoint_inputs, tmp_path):
+    import pickle
+    from shamaos import bounded_checkpoint as checkpoint
+    from shamaos.hardware.partition_planner import Graph, build_plan
+    from shamaos.hardware.bounded_facade import place_with_egress
+
+    original, inputs = separate_checkpoint_inputs
+    raw = json.loads(inputs["mapped"].read_text())
+    del raw["modules"]["pipeline"]["ports"]["zero"]
+    partial = tmp_path / "partial-map.json"
+    partial.write_text(json.dumps(raw))
+    graph = Graph.read(partial, "pipeline")
+    plan = build_plan(graph, cell_budget=1, boundary_budget=8, domain_budget=5,
+                      ports_at_root=True, facade=True)
+    placed = place_with_egress(graph, plan, surface_y=original.surface_y,
+        maximum_y=original.maximum_y, compact_routes=True)
+    # This is a valid partial component. Forged source metadata alone must not
+    # make it a complete implementation of the actual pinned original map.
+    BoundedPartition(graph, plan, placed, original.surface_y, original.maximum_y).audit()
+    graph.source = deepcopy(original.graph.source)
+    plan["source"] = deepcopy(original.plan["source"])
+    inputs["graph_plan"].write_bytes(pickle.dumps((graph, plan), protocol=5))
+    inputs["graph_plan_sha256"] = checkpoint.sha(inputs["graph_plan"])
+    inputs["artifact"].write_bytes(pickle.dumps(placed, protocol=5))
+    inputs["expected_sha256"] = checkpoint.sha(inputs["artifact"])
+    with pytest.raises(ValueError, match="original entity|original cell, port or constant"):
+        checkpoint.seal_placement(**inputs)
+
+
+def test_separate_checkpoint_keeps_serial_lease_and_geometry_projection(separate_checkpoint_inputs):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    original, inputs = separate_checkpoint_inputs
+    with checkpoint.serial_lease():
+        with pytest.raises(ValueError, match="already active"):
+            checkpoint.seal_placement(**inputs)
+    component = checkpoint.seal_placement(**inputs)
+    with component._proof.geometry.open("rb") as stream:
+        tree = checkpoint.GeometryReader(stream).load()
+    assert type(tree) is checkpoint.EgressCluster
+    with pytest.raises(ValueError, match="non-geometry"):
+        checkpoint.publish_pickle(inputs["cache"] / "forbidden-graph.pickle", original.graph,
+                                  pickler=checkpoint.GeometryWriter)
+    assert checkpoint.COUNTERS["active"] == 0
+
+
+def test_separate_checkpoint_rejects_source_change_during_sealing(separate_checkpoint_inputs, tmp_path, monkeypatch):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    _, inputs = separate_checkpoint_inputs
+    source = tmp_path / "pinned-runtime-source.py"
+    source.write_text("before")
+    monkeypatch.setattr(checkpoint, "BOOT_SOURCES", {**checkpoint.BOOT_SOURCES, str(source): checkpoint.sha(source)})
+    publish = checkpoint.publish_pickle
+    def changed_source(*args, **kwargs):
+        publish(*args, **kwargs)
+        source.write_text("changed during projection")
+    monkeypatch.setattr(checkpoint, "publish_pickle", changed_source)
+    with pytest.raises(ValueError, match="pinned component file/source changed"):
+        checkpoint.seal_placement(**inputs)
