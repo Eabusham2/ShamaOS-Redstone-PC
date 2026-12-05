@@ -614,7 +614,9 @@ def test_stream_trace_reader_requires_whole_file_hash_and_byte_pin(tmp_path, pin
             for _ in trace: pass
 
 
-def test_stream_trace_reader_refuses_early_consumption_and_replaced_same_content_inode(tmp_path):
+@pytest.mark.parametrize("deny_open_replacement", [False, True])
+def test_stream_trace_reader_refuses_early_consumption_and_replaced_same_content_inode(
+        tmp_path, monkeypatch, deny_open_replacement):
     from shamaos.mchprs_trace import TraceError, TraceReader
 
     path, pins = _write_trace_fixture(tmp_path)
@@ -622,14 +624,29 @@ def test_stream_trace_reader_refuses_early_consumption_and_replaced_same_content
         with TraceReader(path, **pins) as trace:
             next(trace)
     assert not trace.verified
-    with pytest.raises(TraceError, match="identity|changed"):
-        with TraceReader(path, **pins) as trace:
-            next(trace)
-            replacement = tmp_path / "replacement.jsonl"
-            replacement.write_bytes(path.read_bytes())
-            replacement.replace(path)
-            for _ in trace: pass
-    assert not trace.verified
+    if deny_open_replacement:
+        def sharing_violation(*args):
+            raise PermissionError("open-file sharing violation")
+        monkeypatch.setattr(Path, "replace", sharing_violation)
+    try:
+        with pytest.raises(TraceError, match="identity|changed"):
+            with TraceReader(path, **pins) as trace:
+                next(trace)
+                replacement = tmp_path / "replacement.jsonl"
+                replacement.write_bytes(path.read_bytes())
+                replacement.replace(path)
+                for _ in trace: pass
+        assert not trace.verified
+    except PermissionError:
+        if os.name != "nt" and not deny_open_replacement:
+            raise
+        # Windows can protect the open path before the reader's inode check.
+        # Neither outcome may produce verification of an incomplete reader.
+        assert not trace.verified and replacement.is_file()
+        assert path.read_bytes() == replacement.read_bytes()
+        with TraceReader(path, **pins) as reopened:
+            for _ in reopened: pass
+        assert reopened.verified
 
 
 def test_stream_trace_reader_memory_does_not_grow_with_sample_count(tmp_path):
