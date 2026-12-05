@@ -266,7 +266,10 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
                     raise WorldWriteError("snapshot repeats or reorders native sections")
                 section_ids.add(sy)
                 section, nonair = _section(record)
-                current.sections[sy] = section
+                # Snapshot sections have no placement ownership. Native output
+                # reconstructs canonical air while completeness stays explicit.
+                if nonair:
+                    current.sections[sy] = section
                 counts["sections"] += 1
                 counts["nonair"] += nonair
             elif kind == "comparator":

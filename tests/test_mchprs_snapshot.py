@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 from pathlib import Path
@@ -10,10 +11,12 @@ import subprocess
 import nbtlib
 import pytest
 
-from shamaos.mchprs_import import digest
+from shamaos.mchprs_import import digest, export_world
+from shamaos.model import BlockState, Placement, Vec3
 import shamaos.mchprs_snapshot as snapshot_module
 from shamaos.mchprs_snapshot import restore_snapshot
-from shamaos.worldio import WorldWriteError, _Region, _decode_chunk
+from shamaos.worldio import (AIR, NativeWorldWriter, WorldWriteError, _Chunk, _Region,
+    _chunk_nbt, _decode_chunk, _pack_indices, canonical_block_state)
 
 from mchprs_snapshot_fixture import prepare_roundtrip
 
@@ -271,3 +274,117 @@ def test_native_invalid_or_inconsistent_comparator_strength_is_rejected(analog_n
     entity['OutputSignal'] = value
     with pytest.raises(WorldWriteError):
         _decode_chunk(root, cx, cz)
+
+
+def _small_quiescent_snapshot(directory, air_encoding='uniform'):
+    """A few valid native chunks, without launching an engine process."""
+    source = directory / 'source-world'
+    on = canonical_block_state(BlockState.of('minecraft:comparator', powered='true'))
+    off = canonical_block_state(BlockState.of('minecraft:comparator', powered='false'))
+    stone = BlockState.of('minecraft:stone')
+    with NativeWorldWriter(source, surface_y=None, spawn_platform=False) as writer:
+        for point, state in ((Vec3(32, 64, 48), stone), (Vec3(33, 64, 48), on),
+                             (Vec3(34, 64, 48), off), (Vec3(-1, 0, -1), AIR)):
+            writer.set_block(Placement(point, state, 'small-snapshot-fixture'))
+        assert writer.validate()['status'] == 'passed'
+    exported = directory / 'source.jsonl'
+    manifest = export_world(source, exported)
+    rows = [json.loads(line) for line in exported.read_text().splitlines()]
+    header = dict(kind='snapshot_header', schema='shama-mchprs-quiescent-snapshot-v1',
+        engine_revision=snapshot_module.ENGINE_REVISION, engine_registry_patch_sha256=None,
+        pending_scheduled_ticks=0, imported_stream_sha256=manifest['stream_sha256'],
+        scenario_sha256='1' * 64, surface_y=rows[0]['surface_y'], source=rows[0]['source'])
+    body = rows[1:-1]
+    for row in body:
+        if row['kind'] == 'comparator' and row['output_strength']:
+            row['output_strength'] = 12
+    # An additional runtime-created chunk may be entirely air and must still
+    # survive as a complete native chunk with all 24 height sections.
+    body.extend(dict(kind='uniform_section', chunk=[4, -3], y=sy,
+        state={'name': AIR.name, 'properties': {}}, nonair=0) for sy in range(-4, 20))
+    if air_encoding != 'uniform':
+        for row in body:
+            if row['kind'] != 'uniform_section' or row['nonair']:
+                continue
+            palette = [AIR] if air_encoding == 'singleton-packed' else [stone, AIR, on]
+            index = 0 if air_encoding == 'singleton-packed' else 1
+            row.pop('state')
+            row.update(kind='section', bits=4,
+                palette=[{'name': state.name, 'properties': dict(state.properties)} for state in palette],
+                data=[word & ((1 << 64) - 1) for word in _pack_indices([index] * 4096, 4)])
+    sections = [row for row in body if row['kind'] in ('section', 'uniform_section')]
+    footer = dict(kind='snapshot_complete', chunks=len({tuple(row['chunk']) for row in sections}),
+        sections=len(sections), nonair=sum(row['nonair'] for row in sections),
+        comparators=sum(row['kind'] == 'comparator' for row in body), pending_scheduled_ticks=0)
+    rows = [header, *body, footer]
+    path = directory / 'small-snapshot.jsonl'
+    path.write_text(''.join(json.dumps(row, separators=(',', ':')) + '\n' for row in rows))
+    return path, source, rows
+
+
+@pytest.mark.parametrize('air_encoding', ('uniform', 'singleton-packed', 'unused-packed'))
+def test_empty_snapshot_sections_keep_exact_canonical_output_and_semantics(tmp_path, air_encoding):
+    path, source, rows = _small_quiescent_snapshot(tmp_path, air_encoding)
+    destination = tmp_path / 'restored-world'
+    report = restore_snapshot(path, source, destination, expected_sha256=digest(path))
+    assert (report['chunks'], report['sections'], report['nonair'], report['comparators']) == (3, 72, 3, 2)
+    assert report['original_chunk_inventory_preserved']
+    assert report['additional_runtime_chunks'] == 1
+    expected, strengths = {}, {}
+    for row in rows:
+        if row['kind'] in ('section', 'uniform_section'):
+            chunk = expected.setdefault(tuple(row['chunk']), _Chunk(*row['chunk']))
+            chunk.sections[row['y']] = snapshot_module._section(row)[0]
+        elif row['kind'] == 'comparator':
+            strengths[tuple(row['pos'])] = row['output_strength']
+    for (cx, cz), chunk in expected.items():
+        root = _Region(destination / 'region' / f'r.{cx // 32}.{cz // 32}.mca').read((cx & 31) + (cz & 31) * 32)
+        assert len(root['sections']) == 24
+        assert _decode_chunk(root, cx, cz).fingerprint() == chunk.fingerprint()
+        reference = _chunk_nbt(chunk)
+        for encoded in reference['sections']:
+            section = chunk.sections[int(encoded['Y'])]
+            if all(section.palette[index] == AIR for index in section.indices):
+                del encoded['shamaos_written']
+        for entity in reference['block_entities']:
+            position = tuple(int(entity[key]) for key in ('x', 'y', 'z'))
+            entity['OutputSignal'] = nbtlib.Int(strengths[position])
+        actual_bytes, expected_bytes = io.BytesIO(), io.BytesIO()
+        root.write(actual_bytes); reference.write(expected_bytes)
+        assert actual_bytes.getvalue() == expected_bytes.getvalue()
+        assert not root['block_ticks'] and not root['fluid_ticks']
+
+
+@pytest.mark.parametrize('mutation', ('missing-air', 'duplicate-air', 'invalid-unused-state',
+    'invalid-packed-index', 'truncated-packed-air', 'false-nonair', 'wrong-uniform-count',
+    'missing-comparator', 'orphan-comparator'))
+def test_empty_snapshot_omission_keeps_strict_record_validation(tmp_path, mutation):
+    path, source, rows = _small_quiescent_snapshot(tmp_path, 'unused-packed')
+    air = next(row for row in rows if row['kind'] == 'section' and row['nonair'] == 0)
+    if mutation == 'missing-air':
+        rows.remove(air); rows[-1]['sections'] -= 1
+    elif mutation == 'duplicate-air':
+        rows.insert(rows.index(air), copy.deepcopy(air)); rows[-1]['sections'] += 1
+    elif mutation == 'invalid-unused-state':
+        air['palette'][0] = {'name': 'minecraft:command_block', 'properties': {}}
+    elif mutation == 'invalid-packed-index':
+        air['data'][0] |= 15
+    elif mutation == 'truncated-packed-air':
+        air['data'].pop()
+    elif mutation == 'false-nonair':
+        air['nonair'] = False
+    elif mutation == 'wrong-uniform-count':
+        air.clear(); air.update(kind='uniform_section', chunk=[-1, -1], y=-4,
+            state={'name': 'minecraft:stone', 'properties': {}}, nonair=0)
+    elif mutation == 'missing-comparator':
+        rows.remove(next(row for row in rows if row['kind'] == 'comparator'))
+        rows[-1]['comparators'] -= 1
+    else:
+        rows.insert(-1, dict(kind='comparator', pos=[64, 0, -48], output_strength=0))
+        rows[-1]['comparators'] += 1
+    path = rewrite(tmp_path, rows)
+    destination = tmp_path / 'restored-world'
+    with pytest.raises(WorldWriteError):
+        restore_snapshot(path, source, destination, expected_sha256=digest(path))
+    assert not destination.exists()
+    assert not list(tmp_path.glob('restored-world.partial-*'))
