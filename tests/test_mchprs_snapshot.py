@@ -323,13 +323,13 @@ def _small_quiescent_snapshot(directory, air_encoding='uniform'):
 
 
 @pytest.mark.parametrize('air_encoding', ('uniform', 'singleton-packed', 'unused-packed'))
-def test_empty_snapshot_sections_keep_exact_canonical_output_and_semantics(tmp_path, air_encoding):
+@pytest.mark.parametrize('publication_platform', ('host', 'unsupported'))
+def test_empty_snapshot_sections_keep_exact_canonical_output_and_semantics(tmp_path, monkeypatch, air_encoding, publication_platform):
+    import sys
+    from types import SimpleNamespace
+
     path, source, rows = _small_quiescent_snapshot(tmp_path, air_encoding)
     destination = tmp_path / 'restored-world'
-    report = restore_snapshot(path, source, destination, expected_sha256=digest(path))
-    assert (report['chunks'], report['sections'], report['nonair'], report['comparators']) == (3, 72, 3, 2)
-    assert report['original_chunk_inventory_preserved']
-    assert report['additional_runtime_chunks'] == 1
     expected, strengths = {}, {}
     for row in rows:
         if row['kind'] in ('section', 'uniform_section'):
@@ -337,22 +337,47 @@ def test_empty_snapshot_sections_keep_exact_canonical_output_and_semantics(tmp_p
             chunk.sections[row['y']] = snapshot_module._section(row)[0]
         elif row['kind'] == 'comparator':
             strengths[tuple(row['pos'])] = row['output_strength']
-    for (cx, cz), chunk in expected.items():
-        root = _Region(destination / 'region' / f'r.{cx // 32}.{cz // 32}.mca').read((cx & 31) + (cz & 31) * 32)
-        assert len(root['sections']) == 24
-        assert _decode_chunk(root, cx, cz).fingerprint() == chunk.fingerprint()
-        reference = _chunk_nbt(chunk)
-        for encoded in reference['sections']:
-            section = chunk.sections[int(encoded['Y'])]
-            if all(section.palette[index] == AIR for index in section.indices):
-                del encoded['shamaos_written']
-        for entity in reference['block_entities']:
-            position = tuple(int(entity[key]) for key in ('x', 'y', 'z'))
-            entity['OutputSignal'] = nbtlib.Int(strengths[position])
-        actual_bytes, expected_bytes = io.BytesIO(), io.BytesIO()
-        root.write(actual_bytes); reference.write(expected_bytes)
-        assert actual_bytes.getvalue() == expected_bytes.getvalue()
-        assert not root['block_ticks'] and not root['fluid_ticks']
+    publication = snapshot_module._publish_no_replace
+    checked = []
+    def verify_then_publish(staged, target):
+        # Format/readback coverage must run even where atomic publication is
+        # unsupported. The real publisher still decides whether it is safe.
+        report = json.loads((staged / 'shamaos/quiescent-snapshot.json').read_bytes())
+        assert (report['chunks'], report['sections'], report['nonair'], report['comparators']) == (3, 72, 3, 2)
+        assert report['original_chunk_inventory_preserved']
+        assert report['additional_runtime_chunks'] == 1
+        for (cx, cz), chunk in expected.items():
+            root = _Region(staged / 'region' / f'r.{cx // 32}.{cz // 32}.mca').read((cx & 31) + (cz & 31) * 32)
+            assert len(root['sections']) == 24
+            assert _decode_chunk(root, cx, cz).fingerprint() == chunk.fingerprint()
+            reference = _chunk_nbt(chunk)
+            for encoded in reference['sections']:
+                section = chunk.sections[int(encoded['Y'])]
+                if all(section.palette[index] == AIR for index in section.indices):
+                    del encoded['shamaos_written']
+            for entity in reference['block_entities']:
+                position = tuple(int(entity[key]) for key in ('x', 'y', 'z'))
+                entity['OutputSignal'] = nbtlib.Int(strengths[position])
+            actual_bytes, expected_bytes = io.BytesIO(), io.BytesIO()
+            root.write(actual_bytes); reference.write(expected_bytes)
+            assert actual_bytes.getvalue() == expected_bytes.getvalue()
+            assert not root['block_ticks'] and not root['fluid_ticks']
+        checked.append(staged)
+        publication(staged, target)
+    monkeypatch.setattr(snapshot_module, '_publish_no_replace', verify_then_publish)
+    if publication_platform == 'unsupported':
+        monkeypatch.setattr(snapshot_module, 'sys', SimpleNamespace(platform='unsupported-test'))
+    supported = publication_platform == 'host' and (sys.platform.startswith('linux') or sys.platform == 'darwin')
+    if supported:
+        report = restore_snapshot(path, source, destination, expected_sha256=digest(path))
+        assert report['status'] == 'quiescent-snapshot-native-readback-passed'
+        assert destination.is_dir()
+    else:
+        with pytest.raises(WorldWriteError, match='atomic native snapshot publication requires'):
+            restore_snapshot(path, source, destination, expected_sha256=digest(path))
+        assert not destination.exists()
+    assert len(checked) == 1
+    assert not list(tmp_path.glob('restored-world.partial-*'))
 
 
 @pytest.mark.parametrize('mutation', ('missing-air', 'duplicate-air', 'invalid-unused-state',
