@@ -431,6 +431,59 @@ def _pack_children(children: tuple[PlacedCluster, ...], *, minimum_y: int,
     return tuple(result), packing
 
 
+def _parent_with_shorter_south_row(context, cluster_id, children, maximum_y, *, fallback):
+    """Opt in to one checked row attempt before the captured facade._parent.
+
+    Compare only the current unstackable wide pair's child envelopes. A shorter
+    width-plus-depth does not prove routing, block-count or timing savings.
+    The original parent retains every layout and clock-padding fallback.
+    """
+    if (not context.compact_routes or len(children) != 2
+            or context.prefix_options(cluster_id).get("prefix_banks", 1) > 1
+            or (context.front_io_row and cluster_id == context.plan["root_cluster"])):
+        return fallback(context, cluster_id, children, maximum_y)
+    sizes = [child.bounds.size for child in children]
+    limit = maximum_y - context.route_height(cluster_id)
+    capacity = limit - context.minimum_y + 1
+    # The existing preferred wide-child courtyard uses these gaps. Do not
+    # change vertical grouping or score a second translated placement tree.
+    if (max(size.x for size in sizes) < 1024
+            or any(size.y > capacity for size in sizes)
+            or sum(size.y for size in sizes) + 384 <= capacity):
+        return fallback(context, cluster_id, children, maximum_y)
+    row_width = ((sizes[0].x + 16 + 15) // 16) * 16 + sizes[1].x
+    row_depth = max(size.z for size in sizes)
+    two_row_width = max(size.x for size in sizes)
+    two_row_depth = ((sizes[0].z + 192 + 15) // 16) * 16 + sizes[1].z
+    if row_width + row_depth >= two_row_width + two_row_depth:
+        return fallback(context, cluster_id, children, maximum_y)
+
+    from . import bounded_facade
+    from .local_router import ClockCapacityError
+
+    packed = packing = candidate = None
+    try:
+        packed, packing = _pack_children(children, minimum_y=context.minimum_y,
+            maximum_y=limit, vertical_gap=384, horizontal_gap=16,
+            horizontal_layout="row", align_south=True)
+        packing["horizontal_gap"] = 16
+        candidate = bounded_facade._connect_parent(context, cluster_id, packed,
+            maximum_y, packing, clock_padding=0)
+        bounded_facade._match_subtree(context, candidate)
+        candidate.packing["rejected_layouts"] = []
+        candidate.packing["shorter_south_row"] = {
+            "row_width_plus_depth": row_width + row_depth,
+            "two_row_width_plus_depth": two_row_width + two_row_depth,
+            "comparison_scope": "child envelopes, not native block count"}
+        return candidate
+    except (PlacementError, ClockCapacityError):
+        pass
+    # Leave the exception scope, including its traceback, and release all row
+    # clones before the original parent constructs any alternative geometry.
+    packed = packing = candidate = None
+    return fallback(context, cluster_id, children, maximum_y)
+
+
 def _parent(context: _Context, cluster_id: int, children: tuple[PlacedCluster, ...],
             maximum_y: int) -> PlacedCluster:
     height = context.route_height(cluster_id)

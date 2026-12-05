@@ -225,6 +225,229 @@ def test_compact_original_port_only_groups_try_flat_rows_before_depth(monkeypatc
     assert attempted == [("row", 16), ("row", 64), ("two-rows", 16), ("compact", 16)][:rejections + 1]
 
 
+def _south_row_pair(*, width=1024, depths=(2000, 4000), height=8):
+    from types import SimpleNamespace
+    from shamaos.model import Box
+
+    children = tuple(partition_placement.PlacedCluster(index,
+        Box(Vec3(17, 3, -24), Vec3(16 + width, 2 + height, depth - 25)),
+        (), {}, {}, {}, 0) for index, depth in enumerate(depths))
+    context = SimpleNamespace(front_io_row=False, compact_routes=True, minimum_y=-60,
+        plan={"root_cluster": 99}, prefix_options=lambda _: {"prefix_banks": 1},
+        route_height=lambda _: 18)
+    return context, children
+
+
+@pytest.mark.parametrize("depths,expected_depth", [((2000, 4000), 4000), ((849, 849), 849)])
+def test_deep_wide_pair_tries_shorter_south_row_through_routing_and_clock_gates(
+    monkeypatch, depths, expected_depth,
+):
+    from shamaos.hardware import bounded_facade
+
+    context, children = _south_row_pair(depths=depths)
+    pack = partition_placement._pack_children
+    calls = []
+
+    def pack_row(original, **options):
+        assert original is children
+        assert options == {"minimum_y": -60, "maximum_y": 267, "vertical_gap": 384,
+            "horizontal_gap": 16, "horizontal_layout": "row", "align_south": True}
+        calls.append("pack")
+        return pack(original, **options)
+
+    def connect(actual_context, cluster_id, packed, maximum_y, packing, *, clock_padding):
+        assert actual_context is context and cluster_id == 99 and maximum_y == 285
+        assert clock_padding == 0 and packing["horizontal_layout"] == "row"
+        assert packing["horizontal_gap"] == 16
+        assert [child.bounds.min.x for child in packed] == [0, 1040]
+        assert [child.bounds.max.z for child in packed] == [expected_depth - 1] * 2
+        assert all(child.bounds.min.y == -60 for child in packed)
+        calls.append("route")
+        return replace(packed[0], cluster_id=cluster_id, children=packed, packing=packing)
+
+    def match(actual_context, placed):
+        assert actual_context is context and placed.packing["horizontal_layout"] == "row"
+        calls.append("clock")
+
+    def fallback(*_):
+        pytest.fail("the original placement was attempted before accepting the shorter checked row")
+
+    def no_module_walk(*_):
+        pytest.fail("row eligibility must use bounds rather than walking child geometry")
+
+    monkeypatch.setattr(partition_placement, "_pack_children", pack_row)
+    monkeypatch.setattr(partition_placement.PlacedCluster, "all_modules", no_module_walk)
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    monkeypatch.setattr(bounded_facade, "_match_subtree", match)
+    placed = partition_placement._parent_with_shorter_south_row(context, 99, children, 285,
+        fallback=fallback)
+    assert calls == ["pack", "route", "clock"]
+    assert placed.packing["horizontal_layout"] == "row"
+
+
+@pytest.mark.parametrize("case", ["shallow", "tie", "rounded-tie", "narrow", "stackable",
+    "too-tall", "banked", "not-compact", "front-io", "three-children"])
+def test_south_row_preference_preserves_useful_tied_and_other_existing_layouts(monkeypatch, case):
+    context, children = _south_row_pair(depths=(16, 24) if case == "shallow"
+        else (848, 848) if case == "tie" else (847, 847) if case == "rounded-tie" else (2000, 4000),
+        width=1023 if case == "narrow" else 1024, height=500 if case == "too-tall" else 8)
+    maximum_y = 500 if case == "stackable" else 285
+    if case == "banked":
+        context.prefix_options = lambda _: {"prefix_banks": 2}
+    elif case == "not-compact":
+        context.compact_routes = False
+    elif case == "front-io":
+        context.front_io_row = True
+    elif case == "three-children":
+        children = (*children, replace(children[0], cluster_id=2))
+    sentinel = object()
+    calls = []
+
+    def fallback(actual_context, cluster_id, original, actual_maximum):
+        assert actual_context is context and cluster_id == 99
+        assert original is children and actual_maximum == maximum_y
+        calls.append("original")
+        return sentinel
+
+    def no_candidate(*_, **__):
+        pytest.fail("an unproved row candidate was constructed")
+
+    monkeypatch.setattr(partition_placement, "_pack_children", no_candidate)
+    assert partition_placement._parent_with_shorter_south_row(context, 99, children, maximum_y,
+        fallback=fallback) is sentinel
+    assert calls == ["original"]
+
+
+@pytest.mark.parametrize("stage,clock_error", [("pack", False), ("route", False),
+    ("route", True), ("match", True)])
+def test_failed_south_row_releases_candidate_before_unchanged_original_fallback(
+    monkeypatch, stage, clock_error,
+):
+    from types import SimpleNamespace
+    import weakref
+    from shamaos.hardware import bounded_facade
+    from shamaos.hardware.local_router import ClockCapacityError
+
+    context, children = _south_row_pair()
+    pack, references, calls = partition_placement._pack_children, [], []
+
+    def fail():
+        if clock_error:
+            raise ClockCapacityError("row", 2, SimpleNamespace(name="ff", pin="C"), 32)
+        raise PlacementError("the shorter row has a blocked approach")
+
+    def pack_row(*args, **options):
+        if stage == "pack":
+            fail()
+        packed, packing = pack(*args, **options)
+        references.extend(weakref.ref(child) for child in packed)
+        return packed, packing
+
+    def connect(_, cluster_id, packed, maximum_y, packing, *, clock_padding):
+        if stage == "route":
+            fail()
+        placed = replace(packed[0], cluster_id=cluster_id, children=packed, packing=packing)
+        references.append(weakref.ref(placed))
+        return placed
+
+    def match(*_):
+        fail()
+
+    sentinel = object()
+
+    def fallback(actual_context, cluster_id, original, maximum_y):
+        assert actual_context is context and cluster_id == 99 and maximum_y == 285
+        assert original is children
+        assert all(reference() is None for reference in references)
+        calls.append("original")
+        return sentinel
+
+    monkeypatch.setattr(partition_placement, "_pack_children", pack_row)
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    monkeypatch.setattr(bounded_facade, "_match_subtree", match)
+    assert partition_placement._parent_with_shorter_south_row(context, 99, children, 285,
+        fallback=fallback) is sentinel
+    assert calls == ["original"]
+
+
+def test_blocked_shorter_row_retains_the_original_routable_two_row_candidate(monkeypatch):
+    from shamaos.hardware import bounded_facade
+
+    context, children = _south_row_pair()
+    original_parent = bounded_facade._parent
+    attempts = []
+
+    def connect(_, cluster_id, packed, maximum_y, packing, *, clock_padding):
+        layout = packing["horizontal_layout"]
+        attempts.append(layout)
+        if layout == "row":
+            raise PlacementError("the shorter one-row approach is obstructed")
+        assert layout == "two-rows"
+        return replace(packed[0], cluster_id=cluster_id, children=packed, packing=packing)
+
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    monkeypatch.setattr(bounded_facade, "_match_subtree", lambda *_: {})
+    placed = partition_placement._parent_with_shorter_south_row(context, 99, children, 285,
+        fallback=original_parent)
+    assert attempts == ["row", "two-rows"]
+    assert placed.packing["horizontal_layout"] == "two-rows"
+
+
+@pytest.mark.parametrize("stage", ["pack", "route", "match"])
+@pytest.mark.parametrize("error_type", [ValueError, RuntimeError])
+def test_south_row_does_not_hide_unknown_programming_errors(monkeypatch, stage, error_type):
+    from shamaos.hardware import bounded_facade
+
+    context, children = _south_row_pair()
+    pack = partition_placement._pack_children
+    error = error_type("unexpected candidate failure")
+
+    def pack_row(*args, **options):
+        if stage == "pack":
+            raise error
+        return pack(*args, **options)
+
+    def connect(_, cluster_id, packed, maximum_y, packing, *, clock_padding):
+        if stage == "route":
+            raise error
+        return replace(packed[0], cluster_id=cluster_id, children=packed, packing=packing)
+
+    def match(*_):
+        raise error
+
+    def no_fallback(*_):
+        pytest.fail("unknown errors cannot select the original-placement fallback")
+
+    monkeypatch.setattr(partition_placement, "_pack_children", pack_row)
+    monkeypatch.setattr(bounded_facade, "_connect_parent", connect)
+    monkeypatch.setattr(bounded_facade, "_match_subtree", match)
+    with pytest.raises(error_type) as failure:
+        partition_placement._parent_with_shorter_south_row(context, 99, children, 285,
+            fallback=no_fallback)
+    assert failure.value is error
+
+
+def test_opt_in_south_row_helper_keeps_tiny_complete_facade_clock_and_port_audits(
+    connected_pipeline, monkeypatch,
+):
+    from shamaos.hardware import bounded_facade
+
+    graph, plan, _ = connected_pipeline
+    original_parent = bounded_facade._parent
+
+    def opt_in(context, cluster_id, children, maximum_y):
+        return partition_placement._parent_with_shorter_south_row(context, cluster_id,
+            children, maximum_y, fallback=original_parent)
+
+    monkeypatch.setattr(bounded_facade, "_parent", opt_in)
+    placed = place_with_egress(graph, plan, compact_routes=True)
+    assert audit_placement(graph, plan, placed)["native_cells"] == 3
+    assert bounded_facade.audit_egress(graph, placed)["original_port_bits"] == 6
+    assert len(placed.ports) == len(placed.exposed_ports) == 6
+    assert len(_literal_states(placed.iter_placements())) == placed.unique_blocks
+    assert balance_partition_clocks(plan, placed)[2]["clock_leaves"] == 2
+
+
 def test_parent_rejects_clock_shortfall_that_padding_cannot_improve(connected_pipeline, monkeypatch):
     from shamaos.hardware import bounded_facade
     from shamaos.hardware.local_router import ClockCapacityError

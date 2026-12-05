@@ -7,6 +7,32 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
+### Saved-world and release tooling
+
+The December 5 continuation adds bounded-memory native tick traces, the complete
+515-register input/FIFO trace checker and a source-bound input snapshot bridge.
+The bridge checks every final saved contact and independently re-exports the
+restored save; actual production input replay remains a separate gate.
+Generated and installed saves now retain independently checked ownership masks
+when custom chunk tags disappear. Runtime snapshots carry ownership without
+creating replacement initial-state fingerprints. Snapshot restoration keeps its
+chunk inventories/digests in a temporary SQLite index with a 2 MiB page cache
+and retains at most 32 output-region objects, while preserving complete readback.
+
+Two fresh native engine processes exercised the new restore path on one chunk
+containing eight circuit blocks. Each executed 18 redstone ticks with no pending
+events, and both restores retained all eight owned blocks. The on-state was read
+directly from the saved blocks before the second process switched it off.
+Measured peak RSS was about 3.4 MB per process. This is a small persistence check,
+not production-size resource fit, full input qualification or a complete PC boot.
+
+Release tooling preserves exact comparator strengths/entities, binds archived
+world bytes to the accepted inventory, and exports oversized machines as
+complete count-safe Litematica collections with one shared placement anchor.
+These packaging and saved-state changes do not open complete-world publication.
+See [NATIVE_RUNTIME.md](NATIVE_RUNTIME.md),
+[NATIVE_INPUT_LIFECYCLE.md](NATIVE_INPUT_LIFECYCLE.md) and [RELEASES.md](RELEASES.md).
+
 ### Latest component checkpoint
 
 Seven complete bounded logic partitions now pass their complete graph, original
