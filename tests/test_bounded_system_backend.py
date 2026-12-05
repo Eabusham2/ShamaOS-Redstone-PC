@@ -452,24 +452,29 @@ def test_checkpoint_publication_syncs_file_before_replace_without_unsupported_di
 
     target = tmp_path / "component.pickle"
     target.write_bytes(b"previous cache")
-    events, directories = [], set()
+    events, directory_handle = [], object()
     def open_directory(path, flags):
+        assert path == target.parent and flags == os.O_RDONLY
         if platform == "win32":
             raise PermissionError("Windows does not expose this directory handle through os.open")
-        descriptor = os.open(path, flags)
-        directories.add(descriptor)
-        return descriptor
+        # Exercise the POSIX branch without requiring a POSIX host kernel.
+        return directory_handle
     def sync(descriptor):
-        events.append("directory sync" if descriptor in directories else "file sync")
-        os.fsync(descriptor)
+        events.append("directory sync" if descriptor is directory_handle else "file sync")
+        if descriptor is not directory_handle:
+            os.fsync(descriptor)
+    def close_directory(descriptor):
+        assert descriptor is directory_handle
+        events.append("directory close")
     def publish(source, destination):
         events.append("replace")
         os.replace(source, destination)
     monkeypatch.setattr(checkpoint, "sys", SimpleNamespace(platform=platform))
     monkeypatch.setattr(checkpoint, "os", SimpleNamespace(
-        fsync=sync, replace=publish, open=open_directory, close=os.close, O_RDONLY=os.O_RDONLY))
+        fsync=sync, replace=publish, open=open_directory, close=close_directory, O_RDONLY=os.O_RDONLY))
     checkpoint.publish_pickle(target, {"payload": [1, 2, 3]})
     assert pickle.loads(target.read_bytes()) == {"payload": [1, 2, 3]}
     assert events[:2] == ["file sync", "replace"]
     assert ("directory sync" in events) == (platform != "win32")
+    assert ("directory close" in events) == (platform != "win32")
     assert not target.with_suffix(".pickle.partial").exists()
