@@ -7,6 +7,8 @@ The physical emitter and its block states are independent of this inventory.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Iterable, Iterator, Mapping
 
 from shamaos.hardware.memory import DUST, SUPPORT, repeater
@@ -51,8 +53,26 @@ _FULL = (1 << (_WIDTH * _WIDTH)) - 1
 class _Page:
     states: dict[BlockState, int] = field(default_factory=dict)
     occupied: int = 0
-    active: int = 0
-    climbing: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _StoredPage:
+    states: Mapping[BlockState, int]
+    occupied: int
+    active: int
+    climbing: int
+
+
+def _store_page(items):
+    # The tuple also keys the interner. Retaining its insertion order preserves
+    # the inventory iterator's state order and literal collision witnesses.
+    states = dict(items)
+    occupied = climbing = 0
+    for state, mask in items:
+        occupied |= mask
+        if state.name == "minecraft:redstone_wire" and "up" in dict(state.properties).values():
+            climbing |= mask
+    return _StoredPage(MappingProxyType(states), occupied, occupied & ~states.get(SUPPORT, 0), climbing)
 
 
 def _position(key, mask) -> Vec3:
@@ -78,17 +98,30 @@ def _neighbor_masks(x, z, active):
 
 def _check_previous(key, page, previous):
     x, y, z = key
-    below = previous.get((x, y - 1, z))
-    above = previous.get((x, y + 1, z))
+    # Within the height field, adjacent Y keys differ by exactly one. At all
+    # codec boundaries use the ordinary three-coordinate lookup independently.
+    interior = -_XZ_OFFSET < x < _XZ_OFFSET - 1 and -_XZ_OFFSET < z < _XZ_OFFSET - 1 and -64 < y < 447
+    if interior:
+        center = coordinate_key(x, y, z)
+        below = previous.get(center - 1)
+        above = previous.get(center + 1)
+    else:
+        below = previous.get(coordinate_key(x, y - 1, z))
+        above = previous.get(coordinate_key(x, y + 1, z))
     if (below and below.climbing & page.occupied) or (above and above.occupied & page.climbing):
         raise PlacementError("a bounded domain obstructs another domain's climbing headroom")
     if page.active:
         for nx, nz, mask in _neighbor_masks(x, z, page.active):
-            for height in (y - 1, y, y + 1):
-                near_key = (nx, height, nz)
+            if interior:
+                neighbor = center + ((nx - x) << 35) + ((nz - z) << 9)
+                keys = neighbor - 1, neighbor, neighbor + 1
+            else:
+                keys = tuple(coordinate_key(nx, height, nz) for height in (y - 1, y, y + 1))
+            for near_key in keys:
                 other = previous.get(near_key)
                 if other and (adjacent := other.active & mask):
-                    raise PlacementError(f"different bounded domains have adjacent active wires at {_position(near_key, adjacent)}")
+                    point = coordinate_from_key(near_key)
+                    raise PlacementError(f"different bounded domains have adjacent active wires at {_position((point.x, point.y, point.z), adjacent)}")
 
 
 def _child_mask(key, boxes):
@@ -277,6 +310,9 @@ class PackedParentUnion:
     def __init__(self, child_boxes: Iterable[Box] = (),
                  expected_shared: Mapping[Vec3, BlockState] | None = None):
         self._pages = {}
+        # Long flat runs repeat the same few masks over thousands of pages.
+        # Limit cache-only entries when irregular geometry creates new patterns.
+        self._store = lru_cache(maxsize=1024)(_store_page)
         self._boxes = tuple(child_boxes)
         self._shared = {}
         for point, state in (expected_shared or {}).items():
@@ -446,13 +482,10 @@ class PackedParentUnion:
 
     def _merge_pages(self, current):
         for key, page in current.items():
-            page.active = page.occupied & ~page.states.get(SUPPORT, 0)
-            for state, mask in page.states.items():
-                if state.name == "minecraft:redstone_wire" and "up" in dict(state.properties).values():
-                    page.climbing |= mask
+            current[key] = page = self._store(tuple(page.states.items()))
             if self._pages:
                 _check_previous(key, page, self._pages)
-            old = self._pages.get(key)
+            old = self._pages.get(coordinate_key(*key))
             overlap = page.occupied & old.occupied if old else 0
             if overlap:
                 for state, mask in page.states.items():
@@ -472,16 +505,27 @@ class PackedParentUnion:
 
         # Adjacent wires inside the same domain are intentional. Expose none
         # of its pages to the isolation check until the whole domain passes.
+        merged_pages = {}
         for key, page in current.items():
-            old = self._pages.get(key)
+            packed_key = coordinate_key(*key)
+            old = self._pages.get(packed_key)
             if old is None:
-                self._pages[key] = page
-                continue
-            old.occupied |= page.occupied
-            old.active |= page.active
-            old.climbing |= page.climbing
-            for state, mask in page.states.items():
-                old.states[state] = old.states.get(state, 0) | mask
+                self._pages[packed_key] = page
+            elif page.occupied & ~old.occupied:
+                # Each overlapping state was checked above. Only this key gets
+                # the merged masks; other locations can still share either page.
+                pair = id(old), id(page)
+                stored = merged_pages.get(pair)
+                if stored is None:
+                    states = dict(old.states)
+                    for state, mask in page.states.items():
+                        states[state] = states.get(state, 0) | mask
+                    stored = old, page, self._store(tuple(states.items()))
+                    # Retain both inputs with the result so their ids cannot
+                    # be reused. This memo exists for only this merge pass.
+                    if len(merged_pages) < 1024:
+                        merged_pages[pair] = stored
+                self._pages[packed_key] = stored[2]
         self._domains += 1
 
     def finish(self, *, minimum_y: int, maximum_y: int) -> ParentUnionSummary:
@@ -502,7 +546,9 @@ class PackedParentUnion:
 
     def iter_states(self) -> Iterator[tuple[Vec3, BlockState]]:
         self._require_usable()
-        for key, page in self._pages.items():
+        for packed_key, page in self._pages.items():
+            point = coordinate_from_key(packed_key)
+            key = point.x, point.y, point.z
             for state, mask in page.states.items():
                 while mask:
                     bit = mask & -mask

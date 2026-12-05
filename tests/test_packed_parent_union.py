@@ -176,9 +176,12 @@ def test_complete_generation_matches_retained_original_guard_builder(domain_budg
         pending.extend(zip(original.children, candidate.children, strict=True))
 
 
-@pytest.mark.parametrize("x,z", [(-33,-32), (-1,0), (0,31), (31,31), (32,-1), (2**60,-2**60)])
-def test_page_edges_preserve_exact_active_neighborhood(x, z):
-    point = Vec3(x, 8, z)
+@pytest.mark.parametrize("x,z", [(-33,-32), (-1,0), (0,31), (31,31), (32,-1),
+    (2**30-1,0), (2**30,0), (-2**30,0), (-2**30-1,0),
+    (0,2**30-1), (0,2**30), (0,-2**30), (0,-2**30-1), (2**60,-2**60)])
+@pytest.mark.parametrize("y", [-65, -64, -63, 8, 446, 447, 448])
+def test_page_edges_preserve_exact_active_neighborhood(x, y, z):
+    point = Vec3(x, y, z)
     for dx, dy, dz in product(range(-2, 3), repeat=3):
         other = point.offset(dx, dy, dz)
         union = PackedParentUnion()
@@ -377,3 +380,48 @@ def test_every_small_facade_tile_has_identical_ordered_literals_and_bulk_invento
         assert before.finish(minimum_y=-64, maximum_y=319) == after.finish(minimum_y=-64, maximum_y=319)
     assert checked >= 5
     assert native >= 3
+
+
+def test_repeated_page_patterns_share_storage_without_cross_page_mutation():
+    first, second = Vec3(0, 8, 0), Vec3(64, 8, 0)
+    union = PackedParentUnion()
+    union.add_domain(_blocks((first, SUPPORT), (second, SUPPORT)))
+    pages = list(union._pages.values())
+    assert pages[0] is pages[1]
+    with pytest.raises(TypeError):
+        pages[0].states[SUPPORT] = 0
+    extension = first.offset(dx=1)
+    union.add_domain(_blocks((extension, SUPPORT)))
+    assert list(union.iter_states()) == [(first, SUPPORT), (extension, SUPPORT), (second, SUPPORT)]
+    assert pages[1].occupied == 1
+    summary = union.finish(minimum_y=-64, maximum_y=319)
+    assert (summary.unique_blocks, summary.domains, summary.emitted_operations) == (3, 2, 3)
+
+
+def test_page_intern_eviction_keeps_previously_stored_geometry_and_order():
+    first, second = Vec3(0, 8, 0), Vec3(64, 8, 0)
+    union = PackedParentUnion()
+    union.add_domain(_blocks((first, SUPPORT), (second, SUPPORT)))
+    retained = list(union._pages.values())
+    expected = [(first, SUPPORT), (second, SUPPORT)]
+    for index in range(1100):
+        # Each sparse pattern is distinct; ordinary page spacing keeps these
+        # disconnected support blocks outside the first two stored pages.
+        point = Vec3((index + 100) * 32, 8, 0)
+        expected.extend((point.offset(dx=bit), SUPPORT)
+                        for bit in range(11) if (index + 1) & (1 << bit))
+    union.add_domain(_blocks(*expected[2:]))
+    assert union._store.cache_info().currsize == 1024
+    assert list(union.iter_states()) == expected
+    extension = first.offset(dx=1)
+    union.add_domain(_blocks((extension, SUPPORT)))
+    assert list(union.iter_states()) == [expected[0], (extension, SUPPORT), *expected[1:]]
+    assert retained[0] is retained[1]
+    assert retained[1].occupied == 1
+    # More than 1024 different old/new page pairs also exercise a bounded
+    # merge memo after the corresponding intern entries have been evicted.
+    extensions = [(Vec3((index + 100) * 32 + 16, 8, 0), SUPPORT)
+                  for index in range(1100)]
+    union.add_domain(_blocks(*extensions))
+    assert dict(union.iter_states()) == dict([*expected, (extension, SUPPORT), *extensions])
+    assert union._store.cache_info().currsize == 1024
