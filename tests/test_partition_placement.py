@@ -80,6 +80,8 @@ def test_resume_interrupted_placement_replays_the_same_circuit(connected_pipelin
     assert not (directory / "complete.json").exists()
     with pytest.raises(ValueError, match="source, plan, map or policy"):
         restart.place_saved_plan(**args, resume_sha256=previous, shorter_row=True)
+    with pytest.raises(ValueError, match="source, plan, map or policy"):
+        restart.place_saved_plan(**args, resume_sha256=previous, group_port_nets=True)
     record, = json.loads(index.read_text())["roots"].values()
     path = Path(record["path"])
     data = path.read_bytes()

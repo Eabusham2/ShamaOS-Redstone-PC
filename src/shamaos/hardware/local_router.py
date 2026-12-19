@@ -370,7 +370,8 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
             span.tile.tracks[span.bit] = (candidate - span.tile.track_base_z) // 4
 
 
-def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False) -> LocalTile:
+def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False,
+                 group_port_nets: bool = False) -> LocalTile:
     """Plan a bounded native row. With per-cell spacing, cell_stride is its maximum pitch."""
     if max_cells<1:
         raise ValueError("tile cell budget must be positive")
@@ -411,6 +412,17 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     used=set()
     all_ports=[p for group in (physical.input_ports,physical.output_ports)
                for pins in group.values() for p in pins]
+    if group_port_nets and not order:
+        # An I/O-only leaf normally places inputs then outputs in one
+        # physical strip. Put each driver beside its sinks so independent
+        # pairs can share a trunk track. Bus indices and constants keep
+        # their original names and order in the returned netlist.
+        connected = (end.pos for net in physical.nets for end in (net.source, *net.sinks))
+        pins = dict.fromkeys(chain(connected, all_ports))
+        if pins.keys() != set(all_ports):
+            raise ValueError("I/O-only leaf contains an undeclared contact")
+        positions.update({p: origin.offset(4*i, 1, 48) for i, p in enumerate(pins)})
+        all_ports = []
     for pin in dict.fromkeys(all_ports):
         xs=sorted(pin_cells[pin]);target=xs[len(xs)//2] if xs else origin.x
         target=origin.x+4*max(0,round((target-origin.x)/4))

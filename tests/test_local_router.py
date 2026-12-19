@@ -53,6 +53,34 @@ def _prefix_domains(south_rows, *, second_height=-52):
     return domains, inputs, outputs, access
 
 
+def test_related_interface_contacts_share_one_track_without_reordering_buses():
+    from shamaos.hardware.partition_placement import _leaf_literal_summary, _literal_states
+    from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
+
+    base = Vec3(-200, -61, 72)
+    inputs = tuple(base.offset(4*i, 1) for i in range(65))
+    outputs = tuple(base.offset(4*i, 1) for i in range(65, 131))
+    nets = tuple(RoutedNet(i, Endpoint(f"port:in[{i}]", "in", inputs[i], True),
+        tuple(Endpoint(f"port:out[{j}]", "out", outputs[j], False)
+              for j in ([63-i, 64] if i == 0 else [63-i])), 0) for i in range(64))
+    tie = (outputs[-1],)
+    netlist = PhysicalNetlist("ports", base, {}, {}, {"in": inputs}, {"out": outputs},
+                              nets, tie, minimum_build_y=-61, north_constant_high=tie)
+    old = compact_tile(netlist)
+    new = compact_tile(netlist, group_port_nets=True)
+    assert set(new.tracks.values()) == {0} and max(old.tracks.values()) > 1
+    assert _leaf_literal_summary(new)[1] < _leaf_literal_summary(old)[1]
+    assert len(_literal_states(new.iter_placements())) == _leaf_literal_summary(new)[1]
+    ports = new.physical
+    assert len(set(ports.input_ports["in"] + ports.output_ports["out"])) == 131
+    assert ports.constant_high == ports.north_constant_high == (ports.output_ports["out"][-1],)
+    for i, net in enumerate(ports.nets):
+        assert net.source.pos == ports.input_ports["in"][i]
+        assert net.sinks[0].pos == ports.output_ports["out"][63-i]
+        assert net.sinks[0].pos.x == net.source.pos.x + 4
+    assert ports.nets[0].sinks[1].pos == ports.output_ports["out"][64]
+
+
 def _clock_fanout():
     """A two-sided trunk with a non-clock tap (b9) between the source and b8."""
     from shamaos.hardware.external_router import _Escape

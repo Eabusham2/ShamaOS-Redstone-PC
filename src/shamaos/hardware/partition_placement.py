@@ -216,6 +216,14 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
     # A tighter row can exhaust a pin's escape corridor or its clock delay space.
     # Retry that same leaf at uniform pitch through all the same routing checks.
     rejection = None
+    if getattr(context, "group_port_nets", False) and not context.clusters[cluster_id]["cell_ids"]:
+        try:
+            return _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=False,
+                               group_port_nets=True)
+        except ValueError as error:
+            placed = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=False)
+            placed.packing["ungrouped_port_reason"] = str(error)
+            return placed
     if context.compact_routes and len(context.clusters[cluster_id]["cell_ids"]) > 1:
         try:
             return _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True)
@@ -227,7 +235,8 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
     return placed
 
 
-def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool) -> PlacedCluster:
+def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool,
+                group_port_nets: bool = False) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -300,7 +309,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
         north_constant_high=tuple(north_constants))
     if nets or compact_cell_pitch:
         tile = compact_tile(physical, max_cells=context.plan["budgets"]["native_cells_per_leaf"],
-                            compact_cell_pitch=compact_cell_pitch)
+                            compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets)
     else:
         # An unused original port or a cell driven exclusively by constants is
         # still physical hardware. It must not disappear merely for lacking a net.

@@ -227,7 +227,7 @@ def _stack_logic(context, cid, children, limit):
 def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                      checkpoint_leaves=128, reserve_bytes=8 << 30, progress=None,
                      resume_sha256=None, seeds=None, shorter_row=False, stacked_logic=False,
-                     clock_only_padding=False):
+                     clock_only_padding=False, group_port_nets=False):
     """Place one full trusted map. Retain siblings on disk until their parent needs them.
 
     A caller importing prior producer data must authenticate its source,
@@ -236,18 +236,19 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
     """
     if (type(checkpoint_leaves) is not int or checkpoint_leaves < 1
             or type(reserve_bytes) is not int or reserve_bytes < 0
-            or any(type(flag) is not bool for flag in (shorter_row, stacked_logic, clock_only_padding))):
+            or any(type(flag) is not bool for flag in (shorter_row, stacked_logic, clock_only_padding,
+                                                        group_port_nets))):
         raise ValueError("invalid checkpoint policy")
     directory = Path(directory).resolve()
     with checkpoint.serial_lease(), _writer_lock(directory):
         return _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                       checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
-                      stacked_logic, clock_only_padding)
+                      stacked_logic, clock_only_padding, group_port_nets)
 
 
 def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
            checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
-           stacked_logic, clock_only_padding):
+           stacked_logic, clock_only_padding, group_port_nets):
     index = directory / "frontier.json"
     if (directory / "complete.json").exists():
         raise FileExistsError("complete result already exists")
@@ -259,6 +260,8 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
         identity["stacked_logic"] = True
     if clock_only_padding:
         identity["clock_only_padding"] = True
+    if group_port_nets:
+        identity["group_port_nets"] = True
     _check_space(directory, reserve_bytes)
     if resume_sha256 is not None:
         if seeds is not None:
@@ -290,6 +293,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
     context = facade._Context(plan, -61, 285)
     context.compact_routes = True
     context.clock_only_padding = clock_only_padding
+    context.group_port_nets = group_port_nets
     clocks = [s for s in plan["signals"] if any(p["pin"] == "C" for p in s["sinks"])]
     pins = {p["entity"] for s in clocks for p in (s["source"], *s["sinks"])
             if context.entities[p["entity"]]["kind"] == "port"}
@@ -410,9 +414,11 @@ def main(argv=None):
     parser.add_argument("--port-budget", type=int, help="Maximum bits per I/O-only leaf during planning")
     parser.add_argument("--stacked-logic", action="store_true", help="Try vertical logic packing first")
     parser.add_argument("--clock-only-padding", action="store_true", help="Avoid stretching unrelated data wires")
+    parser.add_argument("--group-port-nets", action="store_true", help="Place related I/O-only contacts together")
     args = parser.parse_args(argv)
     if args.operation == "plan":
-        if args.plan_sha256 or args.resume_sha256 or args.shorter_row or args.stacked_logic or args.clock_only_padding:
+        if (args.plan_sha256 or args.resume_sha256 or args.shorter_row or args.stacked_logic
+                or args.clock_only_padding or args.group_port_nets):
             parser.error("plan does not take placement options")
         report = prepare_plan(args.mapped, args.map_sha256, args.top, args.directory, port_budget=args.port_budget)
     else:
@@ -429,7 +435,8 @@ def main(argv=None):
             bundle=args.directory / "graph-plan.pickle", bundle_sha256=args.plan_sha256,
             directory=args.directory / "placement", progress=log,
             resume_sha256=args.resume_sha256, shorter_row=args.shorter_row,
-            stacked_logic=args.stacked_logic, clock_only_padding=args.clock_only_padding)
+            stacked_logic=args.stacked_logic, clock_only_padding=args.clock_only_padding,
+            group_port_nets=args.group_port_nets)
     print(json.dumps(report, sort_keys=True))
 
 
