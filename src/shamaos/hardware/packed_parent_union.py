@@ -9,16 +9,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Iterable, Iterator, Mapping
+from typing import Iterable, Iterator, Mapping, NamedTuple
 
+from shamaos.hardware.local_router import LocalTile, _trunk_gaps
 from shamaos.hardware.memory import DUST, SUPPORT, repeater
 from shamaos.hardware.routing import iter_stair
 from shamaos.hardware.partition_placement import PlacementError
 from shamaos.model import BlockState, Box, Placement, Vec3
-
-if TYPE_CHECKING:
-    from shamaos.hardware.local_router import LocalTile
-
 
 _XZ_OFFSET = 1 << 25
 _XZ_MASK = (1 << 26) - 1
@@ -181,6 +178,14 @@ class _AxisWire:
         return a, b, length, step, first, last, _REPEATERS[direction]
 
 
+class _RepeaterRun(NamedTuple):
+    """One tap gap with ten-block spacing and a final sink refresh."""
+    low: int
+    high: int
+    phase: int
+    refresh: int
+
+
 @dataclass
 class _TrunkWire:
     source: Vec3
@@ -190,37 +195,19 @@ class _TrunkWire:
     overrides: _RouteOverrides | None = None
 
     def parameters(self):
-        source, sinks = self.source, self.sinks
-        if not isinstance(source.y, int):
+        if not isinstance(self.source.y, int):
             raise TypeError('literal parent geometry requires integer coordinates')
-        if any(point.y != source.y or point.z != source.z for point in sinks):
-            raise ValueError('trunk points must share Y/Z')
-        xs = [source.x, *(point.x for point in sinks)]
-        lo, hi = min(xs), max(xs)
-        endpoints, repeaters = set(xs), {}
-        x = source.x + 1
-        while x < hi:
-            while x in endpoints and x < hi:
-                x += 1
-            if x < hi:
-                repeaters[x] = _REPEATERS['west' if self.toward_source else 'east']
-                x += 10
-        x = source.x - 1
-        while x > lo:
-            while x in endpoints and x > lo:
-                x -= 1
-            if x > lo:
-                repeaters[x] = _REPEATERS['east' if self.toward_source else 'west']
-                x -= 10
-        for sink in sinks:
-            if sink.x != source.x:
-                x = sink.x - (1 if sink.x > source.x else -1)
-                if x not in endpoints:
-                    direction = 'east' if sink.x > source.x else 'west'
-                    if self.toward_source:
-                        direction = 'west' if direction == 'east' else 'east'
-                    repeaters[x] = _REPEATERS[direction]
-        return lo, hi, repeaters
+        lo = hi = self.source.x
+        runs = []
+        for previous, tap, step, first, count, extra in _trunk_gaps(self.source, self.sinks):
+            lo, hi = min(lo, tap), max(hi, tap)
+            if count or extra:
+                # Clip the phase to the open gap so every tap stays dust. The
+                # refresh may coincide with the last regular repeater.
+                runs.append(_RepeaterRun(min(previous, tap) + 1, max(previous, tap) - 1,
+                                         first % 10, tap - step))
+        runs.sort()  # Sweep pages in increasing X, including the west leg.
+        return lo, hi, runs
 
 
 def _axis_inventory(start, end, axis, signal_forward, component, include_start=True, include_end=True):
@@ -367,6 +354,9 @@ class PackedParentUnion:
         page = pages.get(key)
         if page is None:
             pages[key] = page = _Page()
+        elif isinstance(page, _StoredPage):
+            # A later operation in this domain touches a shared trunk page.
+            pages[key] = page = _Page(dict(page.states), page.occupied)
         same = page.states.get(state, 0)
         conflict = mask & page.occupied & ~same
         if conflict:
@@ -419,26 +409,72 @@ class PackedParentUnion:
             self._add_mask_overrides(pages, key, diode, repeaters, operation.overrides)
 
     def _add_trunk(self, pages, operation):
-        lo, hi, repeaters = operation.parameters()
+        lo, hi, runs = operation.parameters()
         point = operation.source
         self._operations += 2 * (hi - lo + 1)
         self._extend(lo, point.y - 1, point.z)
         self._extend(hi, point.y, point.z)
-        repeater_pages = {}
-        for x, state in repeaters.items():
-            states = repeater_pages.setdefault(x // 32, {})
-            states[state] = states.get(state, 0) | (1 << ((point.z & 31) * 32 + (x & 31)))
-        for page_x in range(lo // 32, hi // 32 + 1):
-            low, high = max(lo - page_x * 32, 0), min(hi - page_x * 32, 31)
-            full = ((1 << (high - low + 1)) - 1) << (low + (point.z & 31) * 32)
-            key = page_x, point.y, point.z // 32
-            self._add_mask_overrides(pages, (page_x, point.y - 1, key[2]), SUPPORT, full, operation.overrides)
-            states = repeater_pages.get(page_x, {})
-            active = 0
-            for state, mask in states.items():
-                self._add_mask_overrides(pages, key, state, mask, operation.overrides)
-                active |= mask
-            self._add_mask_overrides(pages, key, DUST, full & ~active, operation.overrides)
+        right, left = _REPEATERS['east'], _REPEATERS['west']
+        if operation.toward_source:
+            right, left = left, right
+        page_z, shift = point.z // _WIDTH, (point.z & _LAST) * _WIDTH
+        row = _ROW << shift
+        overlays = operation.overrides.pages if operation.overrides is not None else None
+        templates = {}
+        pending = iter(runs)
+        run = next(pending, None)
+        for page_x in range(lo // _WIDTH, hi // _WIDTH + 1):
+            base = page_x * _WIDTH
+            end = base + _LAST
+            key = page_x, point.y, page_z
+            support_key = page_x, point.y - 1, page_z
+            # Strictly interior pages contain no taps or refresh corrections.
+            # Empty or immutable inputs can share the result of adding a row.
+            if (run is not None and run.low < base and end < run.high
+                    and not (overlays and (key in overlays or support_key in overlays))):
+                below, wire = pages.get(support_key), pages.get(key)
+                if not isinstance(below, _Page) and not isinstance(wire, _Page):
+                    phase = (run.phase - base) % 10
+                    on_right = run.low > point.x
+                    signature = phase, on_right, id(below), id(wire)
+                    pair = templates.get(signature)
+                    if pair is None:
+                        mask = _PERIOD_X[phase] << shift
+                        self._add_mask(pages, support_key, SUPPORT, row)
+                        self._add_mask(pages, key, right if on_right else left, mask)
+                        self._add_mask(pages, key, DUST, row ^ mask)
+                        # Retain both inputs to keep their ids valid, even if
+                        # they are evicted from the page interner mid-sweep.
+                        pair = (below, wire, self._store(tuple(pages[support_key].states.items())),
+                                self._store(tuple(pages[key].states.items())))
+                        if len(templates) < 1024:
+                            templates[signature] = pair
+                    pages[support_key], pages[key] = pair[2], pair[3]
+                    continue
+
+            east = west = 0
+            while run is not None and run.low <= end:
+                low, high = max(run.low - base, 0), min(run.high - base, _LAST)
+                window = ((1 << (high - low + 1)) - 1) << low
+                mask = _PERIOD_X[(run.phase - base) % 10] & window
+                if base <= run.refresh <= end:
+                    mask |= _BITS[run.refresh - base]
+                if run.low > point.x:
+                    east |= mask
+                else:
+                    west |= mask
+                if run.high > end:
+                    break
+                run = next(pending, None)
+            low, high = max(lo - base, 0), min(hi - base, _LAST)
+            full = ((1 << (high - low + 1)) - 1) << (low + shift)
+            east, west = east << shift, west << shift
+            self._add_mask_overrides(pages, support_key, SUPPORT, full, operation.overrides)
+            if east:
+                self._add_mask_overrides(pages, key, right, east, operation.overrides)
+            if west:
+                self._add_mask_overrides(pages, key, left, west, operation.overrides)
+            self._add_mask_overrides(pages, key, DUST, full & ~(east | west), operation.overrides)
 
     def _add_tile(self, tile):
         current = {}
@@ -482,7 +518,8 @@ class PackedParentUnion:
 
     def _merge_pages(self, current):
         for key, page in current.items():
-            current[key] = page = self._store(tuple(page.states.items()))
+            if isinstance(page, _Page):
+                current[key] = page = self._store(tuple(page.states.items()))
             if self._pages:
                 _check_previous(key, page, self._pages)
             old = self._pages.get(coordinate_key(*key))

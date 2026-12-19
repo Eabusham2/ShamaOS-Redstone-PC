@@ -2,6 +2,7 @@
 from dataclasses import replace
 from itertools import product
 from pathlib import Path
+from random import Random
 
 import pytest
 
@@ -289,7 +290,11 @@ def test_bulk_axes_preserve_literal_states_page_edges_and_endpoint_flags(monkeyp
 
 
 @pytest.mark.parametrize("toward_source", [False, True])
-@pytest.mark.parametrize("offsets", [(0,), (-1, 1), (-65, -64, -32, -31, -1, 0, 1, 2, 32, 33, 65)])
+@pytest.mark.parametrize("offsets", [
+    (), (0,), (-1, 1), (-65, -64, -32, -31, -1, 0, 1, 2, 32, 33, 65),
+    (301, 11, -1, -11, -12, 11, 12, 13, -303, -22, 33, -32, 0),
+    tuple(range(33, -34, -1)),
+])
 def test_bulk_trunks_preserve_junction_diodes_and_sparse_overrides(monkeypatch, toward_source, offsets):
     monkeypatch.setattr(packed, "_tile_inventory", iter)
     point = Vec3(-33, 8, 31)
@@ -301,6 +306,62 @@ def test_bulk_trunks_preserve_junction_diodes_and_sparse_overrides(monkeypatch, 
     before, after = PackedParentUnion(), PackedParentUnion()
     before.add_domain(_inventory_literals([operation]))
     after.add_tile([operation])
+    assert before.finish(minimum_y=-64, maximum_y=319) == after.finish(minimum_y=-64, maximum_y=319)
+    _assert_same_pages(before, after)
+
+
+def test_bulk_trunks_match_literal_random_taps_phases_and_overrides(monkeypatch):
+    monkeypatch.setattr(packed, "_tile_inventory", iter)
+    random = Random(8427)
+    starts = (-2**60, -33, -32, -1, 0, 31, 32, 2**60)
+    replacements = (None, SUPPORT, DUST, repeater("north", delay=4),
+                    BlockState.of("minecraft:redstone_wire", north="up"))
+    for _ in range(48):
+        point = Vec3(random.choice(starts), 8, random.choice(starts))
+        taps = [random.randint(-384, 384) for _ in range(random.randint(1, 24))]
+        taps.extend(random.choices(taps, k=3))
+        random.shuffle(taps)
+        sinks = tuple(point.offset(dx=dx) for dx in taps)
+        lo, hi = min(0, *taps), max(0, *taps)
+        overrides = packed._RouteOverrides({
+            point.offset(dx=random.randint(lo, hi), dy=random.choice((-1, 0))): random.choice(replacements)
+            for _ in range(6)
+        })
+        for toward_source in (False, True):
+            operation = packed._TrunkWire(point, sinks, "random-trunk", toward_source, overrides)
+            before, after = PackedParentUnion(), PackedParentUnion()
+            before.add_domain(_inventory_literals([operation]))
+            after.add_tile([operation])
+            assert before.finish(minimum_y=-64, maximum_y=319) == after.finish(minimum_y=-64, maximum_y=319)
+            _assert_same_pages(before, after)
+
+
+def test_long_trunk_uses_one_run_per_gap_and_shares_interior_pages():
+    source = Vec3(-17, 8, 31)
+    operation = packed._TrunkWire(source, (source.offset(dx=-100000), source.offset(dx=99999)), "long")
+    lo, hi, runs = operation.parameters()
+    assert (hi - lo + 1, len(runs)) == (200000, 2)
+    current = {}
+    PackedParentUnion()._add_trunk(current, operation)
+    # The same phase returns after five 32-block pages. Both layers share
+    # their immutable patterns even before isolation against earlier domains.
+    for y in (7, 8):
+        assert current[2, y, 0] is current[7, y, 0]
+        assert current[-2, y, 0] is current[-7, y, 0]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_bulk_trunk_shared_pages_keep_other_rows_local(monkeypatch, reverse):
+    monkeypatch.setattr(packed, "_tile_inventory", iter)
+    first, second, short = Vec3(-33, 8, -1), Vec3(545, 8, -2), Vec3(66, 8, -3)
+    operations = [packed._TrunkWire(first, (first.offset(dx=600),), "east"),
+                  packed._TrunkWire(second, (second.offset(dx=-600),), "west"),
+                  packed._TrunkWire(short, (short.offset(dx=20),), "short")]
+    if reverse:
+        operations.reverse()
+    before, after = PackedParentUnion(), PackedParentUnion()
+    before.add_domain(_inventory_literals(operations))
+    after.add_tile(operations)
     assert before.finish(minimum_y=-64, maximum_y=319) == after.finish(minimum_y=-64, maximum_y=319)
     _assert_same_pages(before, after)
 
@@ -321,27 +382,35 @@ def test_bulk_axis_overrides_preserve_support_climbing_and_none_sentinels(monkey
     _assert_same_pages(before, after)
 
 
+@pytest.mark.parametrize("trunk", [False, True])
 @pytest.mark.parametrize("kind", ["adjacent", "headroom", "reverse-headroom", "conflict", "child", "height"])
-def test_bulk_tile_rejections_retain_all_literal_guards(monkeypatch, kind):
+def test_bulk_tile_rejections_retain_all_literal_guards(monkeypatch, kind, trunk):
     monkeypatch.setattr(packed, "_tile_inventory", iter)
     point = Vec3(31, 8, -33)
     rising = BlockState.of("minecraft:redstone_wire", east="up")
-    overrides = packed._RouteOverrides({point.offset(dx=32): rising})
-    operation = packed._AxisWire(point, point.offset(dx=94), "x", True, "bulk-negative", overrides=overrides)
+    climb = point.offset(dx=64 if trunk else 32)
+    overrides = packed._RouteOverrides({climb: rising})
+    probe = point
+    if trunk:
+        # Check a clean interior page separately from the overridden one.
+        probe = point.offset(dx=64)
+        operation = packed._TrunkWire(point, (point.offset(dx=159),), "bulk-negative", overrides=overrides)
+    else:
+        operation = packed._AxisWire(point, point.offset(dx=94), "x", True, "bulk-negative", overrides=overrides)
     domains, boxes, maximum_y = [[operation]], (), 319
     if kind == "adjacent":
-        domains.append(_blocks((point.offset(dx=31, dy=1, dz=1), DUST)))
+        domains.append(_blocks((probe.offset(dx=31, dy=1, dz=1), DUST)))
         message = "adjacent active"
     elif kind in ("headroom", "reverse-headroom"):
-        domains.append(_blocks((point.offset(dx=32, dy=1), SUPPORT)))
+        domains.append(_blocks((climb.offset(dy=1), SUPPORT)))
         if kind == "reverse-headroom":
             domains.reverse()
         message = "headroom"
     elif kind == "conflict":
-        domains[0].extend(_blocks((point.offset(dx=33), SUPPORT)))
+        domains[0].extend(_blocks((probe.offset(dx=33), SUPPORT)))
         message = "incompatible parent"
     elif kind == "child":
-        boxes = (Box(point.offset(dx=31, dy=-1), point.offset(dx=33)),)
+        boxes = (Box(probe.offset(dx=31, dy=-1), probe.offset(dx=33)),)
         message = "child envelope"
     else:
         maximum_y = 7

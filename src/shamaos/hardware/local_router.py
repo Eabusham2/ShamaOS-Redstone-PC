@@ -13,9 +13,10 @@ that the entire mapped SoC is routed or supports a faster production clock.
 """
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from itertools import chain
+from operator import index
 from typing import Iterable, Iterator, Mapping, Sequence
 
 from .external_router import _Escape, _PrefixReservations, _endpoint_path, _plan_escapes, _trunk
@@ -33,18 +34,82 @@ class ClockCapacityError(ValueError):
         super().__init__(f"clock leaf {sink.name} needs {remaining_delay} additional delay ticks beyond its private branch capacity")
 
 
+def _trunk_gaps(source: Vec3, sinks: tuple[Vec3, ...]) -> Iterator[tuple[int, int, int, int, int, bool]]:
+    """Describe _trunk's repeaters between consecutive taps, outward on each side.
+
+    Each gap gives the previous X, tap X, direction, first regular X, regular
+    count and whether to add a separate repeater one block before the tap.
+    """
+    if any(p.y != source.y or p.z != source.z for p in sinks):
+        raise ValueError("trunk points must share Y/Z")
+    xs = {source.x, *(p.x for p in sinks)}
+    # Preserve the integer bounds required by _trunk's range(lo, hi + 1).
+    index(min(xs))
+    index(max(xs))
+    for step in (1, -1):
+        previous = source.x
+        first = source.x + step
+        taps = (x for x in xs if (x - source.x) * step > 0)
+        for tap in sorted(taps, reverse=step < 0):
+            count = max(0, ((tap - first) * step + 9) // 10)
+            following = first + count * 10 * step
+            # A sink refresh is an overlay. It cannot replace tap dust or
+            # count a regular repeater twice, and never resets the spacing.
+            extra = tap - step != previous and tap - step != following - 10 * step
+            yield previous, tap, step, first, count, extra
+            # _trunk skips each tap that lands directly on the regular phase.
+            first = following + step if following == tap else following
+            previous = tap
+
+
 def _clock_trunk_delays(source: Vec3, sinks: tuple[Vec3, ...]) -> dict[int, int]:
-    """Sample one left-to-right traversal of the actual trunk at its taps."""
-    prefix = {p.x: 0 for p in (source, *sinks)}
-    ticks = 0
-    for p in _trunk(source, sinks, component="clock"):
-        if p.pos.x in prefix:
-            prefix[p.pos.x] = ticks
-        if p.block.name == "minecraft:repeater":
-            ticks += int(dict(p.block.properties)["delay"])
-    # _trunk leaves dust at every tap. Differences therefore count exactly
-    # the repeaters strictly between the source and each sink on either side.
-    return {x: abs(ticks - prefix[source.x]) for x, ticks in prefix.items()}
+    """Count the one-tick repeaters from the source to each tap, including non-clock taps."""
+    delays = {p.x: 0 for p in (source, *sinks)}
+    for previous, tap, _, _, count, extra in _trunk_gaps(source, sinks):
+        delays[tap] = delays[previous] + count + extra
+    return delays
+
+
+def _axis_ticks(length: int, first: int, last: int) -> int:
+    """Count _wire_x/_wire_z's one-tick repeaters in an inclusive index range."""
+    first, last = max(first, 1), min(last, length - 1)
+    if first > last:
+        return 0
+    ticks = last // 10 - (first - 1) // 10
+    if first == 1:
+        ticks += 1
+    # The final refresh may coincide with either the first or a periodic one.
+    if last == length - 1 and last != 1 and last % 10:
+        ticks += 1
+    return ticks
+
+
+def _clock_axis(wire, branch_y: int, lo: int, hi: int) -> tuple[int, int]:
+    """Count all ticks and the spare ticks strictly inside the private Z range."""
+    start, end, length, step, first, last, _ = wire.parameters()
+    # _wire_x and _wire_z require both range bounds to be integers.
+    index(start)
+    index(end)
+    ticks = _axis_ticks(length, first, last)
+    if wire.start.y != branch_y:
+        return ticks, 0
+    if wire.axis == "z":
+        # Translate the open world interval into indices in emission order.
+        left, right = sorted(((lo - start) * step, (hi - start) * step))
+        first, last = max(first, left + 1), min(last, right - 1)
+    elif not lo < wire.start.z < hi:
+        return ticks, 0
+    if first > last:
+        return ticks, 0
+    return ticks, 4 * (last - first + 1) - _axis_ticks(length, first, last)
+
+
+def _clock_block(p: Placement, branch_y: int, lo: int, hi: int) -> tuple[int, int]:
+    private = p.pos.y == branch_y and lo < p.pos.z < hi
+    if p.block.name == "minecraft:repeater":
+        current = int(dict(p.block.properties)["delay"])
+        return current, 4 - current if private else 0
+    return 0, 4 if private and p.block == DUST else 0
 
 
 def connected_order(physical: PhysicalNetlist) -> list[str]:
@@ -82,18 +147,38 @@ class LocalTile:
     clock_delays: dict[int, dict] = field(default_factory=dict)
     _balanced_positions: dict[int, set[Vec3]] = field(default_factory=dict, repr=False)
 
-    def _iter_endpoint_route(self, net: RoutedNet, endpoint: Endpoint) -> tuple[Vec3, Iterator[Placement]]:
+    def _endpoint_operations(self, net: RoutedNet, endpoint: Endpoint, path):
         track_z=self.track_base_z+self.tracks[net.bit]*4
         escape=self.escapes[endpoint.pos]
         source=endpoint==net.source
         branch=Vec3(escape.branch_x,self.branch_y,track_z+4)
         trunk=Vec3(escape.branch_x,self.trunk_y,track_z)
         component = f"local-tile:net-{net.bit}"
-        blocks = _endpoint_path(endpoint.pos, escape.escape_z, escape.branch_x,
+        blocks = path(endpoint.pos, escape.escape_z, escape.branch_x,
             self.branch_y, branch.z, source=source, component=component,
             escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z)
         start, end = (branch, trunk) if source else (trunk, branch)
         return trunk, chain(blocks, iter_stair(start, end, axis="z", signal_forward=True, component=component))
+
+    def _iter_endpoint_route(self, net: RoutedNet, endpoint: Endpoint) -> tuple[Vec3, Iterator[Placement]]:
+        return self._endpoint_operations(net, endpoint, _endpoint_path)
+
+    def _clock_endpoint(self, net: RoutedNet, endpoint: Endpoint) -> tuple[Vec3, int, int]:
+        """Summarize flat runs in constant time while checking each actual stair."""
+        # The inventory module imports partition_placement, which uses LocalTile.
+        from .packed_parent_union import _AxisWire, _endpoint_inventory
+
+        trunk, operations = self._endpoint_operations(net, endpoint, _endpoint_inventory)
+        lo, hi = sorted((trunk.z + 4, self.escapes[endpoint.pos].escape_z - 6))
+        delay = capacity = 0
+        for operation in operations:
+            if isinstance(operation, _AxisWire):
+                current, extra = _clock_axis(operation, self.branch_y, lo, hi)
+            else:
+                current, extra = _clock_block(operation, self.branch_y, lo, hi)
+            delay += current
+            capacity += extra
+        return trunk, delay, capacity
 
     def endpoint_route(self, net: RoutedNet, endpoint: Endpoint) -> tuple[Vec3, list[Placement]]:
         trunk, blocks = self._iter_endpoint_route(net, endpoint)
@@ -129,24 +214,16 @@ class LocalTile:
         if any(not isinstance(delay,int) or delay<0 for delay in leaf_tail_delays.values()):
             raise ValueError("clock tail delays must be nonnegative integer ticks")
 
-        # Keep only terminal summaries. Consume every route, even for non-clock
-        # taps, to retain route validation and the shared trunk's repeater plan.
-        source_trunk, blocks = self._iter_endpoint_route(net, net.source)
-        source_delay = sum(int(dict(p.block.properties)["delay"])
-                           for p in blocks if p.block.name == "minecraft:repeater")
+        # Check every route, including non-clock taps, before testing capacity.
+        source_trunk, source_delay, _ = self._clock_endpoint(net, net.source)
         trunks = {}
         arrivals = {}
         capacities = {}
         for sink in net.sinks:
-            trunk, blocks = self._iter_endpoint_route(net, sink)
+            trunk, delay, capacity = self._clock_endpoint(net, sink)
             trunks[sink] = trunk
             if sink.pos not in leaf_tail_delays:
-                deque(blocks, maxlen=0)  # Validate without keeping or timing this branch.
                 continue
-            delay = capacity = 0
-            for _, current, extra in self._clock_branch(sink, trunk, blocks):
-                delay += current
-                capacity += extra
             arrivals[sink] = source_delay + delay + leaf_tail_delays[sink.pos]
             capacities[sink] = capacity
         trunk_delays = _clock_trunk_delays(source_trunk, tuple(trunks.values()))
@@ -188,12 +265,9 @@ class LocalTile:
         """Yield existing ticks and spare ticks in literal endpoint order."""
         lo, hi = sorted((trunk.z + 4, self.escapes[sink.pos].escape_z - 6))
         for p in blocks:
-            private = p.pos.y == self.branch_y and lo < p.pos.z < hi
-            if p.block.name == "minecraft:repeater":
-                current = int(dict(p.block.properties)["delay"])
-                yield p.pos, current, 4 - current if private else 0
-            elif private and p.block == DUST:
-                yield p.pos, 0, 4
+            current, extra = _clock_block(p, self.branch_y, lo, hi)
+            if current or extra:
+                yield p.pos, current, extra
 
     def iter_routes(self) -> Iterator[Placement]:
         for net in self.physical.nets:

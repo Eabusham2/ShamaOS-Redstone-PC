@@ -145,6 +145,168 @@ def test_balance_net_long_flat_branches_have_bounded_peak_memory():
     assert peak - initial < 1024 * 1024
 
 
+def test_clock_trunk_matches_literal_repeater_gaps():
+    from shamaos.hardware.external_router import _trunk
+    from shamaos.hardware.local_router import _clock_trunk_delays, _trunk_gaps
+
+    source = Vec3(-35, 14, -64)
+    rng = random.Random(312)
+    # Distant taps at regular refresh positions shift the following phase.
+    # Adjacent taps also forbid the usual extra repeater before a sink.
+    layouts = [[], [0, 0], [523, -502, 501, 502, -501, 501, 513, -503, -514, 0]]
+    layouts.extend([rng.randint(-85, 85) for _ in range(rng.randrange(30))] for _ in range(60))
+    for offsets in layouts:
+        sinks = tuple(source.offset(x) for x in offsets)
+        literal = {p.pos.x for p in _trunk(source, sinks, component="clock")
+                   if p.block.name == "minecraft:repeater"}
+        planned = []
+        for _, tap, step, first, count, extra in _trunk_gaps(source, sinks):
+            planned.extend(first + 10 * i * step for i in range(count))
+            if extra:
+                planned.append(tap - step)
+        assert sorted(planned) == sorted(literal)
+        expected = {p.x: sum(min(source.x, p.x) < x < max(source.x, p.x) for x in literal)
+                    for p in (source, *sinks)}
+        assert list(_clock_trunk_delays(source, sinks).items()) == list(expected.items())
+    with pytest.raises(ValueError, match="trunk points must share Y/Z"):
+        _clock_trunk_delays(source, (source.offset(dz=1),))
+    with pytest.raises(TypeError, match="integer"):
+        _clock_trunk_delays(source, (source.offset(dx=20.0),))
+
+
+def test_balance_net_validates_integer_flat_coordinates_before_capacity():
+    tile = _clock_fanout()
+    net, = tile.physical.nets
+    right, left, other, *_ = net.sinks
+    tile.escapes[other.pos] = replace(tile.escapes[other.pos], escape_z=154.0)
+    with pytest.raises(TypeError, match="integer"):
+        tile.balance_net(net.bit, {right.pos: 10_000, left.pos: 0})
+    assert not tile.overrides and not tile.clock_delays
+
+
+def _literal_clock_plan(tile, net, tails):
+    """Reference the emitted placements, independent of both interval calculations."""
+    from shamaos.hardware.external_router import _trunk
+    from shamaos.hardware.local_router import ClockCapacityError
+    from shamaos.hardware.memory import DUST, repeater
+
+    trunks, delays, slots = {}, {}, {}
+    for endpoint in (net.source, *net.sinks):
+        trunk, blocks = tile.endpoint_route(net, endpoint)
+        trunks[endpoint] = trunk
+        lo, hi = sorted((trunk.z + 4, tile.escapes[endpoint.pos].escape_z - 6))
+        slots[endpoint] = []
+        delays[endpoint] = 0
+        for p in blocks:
+            if p.block.name == "minecraft:repeater":
+                ticks = int(dict(p.block.properties)["delay"])
+                delays[endpoint] += ticks
+            elif p.block == DUST:
+                ticks = 0
+            else:
+                continue
+            if p.pos.y == tile.branch_y and lo < p.pos.z < hi:
+                slots[endpoint].append((p.pos, ticks))
+        capacity = sum(4 - ticks for _, ticks in slots[endpoint])
+        assert tile._clock_endpoint(net, endpoint) == (trunk, delays[endpoint], capacity)
+
+    source = trunks[net.source]
+    taps = tuple(trunks[s] for s in net.sinks)
+    repeaters = [p.pos.x for p in _trunk(source, taps, component="clock")
+                 if p.block.name == "minecraft:repeater"]
+    arrivals = {}
+    for sink in net.sinks:
+        if sink.pos in tails:
+            left, right = sorted((source.x, trunks[sink].x))
+            arrivals[sink] = (delays[net.source] + sum(left < x < right for x in repeaters)
+                              + delays[sink] + tails[sink.pos])
+    target = max(arrivals.values())
+    updates = {}
+    for sink, arrival in arrivals.items():
+        remaining = target - arrival
+        for pos, ticks in slots[sink]:
+            if not remaining:
+                break
+            spend = min(remaining, 4 - ticks)
+            updates[pos] = repeater("south", delay=ticks + spend)
+            remaining -= spend
+        if remaining:
+            raise ClockCapacityError(tile.physical.top, net.bit, sink, remaining)
+    return [(sink.name, delay) for sink, delay in arrivals.items()], target, list(updates.items())
+
+
+def test_balance_net_randomized_against_literal_routes():
+    from shamaos.hardware.local_router import ClockCapacityError
+
+    rng = random.Random(5003)
+
+    def span():
+        return rng.choice((-1, 1)) * rng.choice((0, 1, 2, 9, 10, 11, 20, 21, 32, rng.randrange(120)))
+
+    for case in range(36):
+        tile = _clock_fanout()
+        net, = tile.physical.nets
+        # Include lower legs on the branch plane to exercise partial private
+        # intervals, reversed runs and the literal dust states at stair turns.
+        if case % 4 == 0:
+            tile.branch_y, tile.trunk_y = -52, -48
+        for index, (pos, escape) in enumerate(tile.escapes.items()):
+            rise = abs(tile.branch_y - 4 - pos.y)
+            run = rng.choice((-1, 1)) * (rise + 2 * ((rise - 1) // 10) + rng.randrange(22))
+            mode = (case + index) % 3
+            if mode == 0:
+                escape = replace(escape, branch_x=pos.x + run, escape_z=pos.z + span())
+            elif mode == 1:
+                x = pos.x + span()
+                escape = replace(escape, escape_x=x, escape_z=pos.z + run, branch_x=x + span())
+            else:
+                z = pos.z + span()
+                escape = replace(escape, wall_lead_z=z, escape_z=z + run, branch_x=pos.x + span())
+            tile.escapes[pos] = escape
+        if case % 2:
+            tile.track_base_z = tile.escapes[net.sinks[0].pos].escape_z - 18 + span()
+        tails = {s.pos: rng.randrange(55) for s in reversed(net.sinks) if s != net.sinks[2]}
+        if case % 5 == 0:
+            tails[net.sinks[-1].pos] += 10000
+        try:
+            arrivals, target, updates = _literal_clock_plan(tile, net, tails)
+        except ClockCapacityError as expected:
+            with pytest.raises(ClockCapacityError) as actual:
+                tile.balance_net(net.bit, tails)
+            assert vars(actual.value) == vars(expected)
+            assert not tile.overrides and not tile.clock_delays and not tile._balanced_positions
+        else:
+            tile.balance_net(net.bit, tails)
+            report = tile.clock_delays[net.bit]
+            assert list(report["unbalanced_repeater_delay"].items()) == arrivals
+            assert report["balanced_repeater_delay"] == target
+            assert list(tile.overrides.items()) == updates
+            assert tile._balanced_positions == {net.bit: set(tile.overrides)}
+
+
+def test_balance_net_only_emits_flat_positions_needed_for_padding(monkeypatch):
+    from shamaos.hardware import external_router
+    from shamaos.model import Placement
+
+    emitted = 0
+
+    def bounded_placement(*args):
+        nonlocal emitted
+        emitted += 1
+        assert emitted <= 100, "clock matching expanded an entire flat run"
+        return Placement(*args)
+
+    monkeypatch.setattr(external_router, "Placement", bounded_placement)
+    tile = _clock_fanout()
+    tile.track_base_z -= 500_000
+    net, = tile.physical.nets
+    right, left, _, near, far = net.sinks
+    tile.balance_net(net.bit, {right.pos: 0, left.pos: 10, near.pos: 5, far.pos: 48})
+    assert tile.clock_delays[net.bit]["balanced_repeater_delay"] == 100086
+    assert len(tile.overrides) == 38
+    assert emitted <= 2 * len(tile.overrides)
+
+
 @pytest.mark.parametrize("banks", [1, 2, 5], ids=["one-bank", "two-banks", "five-banks"])
 @pytest.mark.parametrize("compact", [False, True], ids=["conservative", "compact"])
 @pytest.mark.parametrize("severed", [False, True], ids=["connected", "final-repeater-removed"])
