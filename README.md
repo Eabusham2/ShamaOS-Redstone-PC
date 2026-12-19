@@ -329,7 +329,9 @@ For source builds, use Yosys 0.33 to reproduce the measured clock layouts
 and Icarus Verilog 12.0 for the RTL tests. Yosys 0.71 produces different
 STEP-controller geometry. Playing a released world or using its installer
 requires neither HDL tool. The native redstone tests use the pinned MCHPRS
-harness. CI's required behavioral job installs the tools and rejects skipped tests.
+harness. Routine CI runs quick firmware, routing and HDL checks. Use
+**Actions → CI → Run workflow** or include `[full-synth]` in a main commit
+message to request the [full release checks](docs/VALIDATION.md#ci-jobs-and-artifacts).
 
 For a small, independently saved/read-back redstone world:
 

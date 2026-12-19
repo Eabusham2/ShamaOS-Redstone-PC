@@ -248,23 +248,33 @@ repair a hold-time failure.
 
 ## CI jobs and artifacts
 
+Routine pushes to main and pull requests run one Linux job with HDL benches,
+firmware checks and a small placement and routing selection. A newer quick run
+can replace an older one on the same ref. For the full matrix, choose **Actions
+→ CI → Run workflow** on the desired ref, or push a commit to main whose
+message includes `[full-synth]`. Full runs have their own queue. A successful
+quick run cannot satisfy the release checks.
+
+The full run includes the following checks.
+
 - Python 3.11/3.12 host tests on Linux and Windows plus CLI image/plan smoke tests.
 - Real Amulet conversion of functional block-state properties, using system
   CMake for its native dependency build.
 - HDL benches for SHA, memory controllers, input, GPU, services, filesystem,
   assembler and integrated compile.
-- Two required regression jobs collect the same complete suite: `components`
-  runs circuit/host tests and reconstructs the saved-world fixtures; `system`
-  runs every test in `tests/test_soc_integration.py`, including real memory
+- Three required regression jobs collect the same complete suite. `components`
+  runs circuit/host tests and reconstructs the saved-world fixtures.
+  `system-lifecycle` and `system-other` divide the tests in
+  `tests/test_soc_integration.py`, including real memory
   adapters, editing, assembly, execution, persistence and resource failures.
   The split avoids the measured 75-minute timeout of the combined job.
-- The required `behavioral-and-redstone` aggregate checks both source commits,
+- The required `behavioral-and-redstone` aggregate checks all three source commits,
   identical complete collections, disjoint selections and exactly one passing
   setup/call/teardown for every collected test. Missing reports, skips,
   collection failures and interrupted runs fail the gate. It also reconciles
-  both JUnit files against the exact selected test identities and retains the
+  all three JUnit files against the exact selected test identities and retains the
   combined `behavioral-results.xml` in `shamaos-tested-fixture-<commit>`.
-- On `[full-synth]` commits and pull requests: every physical SoC partition,
+- Every physical SoC partition,
   a reconnected shell, exact port widths and canonical capacities.
 
 Artifacts include the exact commit in their names and source hashes in world
@@ -273,9 +283,9 @@ a previous commit's green run as evidence for a later release.
 
 Each partition retains a small progress file identifying its last completed
 test even when execution is interrupted. Native engine build and runtime tests
-run in `components`; the `system` job installs the HDL tools its simulations
-use. Default host test runs may still skip unavailable optional dependencies;
-neither required regression partition may do so.
+run in `components`. The two system jobs install the HDL tools their simulations
+use. Default host test runs may still skip unavailable optional dependencies.
+All required regression partitions reject skips.
 
 ## Full physical synthesis
 
