@@ -53,6 +53,98 @@ def _prefix_domains(south_rows, *, second_height=-52):
     return domains, inputs, outputs, access
 
 
+def _clock_fanout():
+    """A two-sided trunk with a non-clock tap (b9) between the source and b8."""
+    from shamaos.hardware.external_router import _Escape
+    from shamaos.hardware.local_router import LocalTile
+
+    domains, _, _, _ = _prefix_domains((0, 0))
+    source = domains[4].nets[0].source
+    sinks = tuple(domains[i].nets[0].sinks[0] for i in (8, 3, 9, 1, 6))
+    net = replace(domains[4].nets[0], sinks=sinks)
+    physical = replace(domains[4], nets=(net,), output_ports={"O": tuple(s.pos for s in sinks)})
+    escapes = {e.pos: _Escape(e.pos, e.pos.z + (6 if e.is_source else -6), e.pos.x + 16)
+               for e in (source, *sinks)}
+    return LocalTile(physical, escapes, {net.bit: 2}, -28, -36, -32)
+
+
+def test_balance_net_preserves_literal_clock_plan_and_order():
+    from shamaos.hardware.memory import repeater
+
+    tile = _clock_fanout()
+    net, = tile.physical.nets
+    right, left, _, near, far = net.sinks
+    original = list(tile.iter_placements())
+    # The tail mapping deliberately disagrees with net order. Values below
+    # are from the original materialized routes, including the repeater at z=-6.
+    tails = {far.pos: 48, near.pos: 5, left.pos: 10, right.pos: 0}
+    expected = {Vec3(x, -36, z): repeater("south", delay=d)
+                for x, delays in ((112, [4]*13 + [2]), (32, [4]*10 + [2]), (64, [4]*12 + [3]))
+                for z, d in enumerate(delays, -15)}
+    for _ in range(2):
+        tile.balance_net(net.bit, tails)
+        report = tile.clock_delays[net.bit]
+        assert list(report["unbalanced_repeater_delay"].items()) == [
+            ("b8", 34), ("b3", 46), ("b1", 37), ("b6", 86)]
+        assert report["balanced_repeater_delay"] == 86
+        assert list(tile.overrides.items()) == list(expected.items())
+        assert tile._balanced_positions == {net.bit: set(expected)}
+        assert list(tile.iter_placements()) == [
+            replace(p, block=expected.get(p.pos, p.block)) for p in original]
+    tile.balance_net(net.bit, {right.pos: 0})
+    assert tile.overrides == {} and tile._balanced_positions == {net.bit: set()}
+    assert list(tile.iter_placements()) == original
+
+
+def test_balance_net_failure_preserves_previous_match():
+    from copy import deepcopy
+    from shamaos.hardware.local_router import ClockCapacityError
+
+    tile = _clock_fanout()
+    net, = tile.physical.nets
+    right, left, other, near, far = net.sinks
+    tile.balance_net(net.bit, {right.pos: 0, far.pos: 8})
+    before = deepcopy((list(tile.overrides.items()), tile._balanced_positions, tile.clock_delays))
+    # The first leaf can be padded, but the second exhausts its last candidate.
+    with pytest.raises(ClockCapacityError) as failure:
+        tile.balance_net(net.bit, {right.pos: 950, left.pos: 0, near.pos: 5, far.pos: 1000})
+    error = failure.value
+    assert (error.tile, error.bit, error.sink, error.remaining_delay) == (tile.physical.top, net.bit, left, 368)
+    assert (list(tile.overrides.items()), tile._balanced_positions, tile.clock_delays) == before
+    # Even a sink without a clock tail must still have a valid route.
+    tile.escapes[other.pos] = replace(tile.escapes[other.pos], branch_x=other.pos.x)
+    with pytest.raises(ValueError, match="X stair needs"):
+        tile.balance_net(net.bit, {right.pos: 0})
+    assert (list(tile.overrides.items()), tile._balanced_positions, tile.clock_delays) == before
+
+
+def test_balance_net_long_flat_branches_have_bounded_peak_memory():
+    import tracemalloc
+    from shamaos.hardware.local_router import ClockCapacityError
+
+    tile = _clock_fanout()
+    net, = tile.physical.nets
+    right, left, _, near, far = net.sinks
+    tile.track_base_z -= 4096
+    already_tracing = tracemalloc.is_tracing()
+    if not already_tracing:
+        tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        initial, _ = tracemalloc.get_traced_memory()
+        tile.balance_net(net.bit, {right.pos: 0, left.pos: 10, near.pos: 5, far.pos: 48})
+        # Impossibly long tails must not stage every usable position on the branch.
+        with pytest.raises(ClockCapacityError):
+            tile.balance_net(net.bit, {right.pos: 0, far.pos: 100000})
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not already_tracing:
+            tracemalloc.stop()
+    assert tile.clock_delays[net.bit]["balanced_repeater_delay"] == 905
+    assert len(tile.overrides) == 38
+    assert peak - initial < 1024 * 1024
+
+
 @pytest.mark.parametrize("banks", [1, 2, 5], ids=["one-bank", "two-banks", "five-banks"])
 @pytest.mark.parametrize("compact", [False, True], ids=["conservative", "compact"])
 @pytest.mark.parametrize("severed", [False, True], ids=["connected", "final-repeater-removed"])

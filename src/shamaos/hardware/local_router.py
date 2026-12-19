@@ -13,8 +13,9 @@ that the entire mapped SoC is routed or supports a faster production clock.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field, replace
+from itertools import chain
 from typing import Iterable, Iterator, Mapping, Sequence
 
 from .external_router import _Escape, _PrefixReservations, _endpoint_path, _plan_escapes, _trunk
@@ -30,6 +31,20 @@ class ClockCapacityError(ValueError):
         self.tile, self.bit, self.sink = tile, bit, sink
         self.remaining_delay = remaining_delay
         super().__init__(f"clock leaf {sink.name} needs {remaining_delay} additional delay ticks beyond its private branch capacity")
+
+
+def _clock_trunk_delays(source: Vec3, sinks: tuple[Vec3, ...]) -> dict[int, int]:
+    """Sample one left-to-right traversal of the actual trunk at its taps."""
+    prefix = {p.x: 0 for p in (source, *sinks)}
+    ticks = 0
+    for p in _trunk(source, sinks, component="clock"):
+        if p.pos.x in prefix:
+            prefix[p.pos.x] = ticks
+        if p.block.name == "minecraft:repeater":
+            ticks += int(dict(p.block.properties)["delay"])
+    # _trunk leaves dust at every tap. Differences therefore count exactly
+    # the repeaters strictly between the source and each sink on either side.
+    return {x: abs(ticks - prefix[source.x]) for x, ticks in prefix.items()}
 
 
 def connected_order(physical: PhysicalNetlist) -> list[str]:
@@ -67,17 +82,22 @@ class LocalTile:
     clock_delays: dict[int, dict] = field(default_factory=dict)
     _balanced_positions: dict[int, set[Vec3]] = field(default_factory=dict, repr=False)
 
-    def endpoint_route(self, net: RoutedNet, endpoint: Endpoint) -> tuple[Vec3, list[Placement]]:
+    def _iter_endpoint_route(self, net: RoutedNet, endpoint: Endpoint) -> tuple[Vec3, Iterator[Placement]]:
         track_z=self.track_base_z+self.tracks[net.bit]*4
         escape=self.escapes[endpoint.pos]
         source=endpoint==net.source
         branch=Vec3(escape.branch_x,self.branch_y,track_z+4)
         trunk=Vec3(escape.branch_x,self.trunk_y,track_z)
-        blocks=list(_endpoint_path(endpoint.pos,escape.escape_z,escape.branch_x,
-            self.branch_y,branch.z,source=source,component=f"local-tile:net-{net.bit}",
-            escape_x=escape.escape_x,wall_lead_z=escape.wall_lead_z))
-        blocks+=list(iter_stair(branch,trunk,axis="z",signal_forward=True,component=f"local-tile:net-{net.bit}")) if source else list(iter_stair(trunk,branch,axis="z",signal_forward=True,component=f"local-tile:net-{net.bit}"))
-        return trunk,blocks
+        component = f"local-tile:net-{net.bit}"
+        blocks = _endpoint_path(endpoint.pos, escape.escape_z, escape.branch_x,
+            self.branch_y, branch.z, source=source, component=component,
+            escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z)
+        start, end = (branch, trunk) if source else (trunk, branch)
+        return trunk, chain(blocks, iter_stair(start, end, axis="z", signal_forward=True, component=component))
+
+    def endpoint_route(self, net: RoutedNet, endpoint: Endpoint) -> tuple[Vec3, list[Placement]]:
+        trunk, blocks = self._iter_endpoint_route(net, endpoint)
+        return trunk, list(blocks)
 
     def balance_clock_routes(self) -> None:
         """Spend spare branch dust positions on delay, with no footprint growth.
@@ -108,34 +128,52 @@ class LocalTile:
             raise ValueError("clock tails must identify existing sink terminals")
         if any(not isinstance(delay,int) or delay<0 for delay in leaf_tail_delays.values()):
             raise ValueError("clock tail delays must be nonnegative integer ticks")
-        clocks=[sink for sink in net.sinks if sink.pos in leaf_tail_delays]
-        delay=lambda blocks:sum(int(dict(p.block.properties)["delay"])
-                                for p in blocks if p.block.name=="minecraft:repeater")
-        source_trunk,source_blocks=self.endpoint_route(net,net.source)
-        leaves={sink:self.endpoint_route(net,sink) for sink in net.sinks}
-        trunk_blocks=list(_trunk(source_trunk,tuple(trunk for trunk,_ in leaves.values()),component="clock"))
-        arrivals={}
-        for sink in clocks:
-            trunk,blocks=leaves[sink]
-            lo,hi=sorted((source_trunk.x,trunk.x))
-            arrivals[sink]=delay(source_blocks)+delay(blocks)+delay(p for p in trunk_blocks if lo<p.pos.x<hi)+leaf_tail_delays[sink.pos]
-        target=max(arrivals.values())
-        updates={}
-        for sink in clocks:
-            _,blocks=leaves[sink]
-            remaining=target-arrivals[sink]
-            escape=self.escapes[sink.pos]
-            track_z=self.track_base_z+self.tracks[net.bit]*4
-            lo,hi=sorted((track_z+4,escape.escape_z-6))
-            candidates=[p for p in blocks if p.pos.y==self.branch_y and lo<p.pos.z<hi
-                        and (p.block==DUST or p.block.name=="minecraft:repeater")]
-            for p in candidates:
-                if not remaining:break
-                current=int(dict(p.block.properties)["delay"]) if p.block.name=="minecraft:repeater" else 0
-                extra=min(4-current,remaining)
-                if extra:
-                    updates[p.pos]=repeater("south",delay=current+extra)
-                    remaining-=extra
+
+        # Keep only terminal summaries. Consume every route, even for non-clock
+        # taps, to retain route validation and the shared trunk's repeater plan.
+        source_trunk, blocks = self._iter_endpoint_route(net, net.source)
+        source_delay = sum(int(dict(p.block.properties)["delay"])
+                           for p in blocks if p.block.name == "minecraft:repeater")
+        trunks = {}
+        arrivals = {}
+        capacities = {}
+        for sink in net.sinks:
+            trunk, blocks = self._iter_endpoint_route(net, sink)
+            trunks[sink] = trunk
+            if sink.pos not in leaf_tail_delays:
+                deque(blocks, maxlen=0)  # Validate without keeping or timing this branch.
+                continue
+            delay = capacity = 0
+            for _, current, extra in self._clock_branch(sink, trunk, blocks):
+                delay += current
+                capacity += extra
+            arrivals[sink] = source_delay + delay + leaf_tail_delays[sink.pos]
+            capacities[sink] = capacity
+        trunk_delays = _clock_trunk_delays(source_trunk, tuple(trunks.values()))
+        for sink in arrivals:
+            arrivals[sink] += trunk_delays[trunks[sink].x]
+        target = max(arrivals.values())
+        # Fail in leaf order before allocating potentially large, unusable plans.
+        for sink, arrival in arrivals.items():
+            shortfall = target - arrival - capacities[sink]
+            if shortfall > 0:
+                raise ClockCapacityError(self.physical.top, bit, sink, shortfall)
+
+        # Replay only branches needing padding, in net order. Stop as soon as
+        # the required prefix has been spent, staging the overrides until commit.
+        updates = {}
+        for sink, arrival in arrivals.items():
+            remaining = target - arrival
+            if not remaining:
+                continue
+            trunk, blocks = self._iter_endpoint_route(net, sink)
+            for pos, current, capacity in self._clock_branch(sink, trunk, blocks):
+                if capacity:
+                    extra = min(capacity, remaining)
+                    updates[pos] = repeater("south", delay=current + extra)
+                    remaining -= extra
+                    if not remaining:
+                        break
             if remaining:
                 raise ClockCapacityError(self.physical.top, bit, sink, remaining)
         for point in self._balanced_positions.get(bit,()):
@@ -144,6 +182,18 @@ class LocalTile:
         self._balanced_positions[bit]=set(updates)
         self.clock_delays[net.bit]={"unbalanced_repeater_delay":{s.name:d for s,d in arrivals.items()},
                                     "balanced_repeater_delay":target}
+
+    def _clock_branch(self, sink: Endpoint, trunk: Vec3,
+                      blocks: Iterable[Placement]) -> Iterator[tuple[Vec3, int, int]]:
+        """Yield existing ticks and spare ticks in literal endpoint order."""
+        lo, hi = sorted((trunk.z + 4, self.escapes[sink.pos].escape_z - 6))
+        for p in blocks:
+            private = p.pos.y == self.branch_y and lo < p.pos.z < hi
+            if p.block.name == "minecraft:repeater":
+                current = int(dict(p.block.properties)["delay"])
+                yield p.pos, current, 4 - current if private else 0
+            elif private and p.block == DUST:
+                yield p.pos, 0, 4
 
     def iter_routes(self) -> Iterator[Placement]:
         for net in self.physical.nets:
