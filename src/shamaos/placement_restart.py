@@ -1,0 +1,396 @@
+"""Restart a trusted local bounded placement from complete saved subtrees.
+
+The map and plan are rechecked before reading geometry. Only the final full
+partition audit establishes structural completion. No world is written.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from contextlib import contextmanager
+from dataclasses import asdict, replace
+from functools import partial
+import argparse
+import json
+import os
+from pathlib import Path
+import pickle
+import shutil
+import tempfile
+from uuid import uuid4
+
+from . import bounded_checkpoint as checkpoint
+from .bounded_system import BoundedPartition
+from .hardware import bounded_facade as facade, partition_placement as placement
+from .hardware.local_router import shorten_data_branches
+from .hardware.partition_planner import Endpoint, Graph, Signal, audit_plan, build_plan
+
+
+class _PlanReader(pickle.Unpickler):
+    def find_class(self, module, name):
+        for cls in (Graph, Signal, Endpoint):
+            if (module, name) == (cls.__module__, cls.__name__):
+                return cls
+        raise ValueError(f"unexpected class in graph and plan: {module}.{name}")
+
+
+def _read(path, digest, reader):
+    with checkpoint.checked_stream(path, digest) as stream:
+        result = reader(stream).load()
+        if stream.read(1):
+            raise ValueError("trailing checkpoint data")
+    return result
+
+
+def load_plan(mapped, mapped_sha256, top, bundle, bundle_sha256):
+    """Use the actual map as the authority, even for a relocated plan."""
+    cached, plan = _read(bundle, bundle_sha256, _PlanReader)
+    if type(cached) is not Graph or type(plan) is not dict:
+        raise ValueError("expected a complete graph and plan bundle")
+    del cached
+    with checkpoint.checked_stream(mapped, mapped_sha256):
+        graph = Graph.read(mapped, top)
+    if graph.source["container_sha256"] != mapped_sha256:
+        raise ValueError("map changed during graph construction")
+    source = {**plan["source"], "path": graph.source["path"]}
+    if source != graph.source:
+        raise ValueError("plan and mapped source disagree")
+    audit_plan(graph, plan)
+    return graph, plan
+
+
+def _check_space(directory, reserve, extra=0):
+    if shutil.disk_usage(directory).free < reserve + extra:
+        raise OSError("placement disk reserve reached")
+
+
+def _publish(path, writer, reserve):
+    """Flush data before publishing an immutable checkpoint or atomic index."""
+    _check_space(path.parent, reserve)
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".writing-", delete=False) as out:
+        temporary = Path(out.name)
+        try:
+            class Sink:
+                def write(self, data):
+                    _check_space(path.parent, reserve, len(data))
+                    return out.write(data)
+
+            writer(Sink())
+            out.flush()
+            os.fsync(out.fileno())
+            out.close()
+            os.replace(temporary, path)
+            if os.name != "nt":
+                fd = os.open(path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+        finally:
+            out.close()
+            temporary.unlink(missing_ok=True)
+
+
+def _save_json(path, value, reserve):
+    data = (json.dumps(value, sort_keys=True, indent=2) + "\n").encode()
+    _publish(path, lambda stream: stream.write(data), reserve)
+
+
+@contextmanager
+def _writer_lock(directory):
+    """Do not let another process replace the same in-progress frontier."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "writer.lock").open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30):
+    """Save a separate complete plan with the production facade budgets."""
+    directory = Path(directory).resolve()
+    bundle = directory / "graph-plan.pickle"
+    metadata = directory / "plan.json"
+    with checkpoint.serial_lease(), _writer_lock(directory):
+        if bundle.exists() or metadata.exists():
+            raise FileExistsError("plan destination already exists")
+        _check_space(directory, reserve_bytes)
+        with checkpoint.checked_stream(mapped, mapped_sha256):
+            graph = Graph.read(mapped, top)
+        if graph.source["container_sha256"] != mapped_sha256:
+            raise ValueError("map changed during graph construction")
+        plan = build_plan(graph, cell_budget=64, boundary_budget=128, domain_budget=128,
+                          arity=4, shared_prefix_budget=4096, prefix_banks=None,
+                          ports_at_root=True, facade=True)
+        audit_plan(graph, plan)
+        _publish(bundle, lambda out: pickle.dump((graph, plan), out, protocol=5), reserve_bytes)
+        checkpoint.verify_files(checkpoint.BOOT_SOURCES)
+        checkpoint.verify_files({str(mapped): mapped_sha256})
+        record = {"map_sha256": mapped_sha256, "plan_sha256": checkpoint.sha(bundle),
+                  "top": top, "summary": plan["summary"], "budgets": plan["budgets"],
+                  "emitter_pins": checkpoint.emitter_source_pins()}
+        _save_json(metadata, record, reserve_bytes)
+        return record
+
+
+def _verify_subtree(context, node, cid, limit):
+    """Reconstruct the planned subtree and replay clocks on fresh inventories."""
+    if type(node) is not facade.EgressCluster or node.cluster_id != cid:
+        raise ValueError("retained root identity mismatch")
+    cells, ports, ids, counts = {}, set(), set(), Counter()
+    stack = [node]
+    while stack:
+        item = stack.pop()
+        key = item.cluster_id
+        if key in ids or key not in context.clusters:
+            raise ValueError("duplicate or unknown retained cluster")
+        ids.add(key)
+        planned = context.clusters[key]
+        if sorted(c.cluster_id for c in item.children) != sorted(planned["children"]):
+            raise ValueError("retained child inventory mismatch")
+        stack.extend(item.children)
+        keys = ({("domain", d["id"]) for d in context.domains[key]}
+                if planned["children"] else {("leaf", key)})
+        if set(item.modules) != keys:
+            raise ValueError("retained module inventory mismatch")
+        ports.update(planned["port_ids"])
+        for entity in planned["cell_ids"]:
+            spec = context.entities[entity]
+            cells[spec["name"]] = spec["cell_type"]
+        for bit, sinks in context.clock_sinks_by_leaf.get(key, {}).items():
+            counts[bit] += len(sinks)
+    if set(node.ports) != ports or set(node.exposed_ports) != ports:
+        raise ValueError("retained port inventory mismatch")
+    terminals = {end["terminal_id"] for key in ids for link in context.links_by_cluster[key]
+                 for end in (link["source"], link["sink"]) if end["cluster"] in ids}
+    if set(node.terminals) != terminals:
+        raise ValueError("retained terminal inventory mismatch")
+    if not context.minimum_y <= node.bounds.min.y <= node.bounds.max.y <= limit:
+        raise ValueError("retained subtree lacks reserved routing height")
+    modules = node.all_modules()
+    for tile in modules.values():
+        physical = tile.physical
+        if (physical.cell_types.keys() != physical.cell_origins.keys()
+                or len(set(physical.cell_origins.values())) != len(physical.cell_origins)):
+            raise ValueError("retained cell origins mismatch")
+        for name, kind in physical.cell_types.items():
+            if cells.pop(name, None) != kind:
+                raise ValueError("unexpected or repeated native cell")
+    if cells:
+        raise ValueError("missing retained native cells")
+    fresh = {key: replace(tile, overrides={}, clock_delays={}, _balanced_positions={})
+             for key, tile in modules.items()}
+    report = placement._balance_partition_clock_modules(
+        context.plan, fresh, subtree=True, entities=context.entities)
+    if {bit: entry["clock_leaves"] for bit, entry in report.items()} != dict(counts):
+        raise ValueError("retained clock leaf inventory mismatch")
+    for key, tile in modules.items():
+        other = fresh[key]
+        if (tile.overrides != other.overrides or tile.clock_delays != other.clock_delays
+                or tile._balanced_positions != other._balanced_positions):
+            raise ValueError("retained clock matching differs from fresh replay")
+    if any(tile.overrides or tile.clock_delays or tile._balanced_positions
+           for tile in node.all_facade_modules().values()):
+        raise ValueError("unexpected clock overrides in retained facade")
+
+
+def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
+                     checkpoint_leaves=128, reserve_bytes=8 << 30, progress=None,
+                     resume_sha256=None, seeds=None, shorter_row=False):
+    """Place one full trusted map. Retain siblings on disk until their parent needs them.
+
+    A caller importing prior producer data must authenticate its source,
+    map, plan and per-root records independently. Resuming an existing run
+    requires the previous frontier digest, never a caller-supplied pass label.
+    """
+    if (type(checkpoint_leaves) is not int or checkpoint_leaves < 1
+            or type(reserve_bytes) is not int or reserve_bytes < 0
+            or type(shorter_row) is not bool):
+        raise ValueError("invalid checkpoint policy")
+    directory = Path(directory).resolve()
+    with checkpoint.serial_lease(), _writer_lock(directory):
+        return _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
+                      checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row)
+
+
+def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
+           checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row):
+    index = directory / "frontier.json"
+    if (directory / "complete.json").exists():
+        raise FileExistsError("complete result already exists")
+    identity = {"schema": "shama-placement-frontier-v1", "top": top,
+                "map_sha256": mapped_sha256, "plan_sha256": bundle_sha256,
+                "emitter_pins": checkpoint.emitter_source_pins(),
+                "surface_y": -61, "maximum_y": 285, "shorter_row": shorter_row}
+    _check_space(directory, reserve_bytes)
+    if resume_sha256 is not None:
+        if seeds is not None:
+            raise ValueError("cannot combine a resume frontier with new seeds")
+        with checkpoint.checked_stream(index, resume_sha256) as stream:
+            previous = json.load(stream)
+        if previous["identity"] != identity:
+            raise ValueError("frontier source, plan, map or policy changed")
+        seeds = previous["roots"]
+    elif index.exists():
+        raise ValueError("existing frontier requires an explicit resume digest")
+    roots = {}
+    for key, record in (seeds or {}).items():
+        cid = int(key)
+        if str(cid) != key or type(record["bytes"]) is not int or record["bytes"] < 1:
+            raise ValueError("invalid root record")
+        path = Path(record["path"])
+        if not path.is_absolute() or path.stat().st_size != record["bytes"]:
+            raise ValueError("seed path or byte count changed")
+        if checkpoint.sha(path) != record["sha256"]:
+            raise ValueError(f"pinned component file/source changed: {path}")
+        roots[cid] = dict(record)
+
+    def event(stage, **fields):
+        if progress:
+            progress(stage, **fields)
+
+    graph, plan = load_plan(mapped, mapped_sha256, top, bundle, bundle_sha256)
+    context = facade._Context(plan, -61, 285)
+    context.compact_routes = True
+    clocks = [s for s in plan["signals"] if any(p["pin"] == "C" for p in s["sinks"])]
+    pins = {p["entity"] for s in clocks for p in (s["source"], *s["sinks"])
+            if context.entities[p["entity"]]["kind"] == "port"}
+    context.finalize_tracks = partial(shorten_data_branches,
+        clock_bits={s["bit"] for s in clocks}, clock_port_entities=pins)
+    clusters = context.clusters
+    root = plan["root_cluster"]
+    counts, limits = {}, {}
+
+    def measure(cid, limit):
+        limits[cid] = limit
+        below = limit - context.route_height(cid)
+        counts[cid] = sum(measure(child, below) for child in clusters[cid]["children"]) or 1
+        return counts[cid]
+
+    measure(root, 285)
+    for cid in roots:
+        if cid not in counts:
+            raise ValueError("frontier names an unplanned cluster")
+        parent = clusters[cid]["parent"]
+        while parent is not None:
+            if parent in roots:
+                raise ValueError("frontier overlaps an ancestor")
+            parent = clusters[parent]["parent"]
+    event("plan", summary=plan["summary"], retained_roots=sorted(roots))
+
+    def save(node):
+        cid = node.cluster_id
+        # Each immutable file gets a fresh name. Interruption can leave an
+        # orphan, but can never invalidate the previously published index.
+        path = directory / f"cluster-{cid}-{uuid4().hex}.pickle"
+        _publish(path, lambda out: checkpoint.GeometryWriter(out, protocol=5).dump(node),
+                 reserve_bytes)
+        record = {"path": str(path), "bytes": path.stat().st_size, "sha256": checkpoint.sha(path)}
+        for saved in list(roots):
+            ancestor = clusters[saved]["parent"]
+            while ancestor is not None and ancestor != cid:
+                ancestor = clusters[ancestor]["parent"]
+            if ancestor == cid:
+                del roots[saved]
+        roots[cid] = record
+        frontier = {"identity": identity, "roots": roots,
+                    "saved_leaf_groups": sum(counts[key] for key in roots),
+                    "total_leaf_groups": counts[root]}
+        checkpoint.verify_files(checkpoint.BOOT_SOURCES)
+        _save_json(index, frontier, reserve_bytes)
+        event("checkpoint", cluster=cid, blocks=node.unique_blocks,
+              saved=frontier["saved_leaf_groups"], total=counts[root],
+              frontier_sha256=checkpoint.sha(index), **record)
+
+    def restore(cid):
+        record = roots[cid]
+        node = _read(record["path"], record["sha256"], checkpoint.GeometryReader)
+        _verify_subtree(context, node, cid, limits[cid])
+        event("restored", cluster=cid, leaves=counts[cid], blocks=node.unique_blocks)
+        return node
+
+    def visit(cid):
+        _check_space(directory, reserve_bytes)
+        if cid in roots:
+            return None
+        children = clusters[cid]["children"]
+        if children:
+            # A checkpointed child returns no tree. Build all missing
+            # siblings before reloading the large ones in their plan order.
+            pending = [visit(child) for child in children]
+            ready = tuple(node if node is not None else restore(child)
+                          for child, node in zip(children, pending, strict=True))
+            if counts[cid] >= checkpoint_leaves:
+                event("connecting", cluster=cid, leaves=counts[cid])
+            if shorter_row:
+                node = placement._parent_with_shorter_south_row(
+                    context, cid, ready, limits[cid], fallback=facade._parent)
+            else:
+                node = facade._parent(context, cid, ready, limits[cid])
+            del pending, ready
+        else:
+            leaf = placement._leaf(context, cid, finalize_tracks=context.finalize_tracks)
+            node = facade.EgressCluster(**vars(leaf), exposed_ports=dict(leaf.ports))
+            if node.bounds.max.y > limits[cid]:
+                raise placement.PlacementError("insufficient reserved leaf height")
+        event("placed", cluster=cid, leaves=counts[cid], blocks=node.unique_blocks)
+        if cid == root or counts[cid] >= checkpoint_leaves:
+            save(node)
+            if cid != root:
+                return None
+        return node
+
+    placed = visit(root)
+    if placed is None:
+        placed = restore(root)
+    if set(roots) != {root}:
+        raise ValueError("unconsumed frontier roots")
+    part = BoundedPartition(graph, plan, placed, -61, 285)
+    part.audit()
+    checkpoint.verify_files(checkpoint.BOOT_SOURCES)
+    checkpoint.verify_files({str(mapped): mapped_sha256, str(bundle): bundle_sha256,
+                             roots[root]["path"]: roots[root]["sha256"]})
+    report = {"identity": identity, "placement": roots[root], "plan_summary": plan["summary"],
+              "bounds": asdict(part.bounds), "recursive_unique_blocks": placed.unique_blocks,
+              "manifest": part.manifest(), "native_timing_verified": False,
+              "whole_machine_verified": False}
+    _save_json(directory / "complete.json", report, reserve_bytes)
+    return report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("plan", "place"))
+    parser.add_argument("mapped", type=Path)
+    parser.add_argument("directory", type=Path, help="Persistent local directory for one component")
+    parser.add_argument("--top", required=True)
+    parser.add_argument("--map-sha256", required=True)
+    parser.add_argument("--plan-sha256", help="Required for place, from the trusted plan run")
+    parser.add_argument("--resume-sha256", help="Digest of the last saved frontier.json")
+    parser.add_argument("--shorter-row", action="store_true", help="Try a checked south row first")
+    args = parser.parse_args(argv)
+    if args.operation == "plan":
+        if args.plan_sha256 or args.resume_sha256 or args.shorter_row:
+            parser.error("plan does not take placement options")
+        report = prepare_plan(args.mapped, args.map_sha256, args.top, args.directory)
+    else:
+        if not args.plan_sha256:
+            parser.error("place requires --plan-sha256")
+
+        def log(stage, **fields):
+            if stage != "placed" or fields["cluster"] % 50 == 0:
+                print(json.dumps({"stage": stage, **fields}), flush=True)
+
+        report = place_saved_plan(mapped=args.mapped, mapped_sha256=args.map_sha256, top=args.top,
+            bundle=args.directory / "graph-plan.pickle", bundle_sha256=args.plan_sha256,
+            directory=args.directory / "placement", progress=log,
+            resume_sha256=args.resume_sha256, shorter_row=args.shorter_row)
+    print(json.dumps(report, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

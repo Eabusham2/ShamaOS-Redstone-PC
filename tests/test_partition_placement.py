@@ -57,6 +57,90 @@ def test_two_level_partition_preserves_all_native_pins_contacts_constants_and_po
     assert len(placed.ports) == 6
 
 
+def test_resume_interrupted_placement_replays_the_same_circuit(connected_pipeline, tmp_path):
+    import pickle
+    from shamaos import placement_restart as restart
+    from shamaos.bounded_checkpoint import GeometryReader, sha
+
+    graph, plan, _ = connected_pipeline
+    bundle = tmp_path / "graph-plan.pickle"
+    bundle.write_bytes(pickle.dumps((graph, plan), protocol=5))
+    directory = tmp_path / "placement"
+    args = dict(mapped=graph.source["path"], mapped_sha256=graph.source["container_sha256"],
+                top="pipeline", bundle=bundle, bundle_sha256=sha(bundle), directory=directory,
+                checkpoint_leaves=1, reserve_bytes=0)
+    def stop(stage, **fields):
+        if stage == "checkpoint":
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        restart.place_saved_plan(**args, progress=stop)
+    index = directory / "frontier.json"
+    previous = sha(index)
+    assert not (directory / "complete.json").exists()
+    with pytest.raises(ValueError, match="source, plan, map or policy"):
+        restart.place_saved_plan(**args, resume_sha256=previous, shorter_row=True)
+    record, = json.loads(index.read_text())["roots"].values()
+    path = Path(record["path"])
+    data = path.read_bytes()
+    path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+    with pytest.raises(ValueError, match="pinned component"):
+        restart.place_saved_plan(**args, resume_sha256=previous)
+    assert not (directory / "complete.json").exists()
+    path.write_bytes(data)
+    events = []
+    result = restart.place_saved_plan(**args, resume_sha256=sha(index),
+        progress=lambda stage, **fields: events.append((stage, fields["cluster"]))
+        if stage in ("placed", "restored") else None)
+    assert ("restored", 0) in events and ("placed", 0) not in events
+    with Path(result["placement"]["path"]).open("rb") as stream:
+        resumed = GeometryReader(stream).load()
+    direct = place_with_egress(graph, plan, surface_y=-61, maximum_y=285,
+                               local_data_tracks=True, compact_routes=True)
+    assert list(resumed.iter_placements()) == list(direct.iter_placements())
+    assert resumed.exposed_ports == direct.exposed_ports
+    assert result["native_timing_verified"] is result["whole_machine_verified"] is False
+
+
+def test_restart_rejects_changed_clock_before_parent_work(connected_pipeline, tmp_path, monkeypatch):
+    import pickle
+    from shamaos import placement_restart as restart
+    from shamaos.bounded_checkpoint import sha
+
+    graph, plan, _ = connected_pipeline
+    placed = place_with_egress(graph, plan, maximum_y=285, local_data_tracks=True, compact_routes=True)
+    tile = next(t for t in placed.all_modules().values() if t.clock_delays)
+    next(iter(tile.clock_delays.values()))["balanced_repeater_delay"] += 1
+    seed, bundle = tmp_path / "bad-clock.pickle", tmp_path / "plan.pickle"
+    seed.write_bytes(pickle.dumps(placed, protocol=5))
+    bundle.write_bytes(pickle.dumps((graph, plan), protocol=5))
+    seeds = {str(placed.cluster_id): dict(path=str(seed), bytes=seed.stat().st_size, sha256=sha(seed))}
+    monkeypatch.setattr(restart.BoundedPartition, "audit", lambda *_: pytest.fail("bad seed reached full audit"))
+    with pytest.raises(ValueError, match="clock matching"):
+        restart.place_saved_plan(mapped=graph.source["path"], mapped_sha256=graph.source["container_sha256"],
+            top="pipeline", bundle=bundle, bundle_sha256=sha(bundle), directory=tmp_path / "new",
+            seeds=seeds, reserve_bytes=0)
+    assert not (tmp_path / "new/frontier.json").exists()
+    assert not (tmp_path / "new/complete.json").exists()
+
+
+def test_frontier_publication_preserves_previous_checkpoint_at_disk_limit(tmp_path, monkeypatch):
+    from shamaos import placement_restart as restart
+    from types import SimpleNamespace
+
+    index = tmp_path / "frontier.json"
+    index.write_bytes(b"previous")
+    free = iter((200, 200, 110))
+    monkeypatch.setattr(restart.shutil, "disk_usage", lambda _: SimpleNamespace(free=next(free)))
+    def write(stream):
+        stream.write(b"first")
+        stream.write(b"second block would exceed the floor")
+    with pytest.raises(OSError, match="disk reserve"):
+        restart._publish(index, write, 100)
+    assert index.read_bytes() == b"previous"
+    assert list(tmp_path.iterdir()) == [index]
+
+
 def test_rejected_parent_clock_probe_preserves_accepted_child_matching(connected_pipeline):
     from shamaos.hardware import bounded_facade
     from shamaos.hardware.local_router import ClockCapacityError

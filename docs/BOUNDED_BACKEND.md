@@ -20,6 +20,34 @@ publish a release, assert a playable machine, or bypass an acceptance gate.
 The full set of thirteen bounded partitions has not yet been generated and run
 as one saved Minecraft computer.
 
+## Restarting one large placement
+
+Use a persistent directory with local storage for each component. Keep its
+mapped JSON, plan and placement files together across restarts. The following
+example uses the filesystem accelerator. Supply the SHA-256 of the original
+mapped file and keep the plan digest printed by the first command.
+
+```sh
+python -m shamaos.placement_restart plan build/fs.json build/fs --top shama_fs_accel --map-sha256 MAP_SHA256
+python -m shamaos.placement_restart place build/fs.json build/fs --top shama_fs_accel --map-sha256 MAP_SHA256 --plan-sha256 PLAN_SHA256
+```
+
+The second command saves complete local subtrees and prints the digest of
+`placement/frontier.json` after each atomic update. To resume, repeat the
+same placement command with `--resume-sha256 FRONTIER_SHA256`. Use the same
+`--shorter-row` setting on both runs. That optional flag tries a checked
+south row before the original packing choices. Use only trusted local
+checkpoints and preserve the emitter source version that created them.
+
+The placement worker checks file digests before decoding, reconstructs the
+complete graph from the mapped file, audits the plan, and replays the clock
+matching on each restored subtree. It keeps completed siblings on disk while
+working on missing siblings. A checkpoint can contain the root before its
+final audit. Only `placement/complete.json` records that the whole partition
+passed graph, I/O, height and planned clock checks. Its placement record
+and the separate graph/plan file can then be used with `seal_placement`.
+Electrical timing and whole-machine operation remain separate checks.
+
 ## Production integration
 
 `system_build._prepare_partitioned_logic` retains the complete synthesis inputs
