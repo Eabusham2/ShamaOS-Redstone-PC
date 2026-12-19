@@ -52,6 +52,9 @@ For a separate layout trial, give `plan` a `--port-budget` up to the 128
 boundary terminals per leaf. This can group more original pins without
 changing the 64-cell logic limit. Use `--stacked-logic` on `place` to try
 vertical stacks inside the reserved height before wider layouts. Use
+`--group-port-nets` to put the driver of an I/O-only connection beside
+its sinks. Independent pairs can then reuse the same track. Port names,
+bit order, unused contacts and constant ties remain in the plan. Use
 `--clock-only-padding` to keep data tracks in place when a clock needs more
 delay. A collision in that candidate triggers the original uniform padding.
 Each option is off by default. Resume with exactly the same placement options.
@@ -60,6 +63,12 @@ Compare both occupied chunks and the enclosing width and depth, since
 reducing the block count can still make a component wider. Recheck data
 arrival times after any change to the physical wires, including cases where
 the clock wires themselves stay identical.
+
+Large protocol-5 geometry checkpoints (128 MiB or more) are read twice.
+The first pass marks referenced objects. The second can release temporary
+objects instead of retaining a full deserialization table. This reduces
+peak memory during loading at the cost of a second sequential read. The
+decoded circuit still has to fit in memory.
 
 ## Production integration
 
@@ -110,6 +119,16 @@ changed geometry sources are rejected. Current audit sources, mapped input,
 artifact and cache files remain pinned throughout use. A saved acceptance label
 cannot replace the fresh complete audit. These are trusted local producer
 checkpoints, rather than a format for untrusted pickle input.
+
+By default the producer and reader must have identical emitter pins. For
+the retained layouts from `904c929`, `5d0eab8` and `d409ad2`, pass the
+frozen producer's `src/shamaos` directory as `producer_package` alongside
+the original pins. This import path checks both versions against the exact
+reviewed emitter files and compares all five placement definitions. The
+review covers the coordinate storage change, planner changes and clock
+analysis through `3805719`. The two literal LocalTile emission methods
+are unchanged. The package remains pinned during subsequent reads and all
+normal graph, port, geometry and clock checks still apply.
 
 The facade uses the existing `prepare_bounded_logic` seam and preserves resource
 preflight, exact child-and-shell union, global routing and world-write gates.

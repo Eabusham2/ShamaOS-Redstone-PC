@@ -346,7 +346,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
 
     def restore(cid):
         record = roots[cid]
-        node = _read(record["path"], record["sha256"], checkpoint.GeometryReader)
+        node = _read(record["path"], record["sha256"], checkpoint.geometry_reader(record["bytes"]))
         _verify_subtree(context, node, cid, limits[cid])
         event("restored", cluster=cid, leaves=counts[cid], blocks=node.unique_blocks)
         return node

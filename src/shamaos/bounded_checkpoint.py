@@ -77,6 +77,46 @@ def emitter_source_pins(package=None):
     return pins
 
 
+# Complete, ordered _EMITTER_FILES digests. The legacy Vec3 state is unchanged.
+# The other differences are layout search and clock matching. The live
+# LocalTile.iter_routes and iter_placements implementations are unchanged.
+# An unreviewed revision on either side cannot use this import path.
+_REVIEWED_PRODUCERS = {
+    "ade7dcbf57ce37aaaeb728bb095857392c4dca591d594674f7295c2c739a3bb7",  # 904c929
+    "fd2ab5a275785e57af75197cc5173233072e2a8a347c0e6cf8323c9bf2ae362b",  # 5d0eab8
+    "a7df13fc591d7a3e1d49129019df0329dab0e7208b512aa49b85aeed1f47e474",  # d409ad2
+}
+_REVIEWED_READER = "d0636191c5dd109caa0dc12e1409471670c24a4e3b4e12c7b2aba9ea62c2fec8"  # 3805719
+
+
+def _emitter_digest(pins):
+    return hashlib.sha256("".join(pins[name] for name in _EMITTER_FILES).encode("ascii")).hexdigest()
+
+
+def verify_producer(expected, producer_package=None):
+    """Return source-file pins for one frozen producer, without importing its code."""
+    current = emitter_source_pins()
+    if producer_package is None:
+        if expected != current:
+            raise ValueError("producer geometry source pins differ from the current emission contract")
+        return {}
+    package = Path(producer_package).resolve()
+    files = (*_EMITTER_FILES, "hardware/partition_placement.py")
+    pins = {str(package / name): sha(package / name) for name in files}
+    actual = emitter_source_pins(package)
+    verify_files(pins)
+    if actual != expected:
+        raise ValueError("producer package differs from its recorded source pins")
+    if actual != current:
+        # The five live placement definitions must still match verbatim
+        # after AST normalization, including translation of all child ports.
+        if (_emitter_digest(actual) not in _REVIEWED_PRODUCERS
+                or _emitter_digest(current) != _REVIEWED_READER
+                or any(actual[k] != current[k] for k in actual if k not in _EMITTER_FILES)):
+            raise ValueError("unreviewed producer geometry change")
+    return pins
+
+
 BOOT_SOURCES = _runtime_source_pins()
 
 from shamaos.bounded_system import BoundedPartition, _contains
@@ -195,6 +235,17 @@ class GeometryReader(pickle.Unpickler):
         if kind is None:
             raise ValueError(f"non-geometry class in placement-only cache: {module}.{name}")
         return kind
+
+
+_LARGE_GEOMETRY_BYTES = 128 << 20
+
+
+def geometry_reader(size):
+    """Use a second read for large subtrees to release single-use memo entries."""
+    if size >= _LARGE_GEOMETRY_BYTES:
+        from .geometry_reader import GeometryReader as CompactReader
+        return CompactReader
+    return GeometryReader
 
 
 def move(point, delta):
@@ -345,7 +396,7 @@ class FileBackedPartition:
             tree = emitter = None
             try:
                 with checked_stream(self._proof.geometry, self._proof.pins[str(self._proof.geometry)]) as stream:
-                    tree = GeometryReader(stream).load()
+                    tree = geometry_reader(self._proof.geometry.stat().st_size)(stream).load()
                     checked_dataclass(tree, EgressCluster)
                     COUNTERS["geometry_loads"] += 1
                     reference = weakref.ref(tree)
@@ -374,7 +425,7 @@ class FileBackedPartition:
 
 
 def seal_partition(artifact, *, expected_sha256, mapped, mapped_sha256,
-                   emitter_source_sha256, cache):
+                   emitter_source_sha256, cache, producer_package=None):
     """Audit one whole retained component, then release its graph and plan.
 
     Expected hashes come from the producer handoff, never from an acceptance
@@ -388,12 +439,12 @@ def seal_partition(artifact, *, expected_sha256, mapped, mapped_sha256,
         return part
     return _seal_component(artifact, expected_sha256=expected_sha256, mapped=mapped,
         mapped_sha256=mapped_sha256, emitter_source_sha256=emitter_source_sha256,
-        cache=cache, load_part=load_part)
+        cache=cache, load_part=load_part, producer_package=producer_package)
 
 
 def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
                    graph_plan, graph_plan_sha256, top, surface_y, maximum_y,
-                   emitter_source_sha256, cache):
+                   emitter_source_sha256, cache, producer_package=None):
     """Seal a pinned EgressCluster and separate pinned ``(Graph, plan)`` bundle.
 
     The bundle's cached Graph is discarded before rebuilding from the actual
@@ -439,21 +490,24 @@ def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
         except (KeyError, IndexError, TypeError) as error:
             raise ValueError("ordinary complete graph/plan records required") from error
         with checked_stream(artifact, expected_sha256) as stream:
-            placed = pickle.load(stream)
+            if artifact.stat().st_size >= _LARGE_GEOMETRY_BYTES:
+                placed = geometry_reader(artifact.stat().st_size)(stream).load()
+            else:
+                placed = pickle.load(stream)
         checked_dataclass(placed, EgressCluster)
         return BoundedPartition(graph, plan, placed, surface_y, maximum_y)
     return _seal_component(artifact, expected_sha256=expected_sha256, mapped=mapped,
         mapped_sha256=mapped_sha256, emitter_source_sha256=emitter_source_sha256,
-        cache=cache, load_part=load_part, extra_pins={str(graph_plan): graph_plan_sha256})
+        cache=cache, load_part=load_part, extra_pins={str(graph_plan): graph_plan_sha256},
+        producer_package=producer_package)
 
 
 def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
-                    emitter_source_sha256, cache, load_part, extra_pins=None):
+                    emitter_source_sha256, cache, load_part, extra_pins=None, producer_package=None):
     """Share the real whole-component audit and geometry-only projection."""
-    if emitter_source_sha256 != emitter_source_pins():
-        raise ValueError("producer geometry source pins differ from the current emission contract")
+    producer_pins = verify_producer(emitter_source_sha256, producer_package)
     cache = Path(cache).resolve()
-    pins = {**BOOT_SOURCES, str(artifact): expected_sha256, str(mapped): mapped_sha256,
+    pins = {**producer_pins, **BOOT_SOURCES, str(artifact): expected_sha256, str(mapped): mapped_sha256,
             **(extra_pins or {})}
     with serial_lease():
         verify_loaded_sources()

@@ -544,6 +544,48 @@ def test_checkpoint_emitter_contract_distinguishes_planner_and_emitter_changes(t
     with (producer / "hardware/memory.py").open("a") as stream:
         stream.write('\nSUPPORT = BlockState.of("minecraft:glass")\n')
     assert checkpoint.emitter_source_pins(producer) != expected
+    actual = checkpoint.emitter_source_pins(producer)
+    with pytest.raises(ValueError, match="recorded source"):
+        checkpoint.verify_producer(expected, producer)
+    with pytest.raises(ValueError, match="unreviewed"):
+        checkpoint.verify_producer(actual, producer)
+    with pytest.raises(ValueError, match="current emission"):
+        checkpoint.verify_producer(actual)
+
+
+def test_frozen_producer_and_reader_both_remain_pinned(separate_checkpoint_inputs, tmp_path, monkeypatch):
+    from shamaos import bounded_checkpoint as checkpoint
+
+    original, inputs = separate_checkpoint_inputs
+    producer = tmp_path / "frozen"
+    for name in (*checkpoint._EMITTER_FILES, "hardware/partition_placement.py"):
+        target = producer / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((checkpoint.PACKAGE / name).read_bytes())
+    model = producer / "model.py"
+    model.write_text(model.read_text() + "\n# frozen fixture\n")
+    expected = checkpoint.emitter_source_pins(producer)
+    current = checkpoint.emitter_source_pins()
+    monkeypatch.setattr(checkpoint, "_REVIEWED_PRODUCERS", {checkpoint._emitter_digest(expected)})
+    monkeypatch.setattr(checkpoint, "_REVIEWED_READER", checkpoint._emitter_digest(current))
+    with monkeypatch.context() as edited:
+        edited.setattr(checkpoint, "_REVIEWED_READER", "0"*64)
+        with pytest.raises(ValueError, match="unreviewed"):
+            checkpoint.verify_producer(expected, producer)
+    # A reviewed file set cannot authorize changes in the placement classes.
+    path = producer / "hardware/partition_placement.py"
+    saved = path.read_bytes()
+    path.write_bytes(saved + b"\nclass PlacementError(Exception): pass\n")
+    with pytest.raises(ValueError, match="unreviewed"):
+        checkpoint.verify_producer(checkpoint.emitter_source_pins(producer), producer)
+    path.write_bytes(saved)
+    monkeypatch.setattr(checkpoint, "_LARGE_GEOMETRY_BYTES", 1)
+    inputs.update(emitter_source_sha256=expected, producer_package=producer)
+    component = checkpoint.seal_placement(**inputs)
+    assert list(component.iter_placements()) == list(original.iter_placements())
+    model.write_text(model.read_text() + "\n# modified\n")
+    with pytest.raises(ValueError, match="pinned component"):
+        component.audit()
 
 
 def test_checkpoint_components_keep_preflight_and_global_emission_gates(checkpoint_component, bounded_prepared, monkeypatch, tmp_path):
