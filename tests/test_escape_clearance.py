@@ -166,3 +166,33 @@ def test_very_long_delivery_retries_only_materialize_the_turn(monkeypatch):
     assert attempts == [run, run+6, run+12]
     assert route.escape_z == run+12
     assert sum(mask.bit_count() for mask in reservations.reserved.planes.values()) == route.escape_z+11
+
+
+@pytest.mark.parametrize("mode,step", [("north", -1), ("south", 1)])
+@pytest.mark.parametrize("obstruction", ["head", "wire", "terminal"])
+def test_repeated_stair_conflict_skips_only_proven_blocked_lanes(monkeypatch, mode, step, obstruction):
+    p = Vec3(-40, 10, -8)
+    # The ascending X stair at x+5 has wire at y+5 and headroom at y+7.
+    hits = [p.offset(dx=5, dy=5 if obstruction == "wire" else 7, dz=step*6*i)
+            for i in range(1, 126)]
+    reservations = external_router._PrefixReservations([p], [])
+    if obstruction == "head":
+        reservations.reserved.update(hits)
+    elif obstruction == "wire":
+        reservations.heads.update(hits)
+    else:
+        reservations.terminals.update(hits)
+    literal = external_router._escape_points
+    attempts = []
+
+    def record(start, escape_z, *args):
+        attempts.append(escape_z)
+        return literal(start, escape_z, *args)
+
+    monkeypatch.setattr(external_router, "_escape_points", record)
+    route = external_router._plan_escapes([p], 32, reservations=reservations, access={p: (mode,)})[p]
+    assert attempts == [p.z + step*6, p.z + step*6*126]
+    assert route.escape_z == attempts[-1]
+    path = literal(p, route.escape_z, route.branch_x, 32)
+    assert all(point in reservations.reserved for point in path)
+    assert all(point in reservations.heads for point in external_router._climb_headroom(path))

@@ -372,6 +372,7 @@ def _plan_escapes(
         fixed_face = len(modes) == 1 and modes[0] in ("north", "south")
         checked_z = p.z
         blocked_head = False
+        blocked_step = None
         failure = (f"cannot isolate physical endpoint {p}; dense endpoint placement "
                    "needs a wider access corridor or a different placement")
         for escape_z,escape_x,wall_lead_z in alternatives:
@@ -381,6 +382,17 @@ def _plan_escapes(
                 if abs(distance)<6+transition_run:
                     continue
                 branch_direction=1 if distance>0 else -1
+            # The X stair of a fixed N/S outlet only translates along Z.
+            # A long crossing often covers the same step for many lanes.
+            # Retest that exact obstruction before building a whole stair.
+            # Neither the flat approach nor the final turn is invariant.
+            if blocked_step is not None:
+                x, y, head = blocked_step
+                q = Vec3(x, y, escape_z)
+                if ((head and (q in reserved or q in terminals))
+                        or (not head and q in reserved_heads)):
+                    continue
+                blocked_step = None
             # The final turn can reach six blocks back along Z. Keep that
             # whole region literal so no stair, head or U-turn can overlap
             # the strictly flat, disjoint interval omitted from geometry.
@@ -402,7 +414,15 @@ def _plan_escapes(
             own_wires=set(distinct)
             if len(own_wires)!=len(distinct) or heads.intersection(own_wires):
                 continue
-            if any(head in reserved or head in terminals for head in heads) or any(q in reserved_heads for q in geometry):
+            occupied = next((h for h in heads if h in reserved or h in terminals), None)
+            if occupied is not None:
+                if fixed_face and occupied.z == escape_z:
+                    blocked_step = (occupied.x, occupied.y, True)
+                continue
+            blocked = next((q for q in geometry if q in reserved_heads), None)
+            if blocked is not None:
+                if fixed_face and blocked.z == escape_z:
+                    blocked_step = (blocked.x, blocked.y, False)
                 continue
             if start != p:
                 # Single-face alternatives only extend this interval. The
