@@ -6,7 +6,8 @@ import pytest
 
 from experiments.partition_planner.audit_prefix_precheck import cases, load_module
 from shamaos.hardware import external_router
-from shamaos.model import Vec3
+from shamaos.hardware.memory import DUST, SUPPORT
+from shamaos.model import BlockState, Box, Placement, Vec3
 
 
 @pytest.fixture(scope="module")
@@ -42,8 +43,6 @@ def test_wire_column_sections_include_exact_electrical_neighbors(height):
 
 
 def test_large_envelopes_use_bounded_space_and_match_physical_clearance(reference):
-    from shamaos.model import Box
-
     # At fixed 128-block spacing the first envelope would allocate over 54
     # billion buckets, before the router checked even one physical terminal.
     edge = 15_000_000
@@ -64,3 +63,106 @@ def test_large_envelopes_use_bounded_space_and_match_physical_clearance(referenc
                 for own in (None, local, moderate):
                     kwargs = dict(own=own, endpoint=endpoint, flat_leg_z=-127)
                     assert before.blocking(point, **kwargs) == after.blocking(point, **kwargs)
+
+
+@pytest.mark.parametrize("x,lo,hi", [(-33, -33, -33), (-32, -32, -1), (31, -61, 32), (32, 31, 64)])
+def test_flat_interval_reservation_and_halo_match_literal_points(x, lo, hi):
+    p = Vec3(x, -12, 0)
+    points = [p.offset(dz=z) for z in range(lo, hi + 1)]
+    mask = external_router._PointMask()
+    mask.update_z(p, lo, hi)
+    assert mask.planes == external_router._PointMask(points).planes
+    expected = {neighbor for q in points for neighbor in external_router._nearby_wire_points(q)}
+    for z in (lo-1, lo, lo+1, hi-1, hi, hi+1):
+        for dx in range(-2, 3):
+            for dy in range(-2, 3):
+                other = p.offset(dx, dy, z)
+                columns = external_router._WireColumns([other])
+                assert columns.nearby_z(p, lo, hi) == (other in expected)
+
+
+@pytest.mark.parametrize("mode,step,x", [("north", -1, -32), ("south", 1, 31)])
+def test_long_approach_keeps_literal_turn_and_reservations(reference, mode, step, x):
+    p = Vec3(x, 11, -1)
+    end = p.offset(dz=step * 381)
+    own = Box(*sorted((p, end)))
+    blocks = [Placement(p, DUST, "pin"),
+              Placement(p.offset(dy=-1, dz=step * 129), SUPPORT, "floor"),
+              Placement(p.offset(dy=1, dz=step * 384), SUPPORT, "first-climb-ceiling")]
+    kwargs = dict(access={p: (mode,)}, endpoint_bounds={p: own}, obstacle_bounds=(own,))
+    expected = reference._plan_escapes([p], 20, blocks, **kwargs)[p]
+    reservations = external_router._PrefixReservations([p], blocks)
+    actual = external_router._plan_escapes([p], 20, reservations=reservations, **kwargs)[p]
+    assert asdict(actual) == asdict(expected)
+    assert actual.escape_z == p.z + step * 390
+    points = reference._escape_points(p, expected.escape_z, expected.branch_x, 20)
+    assert reservations.reserved.planes == external_router._PointMask(points).planes
+    assert reservations.blocked_wires.planes == reservations.reserved.planes
+    assert reservations.heads.planes == external_router._PointMask(reference._climb_headroom(points)).planes
+
+
+@pytest.mark.parametrize("conflict", ["wire", "support", "below", "volume", "head", "endpoint-head"])
+def test_long_approach_rejects_fixed_obstructions(conflict):
+    p = Vec3(-1, 10, 31)
+    q = p.offset(dz=-95)
+    obstacles = {
+        "wire": [Placement(q.offset(dx=1, dy=-1), DUST, "adjacent")],
+        "support": [Placement(q, SUPPORT, "solid")],
+        "below": [Placement(q.offset(dy=-1), BlockState.of(SUPPORT.name, variant="other"), "different")],
+    }
+    reservations = external_router._PrefixReservations([p], obstacles.get(conflict, ()))
+    if conflict in ("head", "endpoint-head"):
+        reservations.heads.add(q if conflict == "head" else p)
+    edge = q.offset(dx=1, dy=-2)
+    boxes = [Box(edge, edge)] if conflict == "volume" else []
+    with pytest.raises(ValueError, match="cannot isolate physical endpoint"):
+        external_router._plan_escapes([p], 24, reservations=reservations, access={p: ("north",)},
+            delivery_runs={p: 320}, obstacle_bounds=boxes, north_lane_limit=3)
+    assert not reservations.reserved.planes
+
+
+def test_flat_interval_reads_the_current_exact_support_state():
+    p = Vec3(-32, 8, 0)
+    below = p.offset(dy=-1, dz=-32)
+    states = external_router._StateIndex()
+    for state in (SUPPORT, BlockState.of(SUPPORT.name, variant="other"), SUPPORT):
+        states.add(below, state)
+        assert states.blocking_z(p, -160, -1) == (state != SUPPORT)
+
+
+def test_long_approach_rejects_turn_back_over_itself():
+    # No X run or climb before the turn. A southbound branch doubles back
+    # over the north approach and must still be rejected.
+    p = Vec3(0, 8, 0)
+    with pytest.raises(ValueError, match="cannot isolate physical endpoint"):
+        external_router._plan_escapes([p], 12, access={p: ("north",)}, delivery_runs={p: 300},
+            track_targets={p: 0}, north_lane_limit=2)
+
+
+def test_long_mixed_approach_can_reverse_after_obstruction():
+    p = Vec3(0, 8, 0)
+    blocks = [Placement(p.offset(dz=-128), SUPPORT, "north-only")]
+    route = external_router._plan_escapes([p], 24, blocks,
+        access={p: ("north", "south")}, delivery_runs={p: 300})[p]
+    assert route.escape_z == 300
+
+
+def test_very_long_delivery_retries_only_materialize_the_turn(monkeypatch):
+    p = Vec3(0, 1, 0)
+    run = 100_003
+    blocks = [Placement(p.offset(dy=1, dz=z), SUPPORT, "ceiling") for z in (run, run+6)]
+    attempts = []
+    literal = external_router._escape_points
+
+    def record(start, escape_z, *args):
+        assert escape_z - start.z == 6
+        attempts.append(escape_z)
+        return literal(start, escape_z, *args)
+
+    monkeypatch.setattr(external_router, "_escape_points", record)
+    reservations = external_router._PrefixReservations([p], blocks)
+    route = external_router._plan_escapes([p], 9, reservations=reservations,
+        access={p: ("south",)}, delivery_runs={p: run})[p]
+    assert attempts == [run, run+6, run+12]
+    assert route.escape_z == run+12
+    assert sum(mask.bit_count() for mask in reservations.reserved.planes.values()) == route.escape_z+11

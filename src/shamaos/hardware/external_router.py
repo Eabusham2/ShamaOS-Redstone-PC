@@ -76,6 +76,24 @@ def _climb_headroom(points: list[Vec3]) -> set[Vec3]:
     return heads
 
 
+_LONG_FLAT_RUN = 256
+_Z_COLUMN = sum(1 << (z * 32) for z in range(32))
+
+
+def _z_masks(point: Vec3, lo: int, hi: int):
+    """Yield exact _PointMask entries for an inclusive Z interval at fixed X/Y."""
+    cx, y = point.x >> 5, point.y
+    column = _Z_COLUMN << (point.x & 31)
+    first, last = lo >> 5, hi >> 5
+    for cz in range(first, last + 1):
+        mask = column
+        if cz == first:
+            mask &= -1 << ((lo & 31) * 32)
+        if cz == last:
+            mask &= (1 << (((hi & 31) + 1) * 32)) - 1
+        yield (cx, cz, y), mask
+
+
 class _PointMask:
     """Exact sparse 32 by 32 occupancy planes, including negative coordinates."""
 
@@ -100,6 +118,13 @@ class _PointMask:
         for point in points:
             self.add(point)
 
+    def update_z(self, point, lo, hi):
+        for key, mask in _z_masks(point, lo, hi):
+            self.planes[key] = self.planes.get(key, 0) | mask
+
+    def intersects_z(self, point, lo, hi):
+        return any(self.planes.get(key, 0) & mask for key, mask in _z_masks(point, lo, hi))
+
     def discard(self, point):
         key, mask = self._entry(point)
         self.planes[key] = self.planes.get(key, 0) & ~mask
@@ -107,6 +132,17 @@ class _PointMask:
 
 class _WireColumns(_PointMask):
     """Query the same exact electrical halo without a Python object per wire."""
+
+    def nearby_z(self, point, lo, hi):
+        # Z neighbors extend the center column only. Including the diagonals
+        # at either end would incorrectly block independent wires.
+        for dx in (0, -1, 1):
+            extra = 1 if dx == 0 else 0
+            for (cx, cz, y), mask in _z_masks(point.offset(dx=dx), lo-extra, hi+extra):
+                if (self.planes.get((cx, cz, y-1), 0) | self.planes.get((cx, cz, y), 0)
+                        | self.planes.get((cx, cz, y+1), 0)) & mask:
+                    return True
+        return False
 
     def nearby(self, point):
         x, z, y = point.x, point.z, point.y
@@ -153,6 +189,18 @@ class _StateIndex:
     def __contains__(self, point):
         return self.get(point) is not None
 
+    def blocking_z(self, point, lo, hi):
+        for key, mask in _z_masks(point, lo, hi):
+            same = self.states.get(key)
+            if same and any(bits & mask and state is not None for state, bits in same.items()):
+                return True
+            cx, cz, y = key
+            below = self.states.get((cx, cz, y-1))
+            if below and any(bits & mask and state is not None and state != SUPPORT
+                             for state, bits in below.items()):
+                return True
+        return False
+
 
 class _PrefixReservations:
     def __init__(self, points, obstacles):
@@ -182,6 +230,20 @@ class _VolumeIndex:
             for x in range((box.min.x - 1) >> shift, ((box.max.x + 1) >> shift) + 1):
                 for z in range((box.min.z - 1) >> shift, ((box.max.z + 1) >> shift) + 1):
                     buckets.setdefault((x, z), []).append(box)
+
+    def blocking_z(self, endpoint: Vec3, lo: int, hi: int, *, own: Box | None) -> bool:
+        # Every point has the endpoint's X/Y, so the entire interval is
+        # eligible for the same own-envelope exemption as blocking().
+        for shift, buckets in self.levels.items():
+            cx = endpoint.x >> shift
+            for cz in range(lo >> shift, (hi >> shift) + 1):
+                for box in buckets.get((cx, cz), ()):
+                    if (box.min.x-1 <= endpoint.x <= box.max.x+1
+                            and box.min.y-1 <= endpoint.y <= box.max.y+2
+                            and box.min.z-1 <= hi and box.max.z+1 >= lo
+                            and box != own):
+                        return True
+        return False
 
     def blocking(self, point: Vec3, *, own: Box | None, endpoint: Vec3,
                  flat_leg_z: int | None = None) -> bool:
@@ -308,6 +370,8 @@ def _plan_escapes(
                      else north_lane_limit if mode in ("north","wall-north") else 128)
         )
         fixed_face = len(modes) == 1 and modes[0] in ("north", "south")
+        checked_z = p.z
+        blocked_head = False
         failure = (f"cannot isolate physical endpoint {p}; dense endpoint placement "
                    "needs a wider access corridor or a different placement")
         for escape_z,escape_x,wall_lead_z in alternatives:
@@ -317,7 +381,14 @@ def _plan_escapes(
                 if abs(distance)<6+transition_run:
                     continue
                 branch_direction=1 if distance>0 else -1
-            geometry=_escape_points(p,escape_z,candidate,branch_y,escape_x,wall_lead_z,branch_direction)
+            # The final turn can reach six blocks back along Z. Keep that
+            # whole region literal so no stair, head or U-turn can overlap
+            # the strictly flat, disjoint interval omitted from geometry.
+            start = p
+            if fixed_face and abs(escape_z - p.z) >= _LONG_FLAT_RUN:
+                step = 1 if escape_z > p.z else -1
+                start = Vec3(p.x, p.y, escape_z - 6 * step)
+            geometry=_escape_points(start,escape_z,candidate,branch_y,escape_x,wall_lead_z,branch_direction)
             heads=_climb_headroom(geometry)
             conflict=False
             # Nearby local tracks can reverse the final turn. Reject a
@@ -333,6 +404,19 @@ def _plan_escapes(
                 continue
             if any(head in reserved or head in terminals for head in heads) or any(q in reserved_heads for q in geometry):
                 continue
+            if start != p:
+                # Single-face alternatives only extend this interval. The
+                # endpoint itself is checked for reserved headroom but is
+                # exempt from block and halo tests. Its Y was checked above.
+                last_z = start.z - step
+                if blocked_head or reserved_heads.intersects_z(p, *sorted((checked_z, last_z))):
+                    blocked_head = True
+                    continue
+                lo, hi = sorted((checked_z + step, last_z))
+                if (volumes.blocking_z(p, lo, hi, own=own) or placed.blocking_z(p, lo, hi)
+                        or blocked_wires.nearby_z(p, lo, hi)):
+                    raise ValueError(failure)
+                checked_z = last_z
             for q in geometry:
                 if q == p:
                     continue
@@ -355,6 +439,10 @@ def _plan_escapes(
                     break
             if not conflict:
                 result[p]=_Escape(p,escape_z,candidate,escape_x,wall_lead_z,branch_direction)
+                if start != p:
+                    lo, hi = sorted((p.z, checked_z))
+                    reserved.update_z(p, lo, hi)
+                    blocked_wires.update_z(p, lo, hi)
                 reserved.update(geometry)
                 for wire in geometry:
                     blocked_wires.add(wire)
