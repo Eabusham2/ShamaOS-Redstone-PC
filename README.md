@@ -160,6 +160,12 @@ All local bank selectors, binary row decoders and read-return wiring are counted
 | **Measured regular-component subtotal** | **316 KiB memory** | **79** | **21,397** |
 | Synthesized CPU/GPU/assembler/OS logic and connecting routes | — | — | **Not yet established** |
 
+The [separate component measurements](docs/IMPLEMENTATION_STATUS.md#latest-component-checkpoint)
+give the occupied chunks and enclosing dimensions for nine logic partitions.
+OS services alone currently touches 2,952,380 chunks. Its logic cells touch
+93,070 of those chunks, which makes shortening the wiring a priority. The
+21,397 subtotal above excludes all of these logic partitions.
+
 The default regular components occupy an envelope of **3,331×6,388×365 blocks**
 (width × depth × height),
 or **209×400 = 83,600 chunks** including gaps. Four-block bit columns and

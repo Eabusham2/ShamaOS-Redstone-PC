@@ -21,6 +21,40 @@ def _blocks(*items):
     return [Placement(point, state, "test-domain") for point, state in items]
 
 
+@pytest.mark.parametrize("dx,dz", [(0, 0), (-33, 15), (511, -513), (-9001, -7654)])
+def test_footprint_matches_full_emission_at_chunk_and_region_boundaries(facade_pipeline, dx, dz):
+    from shamaos.placement_footprint import ChunkFootprint
+
+    placed = facade_pipeline[2]
+    offset = Vec3(dx, 0, dz)
+    actual = ChunkFootprint()
+    actual.add_cluster(placed, offset)
+    expected = {((p.pos.x + dx) // 16, (p.pos.z + dz) // 16)
+                for p in placed.iter_placements() if p.block.name != "minecraft:air"}
+    covered = {(rx * 32 + i % 32, rz * 32 + i // 32)
+               for (rx, rz), mask in actual.regions.items() for i in range(1024) if mask & (1 << i)}
+    assert covered == expected
+    report = actual.report()
+    xs, zs = zip(*expected)
+    assert report["chunk_width"] == max(xs) - min(xs) + 1
+    assert report["chunk_depth"] == max(zs) - min(zs) + 1
+    assert report["occupied_horizontal_chunks"] == len(expected)
+    assert report["occupied_regions"] == len({(x // 32, z // 32) for x, z in expected})
+
+
+def test_footprint_merges_overlapping_long_runs_with_no_diagonal_padding():
+    from shamaos.placement_footprint import ChunkFootprint
+
+    footprint = ChunkFootprint()
+    footprint.vertical(-513, -1025, 1024)
+    footprint.horizontal(0, 1024, -1025)
+    footprint.horizontal(0, -100, 500)
+    result = footprint.report()
+    assert result["occupied_horizontal_chunks"] == 130 + 130 - 1
+    assert result["occupied_regions"] == 6 + 6 - 1
+    assert result["minimum_anvil_bytes"] == 259 * 4096 + 11 * 8192
+
+
 def _old_union(domains, boxes=(), shared=None):
     states = {}
     for domain in domains:

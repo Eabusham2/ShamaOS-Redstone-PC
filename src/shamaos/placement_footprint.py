@@ -1,0 +1,107 @@
+"""Horizontal chunk union of audited bounded components at their actual offsets.
+
+Stairs and flat wires run along one horizontal axis with no gaps. Supports,
+dust and repeaters in the same column all touch the same chunk. This permits
+exact coverage without allocating a Python object for every block on a long
+wire. The projection checks neither collisions nor electrical behavior.
+"""
+from collections import defaultdict
+
+from .hardware.local_router import LocalTile
+from .model import Vec3
+
+
+_COLUMN = sum(1 << (row * 32) for row in range(32))
+
+
+class ChunkFootprint:
+    """One 1,024-bit chunk mask per occupied Anvil region."""
+
+    def __init__(self):
+        self.regions = defaultdict(int)
+
+    def point(self, x, z):
+        self.regions[x // 512, z // 512] |= 1 << (((z // 16) & 31) * 32 + ((x // 16) & 31))
+
+    def horizontal(self, z, start, end):
+        lo, hi = sorted((start // 16, end // 16))
+        row = ((z // 16) & 31) * 32
+        for rx in range(lo // 32, hi // 32 + 1):
+            left, right = max(0, lo - rx * 32), min(31, hi - rx * 32)
+            self.regions[rx, z // 512] |= ((1 << (right - left + 1)) - 1) << (row + left)
+
+    def vertical(self, x, start, end):
+        lo, hi = sorted((start // 16, end // 16))
+        column = (x // 16) & 31
+        for rz in range(lo // 32, hi // 32 + 1):
+            first, last = max(0, lo - rz * 32), min(31, hi - rz * 32)
+            mask = _COLUMN & ((1 << (32 * (last - first + 1))) - 1)
+            self.regions[x // 512, rz] |= mask << (first * 32 + column)
+
+    def add_tile(self, tile, offset=Vec3(0, 0, 0)):
+        dx, dz = offset.x, offset.z
+        if (type(tile) is not LocalTile or any(block is not None and block.name == "minecraft:air"
+                                             for block in tile.overrides.values())):
+            # Custom emitters and erased positions need literal handling.
+            for p in tile.iter_placements():
+                if p.block.name != "minecraft:air":
+                    self.point(p.pos.x + dx, p.pos.z + dz)
+            return
+        for p in tile.physical._iter_local_placements("chunk-footprint"):
+            if p.block.name != "minecraft:air":
+                self.point(p.pos.x + dx, p.pos.z + dz)
+        for net in tile.physical.nets:
+            track = tile.track_base_z + tile.tracks[net.bit] * 4 + dz
+            columns = []
+            for endpoint in (net.source, *net.sinks):
+                escape = tile.escapes[endpoint.pos]
+                x, z = endpoint.pos.x + dx, endpoint.pos.z + dz
+                branch, landing = escape.branch_x + dx, escape.escape_z + dz
+                columns.append(branch)
+                # These turns follow external_router._endpoint_path. Every
+                # omitted end of a flat run is supplied by the next leg.
+                if escape.wall_lead_z is not None:
+                    lead = escape.wall_lead_z + dz
+                    self.vertical(x, z, lead)
+                    self.horizontal(lead, x, branch)
+                    self.vertical(branch, lead, landing)
+                elif escape.escape_x is None:
+                    self.vertical(x, z, landing)
+                    self.horizontal(landing, x, branch)
+                else:
+                    turn = escape.escape_x + dx
+                    self.horizontal(z, x, turn)
+                    self.vertical(turn, z, landing)
+                    self.horizontal(landing, turn, branch)
+                # Include both stair turns even when the track doubles back.
+                end = landing - 6
+                self.vertical(branch, min(end, track), max(landing, track + 4))
+            self.horizontal(track, min(columns), max(columns))
+
+    def add_cluster(self, cluster, offset=Vec3(0, 0, 0)):
+        for child in cluster.children:
+            self.add_cluster(child, offset)
+        for tile in cluster.modules.values():
+            self.add_tile(tile, offset)
+        for tile in cluster.facade_modules.values():
+            self.add_tile(tile, offset)
+
+    def report(self):
+        chunks = sum(mask.bit_count() for mask in self.regions.values())
+        result = {"occupied_horizontal_chunks": chunks, "occupied_regions": len(self.regions),
+                  "minimum_anvil_bytes": 4096 * chunks + 8192 * len(self.regions)}
+        if not chunks:
+            return dict(result, chunk_width=0, chunk_depth=0)
+        min_z = min(rz * 32 + ((mask & -mask).bit_length() - 1) // 32
+                    for (_, rz), mask in self.regions.items())
+        max_z = max(rz * 32 + (mask.bit_length() - 1) // 32
+                    for (_, rz), mask in self.regions.items())
+        columns = defaultdict(int)
+        for (rx, _), mask in self.regions.items():
+            for shift in (512, 256, 128, 64, 32):
+                mask |= mask >> shift
+            columns[rx] |= mask & 0xffffffff
+        min_x = min(rx * 32 + (mask & -mask).bit_length() - 1 for rx, mask in columns.items())
+        max_x = max(rx * 32 + mask.bit_length() - 1 for rx, mask in columns.items())
+        return dict(result, chunk_width=max_x - min_x + 1, chunk_depth=max_z - min_z + 1,
+                    chunk_x_min=min_x, chunk_x_max=max_x, chunk_z_min=min_z, chunk_z_max=max_z)

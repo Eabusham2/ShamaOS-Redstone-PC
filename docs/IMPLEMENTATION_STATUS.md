@@ -35,27 +35,37 @@ See [NATIVE_RUNTIME.md](NATIVE_RUNTIME.md),
 
 ### Latest component checkpoint
 
-Seven complete bounded logic partitions now pass their complete graph, original
-I/O facade, above-grass placement and clock-matching audits:
+Nine of the thirteen direct logic partitions have individual placements.
+The table shows the occupied X/Z chunks at each component’s own origin and
+the width and depth of its enclosing rectangle, including gaps. The last
+column counts chunks touched by the physical logic cells themselves. The
+remaining occupied chunks carry wiring, supports, contacts or constant ties.
 
-| Partition | Native cells | Original port bits | Unique circuit blocks |
-|---|---:|---:|---:|
-| Display bridge | 9,042 | 383 | 77,716,888 |
-| Kernel | 19,728 | 1,031 | 272,454,096 |
-| Services | 55,549 | 1,043 | 431,363,084 |
-| RAM controller | 1,220 | 205 | 10,987,362 |
-| Flash controller | 1,258 | 231 | 13,230,778 |
-| VRAM controller | 1,158 | 185 | 5,861,670 |
-| Cache controller | 1,147 | 182 | 8,463,034 |
+| Partition | Mapped cells | Port bits | Circuit blocks | Occupied chunks | Width × depth in chunks | Chunks with cells |
+|---|---:|---:|---:|---:|---:|---:|
+| Display bridge | 9,042 | 383 | 77,716,888 | 552,454 | 1,829 × 529 | 14,302 |
+| GUI kernel | 19,728 | 1,031 | 272,454,096 | 1,218,046 | 5,601 × 478 | 6,588 |
+| OS services | 55,549 | 1,043 | 431,363,084 | 2,952,380 | 3,910 × 1,150 | 93,070 |
+| RAM controller | 1,220 | 205 | 10,987,362 | 67,432 | 327 × 336 | 320 |
+| Flash controller | 1,258 | 231 | 13,230,778 | 85,721 | 278 × 402 | 594 |
+| VRAM controller | 1,158 | 185 | 5,861,670 | 30,896 | 401 × 153 | 303 |
+| Cache controller | 1,147 | 182 | 8,463,034 | 44,423 | 270 × 316 | 1,510 |
+| Input and FIFO | 15,386 | 92 | 105,661,997 | 803,753 | 1,655 × 764 | 25,447 |
+| Clock control | 650 | 75 | 2,401,356 | 30,146 | 1,495 × 429 | — |
 
-These are component placements from the retained `904c929` generation source,
-with the cache's separately checked adaptive clock-capacity repair. Controller
-counts exclude their storage fabrics. The table does not measure the assembled
-machine, global wiring, occupied chunk union or saved-world operation. CPU
-placement remains in progress. The complete 471,314-cell GPU graph retains its
-accepted subtree checkpoints; GPU, filesystem and assembler placement will run
-serially to fit host memory. Input and clock-control integration still require
-their physical timing checks before the complete shell can be assembled.
+On December 19, the horizontal projection of the first seven retained
+`904c929` placements reproduced every previous occupied-chunk count.
+The rebuilt input at `5d0eab8` reproduced its prior block count and the
+exact 515-register probe file. Its block count is the recursive placement
+count. The clock-control measurement counted the complete literal stream
+from the four-child factory, with 734 physical cells after expansion.
+The clock generator at the console is separate from clock control.
+
+Controllers exclude the storage banks. These figures exclude global wiring,
+and the plots can overlap or move when assembled. The whole-machine footprint
+requires the final combined union. CPU, GPU, filesystem and assembler still
+need complete placement. Planned clock matching does not establish electrical
+timing at the receiving registers.
 
 The input FIFO now samples all 53 raw input bits together before history and
 admission consume them on the following raw edge. It preserves the 16-event
