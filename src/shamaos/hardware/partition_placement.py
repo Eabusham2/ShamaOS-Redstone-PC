@@ -172,15 +172,10 @@ def _leaf_literal_summary(tile: LocalTile) -> tuple[Box, int]:
             and getattr(tile.iter_placements, "__func__", None) is _LEAF_TILE_PLACEMENTS
             and getattr(tile.iter_routes, "__func__", None) is _LEAF_TILE_ROUTES):
         # Import here: the parent inventory imports this module's error type.
-        from .packed_parent_union import PackedParentUnion
+        from .leaf_summary import leaf_summary
 
-        inventory = PackedParentUnion()
         try:
-            inventory.add_tile(tile)
-            # This replaces the old unbounded _box pass. Leaf callers still
-            # enforce their exact reserved height, including ancestor tiers.
-            summary = inventory.finish(minimum_y=-float("inf"), maximum_y=float("inf"))
-            return summary.bounds, summary.unique_blocks
+            return leaf_summary(tile)
         except (TypeError, ValueError):
             # The literal validator retains the original error and first
             # collision witness, and handles nonstandard coordinate streams.
