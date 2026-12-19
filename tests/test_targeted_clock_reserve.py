@@ -1,5 +1,6 @@
 """Targeted clock space must retain all sibling wires and the real matcher."""
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 import hashlib
 import json
@@ -11,7 +12,9 @@ from experiments.memory_controller_runtime.clock_reserve import reserve_clock_tr
 from experiments.partition_placement.clock_capacity import diagnose_clock_capacity
 from experiments.partition_placement.port_egress import place_with_egress
 from experiments.partition_placement.targeted_clock_reserve import parse_domain_padding, reserve_targeted_clock_tracks
-from shamaos.hardware import partition_placement as base
+from shamaos.bounded_system import BoundedPartition
+from shamaos.hardware import bounded_facade as facade, partition_placement as base
+from shamaos.hardware.local_router import shorten_data_branches
 from shamaos.hardware.partition_planner import Graph, build_plan
 from test_port_egress_placement import test_actual_exterior_io_pipeline_and_too_fast_negative as _actual_pipeline_case
 
@@ -23,6 +26,126 @@ def clock_graph_plan():
     plan = build_plan(graph, cell_budget=1, boundary_budget=8, domain_budget=5, arity=4)
     target = next(record["id"] for record in plan["routing_domains"] if any(segment["net"] == 2 for segment in record["segments"]))
     return graph, plan, target
+
+
+def _literal_footprint(placed):
+    states = base._literal_states(placed.iter_placements())
+    assert len(states) == placed.unique_blocks
+    return len(states), len({(p.x // 16, p.z // 16) for p in states})
+
+
+@pytest.fixture
+def banked_clock_parent(clock_graph_plan):
+    graph, _, _ = clock_graph_plan
+    plan = build_plan(graph, cell_budget=3, boundary_budget=8, domain_budget=5, arity=4,
+                      shared_prefix_budget=12, prefix_banks=None, facade=True)
+    placed = facade.place_with_egress(graph, plan, maximum_y=285, local_data_tracks=True, compact_routes=True)
+    context = facade._Context(plan, -61, 285)
+    context.compact_routes = True
+    assert context.prefix_options(placed.cluster_id)["prefix_banks"] == 2
+    assert set(context.clock_signals) == {2} and context.clock_port_entities == {3}
+    context.finalize_tracks = partial(shorten_data_branches, clock_bits={2}, clock_port_entities={3})
+
+    def connect(padding):
+        return facade._connect_parent(context, placed.cluster_id, placed.children, 285,
+                                      dict(placed.packing), clock_padding=padding)
+
+    return graph, context, placed, connect
+
+
+def test_clock_only_padding_preserves_every_clock_and_unpadded_data_wire(banked_clock_parent):
+    graph, context, initial, connect = banked_clock_parent
+    assert context.clock_only_padding is False
+    uniform = connect(256)
+    context.clock_only_padding = True
+    unchanged = connect(0)
+    base.balance_partition_clocks(context.plan, unchanged)
+    assert unchanged == initial
+    selected = connect(256)
+    reports = []
+    for placed in (uniform, selected):
+        reports.append(base.balance_partition_clocks(context.plan, placed))
+        BoundedPartition(graph, context.plan, placed, -61, 285).audit()
+    assert reports[0] == reports[1]
+    assert reports[0][2]["clock_leaves"] == 2
+    assert reports[0][2]["balanced_repeater_delay"] == 115
+    assert [_literal_footprint(p) for p in (initial, uniform, selected)] == [
+        (7030, 78), (17270, 191), (9078, 123)]
+
+    # This graph deliberately reuses ID 3 for a data bit and the clock port.
+    # Compare complete emitted net states, including stairs and repeaters.
+    def wires(tile, bit):
+        return base._literal_states(p for p in tile.iter_placements() if p.component == f"local-tile:net-{bit}")
+
+    previous = {}
+    for attr, clock in (("modules", 2), ("facade_modules", 3)):
+        for key, tile in getattr(selected, attr).items():
+            before, padded = getattr(initial, attr)[key], getattr(uniform, attr)[key]
+            assert padded.track_base_z == before.track_base_z - 256 and padded.tracks == before.tracks
+            assert tile.physical == before.physical and tile.escapes == before.escapes
+            assert tile.clock_delays == padded.clock_delays and tile.overrides == padded.overrides
+            for net in tile.physical.nets:
+                actual = wires(tile, net.bit)
+                assert actual and actual == wires(padded if net.bit == clock else before, net.bit)
+                base._check_domain_isolation(previous, actual)
+                previous.update(actual)
+
+
+def test_clock_only_padding_requires_boolean_opt_in(clock_graph_plan):
+    graph, plan, _ = clock_graph_plan
+    with pytest.raises(ValueError, match="clock_only_padding must be a boolean"):
+        facade.place_with_egress(graph, plan, compact_routes=True, clock_only_padding="false")
+
+
+@pytest.mark.parametrize("collision,padding", [("other-domain", 16), ("same-domain", 32), ("off-pitch", 33)])
+def test_clock_only_padding_retries_uniform_on_unsafe_tracks(banked_clock_parent, collision, padding):
+    _, context, _, connect = banked_clock_parent
+    # A 16-block move lands on another bank's data trunk. To test the same
+    # domain, give its data wire the position 32 blocks north of the clock.
+    if collision == "same-domain":
+        finalize = context.finalize_tracks
+
+        def separate(tiles, **kwargs):
+            finalize(tiles, **kwargs)
+            for tile in tiles:
+                if tile.physical.top == "domain-0":
+                    tile.track_base_z -= 32
+                    tile.tracks.update({2: 8, 3: 0})
+
+        context.finalize_tracks = separate
+    uniform = connect(padding)
+    context.clock_only_padding = True
+    retried = connect(padding)
+    assert retried == uniform
+    assert _literal_footprint(retried) == _literal_footprint(uniform)
+
+
+def test_clock_only_padding_retries_real_parent_shortfall(clock_graph_plan, monkeypatch):
+    graph, _, _ = clock_graph_plan
+    plan = build_plan(graph, cell_budget=1, boundary_budget=8, domain_budget=5, arity=4,
+                      shared_prefix_budget=12, prefix_banks=None, facade=True)
+
+    def long_child(tiles, **kwargs):
+        shorten_data_branches(tiles, **kwargs)
+        for tile in tiles:
+            if "a" in tile.physical.cell_types:
+                tile.track_base_z -= 384
+
+    # Add real wire to just one register's leaf before computing its envelope.
+    # The normal capacity probe, retry, parent union and final matcher all run.
+    monkeypatch.setattr(facade, "shorten_data_branches", long_child)
+    options = dict(maximum_y=285, local_data_tracks=True, compact_routes=True)
+    uniform = facade.place_with_egress(graph, plan, **options)
+    assert uniform == facade.place_with_egress(graph, plan, **options, clock_only_padding=False)
+    selected = facade.place_with_egress(graph, plan, **options, clock_only_padding=True)
+    assert selected.children[0].packing == uniform.children[0].packing
+    assert selected.children[0].packing["clock_padding_blocks"] == 32
+    assert "26 additional delay ticks" in selected.children[0].packing["rejected_layouts"][0]["error"]
+    assert _literal_footprint(uniform) == (19876, 303)
+    assert _literal_footprint(selected) == (19300, 300)
+    expected = base.balance_partition_clocks(plan, uniform)
+    assert expected[2]["balanced_repeater_delay"] == 152
+    assert base.balance_partition_clocks(plan, selected) == expected
 
 
 def test_empty_override_is_exactly_the_original_clock_reservation(clock_graph_plan):

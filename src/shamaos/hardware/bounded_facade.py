@@ -59,6 +59,7 @@ class _Context(base._Context):
         super().__init__(plan, surface_y, maximum_y)
         self.front_io_row = False
         self.compact_routes = False
+        self.clock_only_padding = False
         self.finalize_tracks = None
         self.clock_sinks_by_leaf = defaultdict(lambda: defaultdict(list))
         self.clock_signals = {}
@@ -70,6 +71,10 @@ class _Context(base._Context):
                         and base.template_for(entity["cell_type"]).edge_triggered):
                     self.clock_sinks_by_leaf[plan["entity_leaf"][sink["entity"]]][signal["bit"]].append(sink)
                     self.clock_signals[signal["bit"]] = signal
+        # Graph routes use signal bits. Original-I/O routes instead use the
+        # port entity ID, which can alias an unrelated data bit.
+        self.clock_port_entities = {end["entity"] for signal in self.clock_signals.values()
+            for end in (signal["source"], *signal["sinks"]) if self.entities[end["entity"]]["kind"] == "port"}
         for signal in self.clock_signals.values():
             for record in signal["boundary_links"]:
                 link = self.links[record["id"]]
@@ -298,6 +303,37 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_
     raise base.PlacementError(f"original-I/O facade remained buried after eight measured attempts: {attempts}")
 
 
+def _pad_clock_tracks(context, keys, tiles, padding):
+    """Preserve uniform clock geometry while keeping data at its original Z."""
+    padded, mixed = [], []
+    for key, tile in zip(keys, tiles, strict=True):
+        clocks = context.clock_port_entities if key[0] == "egress" else context.clock_signals
+        if not any(bit in clocks for bit in tile.tracks):
+            padded.append(tile)
+            continue
+        # The origin moves north. Compensate only the data indices so all
+        # tracks remain nonnegative, including mixed clock/data domains.
+        tracks = {bit: index if bit in clocks else index + padding // 4
+                  for bit, index in tile.tracks.items()}
+        candidate = replace(tile, track_base_z=tile.track_base_z - padding, tracks=tracks)
+        if any(bit not in clocks for bit in tracks):
+            mixed.append((candidate, clocks))
+        padded.append(candidate)
+    return tuple(padded), mixed
+
+
+def _check_clock_data_isolation(tile, clocks, minimum_y, maximum_y):
+    """Check the two groups within a mixed domain as independent wires."""
+    # Routes include their endpoints. The complete tile, including all port
+    # stubs, still goes through the ordinary inter-domain and child checks.
+    isolation = PackedParentUnion()
+    for is_clock in (True, False):
+        nets = tuple(net for net in tile.physical.nets if (net.bit in clocks) == is_clock)
+        routes = replace(tile.physical, nets=nets, input_ports={}, output_ports={})
+        isolation.add_tile(replace(tile, physical=routes))
+    isolation.finish(minimum_y=minimum_y, maximum_y=maximum_y)
+
+
 def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, clock_padding=0):
     child_by_id = {child.cluster_id: child for child in children}
     boxes = [child.bounds for child in children]
@@ -426,20 +462,39 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
                 previous_north = min(tile.track_base_z for tile in group) - 8
         else:
             context.finalize_tracks(tiles)
-    if clock_padding:
-        for tile in tiles:
-            tile.track_base_z -= clock_padding
     expected_shared = {record["position"]: DUST for record in (*shared.values(), *facade_shared.values())}
     expected_shared.update({point.offset(dy=-1): SUPPORT for point in tuple(expected_shared)})
+
+    def checked_union(candidate, mixed=()):
+        if context.compact_routes:
+            _check_parent_clock_capacity(context, cluster_id, children,
+                {key: tile for key, tile in zip(keys, candidate, strict=True) if key[0] == "domain"})
+        for tile, clocks in mixed:
+            _check_clock_data_isolation(tile, clocks, context.minimum_y, maximum_y)
+        parent_union = PackedParentUnion(boxes, expected_shared)
+        for tile in candidate:
+            parent_union.add_tile(tile)
+        return parent_union.finish(minimum_y=context.minimum_y, maximum_y=maximum_y)
+
+    union = None
+    if clock_padding > 0 and context.compact_routes and context.clock_only_padding and clock_padding % 4 == 0:
+        try:
+            candidate, mixed = _pad_clock_tracks(context, keys, tiles, clock_padding)
+            union = checked_union(candidate, mixed)
+        except base.PlacementError:
+            # A moved clock can collide with a stationary data track. The
+            # original tiles are untouched and must pass the same checks.
+            pass
+        else:
+            tiles = candidate
+    if union is None:
+        if clock_padding:
+            for tile in tiles:
+                tile.track_base_z -= clock_padding
+        union = checked_union(tiles)
     modules, facade_modules = {}, {}
-    if context.compact_routes:
-        _check_parent_clock_capacity(context, cluster_id, children,
-            {key: tile for key, tile in zip(keys, tiles, strict=True) if key[0] == "domain"})
-    parent_union = PackedParentUnion(boxes, expected_shared)
     for key, tile in zip(keys, tiles, strict=True):
-        parent_union.add_tile(tile)
         (facade_modules if key[0] == "egress" else modules)[key] = tile
-    union = parent_union.finish(minimum_y=context.minimum_y, maximum_y=maximum_y)
     bounds = union.bounds
     contacts = {name: record for child in children for name, record in child.shared_contacts.items()}
     contacts.update(shared)
@@ -453,12 +508,15 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
 
 def place_egress_subtree(graph: Graph, plan: dict, cluster_id: int, *, surface_y=-61,
                          maximum_y=319, progress=None, front_io_row=False,
-                         local_data_tracks=False, compact_routes=False) -> EgressCluster:
+                         local_data_tracks=False, compact_routes=False, clock_only_padding=False) -> EgressCluster:
     """Emit one complete planned subtree in its own frame with all ancestor headroom.
 
-    The returned geometry precedes enclosing delivery and whole-partition clock
-    matching. Complete system generation uses place_with_egress below.
+    With clock_only_padding, compact parent retries keep data tracks in place
+    if the resulting routes pass isolation. Data delays can change. The returned
+    geometry precedes enclosing delivery and whole-partition clock matching.
     """
+    if type(clock_only_padding) is not bool:
+        raise ValueError("clock_only_padding must be a boolean")
     audit_plan(graph, plan)
     if not -64 <= surface_y < maximum_y <= 319:
         raise base.PlacementError("invalid above-grass facade height limits")
@@ -467,6 +525,7 @@ def place_egress_subtree(graph: Graph, plan: dict, cluster_id: int, *, surface_y
         raise base.PlacementError("requested subtree is absent from the complete graph")
     context.front_io_row = front_io_row
     context.compact_routes = compact_routes
+    context.clock_only_padding = clock_only_padding
     if local_data_tracks:
         clocks = [net for net in plan["signals"] if any(s["pin"] == "C" for s in net["sinks"])]
         pins = {end["entity"] for net in clocks for end in (net["source"], *net["sinks"])
@@ -497,12 +556,12 @@ def place_egress_subtree(graph: Graph, plan: dict, cluster_id: int, *, surface_y
 
 def place_with_egress(graph: Graph, plan: dict, *, surface_y=-61, maximum_y=319,
                       balance_clocks=True, progress=None, front_io_row=False,
-                      local_data_tracks=False, compact_routes=False) -> EgressCluster:
+                      local_data_tracks=False, compact_routes=False, clock_only_padding=False) -> EgressCluster:
     rejection = None
     try:
         placed = place_egress_subtree(graph, plan, plan["root_cluster"], surface_y=surface_y, maximum_y=maximum_y,
             progress=progress, front_io_row=front_io_row, local_data_tracks=local_data_tracks,
-            compact_routes=compact_routes)
+            compact_routes=compact_routes, clock_only_padding=clock_only_padding)
     except base.PlacementError as error:
         if not compact_routes:
             raise
@@ -524,7 +583,7 @@ def place_with_egress(graph: Graph, plan: dict, *, surface_y=-61, maximum_y=319,
     placed = None
     placed = place_with_egress(graph, plan, surface_y=surface_y, maximum_y=maximum_y,
         balance_clocks=balance_clocks, progress=progress, front_io_row=front_io_row,
-        local_data_tracks=local_data_tracks)
+        local_data_tracks=local_data_tracks, clock_only_padding=clock_only_padding)
     placed.packing["compact_route_rejection"] = rejection
     return placed
 
