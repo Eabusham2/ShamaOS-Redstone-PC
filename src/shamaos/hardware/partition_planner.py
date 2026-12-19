@@ -282,7 +282,7 @@ def signal_links(source_leaf, sink_leaves, clusters):
 
 def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
                domain_budget=256, arity=4, retain_signals=True, ports_at_root=False,
-               shared_prefix_budget=None, facade=False, prefix_banks=1):
+               shared_prefix_budget=None, facade=False, prefix_banks=1, port_budget=None):
     if any(type(value) is not int for value in (cell_budget, boundary_budget, domain_budget, arity)):
         raise PlanningError("partition budgets must be finite integers")
     if cell_budget < 1 or boundary_budget < 1 or arity < 2 or domain_budget < arity + 1:
@@ -291,6 +291,12 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
         raise PlanningError("facade must be an explicit boolean")
     if type(ports_at_root) is not bool:
         raise PlanningError("ports_at_root must be an explicit boolean")
+    if port_budget is not None and (not ports_at_root or type(port_budget) is not int
+                                    or not 1 <= port_budget <= boundary_budget):
+        raise PlanningError("port-only groups require root ports and a positive size within the boundary budget")
+    # I/O-only leaves contain no native cells. They can use the full terminal
+    # budget, avoiding an extra routing level on wide controller interfaces.
+    group_size = min(boundary_budget, cell_budget) if port_budget is None else port_budget
     if prefix_banks is not None and (type(prefix_banks) is not int or prefix_banks < 1):
         raise PlanningError("the number of physical prefix banks must be a positive integer")
     if prefix_banks != 1 and shared_prefix_budget is None:
@@ -299,7 +305,7 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
         raise PlanningError("each physical prefix bank is limited to 4096 actual terminals")
     groups = bounded_cells(graph, cell_budget, boundary_budget)
     clusters, entity_leaf, root = make_tree(groups, graph.cell_count, len(graph.entities),
-                                           arity=arity, port_budget=min(boundary_budget, cell_budget),
+                                           arity=arity, port_budget=group_size,
                                            ports_at_root=ports_at_root)
     if shared_prefix_budget is not None:
         from .partition_cuts import fit_parent_prefixes
@@ -308,7 +314,7 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
         clusters, entity_leaf, root = fit_parent_prefixes(graph, (clusters, entity_leaf, root),
             cell_budget=cell_budget, boundary_budget=boundary_budget, arity=arity,
             limit=shared_prefix_budget, facade=facade, ports_at_root=ports_at_root,
-            prefix_banks=prefix_banks, domain_budget=domain_budget)
+            prefix_banks=prefix_banks, domain_budget=domain_budget, port_budget=group_size)
     incoming, outgoing = defaultdict(set), defaultdict(set)
     domains, domain_lists = [], defaultdict(list)
     signal_records, topology_hash, endpoint_hash = [], hashlib.sha256(), hashlib.sha256()

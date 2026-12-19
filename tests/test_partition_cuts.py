@@ -23,6 +23,46 @@ def make_plan(graph, limit=None):
                       shared_prefix_budget=limit, facade=True)
 
 
+@pytest.mark.parametrize("size", [0, 9, 2.0, True])
+def test_port_grouping_cannot_exceed_the_physical_boundary(graph, size):
+    with pytest.raises(PlanningError, match="port-only groups"):
+        build_plan(graph, cell_budget=1, boundary_budget=8, ports_at_root=True, port_budget=size)
+
+
+def test_wider_io_groups_avoid_a_router_level_without_raising_cell_budget(graph, tmp_path):
+    import pickle
+    from shamaos.bounded_checkpoint import sha, GeometryReader
+    from shamaos.placement_restart import place_saved_plan
+    from shamaos.placement_footprint import ChunkFootprint
+    from shamaos.hardware.partition_placement import audit_placement, balance_partition_clocks
+    from shamaos.hardware.bounded_facade import audit_egress
+
+    options = dict(cell_budget=1, boundary_budget=8, domain_budget=8, arity=4,
+                   ports_at_root=True, shared_prefix_budget=4096, prefix_banks=None, facade=True)
+    original = build_plan(graph, **options)
+    assert original == build_plan(graph, **options, port_budget=1)
+    plan = build_plan(graph, **options, port_budget=3)
+    assert plan["summary"]["original_signal_endpoints_sha256"] == original["summary"]["original_signal_endpoints_sha256"]
+    assert plan["summary"]["internal_clusters"] < original["summary"]["internal_clusters"]
+    assert max(len(c["cell_ids"]) for c in plan["clusters"]) == 1
+    assert [len(c["port_ids"]) for c in plan["clusters"] if c["port_ids"]] == [3, 3]
+    bundle = tmp_path / "graph-plan.pickle"
+    bundle.write_bytes(pickle.dumps((graph, plan), protocol=5))
+    report = place_saved_plan(mapped=graph.source["path"], mapped_sha256=graph.source["container_sha256"],
+        top="pipeline", bundle=bundle, bundle_sha256=sha(bundle), directory=tmp_path / "placed",
+        stacked_logic=True, clock_only_padding=True, checkpoint_leaves=2, reserve_bytes=0)
+    with Path(report["placement"]["path"]).open("rb") as stream:
+        placed = GeometryReader(stream).load()
+    assert audit_placement(graph, plan, placed)["original_port_bits"] == 6
+    assert audit_egress(graph, placed)["original_port_bits"] == 6
+    assert balance_partition_clocks(plan, placed)[2]["clock_leaves"] == 2
+    assert any(c.packing.get("stacked_logic") for c in placed.children)
+    footprint = ChunkFootprint()
+    footprint.add_cluster(placed)
+    assert footprint.report()["occupied_horizontal_chunks"] == len({
+        (b.pos.x // 16, b.pos.z // 16) for b in placed.iter_placements() if b.block.name != "minecraft:air"})
+
+
 def demand(plan):
     # Count real graph domains and both ends of each ancestor's facade net.
     loads = Counter()

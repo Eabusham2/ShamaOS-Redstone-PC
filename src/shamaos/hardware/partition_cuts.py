@@ -48,7 +48,8 @@ def _connections(graph):
     return adjacent, signal_bits, populations
 
 
-def _cut_tree(graph, connections, *, arity, cell_budget, boundary_budget, ports_at_root=False):
+def _cut_tree(graph, connections, *, arity, cell_budget, boundary_budget, ports_at_root=False,
+              port_budget=None):
     try:
         import kahip
     except ImportError as error:
@@ -105,9 +106,10 @@ def _cut_tree(graph, connections, *, arity, cell_budget, boundary_budget, ports_
     root = partition(members) if members else None
     if ports_at_root:
         ports = []
-        for start in range(graph.cell_count, len(graph.entities), min(cell_budget, boundary_budget)):
+        group_size = min(cell_budget, boundary_budget) if port_budget is None else port_budget
+        for start in range(graph.cell_count, len(graph.entities), group_size):
             identity = len(clusters)
-            members = list(range(start, min(len(graph.entities), start + min(cell_budget, boundary_budget))))
+            members = list(range(start, min(len(graph.entities), start + group_size)))
             clusters.append({"id": identity, "parent": None, "children": [], "level": 0,
                              "cell_ids": [], "port_ids": members})
             for entity in members:
@@ -284,7 +286,7 @@ def _tree_bank_count(graph, tree, *, domain_budget, limit, facade, banks):
 
 
 def fit_parent_prefixes(graph, tree, *, cell_budget, boundary_budget, arity, limit, facade,
-                        ports_at_root=False, prefix_banks=1, domain_budget=256):
+                        ports_at_root=False, prefix_banks=1, domain_budget=256, port_budget=None):
     # Each signal-tree branch uses a subset of the original source/sink leaves.
     # A parent uses at most one terminal per incident tree edge of each signal.
     # This cheap bound lets small fixtures retain their original plan directly.
@@ -302,7 +304,7 @@ def fit_parent_prefixes(graph, tree, *, cell_budget, boundary_budget, arity, lim
     for branching in dict.fromkeys((arity, 2)):
         candidate = _cut_tree(graph, connections, arity=branching,
                               cell_budget=cell_budget, boundary_budget=boundary_budget,
-                              ports_at_root=ports_at_root)
+                              ports_at_root=ports_at_root, port_budget=port_budget)
         count = maximum_prefixes(graph, candidate, facade=facade)
         if count <= limit:
             return candidate

@@ -22,6 +22,7 @@ from . import bounded_checkpoint as checkpoint
 from .bounded_system import BoundedPartition
 from .hardware import bounded_facade as facade, partition_placement as placement
 from .hardware.local_router import shorten_data_branches
+from .hardware.local_router import ClockCapacityError
 from .hardware.partition_planner import Endpoint, Graph, Signal, audit_plan, build_plan
 
 
@@ -110,7 +111,7 @@ def _writer_lock(directory):
         yield
 
 
-def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30):
+def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30, port_budget=None):
     """Save a separate complete plan with the production facade budgets."""
     directory = Path(directory).resolve()
     bundle = directory / "graph-plan.pickle"
@@ -125,14 +126,14 @@ def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30
             raise ValueError("map changed during graph construction")
         plan = build_plan(graph, cell_budget=64, boundary_budget=128, domain_budget=128,
                           arity=4, shared_prefix_budget=4096, prefix_banks=None,
-                          ports_at_root=True, facade=True)
+                          ports_at_root=True, facade=True, port_budget=port_budget)
         audit_plan(graph, plan)
         _publish(bundle, lambda out: pickle.dump((graph, plan), out, protocol=5), reserve_bytes)
         checkpoint.verify_files(checkpoint.BOOT_SOURCES)
         checkpoint.verify_files({str(mapped): mapped_sha256})
         record = {"map_sha256": mapped_sha256, "plan_sha256": checkpoint.sha(bundle),
                   "top": top, "summary": plan["summary"], "budgets": plan["budgets"],
-                  "emitter_pins": checkpoint.emitter_source_pins()}
+                  "emitter_pins": checkpoint.emitter_source_pins(), "port_budget": port_budget}
         _save_json(metadata, record, reserve_bytes)
         return record
 
@@ -198,9 +199,35 @@ def _verify_subtree(context, node, cid, limit):
         raise ValueError("unexpected clock overrides in retained facade")
 
 
+def _stack_logic(context, cid, children, limit):
+    """Try the actual vertical capacity before widening a logic-only parent."""
+    if (any(child.exposed_ports for child in children)
+            or context.prefix_options(cid).get("prefix_banks", 1) > 1):
+        return None
+    height = limit - context.route_height(cid)
+    heights = sorted(child.bounds.size.y for child in children)
+    if len(heights) < 2 or heights[0] + heights[1] + 4 > height - context.minimum_y + 1:
+        return None
+    try:
+        packed, packing = placement._pack_children(children, minimum_y=context.minimum_y,
+            maximum_y=height, horizontal_layout="compact", horizontal_gap=16,
+            vertical_gap=4, align_south=True, row_gap=192)
+        if packing["vertical_tiers"] > 1:
+            node = facade._connect_parent(context, cid, packed, limit, dict(packing))
+            facade._match_subtree(context, node)
+            node.packing["stacked_logic"] = True
+            return node
+    except (placement.PlacementError, ClockCapacityError):
+        # This candidate owns its translated children. The original children
+        # are still available with their previous matching for normal retries.
+        pass
+    return None
+
+
 def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                      checkpoint_leaves=128, reserve_bytes=8 << 30, progress=None,
-                     resume_sha256=None, seeds=None, shorter_row=False):
+                     resume_sha256=None, seeds=None, shorter_row=False, stacked_logic=False,
+                     clock_only_padding=False):
     """Place one full trusted map. Retain siblings on disk until their parent needs them.
 
     A caller importing prior producer data must authenticate its source,
@@ -209,16 +236,18 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
     """
     if (type(checkpoint_leaves) is not int or checkpoint_leaves < 1
             or type(reserve_bytes) is not int or reserve_bytes < 0
-            or type(shorter_row) is not bool):
+            or any(type(flag) is not bool for flag in (shorter_row, stacked_logic, clock_only_padding))):
         raise ValueError("invalid checkpoint policy")
     directory = Path(directory).resolve()
     with checkpoint.serial_lease(), _writer_lock(directory):
         return _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
-                      checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row)
+                      checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
+                      stacked_logic, clock_only_padding)
 
 
 def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
-           checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row):
+           checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
+           stacked_logic, clock_only_padding):
     index = directory / "frontier.json"
     if (directory / "complete.json").exists():
         raise FileExistsError("complete result already exists")
@@ -226,6 +255,10 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                 "map_sha256": mapped_sha256, "plan_sha256": bundle_sha256,
                 "emitter_pins": checkpoint.emitter_source_pins(),
                 "surface_y": -61, "maximum_y": 285, "shorter_row": shorter_row}
+    if stacked_logic:
+        identity["stacked_logic"] = True
+    if clock_only_padding:
+        identity["clock_only_padding"] = True
     _check_space(directory, reserve_bytes)
     if resume_sha256 is not None:
         if seeds is not None:
@@ -256,6 +289,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
     graph, plan = load_plan(mapped, mapped_sha256, top, bundle, bundle_sha256)
     context = facade._Context(plan, -61, 285)
     context.compact_routes = True
+    context.clock_only_padding = clock_only_padding
     clocks = [s for s in plan["signals"] if any(p["pin"] == "C" for p in s["sinks"])]
     pins = {p["entity"] for s in clocks for p in (s["source"], *s["sinks"])
             if context.entities[p["entity"]]["kind"] == "port"}
@@ -326,10 +360,11 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                           for child, node in zip(children, pending, strict=True))
             if counts[cid] >= checkpoint_leaves:
                 event("connecting", cluster=cid, leaves=counts[cid])
-            if shorter_row:
+            node = _stack_logic(context, cid, ready, limits[cid]) if stacked_logic else None
+            if node is None and shorter_row:
                 node = placement._parent_with_shorter_south_row(
                     context, cid, ready, limits[cid], fallback=facade._parent)
-            else:
+            elif node is None:
                 node = facade._parent(context, cid, ready, limits[cid])
             del pending, ready
         else:
@@ -372,12 +407,17 @@ def main(argv=None):
     parser.add_argument("--plan-sha256", help="Required for place, from the trusted plan run")
     parser.add_argument("--resume-sha256", help="Digest of the last saved frontier.json")
     parser.add_argument("--shorter-row", action="store_true", help="Try a checked south row first")
+    parser.add_argument("--port-budget", type=int, help="Maximum bits per I/O-only leaf during planning")
+    parser.add_argument("--stacked-logic", action="store_true", help="Try vertical logic packing first")
+    parser.add_argument("--clock-only-padding", action="store_true", help="Avoid stretching unrelated data wires")
     args = parser.parse_args(argv)
     if args.operation == "plan":
-        if args.plan_sha256 or args.resume_sha256 or args.shorter_row:
+        if args.plan_sha256 or args.resume_sha256 or args.shorter_row or args.stacked_logic or args.clock_only_padding:
             parser.error("plan does not take placement options")
-        report = prepare_plan(args.mapped, args.map_sha256, args.top, args.directory)
+        report = prepare_plan(args.mapped, args.map_sha256, args.top, args.directory, port_budget=args.port_budget)
     else:
+        if args.port_budget is not None:
+            parser.error("the plan already fixes the I/O grouping")
         if not args.plan_sha256:
             parser.error("place requires --plan-sha256")
 
@@ -388,7 +428,8 @@ def main(argv=None):
         report = place_saved_plan(mapped=args.mapped, mapped_sha256=args.map_sha256, top=args.top,
             bundle=args.directory / "graph-plan.pickle", bundle_sha256=args.plan_sha256,
             directory=args.directory / "placement", progress=log,
-            resume_sha256=args.resume_sha256, shorter_row=args.shorter_row)
+            resume_sha256=args.resume_sha256, shorter_row=args.shorter_row,
+            stacked_logic=args.stacked_logic, clock_only_padding=args.clock_only_padding)
     print(json.dumps(report, sort_keys=True))
 
 

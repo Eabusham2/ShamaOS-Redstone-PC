@@ -48,6 +48,19 @@ passed graph, I/O, height and planned clock checks. Its placement record
 and the separate graph/plan file can then be used with `seal_placement`.
 Electrical timing and whole-machine operation remain separate checks.
 
+For a separate layout trial, give `plan` a `--port-budget` up to the 128
+boundary terminals per leaf. This can group more original pins without
+changing the 64-cell logic limit. Use `--stacked-logic` on `place` to try
+vertical stacks inside the reserved height before wider layouts. Use
+`--clock-only-padding` to keep data tracks in place when a clock needs more
+delay. A collision in that candidate triggers the original uniform padding.
+Each option is off by default. Resume with exactly the same placement options.
+
+Compare both occupied chunks and the enclosing width and depth, since
+reducing the block count can still make a component wider. Recheck data
+arrival times after any change to the physical wires, including cases where
+the clock wires themselves stay identical.
+
 ## Production integration
 
 `system_build._prepare_partitioned_logic` retains the complete synthesis inputs
