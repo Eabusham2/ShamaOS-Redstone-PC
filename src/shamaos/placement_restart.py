@@ -225,6 +225,24 @@ def _stack_logic(context, cid, children, limit):
     return None
 
 
+def _join(context, cid, children, limit, *, shorter_row, stacked_logic):
+    ready = trial_children(context, cid, children)
+    node = _stack_logic(context, cid, ready, limit) if stacked_logic else None
+    if node is None and shorter_row:
+        node = placement._parent_with_shorter_south_row(context, cid, ready, limit, fallback=facade._parent)
+    elif node is None:
+        node = facade._parent(context, cid, ready, limit)
+    return finish_parent(node)
+
+
+def _leaf(context, cid, limit):
+    leaf = placement._leaf(context, cid, finalize_tracks=context.finalize_tracks)
+    node = facade.EgressCluster(**vars(leaf), exposed_ports=dict(leaf.ports))
+    if node.bounds.max.y > limit:
+        raise placement.PlacementError("insufficient reserved leaf height")
+    return node
+
+
 def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                      checkpoint_leaves=128, reserve_bytes=8 << 30, progress=None,
                      resume_sha256=None, seeds=None, shorter_row=False, stacked_logic=False,
@@ -363,22 +381,13 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
             pending = [visit(child) for child in children]
             ready = tuple(node if node is not None else restore(child)
                           for child, node in zip(children, pending, strict=True))
-            ready = trial_children(context, cid, ready)
             if counts[cid] >= checkpoint_leaves:
                 event("connecting", cluster=cid, leaves=counts[cid])
-            node = _stack_logic(context, cid, ready, limits[cid]) if stacked_logic else None
-            if node is None and shorter_row:
-                node = placement._parent_with_shorter_south_row(
-                    context, cid, ready, limits[cid], fallback=facade._parent)
-            elif node is None:
-                node = facade._parent(context, cid, ready, limits[cid])
-            node = finish_parent(node)
+            node = _join(context, cid, ready, limits[cid], shorter_row=shorter_row,
+                         stacked_logic=stacked_logic)
             del pending, ready
         else:
-            leaf = placement._leaf(context, cid, finalize_tracks=context.finalize_tracks)
-            node = facade.EgressCluster(**vars(leaf), exposed_ports=dict(leaf.ports))
-            if node.bounds.max.y > limits[cid]:
-                raise placement.PlacementError("insufficient reserved leaf height")
+            node = _leaf(context, cid, limits[cid])
         event("placed", cluster=cid, leaves=counts[cid], blocks=node.unique_blocks)
         if cid == root or counts[cid] >= checkpoint_leaves:
             save(node)

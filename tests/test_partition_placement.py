@@ -141,6 +141,38 @@ def test_deferred_parent_only_translates_selected_tiles(connected_pipeline, monk
     assert audit_placement(graph, plan, result)["shared_contacts"] == len(result.shared_contacts)
 
 
+def test_independent_subtrees_rejoin_with_identical_clock_and_bus_routes(connected_pipeline, tmp_path):
+    import pickle
+    from shamaos import bounded_checkpoint as cp, placement_parts as parts, placement_restart as restart
+
+    graph, original, _ = connected_pipeline
+    plan = build_plan(graph, cell_budget=1, boundary_budget=8, domain_budget=original["budgets"]["routing_terminals_per_domain"],
+                      arity=4, ports_at_root=True, port_budget=2, shared_prefix_budget=32,
+                      prefix_banks=None, facade=True)
+    bundle = tmp_path / "graph-plan.pickle"
+    bundle.write_bytes(pickle.dumps((graph, plan), protocol=5))
+    args = dict(mapped=graph.source["path"], mapped_sha256=graph.source["container_sha256"],
+                top="pipeline", bundle=bundle, bundle_sha256=cp.sha(bundle), reserve_bytes=0)
+    jobs = tmp_path / "jobs"
+    index = jobs / "parts.json"
+    manifest = parts.split_plan(**args, directory=jobs, max_leaves=3)
+    assert len(manifest["jobs"]) > 1
+    seeds = {}
+    for key in manifest["jobs"]:
+        result = parts.place_job(index, cp.sha(index), int(key), jobs, reserve_bytes=0)
+        seeds[key] = result["placement"]
+    missing = parts.split_plan(**args, directory=tmp_path / "missing", max_leaves=3,
+                               retained=[int(next(iter(seeds)))])
+    assert missing["saved"] + sum(v["leaves"] for v in missing["jobs"].values()) == manifest["total"]
+    assert next(iter(seeds)) not in missing["jobs"]
+    record = restart.place_saved_plan(**args, seeds=seeds, directory=tmp_path / "rejoined")["placement"]
+    placed = restart._read(record["path"], record["sha256"], cp.GeometryReader)
+    direct = place_with_egress(graph, plan, surface_y=-61, maximum_y=285,
+                               local_data_tracks=True, compact_routes=True)
+    assert placed == direct
+    assert list(placed.iter_placements()) == list(direct.iter_placements())
+
+
 def test_restart_rejects_changed_clock_before_parent_work(connected_pipeline, tmp_path, monkeypatch):
     import pickle
     from shamaos import placement_restart as restart
