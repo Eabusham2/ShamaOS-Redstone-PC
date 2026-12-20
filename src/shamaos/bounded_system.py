@@ -658,7 +658,7 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
 
     defaults = {"cell_budget": 64, "boundary_budget": 128, "domain_budget": 128,
                 "arity": 4, "maximum_partition_y": 285, "component_gap": 128,
-                "cache_compaction": 1, "local_data_tracks": 1,
+                "cache_compaction": 1, "local_data_tracks": 1, "compact_shell": 0,
                 "shell_branch_y": 300, "shell_trunk_y": 304,
                 "shell_front_clearance": 96, "shell_track_base_z": None}
     options = dict(options or {})
@@ -675,6 +675,8 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
         raise ValueError("bounded cache_compaction must be zero or one")
     if settings["local_data_tracks"] not in (0, 1):
         raise ValueError("bounded local_data_tracks must be zero or one")
+    if settings["compact_shell"] not in (0, 1):
+        raise ValueError("bounded compact_shell must be zero or one")
     # Give the packer the usable roof before it chooses whether to stack children.
     partition_roof = min(settings["maximum_partition_y"], settings["shell_branch_y"] - SHELL_BRANCH_CLEARANCE)
     if minimum_build_y < -63 or partition_roof <= minimum_build_y:
@@ -743,7 +745,15 @@ def prepare_from_artifacts(partition_artifacts, shell_mapped, *, shell_top="sham
     provisional = build_physical_netlist(shell_mapped, top=shell_top,
         origin=Vec3(0, minimum_build_y, front), minimum_build_y=minimum_build_y,
         macro_instances={name: MacroInstance(name, part.top, part) for name, part in partitions.items()})
-    shell_origin = Vec3(right-int(provisional.manifest()["max_x"]), minimum_build_y, front)
+    width = int(provisional.manifest()["max_x"])
+    if settings["compact_shell"]:
+        width = max(width, max((p.x for pins in provisional.input_ports.values() for p in pins), default=0))
+    shell_origin = Vec3(right-width, minimum_build_y, front)
+    if settings["compact_shell"]:
+        from .shell_placement import plan_shell_placement
+        selected = plan_shell_placement(partitions, provisional=provisional, shell_origin=shell_origin,
+                                        component_gap=settings["component_gap"])
+        partitions, shell_origin = selected.partitions, selected.shell_origin
     return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=partitions,
         shell_origin=shell_origin, branch_y=settings["shell_branch_y"], trunk_y=settings["shell_trunk_y"],
         track_base_z=settings["shell_track_base_z"], front_clearance=settings["shell_front_clearance"])

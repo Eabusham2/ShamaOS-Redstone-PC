@@ -1,0 +1,207 @@
+from dataclasses import replace
+from itertools import permutations
+import json
+from pathlib import Path
+
+import pytest
+
+from shamaos.bounded_system import BoundedPartition, prepare_bounded_logic
+from shamaos.hardware.bounded_facade import place_with_egress
+from shamaos.hardware.partition_planner import Graph, build_plan
+from shamaos.hardware.partition_placement import _literal_states
+from shamaos.model import Vec3
+from shamaos.shell_placement import plan_shell_placement
+from shamaos.synthesis import MacroInstance, build_physical_netlist
+
+
+ROOT = Path(__file__).resolve().parents[1] / "experiments"
+CHILD = ROOT / "partition_placement/raised_exports/evidence/pipeline-mapped.json"
+SHELL = ROOT / "system_bounded_integration/fixtures/pipeline-shell-mapped.json"
+TOP = "pipeline_system"
+GAP = 32
+
+
+@pytest.fixture(scope="module")
+def shell_case(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("shell-placement")
+    # Extend the mapped pipeline fixture with three whole copies, including
+    # an escaped macro name, a shared data bit and non-monotonic bus pins.
+    raw = json.loads(SHELL.read_text())
+    module = raw["modules"][TOP]
+    original = module["cells"]["u_pipeline"]
+    for name, data, bit in (("u_mid_a", 7, 12), ("\\u_mid_b", 7, 22), ("u_tail", 22, 32)):
+        connections = dict(original["connections"], d=[data], q=[bit, bit + 1], one=[bit + 2], zero=[bit + 3])
+        module["cells"][name] = dict(original, connections=connections)
+    module["ports"]["probe"] = {"direction": "output", "bits": [12, 23, 33, 32, 34, 35]}
+    mapped = directory / "shell.json"
+    mapped.write_text(json.dumps(raw))
+
+    graph = Graph.read(CHILD, "pipeline")
+    parts = {}
+    right, front = -1024, -1024
+    for name, cells in (("u_pipeline", 1), ("u_tail", 3), ("u_mid_a", 3), ("u_mid_b", 1)):
+        plan = build_plan(graph, cell_budget=cells, boundary_budget=8, domain_budget=5, arity=4,
+                          shared_prefix_budget=12, prefix_banks=None, facade=True)
+        placed = place_with_egress(graph, plan, maximum_y=285, local_data_tracks=True, compact_routes=True)
+        moved = placed.translated(Vec3(right - placed.bounds.max.x, 0, front - placed.bounds.max.z))
+        parts[name] = BoundedPartition(graph, plan, moved, -61, 285)
+        right = moved.bounds.min.x - GAP
+    provisional = build_physical_netlist(mapped, top=TOP, origin=Vec3(0, -60, front), minimum_build_y=-60,
+        macro_instances={name: MacroInstance(name, part.top, part) for name, part in parts.items()})
+    origin = Vec3(right - provisional.manifest()["max_x"], -60, front)
+    return mapped, parts, provisional, origin
+
+def test_compact_shell_option_rebinds_whole_mapped_partitions(shell_case):
+    from shamaos.bounded_system import prepare_from_artifacts
+
+    mapped, parts, _, _ = shell_case
+    artifacts = [(name, "pipeline", CHILD) for name in parts]
+    settings = dict(component_gap=GAP, cell_budget=3, boundary_budget=8, domain_budget=5)
+    fixed = prepare_from_artifacts(artifacts, mapped, shell_top=TOP, options=settings)
+    tight = prepare_from_artifacts(artifacts, mapped, shell_top=TOP, options=dict(settings, compact_shell=1))
+    assert list(dict(tight.partitions)) == list(parts)
+    at_rest = dict.fromkeys([*parts, None], 0)
+    assert _score(tight.shell.physical, at_rest) < _score(fixed.shell.physical, at_rest)
+    assert tight.shell.physical.cell_types == fixed.shell.physical.cell_types
+    with pytest.raises(ValueError, match="compact_shell"):
+        prepare_from_artifacts(artifacts, mapped, shell_top=TOP, options=dict(settings, compact_shell=2))
+
+
+def _bind(mapped, parts, origin):
+    return prepare_bounded_logic(mapped, shell_top=TOP, partitions=parts, shell_origin=origin,
+                                 branch_y=32, trunk_y=36, track_base_z=-1456)
+
+
+def _score(physical, offsets):
+    # Recompute directly from every contact, without grouping owner sets.
+    def owner(end):
+        return end.name[6:].lstrip("\\").rsplit("[", 1)[0] if end.name.startswith("macro:") else None
+
+    total = 0
+    for net in physical.nets:
+        contacts = (net.source, *net.sinks)
+        if len({owner(end) for end in contacts}) > 1:
+            xs = [end.pos.x + offsets[owner(end)] for end in contacts]
+            total += max(xs) - min(xs)
+    return total
+
+
+def test_optimum_matches_all_orders_and_only_moves_the_winner(shell_case, monkeypatch):
+    mapped, parts, provisional, origin = shell_case
+    baseline = _bind(mapped, parts, origin).shell.physical
+    edges = {name: (part.bounds.min.x, part.bounds.max.x) for name, part in parts.items()}
+    edges[None] = origin.x, baseline.manifest()["max_x"]
+    scores = {}
+    for order in permutations(edges):
+        offsets = {}
+        right = max(x for _, x in edges.values())
+        for name in order:
+            lo, hi = edges[name]
+            offsets[name] = right - hi
+            right = lo + offsets[name] - GAP
+        scores[order] = _score(baseline, offsets)
+
+    moves = []
+    original = BoundedPartition.translated
+
+    def translated(part, delta):
+        moves.append((id(part), delta))
+        return original(part, delta)
+
+    monkeypatch.setattr(BoundedPartition, "translated", translated)
+    result = plan_shell_placement(parts, provisional=provisional, shell_origin=origin, component_gap=GAP)
+    assert result.improved and tuple(result.partitions) == tuple(parts)
+    assert result.baseline_span == scores[tuple(edges)] == 14175
+    assert result.span == scores[result.order] == min(scores.values()) == 6931
+    assert result.order.index(None) not in (0, len(parts))
+    assert moves == [(id(part), Vec3(result.partitions[name].bounds.max.x - part.bounds.max.x, 0, 0))
+                     for name, part in parts.items() if part.bounds != result.partitions[name].bounds]
+    reverse = dict(reversed(tuple(parts.items())))
+    again = plan_shell_placement(reverse, provisional=provisional, shell_origin=origin, component_gap=GAP)
+    assert again == result
+
+
+def test_rebound_shell_preserves_mapped_wires_and_compacts_literal_union(shell_case):
+    mapped, parts, provisional, origin = shell_case
+    result = plan_shell_placement(parts, provisional=provisional, shell_origin=origin, component_gap=GAP)
+    before = _bind(mapped, parts, origin)
+    after = _bind(mapped, result.partitions, result.shell_origin)
+    a, b = before.shell.physical, after.shell.physical
+    dx = result.shell_origin.x - origin.x
+    for field in ("input_ports", "output_ports"):
+        assert getattr(b, field) == {pin: tuple(p.offset(dx) for p in points)
+                                     for pin, points in getattr(a, field).items()}
+    for field in ("constant_high", "north_constant_high"):
+        assert getattr(b, field) == tuple(p.offset(dx) for p in getattr(a, field))
+
+    def endpoints(physical):
+        return {net.bit: sorted((e.name, e.pin, e.is_source) for e in (net.source, *net.sinks))
+                for net in physical.nets}
+
+    assert endpoints(a) == endpoints(b)
+    assert _score(b, dict.fromkeys(result.order, 0)) == result.span
+    edges = {name: (part.bounds.min.x, part.bounds.max.x) for name, part in after.partitions}
+    edges[None] = b.origin.x, b.manifest()["max_x"]
+    for east, west in zip(result.order, result.order[1:]):
+        assert edges[east][0] - edges[west][1] == GAP
+    for name, part in after.partitions:
+        assert (part.bounds.min.y, part.bounds.max.z) == (origin.y, origin.z)
+        assert part.bounds.size == parts[name].bounds.size
+
+    def footprint(logic):
+        states = _literal_states(logic.iter_placements())
+        return len(states), len({(p.x // 16, p.z // 16) for p in states})
+
+    assert footprint(before) == (107998, 1491)
+    assert footprint(after) == (93510, 1453)
+    # Reconsidering an optimal row must return the same components by identity.
+    stable = plan_shell_placement(result.partitions, provisional=b, shell_origin=b.origin, component_gap=GAP)
+    assert not stable.improved and stable.span == result.span
+    assert stable.shell_origin == result.shell_origin and stable.order == result.order
+    assert all(stable.partitions[name] is part for name, part in result.partitions.items())
+
+
+@pytest.mark.parametrize("fault", ["small-gap", "overlap", "grass", "front", "pin", "position", "direction"])
+def test_invalid_fixed_row_or_stale_shell_fails_closed(shell_case, fault):
+    _, parts, provisional, origin = shell_case
+    gap = GAP
+    if fault == "small-gap":
+        gap = 15
+    elif fault == "overlap":
+        origin = origin.offset(dx=GAP)
+    elif fault == "grass":
+        origin = origin.offset(dy=-1)
+    elif fault == "front":
+        origin = origin.offset(dz=1)
+    else:
+        net = next(n for n in provisional.nets if n.source.name.startswith("macro:"))
+        source = net.source
+        bad = {"pin": dict(pin="invented"), "position": dict(pos=source.pos.offset(1)),
+               "direction": dict(is_source=False)}[fault]
+        changed = replace(net, source=replace(source, **bad))
+        provisional = replace(provisional, nets=tuple(changed if n is net else n for n in provisional.nets))
+    with pytest.raises(ValueError):
+        plan_shell_placement(parts, provisional=provisional, shell_origin=origin, component_gap=gap)
+
+
+def test_rejects_a_translation_that_swaps_output_bits(shell_case, monkeypatch):
+    _, parts, provisional, origin = shell_case
+    original = BoundedPartition.translated
+    original_ports = BoundedPartition.output_ports.fget
+    translated = []
+
+    def record_move(part, offset):
+        moved = original(part, offset)
+        translated.append(moved)
+        return moved
+
+    def wrong_order(part):
+        ports = original_ports(part)
+        if any(part is moved for moved in translated):
+            ports["q"] = tuple(reversed(ports["q"]))
+        return ports
+
+    monkeypatch.setattr(BoundedPartition, "translated", record_move)
+    monkeypatch.setattr(BoundedPartition, "output_ports", property(wrong_order))
+    with pytest.raises(ValueError, match="translation changed the partition port vectors"):
+        plan_shell_placement(parts, provisional=provisional, shell_origin=origin, component_gap=GAP)
