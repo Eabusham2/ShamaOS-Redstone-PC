@@ -104,6 +104,43 @@ def test_resume_interrupted_placement_replays_the_same_circuit(connected_pipelin
     assert result["native_timing_verified"] is result["whole_machine_verified"] is False
 
 
+def test_deferred_parent_only_translates_selected_tiles(connected_pipeline, monkeypatch):
+    from shamaos.hardware import bounded_facade as facade
+    from shamaos.hardware.deferred_translation import finish_parent, trial_children
+
+    graph, plan, _ = connected_pipeline
+    context = facade._Context(plan, -61, 285)
+    context.compact_routes = True
+    root = plan["root_cluster"]
+    original = place_with_egress(graph, plan, surface_y=-61, maximum_y=285, compact_routes=True)
+    children = tuple(child.translated(Vec3(-199, 3, 37)) for child in original.children)
+    expected = facade._parent(context, root, deepcopy(children), 285)
+    before = deepcopy(children)
+    calls = []
+    move = partition_placement.translate_tile
+
+    def count(tile, delta):
+        calls.append((tile.physical.top, delta))
+        return move(tile, delta)
+
+    monkeypatch.setattr(partition_placement, "translate_tile", count)
+    previews = trial_children(context, root, children)
+    assert sum(len(p.terminals) for p in previews) < sum(len(c.terminals) for c in children)
+    # The discarded attempt's clock mutation must never reach a real tile.
+    failed = previews[0].translated(Vec3(239, 2, 1))
+    for tile in failed.all_modules().values():
+        tile.overrides.clear()
+        tile.clock_delays.clear()
+        tile._balanced_positions.clear()
+    candidate = facade._parent(context, root, previews, 285)
+    assert not calls and children == before
+    result = finish_parent(candidate)
+    assert result == expected
+    assert len(calls) == sum(len(c.all_modules()) + len(c.all_facade_modules()) for c in children)
+    assert list(result.iter_placements()) == list(expected.iter_placements())
+    assert audit_placement(graph, plan, result)["shared_contacts"] == len(result.shared_contacts)
+
+
 def test_restart_rejects_changed_clock_before_parent_work(connected_pipeline, tmp_path, monkeypatch):
     import pickle
     from shamaos import placement_restart as restart

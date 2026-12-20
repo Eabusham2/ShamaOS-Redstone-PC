@@ -21,6 +21,7 @@ from uuid import uuid4
 from . import bounded_checkpoint as checkpoint
 from .bounded_system import BoundedPartition
 from .hardware import bounded_facade as facade, partition_placement as placement
+from .hardware.deferred_translation import finish_parent, trial_children
 from .hardware.local_router import shorten_data_branches
 from .hardware.local_router import ClockCapacityError
 from .hardware.partition_planner import Endpoint, Graph, Signal, audit_plan, build_plan
@@ -362,6 +363,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
             pending = [visit(child) for child in children]
             ready = tuple(node if node is not None else restore(child)
                           for child, node in zip(children, pending, strict=True))
+            ready = trial_children(context, cid, ready)
             if counts[cid] >= checkpoint_leaves:
                 event("connecting", cluster=cid, leaves=counts[cid])
             node = _stack_logic(context, cid, ready, limits[cid]) if stacked_logic else None
@@ -370,6 +372,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                     context, cid, ready, limits[cid], fallback=facade._parent)
             elif node is None:
                 node = facade._parent(context, cid, ready, limits[cid])
+            node = finish_parent(node)
             del pending, ready
         else:
             leaf = placement._leaf(context, cid, finalize_tracks=context.finalize_tracks)
