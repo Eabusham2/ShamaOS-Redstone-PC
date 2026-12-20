@@ -70,6 +70,31 @@ objects instead of retaining a full deserialization table. This reduces
 peak memory during loading at the cost of a second sequential read. The
 decoded circuit still has to fit in memory.
 
+### Placing independent groups on a memory-limited host
+
+Use `shamaos.placement_parts.split_plan` with the same mapped file, plan
+bundle, top and digests as the restart worker. Choose `max_leaves` to limit
+the work per job and pass the integer IDs of independently authenticated
+roots in `retained`. The resulting `parts.json` covers the remaining leaves.
+Each job keeps the original source of each signal, its local sinks, crossing
+contacts, routing domains and height reserved for all ancestors. Record the
+index digest before distributing the jobs.
+
+Run `place_job(index, digest, cid, directory)` in an independent output
+directory per job. It matches the clocks and publishes the subtree plus
+a JSON receipt. Record each receipt digest as it is published. Pass those
+pinned receipts and retained roots to `join_jobs` with the same layout
+options. This reopens the complete map and plan, checks every subtree
+against them, wires the parents, then repeats the complete component audit.
+Use the normal restart procedure if interrupted after a parent checkpoint.
+Job receipts alone cannot be used as completed components.
+
+When trying multiple positions for one child, the parent routes to its
+translated contacts and checks the complete child envelope. The child's
+internal clock distances are invariant under translation. Only the winning
+offset moves the interior tiles. All saved subtrees contain fully resolved
+coordinates.
+
 ## Production integration
 
 `system_build._prepare_partitioned_logic` retains the complete synthesis inputs

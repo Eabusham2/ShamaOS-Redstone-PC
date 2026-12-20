@@ -157,15 +157,23 @@ def test_independent_subtrees_rejoin_with_identical_clock_and_bus_routes(connect
     index = jobs / "parts.json"
     manifest = parts.split_plan(**args, directory=jobs, max_leaves=3)
     assert len(manifest["jobs"]) > 1
-    seeds = {}
+    seeds, receipts = {}, {}
     for key in manifest["jobs"]:
         result = parts.place_job(index, cp.sha(index), int(key), jobs, reserve_bytes=0)
         seeds[key] = result["placement"]
+        path = jobs / f"subtree-{key}.json"
+        receipts[key] = (path, cp.sha(path))
     missing = parts.split_plan(**args, directory=tmp_path / "missing", max_leaves=3,
                                retained=[int(next(iter(seeds)))])
     assert missing["saved"] + sum(v["leaves"] for v in missing["jobs"].values()) == manifest["total"]
     assert next(iter(seeds)) not in missing["jobs"]
-    record = restart.place_saved_plan(**args, seeds=seeds, directory=tmp_path / "rejoined")["placement"]
+    output = tmp_path / "rejoined"
+    with pytest.raises(ValueError, match="coverage"):
+        parts.join_jobs(index, cp.sha(index), {}, **args, directory=output)
+    with pytest.raises(ValueError, match="receipt"):
+        parts.join_jobs(index, cp.sha(index), receipts, **args, directory=output, shorter_row=True)
+    assert not output.exists()
+    record = parts.join_jobs(index, cp.sha(index), receipts, **args, directory=output)["placement"]
     placed = restart._read(record["path"], record["sha256"], cp.GeometryReader)
     direct = place_with_egress(graph, plan, surface_y=-61, maximum_y=285,
                                local_data_tracks=True, compact_routes=True)

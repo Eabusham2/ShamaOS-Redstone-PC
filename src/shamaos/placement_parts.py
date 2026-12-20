@@ -217,3 +217,36 @@ def place_job(index, digest, cid, directory, *, shorter_row=False, stacked_logic
         if progress:
             progress("subtree", receipt_sha256=checkpoint.sha(receipt), **report)
         return report
+
+
+def join_jobs(index, digest, receipts, *, mapped, mapped_sha256, top, bundle, bundle_sha256,
+              directory, retained=None, shorter_row=False, stacked_logic=False,
+              clock_only_padding=False, group_port_nets=False, **kwargs):
+    """Verify every worker receipt, then reconstruct and audit the original full hierarchy.
+
+    Receipts maps a string cluster ID to (receipt path, pinned receipt digest).
+    The caller must authenticate the separate retained roots and their producer.
+    """
+    with checkpoint.checked_stream(index, digest) as stream:
+        manifest = json.load(stream)
+    checkpoint.verify_producer(manifest["emitter_pins"])
+    seeds = dict(retained or {})
+    if (manifest["map_sha256"] != mapped_sha256 or manifest["plan_sha256"] != bundle_sha256
+            or manifest["top"] != top or sorted(map(int, seeds)) != manifest["retained"]
+            or set(receipts) != set(manifest["jobs"]) or seeds.keys() & receipts.keys()):
+        raise ValueError("placement job coverage or mapped identity differs")
+    options = dict(shorter_row=shorter_row, stacked_logic=stacked_logic,
+                   clock_only_padding=clock_only_padding, group_port_nets=group_port_nets)
+    count = manifest["saved"]
+    for key, (path, pin) in receipts.items():
+        with checkpoint.checked_stream(path, pin) as stream:
+            result = json.load(stream)
+        if (result["cluster"] != int(key) or result["index_sha256"] != digest
+                or result["options"] != options or result["leaves"] != manifest["jobs"][key]["leaves"]):
+            raise ValueError("subtree receipt does not match the placement request")
+        count += result["leaves"]
+        seeds[key] = result["placement"]
+    if count != manifest["total"]:
+        raise ValueError("placement did not account for every leaf")
+    return restart.place_saved_plan(mapped=mapped, mapped_sha256=mapped_sha256, top=top,
+        bundle=bundle, bundle_sha256=bundle_sha256, directory=directory, seeds=seeds, **options, **kwargs)
