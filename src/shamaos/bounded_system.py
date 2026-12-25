@@ -150,7 +150,11 @@ class BoundedPartition:
         return replace(self, placed=self.placed.translated(offset))
 
     def routing_interfaces(self):
-        return facade_routing_interfaces(self.graph, self.placed)
+        # A raised tier changes its local floor, not the common grass datum.
+        return replace(facade_routing_interfaces(self.graph, self.placed), minimum_y=self.surface_y + 1)
+
+    def add_footprint(self, footprint):
+        footprint.add_cluster(self.placed)
 
     def manifest(self):
         modules = (*self.placed.all_modules().values(), *self.placed.all_facade_modules().values())

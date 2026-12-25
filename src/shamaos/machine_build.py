@@ -16,7 +16,7 @@ from .hardware.cache_layout import cache_policy, place_compact_cache
 from .hardware.clock_control import place_clock_control
 from .hardware.partition_planner import Graph
 from .model import Vec3
-from .shell_placement import plan_shell_placement
+from .shell_placement import compare_layouts, layer_components, plan_shell_placement
 from .synthesis import MacroInstance, build_physical_netlist
 
 
@@ -156,9 +156,22 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     offset = Vec3(origin.x - native_right//2 - ordered.shell_origin.x, 0, origin.z)
     positioned = {name: part.translated(offset) for name, part in ordered.partitions.items()}
     shell_origin = ordered.shell_origin.offset(offset.x, 0, offset.z)
-    return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=positioned,
-        shell_origin=shell_origin, branch_y=branch_y, trunk_y=trunk_y,
-        front_clearance=16, compact_routes=True)
+    def connect(group):
+        return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=group,
+            shell_origin=shell_origin, branch_y=branch_y, trunk_y=trunk_y,
+            front_clearance=16, compact_routes=True)
+    baseline = connect(positioned)
+    stacked = layer_components(positioned, shell_origin=shell_origin, native_width=native_right,
+                               minimum_y=minimum_y, roof=branch_y-14)
+    if stacked is None:
+        return baseline
+    try:
+        candidate = connect(stacked)
+    except ValueError:
+        # A recessed escape or clock-capacity problem can defeat a stack.
+        # The original row has already passed the same connection checks.
+        return baseline
+    return compare_layouts(baseline, candidate)
 
 
 def _report(stage, *, name, **fields):

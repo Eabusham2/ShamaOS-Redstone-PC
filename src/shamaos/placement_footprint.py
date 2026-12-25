@@ -23,6 +23,19 @@ class ChunkFootprint:
     def point(self, x, z):
         self.regions[x // 512, z // 512] |= 1 << (((z // 16) & 31) * 32 + ((x // 16) & 31))
 
+    def merge_x(self, other, dx=0):
+        """Merge horizontal translations by whole chunks, including negative offsets."""
+        if dx % 16:
+            raise ValueError("reusing a chunk projection requires a whole chunk offset")
+        pages, shift = divmod(dx // 16, 32)
+        keep = _COLUMN * ((1 << (32 - shift)) - 1)
+        for (rx, rz), bits in other.regions.items():
+            low, high = bits & keep, bits & ~keep
+            if low:
+                self.regions[rx + pages, rz] |= low << shift
+            if high:
+                self.regions[rx + pages + 1, rz] |= high >> (32 - shift)
+
     def horizontal(self, z, start, end):
         lo, hi = sorted((start // 16, end // 16))
         row = ((z // 16) & 31) * 32

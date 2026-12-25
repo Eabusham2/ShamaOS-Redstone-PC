@@ -10,7 +10,7 @@ from shamaos.hardware.bounded_facade import place_with_egress
 from shamaos.hardware.partition_planner import Graph, build_plan
 from shamaos.hardware.partition_placement import _literal_states
 from shamaos.model import Vec3
-from shamaos.shell_placement import plan_shell_placement
+from shamaos.shell_placement import plan_shell_placement, layer_components, compare_layouts
 from shamaos.synthesis import MacroInstance, build_physical_netlist
 
 
@@ -70,6 +70,55 @@ def test_compact_shell_option_rebinds_whole_mapped_partitions(shell_case):
 def _bind(mapped, parts, origin):
     return prepare_bounded_logic(mapped, shell_top=TOP, partitions=parts, shell_origin=origin,
                                  branch_y=32, trunk_y=36, track_base_z=-1456)
+
+
+@pytest.mark.parametrize("east", [False, True])
+def test_full_component_stacking_reuses_chunks_and_rechecks_all_wires(shell_case, east):
+    from itertools import combinations
+    from shamaos.hardware.partition_placement import _literal_states
+
+    mapped, parts, provisional, origin = shell_case
+    width = provisional.manifest()["max_x"]
+    if not east:
+        origin = Vec3(max(p.bounds.max.x for p in parts.values()) + GAP, origin.y, origin.z)
+    raised = layer_components(parts, shell_origin=origin, native_width=width,
+                              minimum_y=-60, roof=285)
+    assert raised and any(part.bounds.min.y > -60 for part in raised.values())
+    assert min(part.bounds.min.y for part in raised.values()) == -60
+    for a, b in combinations(raised.values(), 2):
+        assert not a.bounds.intersects(b.bounds)
+    assert all(p.bounds.max.y <= 285 and p.routing_interfaces().minimum_y == -60
+               for p in raised.values())
+    def connect(group):
+        return prepare_bounded_logic(mapped, shell_top=TOP, partitions=group, shell_origin=origin,
+                                      branch_y=301, trunk_y=305, compact_routes=True, front_clearance=16)
+    old = connect(parts)
+    new = connect(raised)
+    selected = compare_layouts(old, new)
+    counts = []
+    for built in (old, new):
+        states = _literal_states(built.iter_placements())
+        counts.append(len({(v.x//16, v.z//16) for v in states}))
+        assert all(len(set(d["arrivals"].values())) == 1 for d in built.shell.wiring.timing["domains"])
+    assert counts[0 if selected is old else 1] <= counts[0]
+    if east:
+        assert selected is new
+        assert counts[1] < counts[0] // 2
+    assert selected.shell.wiring.resources["emitted_route_placements"] <= old.shell.wiring.resources["emitted_route_placements"]
+
+
+@pytest.mark.parametrize("shift", [-65, -32, -29, -1, 0, 2, 31, 32, 33])
+def test_region_masks_translate_in_both_directions_without_row_wrap(shift):
+    from shamaos.placement_footprint import ChunkFootprint
+    a, b, c = ChunkFootprint(), ChunkFootprint(), ChunkFootprint()
+    for z in (-512, 0, 31, 512):
+        for x in (-517, -416, -1, 0, 479, 517):
+            a.point(x, z)
+            b.point(x + shift*16, z)
+    c.merge_x(a, shift*16)
+    assert c.regions == b.regions
+    with pytest.raises(ValueError, match="chunk"):
+        c.merge_x(a, 1)
 
 
 def test_joined_clock_matches_every_load_including_each_facade(shell_case):

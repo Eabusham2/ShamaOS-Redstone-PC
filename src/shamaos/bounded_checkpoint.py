@@ -401,7 +401,24 @@ class FileBackedPartition:
 
     def routing_interfaces(self):
         self.audit()
-        return move_contract(self._proof.metadata["routing"], self.offset)
+        return replace(move_contract(self._proof.metadata["routing"], self.offset),
+                       minimum_y=self.surface_y + 1)
+
+    def add_footprint(self, footprint):
+        with serial_lease():
+            self.audit()
+            source = self._proof.geometry
+            with checked_stream(source, self._proof.pins[str(source)]) as stream:
+                reader = geometry_reader(source.stat().st_size)(stream)
+                if hasattr(reader, "iter_tiles"):
+                    for _, tile in reader.iter_tiles():
+                        footprint.add_tile(tile, self.offset)
+                else:
+                    tree = reader.load()
+                    checked_dataclass(tree, EgressCluster)
+                    footprint.add_cluster(tree, self.offset)
+                    del tree
+            self.audit()
 
     def iter_placements(self, *, component=None):
         with serial_lease():

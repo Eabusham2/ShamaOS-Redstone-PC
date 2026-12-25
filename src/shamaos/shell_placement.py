@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .model import Box, Vec3
+from .placement_footprint import ChunkFootprint
 from .synthesis import PhysicalNetlist
 
 
@@ -169,3 +170,99 @@ def plan_shell_placement(partitions: Mapping, *, provisional: PhysicalNetlist,
     moved = {name: _translate(part, ports[name], offsets[name]) for name, part in parts.items()}
     return ShellPlacement(moved, shell_origin.offset(offsets[None]),
                           tuple(names[i] for i in order), original, score)
+
+
+def _tiers(names, parts, edge, direction, minimum_y, roof):
+    """Minimize the row length over legal adjacent stacks on one side of the shell."""
+    # Each solution includes the current occupied edge. Rounding to an existing
+    # X chunk phase is monotone, so a shorter prefix always dominates.
+    best = [(direction * edge, [])] + [None] * len(names)
+    for start, _ in enumerate(names):
+        used, prefix = best[start]
+        height = minimum_y
+        group = []
+        end = used
+        for i in range(start, len(names)):
+            name = names[i]
+            part = parts[name]
+            # The clock controller's counter has side-facing and recessed
+            # pins. It needs its own clear column, even when it is short.
+            if group and part.top == "shama_clock_control":
+                break
+            box = part.bounds
+            if height + box.size.y - 1 > min(roof, part.maximum_y):
+                break
+            near = box.min.x if direction > 0 else -box.max.x
+            # Leave four clear blocks. Preserve each component's chunk phase
+            # so both layout projections can use its one exact inventory.
+            dx = ((used + 5 - near + 15) // 16) * 16
+            end = max(end, near + dx + box.size.x - 1)
+            group.append((name, Vec3(direction * dx, height - box.min.y, 0)))
+            height += box.size.y + 2
+            if best[i+1] is None or end < best[i+1][0]:
+                best[i+1] = end, prefix + group
+            if part.top == "shama_clock_control":
+                break
+    return best[-1][1]
+
+
+def layer_components(parts, *, shell_origin, native_width, minimum_y, roof):
+    """Stack complete components while keeping their south faces accessible."""
+    left, right = shell_origin.x, shell_origin.x + native_width
+    west, east = [], []
+    for name, part in parts.items():
+        if (part.bounds.min.y != minimum_y or part.bounds.max.y > min(part.maximum_y, roof)
+                or part.bounds.max.z != shell_origin.z):
+            raise ValueError("components must start on a common grounded row")
+        if part.bounds.max.x < left:
+            west.append(name)
+        elif part.bounds.min.x > right:
+            east.append(name)
+        else:
+            raise ValueError("component overlaps native shell")
+    west.sort(key=lambda n: -parts[n].bounds.max.x)
+    east.sort(key=lambda n: parts[n].bounds.min.x)
+    shifts = dict(_tiers(west, parts, left, -1, minimum_y, roof) +
+                  _tiers(east, parts, right, 1, minimum_y, roof))
+    if all(delta == Vec3(0, 0, 0) for delta in shifts.values()):
+        return None
+    result = {}
+    for name, part in parts.items():
+        delta = shifts[name]
+        moved = part.translated(delta) if delta != Vec3(0, 0, 0) else part
+        if (moved.bounds != Box(part.bounds.min.offset(delta.x, delta.y),
+                                 part.bounds.max.offset(delta.x, delta.y))
+                or moved.surface_y != part.surface_y or moved.top != part.top):
+            raise ValueError("stacking changed a component's physical envelope")
+        for before, after in ((part.input_ports, moved.input_ports), (part.output_ports, moved.output_ports)):
+            if {k: tuple(p.offset(delta.x, delta.y) for p in v) for k, v in before.items()} != after:
+                raise ValueError("stacking moved a bus independently of its component")
+        result[name] = moved
+    return result
+
+
+def compare_layouts(baseline, candidate):
+    """Compare actual occupied XZ columns and routed operations after clock matching."""
+    original, compact = ChunkFootprint(), ChunkFootprint()
+    alternatives = dict(candidate.partitions)
+    for name, part in baseline.partitions:
+        moved = alternatives[name]
+        if moved.bounds.min.z != part.bounds.min.z or moved.bounds.size != part.bounds.size:
+            raise ValueError("component projection needs the same original Z footprint")
+        local = ChunkFootprint()
+        if hasattr(part, "add_footprint"):
+            part.add_footprint(local)
+        else:
+            for block in part.iter_placements():
+                if block.block.name != "minecraft:air":
+                    local.point(block.pos.x, block.pos.z)
+        original.merge_x(local)
+        compact.merge_x(local, moved.bounds.min.x - part.bounds.min.x)
+    def score(footprint, logic):
+        wiring = logic.shell.wiring
+        footprint.add_tile(wiring.tile)
+        report = footprint.report()
+        return (report["occupied_horizontal_chunks"], wiring.resources["emitted_route_placements"],
+                report["chunk_width"] * report["chunk_depth"])
+    before, after = score(original, baseline), score(compact, candidate)
+    return candidate if after < before and after[1] <= before[1] else baseline
