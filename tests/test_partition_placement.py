@@ -159,6 +159,10 @@ def test_independent_subtrees_rejoin_with_identical_clock_and_bus_routes(connect
     assert len(manifest["jobs"]) > 1
     seeds, receipts = {}, {}
     for key in manifest["jobs"]:
+        job = manifest["jobs"][key]
+        request = restart._read(job["path"], job["sha256"], restart._PlanReader)
+        assert all(set(s) == {"bit", "source", "sinks", "boundary_links"}
+                   for s in request["plan"]["signals"])
         result = parts.place_job(index, cp.sha(index), int(key), jobs, reserve_bytes=0)
         seeds[key] = result["placement"]
         path = jobs / f"subtree-{key}.json"

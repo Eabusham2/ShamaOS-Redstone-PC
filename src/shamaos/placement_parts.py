@@ -104,7 +104,10 @@ def _project(plan, limit, retained):
             referenced.add(signal["source"]["entity"])
             # An outside driver remains the true source. The crossing wire
             # carries its name and direction at the boundary of this subtree.
-            records.append(dict(signal,
+            # Global directed_links and domain_segments describe every other
+            # job on high-fanout nets too. They remain in the audited bundle.
+            # The worker reads its own domains and the crossing contacts below.
+            records.append(dict(bit=signal["bit"], source=signal["source"],
                 sinks=[end for end in signal["sinks"] if end["entity"] in local],
                 boundary_links=[link for link in signal["boundary_links"]
                                 if link["source"]["cluster"] in ids or link["sink"]["cluster"] in ids]))
