@@ -127,6 +127,10 @@ class BoundedPartition:
 
     @property
     def top(self): return self.graph.source["top"]
+
+    def input_clock_loads(self):
+        from .hardware.route_timing import input_clock_loads
+        return input_clock_loads(self.plan, self.placed)
     @property
     def origin(self): return self.placed.bounds.min
     @property

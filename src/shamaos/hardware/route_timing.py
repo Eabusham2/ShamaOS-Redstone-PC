@@ -244,7 +244,7 @@ def _signal_ticks(plan, placed, modules, module, signal):
 
 
 def iter_route_delays(plan: dict, placed: PlacedCluster, *,
-                      include_facade: bool = True) -> Iterator[RouteDelay]:
+                      include_facade: bool = True, clock_inputs_only: bool = False) -> Iterator[RouteDelay]:
     """Stream routed signal uses in plan order from a complete, audited hierarchy.
 
     Supply the plan and placement that passed audit_placement (and audit_egress
@@ -269,6 +269,9 @@ def iter_route_delays(plan: dict, placed: PlacedCluster, *,
         return _TileTiming(tile), nets
 
     for signal in plan["signals"]:
+        if clock_inputs_only and (entities[signal["source"]["entity"]]["kind"] != "port"
+                                  or not any(sink["pin"] == "C" for sink in signal["sinks"])):
+            continue
         source = MappedEndpoint(**signal["source"])
         arrivals = _signal_ticks(plan, placed, modules, module, signal)
         for record, ticks in zip(signal["sinks"], arrivals, strict=True):
@@ -276,5 +279,19 @@ def iter_route_delays(plan: dict, placed: PlacedCluster, *,
             entity = entities[sink.entity]
             clock = (entity["kind"] == "cell" and sink.pin == "C"
                      and template_for(entity["cell_type"]).edge_triggered)
+            if clock_inputs_only and not clock:
+                continue
             yield RouteDelay(signal["bit"], source, sink, clock, ticks,
                              ports.get(source.entity, 0), ports.get(sink.entity, 0))
+
+
+def input_clock_loads(plan, placed):
+    """Measure each original clock pin through its facade to all directly driven C pins."""
+    loads = {}
+    for route in iter_route_delays(plan, placed, clock_inputs_only=True):
+        key = route.source.pin, route.source.index
+        expected, count = loads.get(key, (route.ticks, 0))
+        if expected != route.ticks:
+            raise PlacementError(f"clock pin {key} has unequal routed arrivals {expected} and {route.ticks}")
+        loads[key] = expected, count + 1
+    return loads

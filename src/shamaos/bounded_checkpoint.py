@@ -372,6 +372,10 @@ class FileBackedPartition:
         self.audit()
         return deepcopy(self._proof.metadata["counts"])
 
+    def input_clock_loads(self):
+        self.audit()
+        return dict(self._proof.metadata["clock_loads"])
+
     def translated(self, offset):
         result = replace(self, offset=move(self.offset, offset))
         result.audit()
@@ -464,8 +468,8 @@ def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
     artifact, mapped = Path(artifact).resolve(), Path(mapped).resolve()
     graph_plan = Path(graph_plan).resolve()
     def load_part():
-        with checked_stream(graph_plan, graph_plan_sha256) as stream:
-            bundle = pickle.load(stream)
+        from .placement_restart import _PlanReader, _read
+        bundle = _read(graph_plan, graph_plan_sha256, _PlanReader)
         if type(bundle) is not tuple or len(bundle) != 2 or type(bundle[1]) is not dict:
             raise ValueError("ordinary complete (Graph, plan) bundle required")
         cached_graph, plan = bundle
@@ -489,11 +493,7 @@ def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
             audit_plan(graph, plan)
         except (KeyError, IndexError, TypeError) as error:
             raise ValueError("ordinary complete graph/plan records required") from error
-        with checked_stream(artifact, expected_sha256) as stream:
-            if artifact.stat().st_size >= _LARGE_GEOMETRY_BYTES:
-                placed = geometry_reader(artifact.stat().st_size)(stream).load()
-            else:
-                placed = pickle.load(stream)
+        placed = _read(artifact, expected_sha256, geometry_reader(artifact.stat().st_size))
         checked_dataclass(placed, EgressCluster)
         return BoundedPartition(graph, plan, placed, surface_y, maximum_y)
     return _seal_component(artifact, expected_sha256=expected_sha256, mapped=mapped,
@@ -548,6 +548,7 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
             if count != part.graph.cell_count:
                 raise ValueError("complete mapped/native cell inventory differs")
             metadata = deepcopy({"manifest": part.manifest(), "bounds": part.bounds,
+                "clock_loads": part.input_clock_loads(),
                 "surface_y": part.surface_y, "maximum_y": part.maximum_y,
                 "input_ports": part.input_ports, "output_ports": part.output_ports,
                 "routing": part.routing_interfaces(),

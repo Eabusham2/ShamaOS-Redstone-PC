@@ -701,6 +701,7 @@ def test_separate_checkpoint_preserves_relocated_map_geometry_and_original_ports
     assert len(component.output_ports["q"]) == 2
     assert dict(component.cell_types) == original.cell_types
     assert component.native_cell_counts()["cells"] == 3
+    assert component.input_clock_loads() == original.input_clock_loads()
     assert component.routing_interfaces() == original.routing_interfaces()
     assert list(component.iter_placements()) == list(original.iter_placements())
     assert component.manifest()["original_mapped_source"]["path"] == str(inputs["mapped"])
@@ -712,17 +713,19 @@ def test_separate_checkpoint_preserves_relocated_map_geometry_and_original_ports
 def test_separate_checkpoint_releases_cached_graph_before_actual_map_and_placement(
         separate_checkpoint_inputs, monkeypatch):
     import weakref
-    from shamaos import bounded_checkpoint as checkpoint
+    from shamaos import bounded_checkpoint as checkpoint, placement_restart
 
     _, inputs = separate_checkpoint_inputs
     cached, fresh, loaded = [], [], []
-    load, read = checkpoint.pickle.load, checkpoint.Graph.read
-    def observe_load(stream):
-        value = load(stream)
-        loaded.append(Path(stream.name))
-        if Path(stream.name) == inputs["graph_plan"]:
+    load, read = placement_restart._read, checkpoint.Graph.read
+    def observe_load(path, digest, reader):
+        value = load(path, digest, reader)
+        loaded.append(Path(path))
+        if Path(path) == inputs["graph_plan"]:
+            assert reader is placement_restart._PlanReader
             cached.append(weakref.ref(value[0]))
         else:
+            assert reader is checkpoint.GeometryReader
             assert cached[0]() is None
             assert len(fresh) == 1 and fresh[0]() is not None
         return value
@@ -731,7 +734,7 @@ def test_separate_checkpoint_releases_cached_graph_before_actual_map_and_placeme
         graph = read(path, top)
         fresh.append(weakref.ref(graph))
         return graph
-    monkeypatch.setattr(checkpoint.pickle, "load", observe_load)
+    monkeypatch.setattr(placement_restart, "_read", observe_load)
     monkeypatch.setattr(checkpoint.Graph, "read", classmethod(observe_read))
     component = checkpoint.seal_placement(**inputs)
     assert loaded == [inputs["graph_plan"], inputs["artifact"]]

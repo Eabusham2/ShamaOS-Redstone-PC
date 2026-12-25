@@ -13,7 +13,7 @@ from shamaos.hardware.logic import template_for
 from shamaos.hardware.memory import DUST, SUPPORT, repeater
 from shamaos.hardware.partition_placement import PlacementError, place_partition
 from shamaos.hardware.partition_planner import Graph, build_plan
-from shamaos.hardware.route_timing import iter_net_delays, iter_route_delays
+from shamaos.hardware.route_timing import input_clock_loads, iter_net_delays, iter_route_delays
 from shamaos.model import Vec3
 from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
 
@@ -158,6 +158,9 @@ def test_complete_hierarchy_matches_literal_wires_for_every_mapped_use(pair, ext
     assert [(row.bit, row.source, row.sink) for row in rows] == expected
     assert sum(row.is_clock for row in rows) == 2
     assert len({row.ticks for row in rows if row.is_clock}) == 1
+    clocks = [row for row in rows if row.is_clock]
+    pin = clocks[0].source
+    assert input_clock_loads(plan, placed) == {(pin.pin, pin.index): (clocks[0].ticks, 2)}
     for row in rows:
         source, sink = row.source, row.sink
         mapped = _walk(wires, row.bit, point(source))[point(sink)]
@@ -183,6 +186,8 @@ def test_stale_clock_report_cannot_hide_changed_wire_or_trigger_rebalancing(pair
     tile.overrides.clear()
     saved = deepcopy(placed)
     assert len(set(clocks())) == 2
+    with pytest.raises(PlacementError, match="unequal routed arrivals"):
+        input_clock_loads(plan, placed)
     assert placed == saved
 
 
