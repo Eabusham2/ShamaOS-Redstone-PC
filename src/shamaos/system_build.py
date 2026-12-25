@@ -219,6 +219,7 @@ class PreparedSystem:
     constant_high: Vec3
     metadata: dict[str, object]
     routing: RoutingInterfaces
+    fabric_routes: object | None = None
 
 
 def _geometry_from_config(config: dict) -> MachineGeometry:
@@ -650,6 +651,17 @@ def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None)
     from .bounded_system import BoundedSystemLogic, measure_logic, merge_interfaces
     from .resource_accounting import prepared_system_resource_preflight
 
+    projected = None
+    if isinstance(prepared.logic, BoundedSystemLogic) and prepared.logic.shell.wiring is not None:
+        from .bounded_system import planned_bounds, logic_interfaces
+        from .hardware.fabric_routes import plan_fabric_routes
+        projected = planned_bounds(prepared.logic)
+        routing = merge_interfaces(prepared.routing, logic_interfaces(prepared.logic, projected))
+        fabric = plan_fabric_routes(prepared.nets, access=routing.access, obstacles=routing.obstacles,
+            endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds,
+            minimum_y=routing.minimum_y, branch_y=315, trunk_y=319)
+        prepared = replace(prepared, fabric_routes=fabric,
+            metadata={**prepared.metadata, "external_wiring": fabric.report()})
     report = prepared_system_resource_preflight(prepared, storage_report)
     if not isinstance(prepared.logic, BoundedSystemLogic):
         return prepared, report
@@ -660,6 +672,8 @@ def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None)
     if not report["disk_lower_bound_fits"]:
         return prepared, report
     measured = measure_logic(prepared.logic, temporary_parent=temporary_parent)
+    if projected is not None and measured.routing.obstacle_bounds != (projected,):
+        raise ValueError("actual wired logic envelope differs from the preplanned global connections")
     prepared = replace(prepared, logic=measured,
         routing=merge_interfaces(prepared.routing, measured.routing),
         metadata={**prepared.metadata, "logic": measured.manifest()})
@@ -719,6 +733,11 @@ def iter_interconnect(prepared: PreparedSystem) -> Iterator[Placement]:
     from .bounded_system import BoundedSystemLogic
     if isinstance(prepared.logic, BoundedSystemLogic):
         raise ValueError("bounded logic requires resource finalization and its measured whole-component keepout before global routing")
+    if prepared.fabric_routes is not None:
+        if prepared.fabric_routes.nets != prepared.nets:
+            raise ValueError("external routes differ from the connected device nets")
+        yield from prepared.fabric_routes.iter_placements()
+        return
     yield from iter_external_router(
         prepared.nets,
         component="system-interconnect",

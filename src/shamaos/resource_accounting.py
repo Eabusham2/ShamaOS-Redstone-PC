@@ -266,12 +266,18 @@ def _bounded_system_resource_preflight(prepared, storage_report):
     geometry = logic.geometry if measured else None
     shell = logic.shell
     physical = shell.physical
-    shell_routes = router_resource_lower_bound(physical.nets,
-        branch_y=physical.routing_branch_y, trunk_y=physical.routing_trunk_y,
-        track_spacing=physical.track_pitch, access=shell.routing.access,
-        endpoint_bounds=shell.routing.endpoint_bounds, track_base_z=shell.track_base_z)
-    global_routes = router_resource_lower_bound(prepared.nets, access=prepared.routing.access,
-                                                endpoint_bounds=prepared.routing.endpoint_bounds)
+    if shell.wiring is not None:
+        shell_routes = shell.wiring.resources
+    else:
+        shell_routes = router_resource_lower_bound(physical.nets,
+            branch_y=physical.routing_branch_y, trunk_y=physical.routing_trunk_y,
+            track_spacing=physical.track_pitch, access=shell.routing.access,
+            endpoint_bounds=shell.routing.endpoint_bounds, track_base_z=shell.track_base_z)
+    if getattr(prepared, "fabric_routes", None) is not None:
+        global_routes = prepared.metadata["external_wiring"]
+    else:
+        global_routes = router_resource_lower_bound(prepared.nets, access=prepared.routing.access,
+                                                    endpoint_bounds=prepared.routing.endpoint_bounds)
 
     def cells(implementation):
         if callable(getattr(implementation, "native_cell_counts", None)):

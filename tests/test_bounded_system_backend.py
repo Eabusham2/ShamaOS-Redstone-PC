@@ -87,6 +87,29 @@ def test_opt_in_retains_complete_shell_macro_bus_and_constants(bounded_prepared)
     assert list(system_build.iter_logic(prepared)) == list(logic.iter_placements())
 
 
+def test_compact_shell_and_final_external_wires_share_one_checked_envelope(bounded_prepared, tmp_path):
+    from shamaos.bounded_system import prepare_bounded_logic, planned_bounds
+    from shamaos.hardware.partition_placement import _literal_states
+    prepared = bounded_prepared[0]
+    old_shell = prepared.logic.shell
+    connected = prepare_bounded_logic(old_shell.source["path"], shell_top="shama_soc",
+        partitions=dict(prepared.logic.partitions), shell_origin=old_shell.physical.origin,
+        branch_y=183, trunk_y=187, compact_routes=True)
+    assert prepared.logic.input_ports == connected.input_ports
+    assert planned_bounds(connected).min.y == -60
+    result, report = system_build.finalize_prepared_system(
+        replace(prepared, logic=connected), storage_report(), temporary_parent=tmp_path)
+    assert result.logic.routing.obstacle_bounds == (planned_bounds(connected),)
+    assert result.fabric_routes.nets == prepared.nets
+    assert report["global_routing"] == result.fabric_routes.report()
+    assert report["mapped_partitions"]["shell"]["routing"] == connected.shell.wiring.resources
+    blocks = _literal_states(system_build.iter_interconnect(result))
+    assert max(p.y for p in blocks) == 319
+    assert min(p.y for p in blocks) >= -60
+    with pytest.raises(ValueError, match="device nets"):
+        next(system_build.iter_interconnect(replace(result, nets=())))
+
+
 @pytest.mark.parametrize("fault", ["matching-not-run", "matching-repeater-removed", "facade-override"])
 def test_reused_placed_partition_requires_real_clock_matching_without_mutation(bounded_prepared, fault):
     part = dict(bounded_prepared[0].logic.partitions)["u_pipeline"]
