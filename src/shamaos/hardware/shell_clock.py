@@ -1,0 +1,289 @@
+"""Match real shell branches including the routes inside each bounded child."""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from .local_router import ClockCapacityError, LocalTile
+from .logic import template_for
+from .memory import repeater
+from .route_timing import iter_net_delays
+from ..model import Vec3
+from ..worldio import validate_position
+
+
+@dataclass(frozen=True)
+class ClockLoad:
+    ticks: int
+    registers: int
+    owner: str
+
+
+def clock_loads(physical, partitions):
+    """Bind child bit indices to actual exterior pins, never to a bus name alone."""
+    loads = {}
+    for name, child in partitions.items():
+        if not hasattr(child, "input_clock_loads"):
+            # The named clock island includes the raw counter and generates
+            # the core clock. Its internal generated clocks are independent.
+            continue
+        ports = child.input_ports
+        for (pin, index), (ticks, count) in child.input_clock_loads().items():
+            if pin not in ports or not 0 <= index < len(ports[pin]) or count < 1 or ticks < 0:
+                raise ValueError("invalid bounded clock input")
+            point = ports[pin][index]
+            if point in loads:
+                raise ValueError("two clock loads alias the same shell contact")
+            loads[point] = ClockLoad(ticks, count, f"{name}.{pin}[{index}]")
+    for name, kind in physical.cell_types.items():
+        cell = template_for(kind)
+        if cell.edge_triggered:
+            offset = cell.pins["C"]
+            point = physical.cell_origins[name].offset(offset.x, offset.y, offset.z)
+            if point in loads:
+                raise ValueError("a shell register aliases another clock load")
+            loads[point] = ClockLoad(0, 1, name)
+    return loads
+
+
+def _move_track(tile, net, missing):
+    # An additional block on a private branch contributes at least three
+    # programmable ticks. Keep every data row and all unrelated clocks fixed.
+    def span(other):
+        xs = [tile.escapes[end.pos].branch_x for end in (other.source, *other.sinks)]
+        return min(xs), max(xs)
+
+    left, right = span(net)
+    track = tile.tracks[net.bit] - max(1, (missing + 11) // 12)
+    blocked = set()
+    for other in tile.physical.nets:
+        if other.bit == net.bit or tile.tracks[other.bit] > track:
+            continue
+        lo, hi = span(other)
+        if left <= hi + 3 and lo <= right + 3:
+            blocked.add(tile.tracks[other.bit])
+    while track in blocked:
+        track -= 1
+    z = tile.track_base_z + 4 * track
+    validate_position(Vec3(left, tile.trunk_y, z))
+    validate_position(Vec3(right, tile.trunk_y, z))
+    if track < 0:
+        tile.track_base_z = z
+        tile.tracks = {key: value - track for key, value in tile.tracks.items()}
+        track = 0
+    tile.tracks[net.bit] = track
+
+
+def _clock_domains(tile, loads):
+    unbound = set(loads)
+    domains = {}
+    for net in tile.physical.nets:
+        tails = {}
+        for sink in net.sinks:
+            if sink.pos in loads:
+                if sink.pos not in unbound:
+                    raise ValueError("clock contact driven more than once")
+                unbound.remove(sink.pos)
+                tails[sink.pos] = loads[sink.pos].ticks
+        if tails:
+            domains[net.bit] = (net, tails)
+    if unbound:
+        raise ValueError(f"{len(unbound)} unconnected clock contacts")
+    return domains
+
+
+def _pad_sink(tile, net, sink, extra):
+    """Lengthen a single private path without changing its source or fanout."""
+    if not extra:
+        return
+    trunk, _, capacity = tile._clock_endpoint(net, sink)
+    if capacity < extra:
+        raise ClockCapacityError(tile.physical.top, net.bit, sink, extra - capacity)
+    _, path = tile._iter_endpoint_route(net, sink)
+    for point, current, room in tile._clock_branch(sink, trunk, path):
+        if not room:
+            continue
+        if point in tile.overrides:
+            raise ValueError("ticket branch shares a programmed wire")
+        add = min(extra, room)
+        tile.overrides[point] = repeater("south", delay=current + add)
+        tile._balanced_positions.setdefault(net.bit, set()).add(point)
+        extra -= add
+        if not extra:
+            return
+    raise ValueError("ticket branch capacity differs from physical positions")
+
+
+def _one(routes, role):
+    matches = list(routes)
+    if len(matches) != 1:
+        raise ValueError(f"expected a unique physical {role} wire")
+    return matches[0]
+
+
+def _step_paths(tile):
+    """Identify the real issue, owner clock tap and returned ticket by pin."""
+    nets = tile.physical.nets
+    def macro(end, pin):
+        return (end.name.removeprefix("macro:").lstrip("\\") == "u_clock_control[0]"
+                and end.name.startswith("macro:") and end.pin == pin)
+    core = _one((n for n in nets if macro(n.source, "core_clk")), "core clock")
+    owner = _one((end for end in core.sinks if end.pin == "C" and
+                  tile.physical.cell_types.get(end.name) == "DFF_CLOCK_RECEIPT"), "owner C")
+    received = _one((n for n in nets if n.source.name == owner.name and n.source.pin == "Y"), "receipt Y")
+    tag_c = _one(received.sinks, "ticket C")
+    issue = _one((n for n in nets if macro(n.source, "step_issue_ticket")), "source ticket")
+    tag_d = _one(issue.sinks, "ticket D")
+    if (tag_d.name != tag_c.name or tag_c.pin != "C" or tag_d.pin != "D"
+            or not template_for(tile.physical.cell_types[tag_c.name]).edge_triggered):
+        raise ValueError("issued ticket is not sampled at the actual owner receipt")
+    returned = _one((n for n in nets if n.source.name == tag_c.name and n.source.pin == "Q"), "ticket Q")
+    if not any(macro(end, "step_delivered_ticket") for end in returned.sinks):
+        raise ValueError("ticket Q is not connected to the STEP controller")
+    return core, owner, received, tag_c, issue, tag_d, returned
+
+
+def _step_delays(tile, paths):
+    core, owner, received, _, issue, _, returned = paths
+    forward = _one((row for row in iter_net_delays(tile, core) if row.sink == owner), "owner branch")
+    clock = _one(iter_net_delays(tile, received), "owner Y to tag C")
+    data = _one(iter_net_delays(tile, issue), "source D to tag D")
+    back = _one(iter_net_delays(tile, returned), "tag Q return")
+    # The frozen STEP island exports the clock before it reaches issued.C,
+    # and exports the ticket after issued.D. Reconstruct the relative phase
+    # from the two measured equal-latency reference paths (see tests).
+    # The receipt primitive contributes its own one-tick C -> Y repeater.
+    c = forward.ticks + 1 + clock.ticks - 609
+    d = data.ticks + 146
+    return c, d, back.ticks
+
+
+def check_clock_arrivals(tile, loads, *, step=False):
+    """Read back programmed routes and reject any remaining skew at real loads."""
+    reports = []
+    for net, tails in _clock_domains(tile, loads).values():
+        arrivals = {row.sink.pos: row.ticks + tails[row.sink.pos]
+                    for row in iter_net_delays(tile, net) if row.sink.pos in tails}
+        if arrivals.keys() != tails.keys() or len(set(arrivals.values())) != 1:
+            raise ValueError(f"unmatched clock arrivals on shell signal {net.bit}")
+        reports.append(dict(bit=net.bit, source=net.source.name, pin=net.source.pin,
+                            registers=sum(loads[point].registers for point in tails),
+                            arrivals={loads[p].owner: t for p, t in arrivals.items()},
+                            ticks=next(iter(arrivals.values()))))
+    result = dict(domains=reports, registers=sum(d["registers"] for d in reports),
+                  programmed_blocks=len(tile.overrides), runtime_verified=False)
+    if step:
+        c, d, back = _step_delays(tile, _step_paths(tile))
+        if c != d or c < 0:
+            raise ValueError("STEP ticket C and D transports differ")
+        result["step"] = dict(source_to_tag_c_ticks=c, source_to_tag_d_ticks=d,
+                              tag_q_return_wire_ticks=back, electrical_timing_verified=False)
+    return result
+
+
+def match_shell_clocks(original, loads, *, step=False):
+    """Program real repeater positions, growing only tracks that lack capacity."""
+    if original.overrides or original.clock_delays or original._balanced_positions:
+        raise ValueError("shell clock matching needs the original unprogrammed routes")
+    if any(e.branch_direction != -1 for e in original.escapes.values()):
+        raise ValueError("clock matching requires northbound branches")
+    tile = replace(original, tracks=dict(original.tracks), overrides={}, clock_delays={},
+                   _balanced_positions={})
+    domains = _clock_domains(tile, loads)
+    for net, tails in domains.values():
+        previous = {}
+        while True:
+            try:
+                tile.balance_net(net.bit, tails)
+                break
+            except ClockCapacityError as failure:
+                missing = failure.remaining_delay
+                if failure.sink in previous and previous[failure.sink] <= missing:
+                    raise
+                previous[failure.sink] = missing
+                _move_track(tile, net, missing)
+    if step:
+        paths = _step_paths(tile)
+        _, _, received, tag_c, issue, tag_d, _ = paths
+        while True:
+            c, d, _ = _step_delays(tile, paths)
+            net, sink = (received, tag_c) if c < d else (issue, tag_d)
+            try:
+                _pad_sink(tile, net, sink, abs(c-d))
+                break
+            except ClockCapacityError as failure:
+                _move_track(tile, net, failure.remaining_delay)
+        if received.bit in tile.clock_delays:
+            row = _one(iter_net_delays(tile, received), "tag clock")
+            tile.clock_delays[received.bit]["balanced_repeater_delay"] = row.ticks
+    return tile, check_clock_arrivals(tile, loads, step=step)
+
+
+@dataclass(frozen=True)
+class ShellWiring:
+    routes: object
+    tile: LocalTile
+    loads: dict
+    timing: dict
+    resources: dict
+
+    def iter_placements(self, component):
+        # Check the exact settings again immediately before emitting wire.
+        if check_clock_arrivals(self.tile, self.loads, step="step" in self.timing) != self.timing:
+            raise ValueError("shell clock settings changed after matching")
+        actual = tuple(self.tile.track_base_z + 4*self.tile.tracks[n.bit] for n in self.tile.physical.nets)
+        if actual != self.routes.track_zs or self.tile.escapes != self.routes.escapes:
+            raise ValueError("shell routes changed after matching")
+        pending = set(self.tile.overrides)
+        for placement in replace(self.routes, component=component).iter_placements():
+            state = self.tile.overrides.get(placement.pos)
+            if state is not None:
+                if placement.pos not in pending or placement.block.name not in (
+                        "minecraft:redstone_wire", "minecraft:repeater"):
+                    raise ValueError("clock programming overlaps another physical wire or support")
+                pending.remove(placement.pos)
+                placement = replace(placement, block=state)
+            yield placement
+        if pending:
+            raise ValueError("missing shell repeater positions")
+
+
+def wire_shell(physical, routing, partitions, *, maximum_y):
+    """Use one shared layout for timing, resource accounting and physical emission."""
+    from .external_router import ExternalNet
+    from .fabric_routes import _bounds, plan_fabric_routes
+    nets = tuple(ExternalNet(f"shell-bit-{net.bit}", net.source.pos,
+                             tuple(p.pos for p in net.sinks)) for net in physical.nets)
+    routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
+        trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y,
+        maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,
+        endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds)
+    base = min(routes.track_zs, default=0)
+    if any((z - base) % 4 for z in routes.track_zs):
+        raise ValueError("shell tracks cannot be represented on the four-block grid")
+    indices = {n.bit: (z - base)//4 for n, z in zip(physical.nets, routes.track_zs, strict=True)}
+    if len(indices) != len(nets):
+        raise ValueError("duplicate shell bit")
+    original = LocalTile(physical, dict(routes.escapes), indices, base, routes.branch_y, routes.trunk_y)
+    loads = clock_loads(physical, partitions)
+    step = physical.top == "shama_soc" and "u_clock_control" in partitions
+    if step:
+        from .clock_control import TEMPLATE_SHA
+        if (TEMPLATE_SHA != "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149"
+                or partitions["u_clock_control"].manifest()["layout_sha256"] != TEMPLATE_SHA):
+            raise ValueError("STEP phase requires the source-bound clock island")
+    tile, timing = match_shell_clocks(original, loads, step=step)
+    tracks = tuple(tile.track_base_z + 4*tile.tracks[n.bit] for n in physical.nets)
+    routes = replace(routes, track_zs=tracks, bounds=_bounds(routes.escapes, tracks,
+                                                            routes.branch_y, routes.trunk_y))
+    report = routes.report()
+    # The geometric route count is unchanged by a repeater overlay. Report
+    # the actual slowest wire including any extra programmed delay.
+    for net in physical.nets:
+        if not tile._balanced_positions.get(net.bit):
+            continue
+        for row in iter_net_delays(tile, net):
+            if row.ticks > report["maximum_single_net_repeater_ticks"]:
+                report["maximum_single_net_repeater_ticks"] = row.ticks
+                report["maximum_single_net_delay_lower_bound_redstone_ticks"] = row.ticks
+                report["delay_lower_bound_net"] = f"shell-bit-{net.bit}"
+    return ShellWiring(routes, tile, loads, timing, report)

@@ -290,6 +290,7 @@ class BoundedShell:
     source: dict
     maximum_y: int
     track_base_z: int | None
+    wiring: object | None = None
 
     @property
     def input_ports(self): return self.physical.input_ports
@@ -301,6 +302,11 @@ class BoundedShell:
         report.update(strategy="mapped-shell-with-complete-bounded-component-keepouts",
                       source=self.source, track_base_z=self.track_base_z,
                       complete_machine_runtime_verified=False)
+        if self.wiring is not None:
+            report.update(routing_tracks=self.wiring.resources["tracks"],
+                          shell_clock_matching=self.wiring.timing,
+                          min_route_z=self.wiring.resources["track_z_bounds"][0] if self.physical.nets else None,
+                          max_route_z=self.wiring.resources["track_z_bounds"][1] if self.physical.nets else None)
         return report
 
     def iter_placements(self, *, component="bounded-shell"):
@@ -311,6 +317,11 @@ class BoundedShell:
             if not self.physical.minimum_build_y <= block.pos.y <= self.maximum_y:
                 raise ValueError("shell native block leaves the above-grass envelope")
             yield block
+        if self.wiring is not None:
+            if self.wiring.tile.physical is not self.physical:
+                raise ValueError("shell wiring no longer belongs to its physical ports")
+            yield from self.wiring.iter_placements(f"{component}:routes")
+            return
         nets = tuple(ExternalNet(f"shell-bit-{net.bit}", net.source.pos, tuple(p.pos for p in net.sinks)) for net in self.physical.nets)
         yield from iter_external_router(nets, component=f"{component}:routes",
             branch_y=self.physical.routing_branch_y, trunk_y=self.physical.routing_trunk_y,
@@ -350,7 +361,7 @@ class BoundedSystemLogic:
 
 def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, BoundedPartition],
                           shell_origin: Vec3, branch_y=300, trunk_y=304,
-                          maximum_y=319, track_base_z=None, front_clearance=96):
+                          maximum_y=319, track_base_z=None, front_clearance=96, compact_routes=False):
     """Return the same ports/manifest/emitter seam consumed by system_build.
 
     All child artifacts must already be fully placed. Their original mapped
@@ -363,6 +374,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         raise ValueError("canonical complete shell partition bindings are required")
     if front_clearance < 16:
         raise ValueError("the shell exterior strip requires explicit clearance")
+    if compact_routes and (track_base_z is not None or trunk_y != branch_y + 4):
+        raise ValueError("compact shell routing uses automatic tracks and four-block planes")
     for part in partitions.values(): part.audit()
     if len({part.surface_y for part in partitions.values()}) != 1:
         raise ValueError("complete system partitions must share one protected grass surface")
@@ -379,17 +392,41 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     physical = build_physical_netlist(shell_mapped, top=shell_top, origin=shell_origin,
         macro_instances=macros, routing_branch_y=branch_y, routing_trunk_y=trunk_y, minimum_build_y=minimum)
     local = tuple(physical._iter_local_placements("shell-native"))
-    front = max([*(box.max.z for box in boxes), *(block.pos.z for block in local)]) + front_clearance
-    physical = _front_ports(physical, front)
-    local = tuple(physical._iter_local_placements("shell-native"))
-    if any(_contains(box, block.pos) for box in boxes for block in local):
-        raise ValueError("shell native placement intrudes into a complete bounded partition")
-    native_access = {p: ("north",) for ports in (physical.input_ports, physical.output_ports) for pins in ports.values() for p in pins}
-    local_contract = RoutingInterfaces(native_access, local, {}, (), minimum)
-    routing = merge_interfaces(*(p.routing_interfaces() for p in partitions.values()), local_contract)
+    edge = max([*(box.max.z for box in boxes), *(block.pos.z for block in local)])
+    contracts = [p.routing_interfaces() for p in partitions.values()]
+    unbound = physical
+    wiring = None
+    gap = front_clearance
+    while True:
+        front = edge + gap
+        physical = _front_ports(unbound, front)
+        local = tuple(physical._iter_local_placements("shell-native"))
+        if any(_contains(box, block.pos) for box in boxes for block in local):
+            raise ValueError("shell native placement intrudes into a complete bounded partition")
+        native_access = {p: ("north",) for ports in (physical.input_ports, physical.output_ports)
+                         for pins in ports.values() for p in pins}
+        routing = merge_interfaces(*contracts, RoutingInterfaces(native_access, local, {}, (), minimum))
+        if not compact_routes:
+            break
+        from .hardware.shell_clock import wire_shell
+        try:
+            wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y)
+        except ValueError as exc:
+            if "cannot isolate physical endpoint" not in str(exc) or gap >= 6 * len(routing.access) + 32:
+                raise
+            gap *= 2
+            continue
+        if wiring.routes.bounds is None or wiring.routes.bounds.max.z <= front:
+            break
+        # Only the original shell ports may be on the final south face.
+        # Move that strip past the measured southward stair, then reroute.
+        if gap >= 6 * len(routing.access) + 32:
+            raise ValueError("shell escape paths bury the system contacts")
+        gap = max(gap + 16, wiring.routes.bounds.max.z - edge + 4)
     if _sha(shell_mapped) != source["sha256"]:
         raise ValueError("mapped shell changed while binding complete partitions")
-    return BoundedSystemLogic(BoundedShell(physical, routing, source, maximum_y, track_base_z), tuple(partitions.items()))
+    return BoundedSystemLogic(BoundedShell(physical, routing, source, maximum_y, track_base_z, wiring),
+                              tuple(partitions.items()))
 
 
 @dataclass(frozen=True)
@@ -423,14 +460,36 @@ def measure_logic(logic: BoundedSystemLogic, *, temporary_parent=None) -> Measur
     """
     geometry = literal_union(logic.iter_placements(), temporary_parent=temporary_parent)
     bounds = Box(Vec3(**geometry["bounds"]["min"]), Vec3(**geometry["bounds"]["max"]))
+    routing = logic_interfaces(logic, bounds)
+    geometry.update(complete_machine_runtime_verified=False, electrical_route_isolation_verified=False,
+                    complete_machine_release_eligible=False)
+    return MeasuredBoundedLogic(logic, geometry, routing)
+
+
+def logic_interfaces(logic, bounds):
+    """Bind only the actual outward pins on the complete south face."""
     pins = tuple(p for ports in (logic.input_ports, logic.output_ports) for values in ports.values() for p in values)
     if len(set(pins)) != len(pins) or any(p.z != bounds.max.z for p in pins):
         raise ValueError("the complete shell's original I/O strip is buried or aliased")
     obstacles = tuple(block for p in pins for block in (Placement(p.offset(dy=-1), SUPPORT, "system-original-io"), Placement(p, DUST, "system-original-io")))
-    routing = RoutingInterfaces(dict.fromkeys(pins, ("south",)), obstacles, dict.fromkeys(pins, bounds), (bounds,), logic.shell.physical.minimum_build_y)
-    geometry.update(complete_machine_runtime_verified=False, electrical_route_isolation_verified=False,
-                    complete_machine_release_eligible=False)
-    return MeasuredBoundedLogic(logic, geometry, routing)
+    return RoutingInterfaces(dict.fromkeys(pins, ("south",)), obstacles, dict.fromkeys(pins, bounds),
+                             (bounds,), logic.shell.physical.minimum_build_y)
+
+
+def planned_bounds(logic):
+    """Envelope for routing before the independent literal union checks it."""
+    boxes = [part.bounds for _, part in logic.partitions]
+    if logic.shell.wiring.routes.bounds is not None:
+        boxes.append(logic.shell.wiring.routes.bounds)
+    native = logic.shell.physical._iter_local_placements("shell-envelope")
+    low = [min(getattr(b.min, axis) for b in boxes) for axis in "xyz"]
+    high = [max(getattr(b.max, axis) for b in boxes) for axis in "xyz"]
+    for block in native:
+        for i, axis in enumerate("xyz"):
+            v = getattr(block.pos, axis)
+            low[i] = min(low[i], v)
+            high[i] = max(high[i], v)
+    return Box(Vec3(*low), Vec3(*high))
 
 
 @dataclass(frozen=True)

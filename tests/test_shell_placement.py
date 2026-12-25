@@ -72,6 +72,35 @@ def _bind(mapped, parts, origin):
                                  branch_y=32, trunk_y=36, track_base_z=-1456)
 
 
+def test_joined_clock_matches_every_load_including_each_facade(shell_case):
+    from shamaos.hardware.partition_placement import _literal_states
+    from shamaos.hardware.route_timing import iter_net_delays
+    from shamaos.hardware.shell_clock import check_clock_arrivals
+
+    mapped, parts, _, origin = shell_case
+    system = prepare_bounded_logic(mapped, shell_top=TOP, partitions=parts, shell_origin=origin,
+                                   branch_y=32, trunk_y=36, front_clearance=16, compact_routes=True)
+    wiring = system.shell.wiring
+    report = system.shell.manifest()["shell_clock_matching"]
+    assert report["registers"] >= 8
+    assert not report["runtime_verified"]
+    assert any(len(d["arrivals"]) >= 4 for d in report["domains"])
+    for domain in report["domains"]:
+        assert set(domain["arrivals"].values()) == {domain["ticks"]}
+    states = _literal_states(system.iter_placements())
+    assert {p: states[p] for p in wiring.tile.overrides} == wiring.tile.overrides
+    assert wiring.tile.overrides
+    for net in wiring.tile.physical.nets:
+        arrivals = {row.ticks + wiring.loads[row.sink.pos].ticks for row in iter_net_delays(wiring.tile, net)
+                    if row.sink.pos in wiring.loads}
+        assert len(arrivals) <= 1
+    assert max(p.y for p in states) == 36
+    assert min(p.y for p in states) == -60
+    wiring.tile.overrides.clear()
+    with pytest.raises(ValueError, match="unmatched"):
+        check_clock_arrivals(wiring.tile, wiring.loads)
+
+
 def _score(physical, offsets):
     # Recompute directly from every contact, without grouping owner sets.
     def owner(end):
