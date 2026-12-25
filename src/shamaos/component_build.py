@@ -56,7 +56,7 @@ def _frontier(path, digest, identity):
 
 def place_component(mapped: Path, top: str, directory: Path, *, progress=None, reserve_bytes=8 << 30,
                     surface_y=-61, maximum_y=285, port_budget=None, stacked_logic=False,
-                    compact_wiring=True, compact_io=True):
+                    compact_wiring=True, compact_io=True, packed_geometry=False):
     """Return the pinned keyword arguments for seal_placement, excluding cache.
 
     Repeating this call with the same source, map and policy resumes an
@@ -68,7 +68,7 @@ def place_component(mapped: Path, top: str, directory: Path, *, progress=None, r
             or type(surface_y) is not int or type(maximum_y) is not int
             or not -64 <= surface_y < maximum_y <= 319
             or (port_budget is not None and (type(port_budget) is not int or not 1 <= port_budget <= 128))
-            or any(type(flag) is not bool for flag in (stacked_logic, compact_wiring, compact_io))):
+            or any(type(flag) is not bool for flag in (stacked_logic, compact_wiring, compact_io, packed_geometry))):
         raise ValueError("invalid component placement policy")
     mapped, directory = Path(mapped).resolve(), Path(directory).resolve()
     receipt = directory / "component.json"
@@ -77,7 +77,7 @@ def place_component(mapped: Path, top: str, directory: Path, *, progress=None, r
     index, complete = work / "frontier.json", work / "complete.json"
     options = dict(surface_y=surface_y, maximum_y=maximum_y, shorter_row=True, stacked_logic=stacked_logic,
                    group_port_nets=True, clock_only_padding=True, compact_wiring=compact_wiring,
-                   compact_io=compact_io)
+                   compact_io=compact_io, packed_geometry=packed_geometry)
     with restart._writer_lock(directory):
         if any(path.is_symlink() for path in (receipt, plan, work, bundle, metadata, index, complete)):
             raise ValueError("component build files must remain in their working directory")

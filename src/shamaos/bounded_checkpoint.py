@@ -243,8 +243,13 @@ class GeometryReader(pickle.Unpickler):
 _LARGE_GEOMETRY_BYTES = 128 << 20
 
 
-def geometry_reader(size):
+def geometry_reader(size, path=None):
     """Use a second read for large subtrees to release single-use memo entries."""
+    if path is not None:
+        from .geometry_archive import ChunkedReader, MAGIC
+        with Path(path).open("rb") as source:
+            if source.read(len(MAGIC)) == MAGIC:
+                return ChunkedReader
     if size >= _LARGE_GEOMETRY_BYTES:
         from .geometry_reader import GeometryReader as CompactReader
         return CompactReader
@@ -409,7 +414,7 @@ class FileBackedPartition:
             self.audit()
             source = self._proof.geometry
             with checked_stream(source, self._proof.pins[str(source)]) as stream:
-                reader = geometry_reader(source.stat().st_size)(stream)
+                reader = geometry_reader(source.stat().st_size, source)(stream)
                 if hasattr(reader, "iter_tiles"):
                     for _, tile in reader.iter_tiles():
                         footprint.add_tile(tile, self.offset)
@@ -424,14 +429,19 @@ class FileBackedPartition:
         with serial_lease():
             self.audit()
             component = component or f"bounded-{self.top}"
-            tree = emitter = None
+            tree = emitter = reader = None
             try:
                 with checked_stream(self._proof.geometry, self._proof.pins[str(self._proof.geometry)]) as stream:
-                    tree = geometry_reader(self._proof.geometry.stat().st_size)(stream).load()
-                    checked_dataclass(tree, EgressCluster)
+                    path = self._proof.geometry
+                    reader = geometry_reader(path.stat().st_size, path)(stream)
+                    if hasattr(reader, "iter_tiles"):
+                        emitter = (block for _, tile in reader.iter_tiles() for block in tile.iter_placements())
+                    else:
+                        tree = reader.load()
+                        checked_dataclass(tree, EgressCluster)
+                        emitter = tree.iter_placements()
                     COUNTERS["geometry_loads"] += 1
-                    reference = weakref.ref(tree)
-                    emitter = tree.iter_placements()
+                    reference = weakref.ref(tree if tree is not None else reader)
                     while True:
                         try:
                             block = next(emitter)
@@ -447,6 +457,7 @@ class FileBackedPartition:
                 if emitter is not None:
                     emitter.close()
                 emitter = None
+                reader = None
                 tree = None
                 gc.collect()
                 if "reference" in locals():
@@ -520,7 +531,7 @@ def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
             audit_plan(graph, plan)
         except (KeyError, IndexError, TypeError) as error:
             raise ValueError("ordinary complete graph/plan records required") from error
-        placed = _read(artifact, expected_sha256, geometry_reader(artifact.stat().st_size))
+        placed = _read(artifact, expected_sha256, geometry_reader(artifact.stat().st_size, artifact))
         checked_dataclass(placed, EgressCluster)
         return BoundedPartition(graph, plan, placed, surface_y, maximum_y)
     return _seal_component(artifact, expected_sha256=expected_sha256, mapped=mapped,
