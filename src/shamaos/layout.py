@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
-from .hardware.display import LampPanelSpec, panel_bounds
+from .hardware.display import LampPanelSpec, panel_bounds, panel_route_access
 from .hardware.clock import CLOCK_BOUNDS, system_clock_origin
 from .hardware.debug import DEBUG_BOUNDS
 from .hardware.controls import control_bounds, control_collision_bounds, control_interaction_descriptor
@@ -35,8 +35,11 @@ class MachineGeometry:
     pixel_pitch_x: int = 5
     pixel_pitch_y: int = 4
     display_orientation: str = "horizontal"
+    compact_regular_layout: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.compact_regular_layout) is not bool:
+            raise ValueError("generator.compact_regular_layout must be a boolean")
         if not -64 <= self.surface_y <= 314:
             raise ValueError("surface_y leaves no valid above-ground Java build area")
         if self.origin.y - 3 < self.minimum_build_y:
@@ -107,7 +110,8 @@ def memory_placement_options(config: dict) -> dict[str, int | None]:
             "memory_base_y": optional_int("storage_base_y"),
             "memory_control_ceiling": memory.get("control_ceiling_y", 307),
             "memory_binary_rows": memory.get("row_decoder", "binary") == "binary",
-            "memory_share_small_tile": memory.get("share_small_memory_tile", True)}
+            "memory_share_small_tile": memory.get("share_small_memory_tile", True),
+            "compact_regular_layout": config.get("generator", {}).get("compact_regular_layout", False)}
 
 @dataclass(frozen=True)
 class PhysicalOrigins:
@@ -177,7 +181,7 @@ def default_origins(g: MachineGeometry) -> PhysicalOrigins:
         box = fabric.bounds(base)
         memory_origins[name] = base
         left = box.max.x + 1 + 512
-    return PhysicalOrigins(
+    original = PhysicalOrigins(
         cpu=Vec3(ox, oy, oz - 600_000),
         gpu=Vec3(ox, oy, oz - 500_000),
         control=Vec3(ox, oy, oz - 400_000),
@@ -189,6 +193,95 @@ def default_origins(g: MachineGeometry) -> PhysicalOrigins:
         display=(Vec3(ox + 489, oy + 2, oz + 512)
                  if g.display_orientation == "upright" else Vec3(ox, oy, oz + 400)),
     )
+    if not g.compact_regular_layout:
+        return original
+    return _compact_regular(g, original, fabrics, shared)
+
+
+def _first_aligned(start: int, lower: int) -> int:
+    """Smallest translation by whole chunks reaching the given lower bound."""
+    return lower + (start - lower) % 16
+
+
+def _stair_run(y: int) -> int:
+    # The external branch at Y314 has a Y310 landing. A stair refresh adds
+    # two horizontal steps between each ten-block climb (routing.iter_stair).
+    rise = abs(310 - y)
+    return rise + 2 * max(0, (rise - 1) // 10)
+
+
+def _operator_origins(g, original, panel):
+    """Center the complete visible lamp grid at the actual standing eye."""
+    from .hardware.viewing import OperatorCamera
+
+    if panel.width < 1 or panel.height < 1:
+        raise ValueError("compact layout requires a positive display size")
+    zero = g.origin.x
+    if panel.orientation == "horizontal":
+        # Standalone panels take data from the north and row selects from
+        # the west. Keep their northern corridor beside the operator area.
+        console = replace(original.input, x=_first_aligned(original.input.x, zero))
+        bounds = panel_bounds(original.display, panel)
+        left = console.x + 300 + 16
+        front = control_bounds(console).max.z + 16
+        display = original.display.offset(_first_aligned(bounds.min.x, left) - bounds.min.x,
+                                          0, _first_aligned(bounds.min.z, front) - bounds.min.z)
+        return console, display
+
+    eye_x = control_interaction_descriptor(original.input)["screen_viewing_eye"][0]
+    centered = math.ceil(eye_x - panel.physical_width / 2)
+    # Keep the whole district east of the spawn platform at X-16. The debug
+    # wall, clock, keyboard and rear stair exits translate with the console.
+    left = min(centered, original.input.x)
+    shift = _first_aligned(left, zero) - left
+    console = original.input.offset(dx=shift)
+    eye = tuple(control_interaction_descriptor(console)["screen_viewing_eye"])
+    x, y = centered + shift, original.display.y
+    z = _first_aligned(original.display.z, control_bounds(console).max.z + 16)
+    # Move south in whole chunks until every lamp corner fits in the same
+    # 16:9 camera used by viewing.screen_projection.
+    while True:
+        pitch = math.degrees(math.atan2(y + panel.physical_height / 2 - eye[1], z - eye[2]))
+        camera = OperatorCamera(eye, pitch)
+        corners = (camera.project((xx, yy, z)) for xx in (x, x + panel.physical_width)
+                   for yy in (y, y + panel.physical_height))
+        if all(p and 0 <= p[0] <= camera.width and 0 <= p[1] <= camera.height for p in corners):
+            return console, Vec3(x, y, z)
+        z += 16
+
+
+def _compact_regular(g, original, fabrics, shared):
+    """Leave real stair approaches, preserving each group's native alignment."""
+    panel = LampPanelSpec(g.display_width, g.display_height, g.pixel_pitch_x, g.pixel_pitch_y,
+                          g.display_orientation)
+    console, display = _operator_origins(g, original, panel)
+    # The complete computer's constant-high terminal is the easternmost
+    # console outlet. Include the panel's diagonal row leads as well as the
+    # visible grid. Beyond their climbs the flat wires clear the Y307 canopy.
+    right = max(panel_bounds(display, panel).max.x, console.x + 300 + _stair_run(console.y + 1),
+                *(pin.x + _stair_run(pin.y) for pin in panel_route_access(display, panel)))
+    groups = ([tuple(shared)] if shared else []) + [(key,) for key in fabrics if key not in shared]
+    # Full-depth rows can send their north inputs and south read returns past
+    # the neighboring faces. A short tail or extra row instead needs room for
+    # an entire climb before the next group.
+    common_faces = all(fabric.group_count <= fabric.banks_per_row and
+                       fabric.tile_spec(fabric.group_count - 1).words == g.bank_words
+                       for fabric in fabrics.values())
+    moved = {}
+    for index, group in enumerate(groups):
+        boxes = [fabrics[name].bounds(getattr(original, name)) for name in group]
+        left = min(box.min.x for box in boxes)
+        # One empty chunk allows two six-block escape lanes plus the electrical
+        # halo at either side. Decoder columns count as occupied geometry.
+        shift = _first_aligned(left, right + 17) - left
+        # West-facing read enables turn north, climb, then turn east at
+        # Y310. Stagger their landings to keep those east runs independent.
+        for name in group:
+            moved[name] = getattr(original, name).offset(dx=shift, dz=16 * index if common_faces else 0)
+        right = max(box.max.x for box in boxes) + shift
+        if not common_faces:
+            right += _stair_run(min(box.min.y for box in boxes))
+    return replace(original, input=console, display=display, **moved)
 
 
 def _box_from_size(origin: Vec3, sx: int, sy: int, sz: int) -> Box:
@@ -241,10 +334,19 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
     bank = MemoryBankSpec(words=g.bank_words, word_bits=g.bank_word_bits)
     banks = (total_bytes + bank.bytes - 1) // bank.bytes
     layers = min(g.resolved_memory_layers, banks)
-    return StackedMemoryFabricSpec(total_bytes=total_bytes, bank=bank,
+    fabric = StackedMemoryFabricSpec(total_bytes=total_bytes, bank=bank,
                                   banks_per_row=min(g.banks_per_row, max(1, math.ceil(banks / max(1, layers)))),
                                   layers=layers, layer_pitch=g.memory_layer_pitch, binary_rows=g.memory_binary_rows,
                                   decoder_x_offset=decoder_x_offset)
+    if g.compact_regular_layout and fabric.banks_per_row > 1:
+        # Within one fabric all tiles on a row have identical read-enable Y/Z.
+        # Their west turns extend 18 blocks (10 inside the box, three clear,
+        # rounded to a six-block lane). Leave an extra lane and the wire halo.
+        pitch = _stair_run(g.storage_origin_y + 4) + 18 + 6 + 2
+        if pitch > fabric.group_stride_x:
+            extra = _first_aligned(fabric.group_stride_x, pitch) - fabric.group_stride_x
+            fabric = replace(fabric, bank_gap_x=fabric.bank_gap_x + extra)
+    return fabric
 
 
 def memory_specs(g: MachineGeometry) -> tuple[StackedMemoryFabricSpec, StackedMemoryFabricSpec, StackedMemoryFabricSpec]:

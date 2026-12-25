@@ -52,6 +52,8 @@ def _parser() -> argparse.ArgumentParser:
     gen.add_argument("--manifest", default="build/generated-manifest.json")
     gen.add_argument("--logic-backend", choices=("flat", "bounded"),
                      help="explicit physical logic backend; bounded remains experimental and requires all normal validation gates")
+    gen.add_argument("--checkpoint-dir", help="resume the compact bounded computer from a trusted local directory")
+    gen.add_argument("--yosys", help="path to the Yosys 0.33 executable for the clock-control layout")
 
     create = sub.add_parser("create-world", help="create a Java 1.20.4 grass superflat world with protected ground")
     create.add_argument("--world", required=True)
@@ -133,8 +135,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "generate":
         config = resolve_world_surface(load_config(args.config), args.world)
-        if args.logic_backend is not None:
-            config.setdefault("generator", {})["logic_backend"] = args.logic_backend
+        settings = config.setdefault("generator", {})
+        defaults = config.get("generate", {})
+        backend = args.logic_backend or ("bounded" if args.checkpoint_dir else
+            settings.get("logic_backend", defaults.get("logic_backend", "flat")))
+        if args.checkpoint_dir is not None and backend != "bounded":
+            raise ValueError("--checkpoint-dir requires the bounded backend")
+        settings["logic_backend"] = backend
+        if backend == "bounded":
+            directory = args.checkpoint_dir or settings.get("checkpoint_dir") or defaults.get("checkpoint_dir")
+            if directory:
+                settings["checkpoint_dir"] = directory
+                settings["compact_regular_layout"] = True
+                settings["validate_after_write"] = True
+        else:
+            settings.pop("checkpoint_dir", None)
+        if args.yosys:
+            settings["yosys"] = args.yosys
         plan = build_plan(config)
         result = write_available_placements(args.world, config, plan)
         m = manifest(config, plan)

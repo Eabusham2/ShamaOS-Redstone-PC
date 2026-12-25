@@ -65,3 +65,8 @@ physical_display = true
 physical_input = true
 synthesize_logic = true
 save_every_blocks = 250000
+
+# The generate command keeps resumable circuit geometry outside the save.
+[generate]
+logic_backend = "bounded"
+checkpoint_dir = "build/physical/checkpoints"

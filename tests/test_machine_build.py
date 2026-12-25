@@ -1,0 +1,129 @@
+"""Exercise the compact generation path using tiny mapped circuits, entirely in memory."""
+from dataclasses import replace
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from shamaos import cli, generator, machine_build as machine, system_build as system
+from shamaos.bounded_system import planned_bounds
+from shamaos.hardware.external_router import ExternalNet
+from shamaos.hardware.interfaces import RoutingInterfaces
+from shamaos.hardware.memory import DUST, SUPPORT
+from shamaos.hardware.partition_placement import _literal_states
+from shamaos.model import Placement, Vec3
+from shamaos.system_compaction import align_devices
+
+ROOT = Path(__file__).resolve().parents[1]
+CHILD = ROOT / "experiments/partition_placement/raised_exports/evidence/pipeline-mapped.json"
+SHELL = ROOT / "experiments/system_bounded_integration/fixtures/pipeline-shell-mapped.json"
+
+
+def _tiny(tmp_path, monkeypatch):
+    calls = []
+    tool = dict(path=str(CHILD), version="test mapping", sha256=machine.cp.sha(CHILD))
+    monkeypatch.setattr(machine, "_tool", lambda path: tool)
+    monkeypatch.setattr(system, "PARTITION_SPECS", (("u_pipeline", "pipeline"),))
+
+    def synth(root, top, output, *, yosys):
+        calls.append(top)
+        output.write_bytes(CHILD.read_bytes())
+    def shell(root, output, *, yosys, clock_mapped):
+        calls.append("shell")
+        data = json.loads(SHELL.read_text())
+        data["modules"]["shama_soc"] = data["modules"].pop("pipeline_system")
+        output.write_text(json.dumps(data))
+    monkeypatch.setattr(system, "synthesize_partition", synth)
+    monkeypatch.setattr(system, "synthesize_soc_shell", shell)
+    return calls
+
+
+def _logic(factory, tmp_path):
+    return factory(root=ROOT, build=tmp_path, base_origin=Vec3(0, -56, 0), yosys="fixture",
+                   minimum_build_y=-60, logic_backend="bounded", bounded_options=None)
+
+
+def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
+    calls = _tiny(tmp_path, monkeypatch)
+    directory = tmp_path / "parts"
+    events = []
+    for iteration in range(2):
+        with machine.machine_factory(directory, reserve_bytes=0,
+                progress=lambda stage, **kwargs: events.append(stage)) as factory:
+            logic = _logic(factory, tmp_path)
+            assert calls == ["pipeline", "shell"]
+            part = dict(logic.partitions)["u_pipeline"]
+            assert part.bounds.min.y == -60
+            assert part.input_clock_loads()[("clk", 0)][1] == 2
+            assert part._proof.geometry.name.startswith("cluster-")
+            assert not (part._proof.index.path.parent / "placements.pickle").exists()
+            assert logic.shell.wiring.timing["registers"] >= 2
+            assert max(e.pos.y for e in logic.iter_placements()) == 305
+            if iteration:
+                assert events.count("mapped-reuse") == 2
+                assert events.count("plan") == 1
+                continue
+            stations = {name: Vec3(2400 + i*24, -59, 200) for i, name in enumerate(logic.input_ports)}
+            nets = tuple(ExternalNet(name, stations[name], pins) for name, pins in logic.input_ports.items())
+            keepouts = tuple(p for point in stations.values() for p in (
+                Placement(point, DUST, "panel"), Placement(point.offset(dy=-1), SUPPORT, "panel")))
+            access = dict.fromkeys(stations.values(), ("south",))
+            prepared = system.PreparedSystem(logic, nets, Vec3(0, -60, 0), Vec3(4, -59, 5), {},
+                                             RoutingInterfaces(access, keepouts, {}, (), -60))
+            aligned = align_devices(prepared)
+            before = sum(abs(n.source.x - n.sinks[0].x) for n in nets)
+            after = sum(abs(n.source.x - n.sinks[0].x) for n in aligned.nets)
+            assert after < before
+            assert planned_bounds(aligned.logic).max.z < 200
+            assert aligned.logic.shell.wiring.timing == logic.shell.wiring.timing
+            for net in aligned.nets:
+                assert net.source == stations[net.name]
+                assert net.sinks == aligned.logic.input_ports[net.name]
+            literal = _literal_states(iter([*aligned.logic.iter_placements(), *keepouts,
+                                            *aligned.fabric_routes.iter_placements()]))
+            assert min(p.y for p in literal) == -60
+            assert max(p.y for p in literal) == 319
+            assert not list(tmp_path.rglob("level.dat"))
+        assert not list(directory.glob(".indexes-*"))
+    assert not list(directory.glob(".indexes-*"))
+
+
+def test_compact_generation_refuses_changed_cached_rtl_map(tmp_path, monkeypatch):
+    _tiny(tmp_path, monkeypatch)
+    with machine.machine_factory(tmp_path, reserve_bytes=0) as factory:
+        _logic(factory, tmp_path)
+    path, = tmp_path.glob("maps/*/partition-u_pipeline-pipeline.json")
+    path.write_bytes(path.read_bytes() + b" ")
+    with machine.machine_factory(tmp_path, reserve_bytes=0) as factory:
+        with pytest.raises(ValueError, match="pinned component"):
+            _logic(factory, tmp_path)
+
+
+def test_generate_defaults_to_compact_command_and_keeps_flat_override(monkeypatch, tmp_path):
+    observed = []
+    def write(path, cfg, plan):
+        observed.append(cfg["generator"])
+        return SimpleNamespace(world_validation=dict(status="passed"), written_blocks=0,
+                               stage_counts={}, system_metadata={})
+    monkeypatch.setattr(cli, "build_plan", lambda cfg: object())
+    monkeypatch.setattr(cli, "manifest", lambda cfg, plan: {})
+    monkeypatch.setattr(cli, "write_available_placements", write)
+    args = ["generate", "--world", str(tmp_path / "world"), "--manifest", str(tmp_path / "out.json")]
+    assert cli.main(args) == 0
+    assert observed[-1]["logic_backend"] == "bounded"
+    assert observed[-1]["compact_regular_layout"] and observed[-1]["validate_after_write"]
+    assert observed[-1]["checkpoint_dir"] == "build/physical/checkpoints"
+    assert cli.main(args + ["--logic-backend", "flat"]) == 0
+    assert observed[-1]["logic_backend"] == "flat" and "checkpoint_dir" not in observed[-1]
+    assert cli.main(args + ["--checkpoint-dir", "other drive", "--yosys", "my yosys"]) == 0
+    assert observed[-1]["checkpoint_dir"] == "other drive"
+    assert observed[-1]["yosys"] == "my yosys"
+    assert not (tmp_path / "world").exists()
+
+
+def test_component_cache_must_be_outside_the_world(tmp_path):
+    config = dict(generator=dict(checkpoint_dir=str(tmp_path / "world" / "data"), logic_backend="bounded"))
+    with pytest.raises(generator.WorldWriteError, match="separate directories"):
+        generator.write_available_placements(tmp_path / "world", config, None)
+    assert not (tmp_path / "world").exists()

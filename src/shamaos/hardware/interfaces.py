@@ -1,6 +1,6 @@
 """Physical terminal access contracts without enumerating literal memory bits."""
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Iterator, Mapping
 
 from ..layout import MachineGeometry, default_origins, memory_specs, vram_spec
 from ..model import Box, Placement, Vec3
@@ -8,7 +8,7 @@ from .clock import clock_ports, iter_clock
 from .controls import control_bounds, control_route_access, iter_controls
 from .debug import debug_ports, iter_debug_panel
 from .display import LampPanelSpec, iter_panel_terminal_keepouts, panel_bounds, panel_route_access
-from .memory import DUST
+from .memory import DUST, SUPPORT
 from .logic import REDSTONE_BLOCK
 from .memory_backbone import fabric_tile_ports, iter_stacked_tile_terminal_keepouts, stacked_tile_bounds
 from .binary_row_decoder import binary_row_obstacle_bounds, iter_binary_row_terminal_keepouts
@@ -21,6 +21,15 @@ class RoutingInterfaces:
     endpoint_bounds: dict[Vec3,Box]
     obstacle_bounds: tuple[Box,...]
     minimum_y: int
+
+
+def iter_constant_high(point: Vec3, component: str = "system-constant-high") -> Iterator[Placement]:
+    """Feed the south-facing terminal without an active block under its exit."""
+    supply = point.offset(dz=-1)
+    yield Placement(supply.offset(dy=-1), REDSTONE_BLOCK, component)
+    yield Placement(supply, DUST, component)
+    yield Placement(point.offset(dy=-1), SUPPORT, component)
+    yield Placement(point, DUST, component)
 
 
 def system_routing_interfaces(
@@ -51,8 +60,7 @@ def system_routing_interfaces(
     access[constant_high]=("south",)
     obstacles=[*iter_controls(origins.input),*iter_clock(clock_origin),
                *iter_debug_panel(origins.input.offset(0,0,-224)),
-               Placement(constant_high.offset(dy=-1),REDSTONE_BLOCK,"constant"),
-               Placement(constant_high,DUST,"constant")]
+               *iter_constant_high(constant_high)]
     control_envelope=control_bounds(origins.input)
     endpoint_bounds=dict.fromkeys(control_access,control_envelope)
     obstacle_bounds=[control_envelope]

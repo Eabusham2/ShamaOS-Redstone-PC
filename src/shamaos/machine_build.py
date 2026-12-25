@@ -1,0 +1,208 @@
+"""Build the compact machine from the checkout's real RTL, one component at a time."""
+from __future__ import annotations
+
+from contextlib import contextmanager, ExitStack
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from . import bounded_checkpoint as cp, placement_restart as restart, system_build as system
+from .bounded_system import BoundedPartition, prepare_bounded_logic, _strict_shell
+from .component_build import place_component
+from .hardware.cache_layout import cache_policy, place_compact_cache
+from .hardware.clock_control import place_clock_control
+from .hardware.partition_planner import Graph
+from .model import Vec3
+from .shell_placement import plan_shell_placement
+from .synthesis import MacroInstance, build_physical_netlist
+
+
+# Keep four blocks between crossing planes and room for the stair/landing
+# below each pair. The upper pair at 315/319 belongs to the device routes.
+SHELL_BRANCH = 301
+SHELL_TRUNK = 305
+PARTITION_ROOF = SHELL_BRANCH - 14
+GAP = 16
+
+
+def _digest(record):
+    return sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _tool(executable):
+    path = shutil.which(str(executable))
+    if not path:
+        raise ValueError("Yosys is missing. Use --yosys with the path to Yosys 0.33.")
+    result = subprocess.run([path, "-V"], text=True, capture_output=True, check=True, timeout=15)
+    version = result.stdout.strip()
+    # The startup and STEP layouts are tied to the actual mapped gates.
+    if version.split()[:2] != ["Yosys", "0.33"]:
+        raise ValueError(f"The clock island uses Yosys 0.33. Found {version!r}. Select it with --yosys.")
+    return dict(path=str(Path(path).resolve()), version=version, sha256=cp.sha(path))
+
+
+def _sources(root):
+    files = [p for p in (root / "rtl").rglob("*") if p.suffix in (".v", ".sv", ".svh", ".vh")]
+    files.extend(root / "synth" / n for n in ("redstone.ys", "redstone_aig.ys"))
+    return {str(p.relative_to(root)): cp.sha(p) for p in sorted(files)}
+
+
+def map_machine(root, directory, yosys, *, reserve_bytes, progress):
+    """Save each complete synthesis output, including every clock child and its shell."""
+    tool = _tool(yosys)
+    sources = _sources(root)
+    identity = dict(schema=1, tool=tool, sources=sources, specs=system.PARTITION_SPECS,
+                    mapping=cp.sha(cp.PACKAGE / "synthesis.py"),
+                    driver=cp.sha(cp.PACKAGE / "system_build.py"))
+    signature = _digest(identity)
+    directory = directory / "maps" / signature
+    directory.mkdir(parents=True, exist_ok=True)
+    manifest = directory / "maps.json"
+    records = {}
+    if manifest.exists():
+        prior = json.loads(manifest.read_text())
+        if _digest(prior["identity"]) != signature:
+            raise ValueError("mapped component sources differ from the current build")
+        records = prior["maps"]
+    artifacts = []
+    for name, top in (*system.PARTITION_SPECS, ("shell", "shama_soc")):
+        shell = name == "shell"
+        path = directory / ("shama_soc-shell-mapped.json" if shell else f"partition-{name}-{top}.json")
+        outputs = [path]
+        if top == "shama_clock_control":
+            outputs.extend(system.clock_control_artifacts(path).values())
+        if name in records:
+            pins = records[name]
+            if set(pins) != {p.name for p in outputs}:
+                raise ValueError(f"mapped {name} is missing an output")
+            cp.verify_files({str(p): pins[p.name] for p in outputs})
+            progress("mapped-reuse", name=name)
+        else:
+            restart._check_space(directory, reserve_bytes)
+            progress("mapping", name=name)
+            # Do not let a stale output from a failed tool invocation count.
+            with tempfile.TemporaryDirectory(dir=directory, prefix=".mapping-") as scratch:
+                temp = Path(scratch) / path.name
+                if shell:
+                    system.synthesize_soc_shell(root, temp, yosys=tool["path"],
+                        clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json")
+                else:
+                    system.synthesize_partition(root, top, temp, yosys=tool["path"])
+                if any(not (temp.parent / p.name).is_file() for p in outputs):
+                    raise ValueError(f"mapper omitted outputs for {name}")
+                if sources != _sources(root) or cp.sha(tool["path"]) != tool["sha256"]:
+                    raise ValueError("synthesis inputs changed during mapping")
+                for output in temp.parent.iterdir():
+                    output.replace(directory / output.name)
+            records[name] = {p.name: cp.sha(p) for p in outputs}
+            restart._save_json(manifest, dict(identity=identity, maps=records), reserve_bytes)
+        if not shell:
+            artifacts.append((name, top, path))
+    if sources != _sources(root):
+        raise ValueError("RTL changed while binding component maps")
+    return artifacts, path
+
+
+def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserve, progress):
+    settings = dict(surface_y=surface, maximum_y=roof)
+    if top == "shama_clock_control":
+        return place_clock_control(mapped, system.clock_control_artifacts(mapped),
+                                   origin=Vec3(0, surface+1, 0), **settings)
+    if name == "u_cache":
+        graph = Graph.read(mapped, top)
+        if cache_policy(graph) is not None:
+            plan, placed = place_compact_cache(graph, **settings)
+            part = BoundedPartition(graph, plan, placed, surface, roof)
+            part.audit()
+            return part
+    # A 104-bit RAM group and 120-bit flash group each avoid a whole
+    # extra I/O routing layer. Keep the original 64-bit VRAM grouping.
+    budget = {"u_ram": 104, "u_flash": 120, "u_vram": 64}.get(name, 120)
+    def event(stage, **fields):
+        if stage in ("checkpoint", "plan", "restored"):
+            progress(stage, name=name, **fields)
+    pins = place_component(mapped, top, work / name, progress=event,
+        reserve_bytes=reserve, port_budget=budget, stacked_logic=name in ("u_ram", "u_flash"),
+        compact_wiring=True, compact_io=True, **settings)
+    part = cp.seal_placement(**pins, cache=scratch / name, reuse_geometry=True)
+    stack.callback(part.close)
+    return part
+
+
+def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, minimum_y,
+                       gap=GAP, branch_y=SHELL_BRANCH, trunk_y=SHELL_TRUNK):
+    """Bring each completed partition to the common face and shorten the mapped buses."""
+    _strict_shell(shell_mapped, shell_top, parts)
+    row = {}
+    right = 0
+    for name, part in parts.items():
+        box = part.bounds
+        if box.min.y != minimum_y or box.max.y > branch_y - 14:
+            raise ValueError(f"{name} is not grounded or enters the shell wiring planes")
+        row[name] = part.translated(Vec3(right - box.max.x, 0, -box.max.z))
+        right = row[name].bounds.min.x - gap
+    provisional = build_physical_netlist(shell_mapped, top=shell_top,
+        origin=Vec3(0, minimum_y, 0), minimum_build_y=minimum_y,
+        macro_instances={key: MacroInstance(key, part.top, part) for key, part in row.items()})
+    native_right = max(provisional.manifest()["max_x"],
+                       max((p.x for pins in provisional.input_ports.values() for p in pins), default=0))
+    fixed = Vec3(right - native_right, minimum_y, 0)
+    ordered = plan_shell_placement(row, provisional=provisional, shell_origin=fixed, component_gap=gap)
+    # Keep the shell itself adjacent to the external hardware. Placing its
+    # west edge at the sum of every child width lengthens every device wire.
+    offset = Vec3(origin.x - native_right//2 - ordered.shell_origin.x, 0, origin.z)
+    positioned = {name: part.translated(offset) for name, part in ordered.partitions.items()}
+    shell_origin = ordered.shell_origin.offset(offset.x, 0, offset.z)
+    return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=positioned,
+        shell_origin=shell_origin, branch_y=branch_y, trunk_y=trunk_y,
+        front_clearance=16, compact_routes=True)
+
+
+def _report(stage, *, name, **fields):
+    detail = ""
+    if stage == "checkpoint":
+        detail = f" {fields['saved']}/{fields['total']} groups saved"
+    elif stage == "plan":
+        detail = f" {fields['summary']['native_cells']:,} cells"
+    elif stage == "placed":
+        detail = f" {fields['width']} x {fields['height']} x {fields['depth']} blocks"
+    elif stage == "restored":
+        return
+    print(f"[{name}] {stage}{detail}", flush=True)
+
+
+@contextmanager
+def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
+    """Keep temporary cell indexes alive only while the generator consumes them."""
+    directory = Path(directory).resolve()
+    with restart._writer_lock(directory), ExitStack() as stack:
+        restart._check_space(directory, reserve_bytes)
+        scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=directory, prefix=".indexes-")))
+
+        def prepare(*, root, build, base_origin, yosys, minimum_build_y, logic_backend, bounded_options):
+            if logic_backend != "bounded":
+                raise ValueError("component checkpoints require the bounded logic backend")
+            settings = dict(bounded_options or {})
+            if settings:
+                raise ValueError("the compact machine has its own measured layout policy")
+            artifacts, shell = map_machine(root, directory, yosys, reserve_bytes=reserve_bytes, progress=progress)
+            surface = minimum_build_y - 1
+            source_pins = {str(Path(path).relative_to(cp.PACKAGE)): value for path, value in cp.BOOT_SOURCES.items()}
+            policy = _digest(dict(source=source_pins, maps=shell.parent.name, surface=surface, roof=PARTITION_ROOF))
+            work = directory / "components" / policy
+            parts = {}
+            for name, top, mapped in artifacts:
+                progress("placing", name=name)
+                part = _place_one(name, top, mapped, work, scratch, stack, surface=surface,
+                                  roof=PARTITION_ROOF, reserve=reserve_bytes, progress=progress)
+                size = part.bounds.size
+                progress("placed", name=name, width=size.x, height=size.y, depth=size.z)
+                parts[name] = part
+            progress("connecting", name="shell")
+            # The global alignment pass will set the precise horizontal origin
+            # using the completed shell's real ports and device contacts.
+            return connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y)
+        yield prepare

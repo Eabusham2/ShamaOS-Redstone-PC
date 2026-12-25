@@ -717,6 +717,21 @@ def write_available_placements(
     from RTL into real redstone cells. A crossing-safe router then joins the
     named SoC ports to every physical fabric.
     """
+    options = config.get("generator", {})
+    if options.get("checkpoint_dir") is not None:
+        from .machine_build import machine_factory
+        if options.get("logic_backend") != "bounded":
+            raise ValueError("compact placement checkpoints require the bounded backend")
+        directory = Path(options["checkpoint_dir"]).resolve()
+        destination = Path(world_path).resolve()
+        if directory == destination or destination in directory.parents or directory in destination.parents:
+            raise WorldWriteError("keep the component checkpoints and the Minecraft save in separate directories")
+        with machine_factory(directory) as factory:
+            return _generate_machine(world_path, config, plan, logic_factory=factory)
+    return _generate_machine(world_path, config, plan)
+
+
+def _generate_machine(world_path, config, plan, *, logic_factory=None):
     from .system_build import (
         finalize_prepared_system,
         iter_interconnect,
@@ -741,7 +756,13 @@ def write_available_placements(
         raise WorldWriteError("full generation violates the literal capacity contract: " + "; ".join(preflight["capacity_contract"]["errors"]))
     if not preflight["storage_minimum_fits_available_disk"]:
         raise WorldWriteError("insufficient disk even for the storage-only Anvil lower bound; see generation-preflight.json")
-    prepared = prepare_system(config, build_dir=build_dir)
+    options = config.get("generator", {})
+    extra = {}
+    if logic_factory is not None:
+        extra["logic_factory"] = logic_factory
+    if options.get("yosys"):
+        extra["yosys"] = options["yosys"]
+    prepared = prepare_system(config, build_dir=build_dir, **extra)
     prepared, mapped_preflight = finalize_prepared_system(prepared, preflight, temporary_parent=build_dir)
     write_manifest(build_dir / "mapped-resource-preflight.json", mapped_preflight)
     if not mapped_preflight["disk_lower_bound_fits"]:

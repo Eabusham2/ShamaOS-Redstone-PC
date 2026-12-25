@@ -85,8 +85,11 @@ _REVIEWED_PRODUCERS = {
     "ade7dcbf57ce37aaaeb728bb095857392c4dca591d594674f7295c2c739a3bb7",  # 904c929
     "fd2ab5a275785e57af75197cc5173233072e2a8a347c0e6cf8323c9bf2ae362b",  # 5d0eab8
     "a7df13fc591d7a3e1d49129019df0329dab0e7208b512aa49b85aeed1f47e474",  # d409ad2
+    "d0636191c5dd109caa0dc12e1409471670c24a4e3b4e12c7b2aba9ea62c2fec8",  # 3805719
 }
-_REVIEWED_READER = "d0636191c5dd109caa0dc12e1409471670c24a4e3b4e12c7b2aba9ea62c2fec8"  # 3805719
+# The new constant-high support is outside every partition. The external
+# connections are always routed afresh after the component checks.
+_REVIEWED_READER = "99099b416d1ef6cf1c8012e4ce825de6d446bf1aa3e9ab35c7cdc2ae8fddc1d3"
 
 
 def _emitter_digest(pins):
@@ -376,6 +379,13 @@ class FileBackedPartition:
         self.audit()
         return dict(self._proof.metadata["clock_loads"])
 
+    def close(self):
+        """Release this component's temporary read-only cell index."""
+        index = self._proof.index
+        if index.connection is not None:
+            index.connection.close()
+            index.connection = None
+
     def translated(self, offset):
         result = replace(self, offset=move(self.offset, offset))
         result.audit()
@@ -448,7 +458,7 @@ def seal_partition(artifact, *, expected_sha256, mapped, mapped_sha256,
 
 def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
                    graph_plan, graph_plan_sha256, top, surface_y, maximum_y,
-                   emitter_source_sha256, cache, producer_package=None):
+                   emitter_source_sha256, cache, producer_package=None, reuse_geometry=False):
     """Seal a pinned EgressCluster and separate pinned ``(Graph, plan)`` bundle.
 
     The bundle's cached Graph is discarded before rebuilding from the actual
@@ -499,11 +509,12 @@ def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
     return _seal_component(artifact, expected_sha256=expected_sha256, mapped=mapped,
         mapped_sha256=mapped_sha256, emitter_source_sha256=emitter_source_sha256,
         cache=cache, load_part=load_part, extra_pins={str(graph_plan): graph_plan_sha256},
-        producer_package=producer_package)
+        producer_package=producer_package, reuse_geometry=reuse_geometry)
 
 
 def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
-                    emitter_source_sha256, cache, load_part, extra_pins=None, producer_package=None):
+                    emitter_source_sha256, cache, load_part, extra_pins=None, producer_package=None,
+                    reuse_geometry=False):
     """Share the real whole-component audit and geometry-only projection."""
     producer_pins = verify_producer(emitter_source_sha256, producer_package)
     cache = Path(cache).resolve()
@@ -555,11 +566,18 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                 "counts": {"cells": count, "cell_types": dict(kinds),
                     "literal_cell_placements": sum(_cell_counts(kind)[0] * n for kind, n in kinds.items()),
                     "literal_unique_cell_blocks": sum(_cell_counts(kind)[1] * n for kind, n in kinds.items())}})
-            geometry = cache / "placements.pickle"
-            publish_pickle(geometry, part.placed, pickler=GeometryWriter)
+            if reuse_geometry:
+                # A standalone geometry stream already passed the restricted
+                # reader. Keep its original pin, never a second whole copy.
+                geometry = artifact
+            else:
+                geometry = cache / "placements.pickle"
+                publish_pickle(geometry, part.placed, pickler=GeometryWriter)
             # Both writing and later reading forbid Graph/partition classes.
             # No second placement tree is loaded while the whole part lives.
-            pins.update({str(geometry): sha(geometry), str(index_path): sha(index_path)})
+            if not reuse_geometry:
+                pins[str(geometry)] = sha(geometry)
+            pins[str(index_path)] = sha(index_path)
             verify_files(pins)
         finally:
             part = tile = None

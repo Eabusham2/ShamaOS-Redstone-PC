@@ -12,9 +12,7 @@ from .hardware.debug import debug_ports,iter_debug_panel
 from .hardware.display import LampPanelSpec, panel_ports
 from .hardware.external_router import ExternalNet, iter_external_router
 from .hardware.interfaces import RoutingInterfaces, system_routing_interfaces
-from .hardware.logic import REDSTONE_BLOCK
 from .hardware.memory import MemoryFabricSpec
-from .hardware.memory import DUST
 from .hardware.memory_backbone import fabric_tile_ports, iter_memory_backbone
 from .layout import MachineGeometry, default_origins, memory_placement_options, memory_specs, vram_spec
 from .model import BlockState, Placement, Vec3
@@ -631,7 +629,7 @@ def prepare_system(
         },
     }
 
-    return PreparedSystem(
+    prepared = PreparedSystem(
         logic=logic,
         nets=tuple(nets),
         clock_origin=clock_origin,
@@ -639,6 +637,10 @@ def prepare_system(
         metadata=metadata,
         routing=system_routing_interfaces(g,inputs,outputs,clock_origin=clock_origin,constant_high=constant_high),
     )
+    if getattr(getattr(logic, "shell", None), "wiring", None) is not None:
+        from .system_compaction import align_devices
+        return align_devices(prepared)
+    return prepared
 
 
 def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None):
@@ -657,11 +659,14 @@ def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None)
         from .hardware.fabric_routes import plan_fabric_routes
         projected = planned_bounds(prepared.logic)
         routing = merge_interfaces(prepared.routing, logic_interfaces(prepared.logic, projected))
-        fabric = plan_fabric_routes(prepared.nets, access=routing.access, obstacles=routing.obstacles,
-            endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds,
-            minimum_y=routing.minimum_y, branch_y=315, trunk_y=319)
-        prepared = replace(prepared, fabric_routes=fabric,
-            metadata={**prepared.metadata, "external_wiring": fabric.report()})
+        if prepared.fabric_routes is None:
+            fabric = plan_fabric_routes(prepared.nets, access=routing.access, obstacles=routing.obstacles,
+                endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds,
+                minimum_y=routing.minimum_y, branch_y=315, trunk_y=319)
+            prepared = replace(prepared, fabric_routes=fabric,
+                metadata={**prepared.metadata, "external_wiring": fabric.report()})
+        elif prepared.fabric_routes.nets != prepared.nets:
+            raise ValueError("preplanned device wiring changed")
     report = prepared_system_resource_preflight(prepared, storage_report)
     if not isinstance(prepared.logic, BoundedSystemLogic):
         return prepared, report
@@ -692,16 +697,8 @@ def iter_system_infrastructure(
     yield from iter_clock(prepared.clock_origin)
     yield from iter_debug_panel(origins.input.offset(0,0,-224))
 
-    yield Placement(
-        prepared.constant_high.offset(dy=-1),
-        REDSTONE_BLOCK,
-        "system-constant-high",
-    )
-    yield Placement(
-        prepared.constant_high,
-        DUST,
-        "system-constant-high",
-    )
+    from .hardware.interfaces import iter_constant_high
+    yield from iter_constant_high(prepared.constant_high)
 
     yield from iter_memory_backbone(
         origins.cache,
@@ -733,7 +730,7 @@ def iter_interconnect(prepared: PreparedSystem) -> Iterator[Placement]:
     from .bounded_system import BoundedSystemLogic
     if isinstance(prepared.logic, BoundedSystemLogic):
         raise ValueError("bounded logic requires resource finalization and its measured whole-component keepout before global routing")
-    if prepared.fabric_routes is not None:
+    if getattr(prepared, "fabric_routes", None) is not None:
         if prepared.fabric_routes.nets != prepared.nets:
             raise ValueError("external routes differ from the connected device nets")
         yield from prepared.fabric_routes.iter_placements()
