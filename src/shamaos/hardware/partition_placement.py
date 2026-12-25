@@ -738,16 +738,18 @@ def _balance_partition_clock_modules(plan: dict, modules: Mapping, *, subtree: b
 
 def audit_placement(graph: Graph, plan: dict, placed: PlacedCluster) -> dict:
     """Independently reconstruct every native endpoint and shared graph contact."""
+    from functools import lru_cache
+
     audit_plan(graph, plan)
     modules = placed.all_modules()
-    clusters = {cluster["id"]: cluster for cluster in plan["clusters"]}
+    clusters = plan["clusters"]
     domains = defaultdict(set)
     for domain in plan["routing_domains"]:
         domains[domain["cluster_id"]].add(("domain", domain["id"]))
     visited = set()
 
     def hierarchy(cluster):
-        if cluster.cluster_id in visited or cluster.cluster_id not in clusters:
+        if cluster.cluster_id in visited or cluster.cluster_id not in range(len(clusters)):
             raise PlacementError("physical hierarchy duplicated or invented a cluster")
         visited.add(cluster.cluster_id)
         expected = clusters[cluster.cluster_id]
@@ -762,148 +764,190 @@ def audit_placement(graph: Graph, plan: dict, placed: PlacedCluster) -> dict:
     if placed.cluster_id != plan["root_cluster"]:
         raise PlacementError("physical hierarchy changed its planned root")
     hierarchy(placed)
-    if visited != set(clusters):
+    if len(visited) != len(clusters):
         raise PlacementError("physical hierarchy omitted a planned cluster")
-    expected_cells = {entity["name"]: entity["cell_type"] for entity in graph.entities if entity["kind"] == "cell"}
-    actual_cells = {}
+    del visited, domains
+    entities = graph.entities
+    entity_leaf = plan["entity_leaf"]
+    expected_cells = {entity["name"]: entity["cell_type"] for entity in entities if entity["kind"] == "cell"}
+    if len(expected_cells) != graph.cell_count:
+        raise PlacementError("native cell identities are not unique")
+    total_nets = total_ports = 0
     for tile in modules.values():
-        if set(tile.physical.cell_types) != set(tile.physical.cell_origins):
+        physical = tile.physical
+        total_nets += len(physical.nets)
+        total_ports += len(physical.input_ports) + len(physical.output_ports)
+        if physical.cell_types.keys() != physical.cell_origins.keys():
             raise PlacementError("native cell types and origins have different inventories")
-        if len(set(tile.physical.cell_origins.values())) != len(tile.physical.cell_origins):
+        if len(set(physical.cell_origins.values())) != len(physical.cell_origins):
             raise PlacementError("distinct native cells occupy one physical origin")
-        for name, kind in tile.physical.cell_types.items():
-            if name in actual_cells:
-                raise PlacementError("a native cell occurs in multiple physical modules")
-            actual_cells[name] = kind
-    if actual_cells != expected_cells:
+        for name, kind in physical.cell_types.items():
+            if name not in expected_cells or expected_cells.pop(name) != kind:
+                raise PlacementError("physical hierarchy changed or duplicated a native cell")
+    if expected_cells:
         raise PlacementError("physical hierarchy changed the complete native cell inventory")
-    expected_ports = {entity["id"] for entity in graph.entities if entity["kind"] == "port"}
-    if set(placed.ports) != expected_ports:
-        raise PlacementError("physical hierarchy changed an original top-level port bit")
-    entities = {entity["id"]: entity for entity in graph.entities}
-    expected_nets = defaultdict(dict)
-    expected_ports_by_module = defaultdict(lambda: ({}, {}))
-    for entity in graph.entities:
-        if entity["kind"] == "port":
-            key = ("leaf", plan["entity_leaf"][entity["id"]])
-            direction = 0 if entity["direction"] == "input" else 1
-            expected_ports_by_module[key][direction][f"entity{entity['id']}"] = (placed.ports[entity["id"]],)
-    all_links = [link for signal in plan["signals"] for link in signal["boundary_links"]]
-    if set(placed.terminals) != {end["terminal_id"] for link in all_links for end in (link["source"], link["sink"])}:
-        raise PlacementError("physical hierarchy changed the exact boundary-terminal inventory")
-    for link in all_links:
-        for label, other_label in (("source", "sink"), ("sink", "source")):
-            end, other = link[label], link[other_label]
-            leaf = end["domain"] is None
-            key = ("leaf", end["cluster"]) if leaf else ("domain", end["domain"])
-            if leaf or clusters[end["cluster"]]["parent"] == other["cluster"]:
-                direction = 0 if label == "sink" else 1
-                expected_ports_by_module[key][direction][end["terminal_id"]] = (placed.terminals[end["terminal_id"]],)
-    for key, tile in modules.items():
-        incoming, outgoing = expected_ports_by_module[key]
-        if tile.physical.input_ports != incoming or tile.physical.output_ports != outgoing:
+    del expected_cells
+
+    def check_port(physical, incoming, name, point):
+        ports = physical.input_ports if incoming else physical.output_ports
+        if ports.get(name) != (point,):
             raise PlacementError("physical module changed its exact original/boundary port inventory")
+
+    # audit_plan establishes a tree with unique directed terminal IDs. Each edge
+    # exports just its child's end. Exact keyed membership plus cardinality
+    # excludes extras without copying the entire terminal and port inventories.
+    link_count = plan["summary"]["signal_tree_links"]
+    if len(placed.terminals) != 2 * link_count:
+        raise PlacementError("physical hierarchy changed the exact boundary-terminal inventory")
+    if len(placed.shared_contacts) != link_count:
+        raise PlacementError("physical hierarchy is missing a parent-child handoff")
+    if len(placed.ports) != len(entities) - graph.cell_count:
+        raise PlacementError("physical hierarchy changed an original top-level port bit")
+    if total_ports != len(placed.ports) + link_count:
+        raise PlacementError("physical module changed its exact original/boundary port inventory")
+    for identity, entity in enumerate(entities):
+        if entity["id"] != identity:
+            raise PlacementError("original graph entity identities are not unique and consecutive")
+        if entity["kind"] == "port":
+            if identity not in placed.ports:
+                raise PlacementError("physical hierarchy changed an original top-level port bit")
+            physical = modules[("leaf", entity_leaf[identity])].physical
+            check_port(physical, entity["direction"] == "input", f"entity{identity}", placed.ports[identity])
 
     def native(endpoint, source):
         entity = entities[endpoint.entity]
-        leaf = plan["entity_leaf"][endpoint.entity]
-        tile = modules[("leaf", leaf)]
         if entity["kind"] == "port":
             name = f"entity{endpoint.entity}"
-            ports = tile.physical.input_ports if entity["direction"] == "input" else tile.physical.output_ports
-            if ports.get(name) != (placed.ports[endpoint.entity],):
-                raise PlacementError("original port changed physical direction or location")
             return Endpoint(f"port:{name}[0]", name, placed.ports[endpoint.entity], source)
+        physical = modules[("leaf", entity_leaf[endpoint.entity])].physical
         offset = template_for(entity["cell_type"]).pins[endpoint.pin]
         return Endpoint(entity["name"], endpoint.pin,
-                        _translate(tile.physical.cell_origins[entity["name"]], offset), source)
+                        _translate(physical.cell_origins[entity["name"]], offset), source)
 
-    def boundary(end, source, kind):
+    def boundary(end, source):
         name = end["terminal_id"]
-        point = placed.terminals[name]
-        return Endpoint(f"port:{name}[0]" if kind == "leaf" else f"boundary:{name}", name, point, source)
+        owner = f"port:{name}[0]" if end["domain"] is None else f"boundary:{name}"
+        return Endpoint(owner, name, placed.terminals[name], source)
 
-    records = {signal["bit"]: signal for signal in plan["signals"]}
-    for bit, signal in graph.signals.items():
-        record = records[bit]
-        source_leaf = plan["entity_leaf"][signal.source.entity]
+    def check_contact(link, bit):
+        a, b = link["source"], link["sink"]
+        if a["terminal_id"] not in placed.terminals or b["terminal_id"] not in placed.terminals:
+            raise PlacementError("physical hierarchy changed the exact boundary-terminal inventory")
+        point = placed.terminals[a["terminal_id"]]
+        contact = placed.shared_contacts.get(link["id"])
+        if contact is None:
+            raise PlacementError("physical hierarchy is missing a parent-child handoff")
+        if point != placed.terminals[b["terminal_id"]] or contact["position"] != point or contact["bit"] != bit:
+            raise PlacementError("a boundary handoff moved or changed signal identity")
+        if (contact["source_terminal"], contact["sink_terminal"]) != (a["terminal_id"], b["terminal_id"]):
+            raise PlacementError("shared-contact metadata changed its directed terminal identities")
+        child, parent = (a, b) if clusters[a["cluster"]]["parent"] == b["cluster"] else (b, a)
+        if (contact["child_cluster"], contact["parent_cluster"]) != (child["cluster"], parent["cluster"]):
+            raise PlacementError("shared contact changed its owning child/parent cluster")
+        if (contact["child_access"], contact["parent_access"]) != ("north", "south"):
+            raise PlacementError("a shared boundary lacks distinct internal and enclosing faces")
+        for end in (a, b):
+            key = ("leaf", end["cluster"]) if end["domain"] is None else ("domain", end["domain"])
+            tile = modules[key]
+            if end is child:
+                check_port(tile.physical, end is b, end["terminal_id"], point)
+            escape = tile.escapes.get(point)
+            if (escape is None or escape.escape_x is not None or escape.wall_lead_z is not None
+                    or (escape.escape_z < point.z) != (end is child)):
+                raise PlacementError("actual boundary route uses the wrong shared-contact face")
+
+    # Only cache references to existing routed nets for a bounded number of
+    # modules. Cache eviction cannot affect which keys have to be checked.
+    @lru_cache(maxsize=128)
+    def actual_nets(key):
+        nets = modules[key].physical.nets
+        by_bit = {net.bit: net for net in nets}
+        if len(by_bit) != len(nets):
+            raise PlacementError("physical module repeats a local signal identifier")
+        return by_bit
+
+    def endpoint_key(endpoint):
+        return endpoint.name, endpoint.pin, endpoint.pos, endpoint.is_source
+
+    def check_net(key, bit, source, sinks):
+        net = actual_nets(key).get(bit)
+        if net is None:
+            raise PlacementError("physical module dropped or invented a complete signal")
+        if net.source != source or sorted(map(endpoint_key, net.sinks)) != sorted(map(endpoint_key, sinks)):
+            raise PlacementError("physical module changed a native or boundary pin connection")
+
+    def check_signal(record):
+        bit = record["bit"]
+        signal = graph.signals[bit]
+        source_leaf = entity_leaf[signal.source.entity]
         local = defaultdict(list)
         for sink in signal.sinks:
-            local[plan["entity_leaf"][sink.entity]].append(native(sink, False))
+            local[entity_leaf[sink.entity]].append(sink)
         local.setdefault(source_leaf, [])
-        for leaf, sinks in local.items():
-            incoming = [link for link in record["boundary_links"] if link["sink"]["cluster"] == leaf]
-            outgoing = [link for link in record["boundary_links"] if link["source"]["cluster"] == leaf]
-            source = native(signal.source, True) if leaf == source_leaf else boundary(incoming[0]["sink"], True, "leaf")
-            sinks += [boundary(link["source"], False, "leaf") for link in outgoing]
-            if sinks:
-                expected_nets[("leaf", leaf)][bit] = (source, tuple(sinks))
-        by_domain = defaultdict(lambda: [[], []])
+        # Index the links once even when a global clock reaches every leaf.
+        # Hold references for this bit only, expanding one module's pins at a time.
+        incoming, outgoing = {}, defaultdict(list)
         for link in record["boundary_links"]:
-            if link["sink"]["domain"] is not None:
-                by_domain[link["sink"]["domain"]][0].append(boundary(link["sink"], True, "domain"))
-            if link["source"]["domain"] is not None:
-                by_domain[link["source"]["domain"]][1].append(boundary(link["source"], False, "domain"))
-        for domain, (sources, sinks) in by_domain.items():
-            if len(sources) != 1 or not sinks:
+            check_contact(link, bit)
+            a, b = link["source"], link["sink"]
+            if b["cluster"] in incoming:
                 raise PlacementError("physical domain has no exact directed driver/sink inventory")
-            expected_nets[("domain", domain)][bit] = (sources[0], tuple(sinks))
-    endpoint_key = lambda endpoint: (endpoint.name, endpoint.pin, endpoint.pos, endpoint.is_source)
-    for key, tile in modules.items():
-        actual = {net.bit: (net.source, tuple(net.sinks)) for net in tile.physical.nets}
-        if len(actual) != len(tile.physical.nets):
-            raise PlacementError("physical module repeats a local signal identifier")
-        wanted = expected_nets[key]
-        if set(actual) != set(wanted):
-            raise PlacementError("physical module dropped or invented a complete signal")
-        for bit, (source, sinks) in wanted.items():
-            actual_source, actual_sinks = actual[bit]
-            if actual_source != source or sorted(map(endpoint_key, actual_sinks)) != sorted(map(endpoint_key, sinks)):
-                raise PlacementError("physical module changed a native or boundary pin connection")
+            incoming[b["cluster"]] = b
+            outgoing[a["cluster"]].append(a)
+
+        checked = 0
+        for leaf, pins in local.items():
+            source = native(signal.source, True) if leaf == source_leaf else boundary(incoming[leaf], True)
+            sinks = [native(sink, False) for sink in pins]
+            sinks.extend(boundary(end, False) for end in outgoing.get(leaf, ()))
+            if sinks:
+                check_net(("leaf", leaf), bit, source, sinks)
+                checked += 1
+        for cluster, domain, _, _ in record["domain_segments"]:
+            if cluster not in incoming or cluster not in outgoing:
+                raise PlacementError("physical domain has no exact directed driver/sink inventory")
+            check_net(("domain", domain), bit, boundary(incoming[cluster], True),
+                      (boundary(end, False) for end in outgoing[cluster]))
+            checked += 1
+        return checked
+
+    # audit_plan guarantees one record per bit and one segment per traversed
+    # internal cluster. Each distinct (module, bit) is thus checked once, so
+    # the total also catches invented nets in modules with no expected signals.
+    if sum(check_signal(record) for record in plan["signals"]) != total_nets:
+        raise PlacementError("physical module dropped or invented a complete signal")
+    actual_nets.cache_clear()
+
     expected_constants = defaultdict(list)
     expected_north = defaultdict(list)
     for value, endpoint in graph.constants:
         if value == "1":
             point = native(endpoint, False).pos
-            key = ("leaf", plan["entity_leaf"][endpoint.entity])
+            key = ("leaf", entity_leaf[endpoint.entity])
             expected_constants[key].append(point)
             if entities[endpoint.entity]["kind"] == "port":
                 expected_north[key].append(point)
     for key, tile in modules.items():
-        if sorted(tile.physical.constant_high) != sorted(expected_constants[key]) or sorted(tile.physical.north_constant_high) != sorted(expected_north[key]):
+        if (sorted(tile.physical.constant_high) != sorted(expected_constants.get(key, ()))
+                or sorted(tile.physical.north_constant_high) != sorted(expected_north.get(key, ()))):
             raise PlacementError("physical hierarchy changed a constant tie or its access face")
-    if set(placed.shared_contacts) != {link["id"] for link in all_links}:
-        raise PlacementError("physical hierarchy is missing a parent-child handoff")
-    for signal in plan["signals"]:
-        for link in signal["boundary_links"]:
-            source = placed.terminals[link["source"]["terminal_id"]]
-            sink = placed.terminals[link["sink"]["terminal_id"]]
-            contact = placed.shared_contacts[link["id"]]
-            if source != sink or contact["position"] != source or contact["bit"] != signal["bit"]:
-                raise PlacementError("a boundary handoff moved or changed signal identity")
-            if (contact["source_terminal"], contact["sink_terminal"]) != (link["source"]["terminal_id"], link["sink"]["terminal_id"]):
-                raise PlacementError("shared-contact metadata changed its directed terminal identities")
-            source_cluster, sink_cluster = link["source"]["cluster"], link["sink"]["cluster"]
-            child, parent = (source_cluster, sink_cluster) if clusters[source_cluster]["parent"] == sink_cluster else (sink_cluster, source_cluster)
-            if (contact["child_cluster"], contact["parent_cluster"]) != (child, parent):
-                raise PlacementError("shared contact changed its owning child/parent cluster")
-            if (contact["child_access"], contact["parent_access"]) != ("north", "south"):
-                raise PlacementError("a shared boundary lacks distinct internal and enclosing faces")
-            for end in (link["source"], link["sink"]):
-                module_key = ("leaf", end["cluster"]) if end["domain"] is None else ("domain", end["domain"])
-                escape = modules[module_key].escapes[source]
-                expected_north = end["cluster"] == contact["child_cluster"]
-                if escape.escape_x is not None or escape.wall_lead_z is not None or (escape.escape_z < source.z) != expected_north:
-                    raise PlacementError("actual boundary route uses the wrong shared-contact face")
+    del expected_constants, expected_north, modules
+
+    # Check coincident positions before collapsing same-bit contacts. With
+    # the complete index, one direction of each symmetric wire pair suffices.
     occupied = {}
     for record in placed.shared_contacts.values():
         point, bit = record["position"], record["bit"]
-        for nearby in _nearby_wire_points(point):
-            if nearby in occupied and occupied[nearby] != bit:
+        if occupied.setdefault(point, bit) != bit:
+            raise PlacementError("unrelated shared contacts have unintended electrical adjacency")
+    origin = Vec3(0, 0, 0)
+    offsets = tuple(delta for delta in _nearby_wire_points(origin) if delta > origin)
+    for point, bit in occupied.items():
+        for delta in offsets:
+            if occupied.get(_translate(point, delta), bit) != bit:
                 raise PlacementError("unrelated shared contacts have unintended electrical adjacency")
-        occupied[point] = bit
-    return {"native_cells": len(actual_cells), "original_port_bits": len(expected_ports),
-            "shared_contacts": len(all_links), "native_sink_uses": len([sink for signal in graph.signals.values() for sink in signal.sinks]),
+    return {"native_cells": graph.cell_count, "original_port_bits": len(placed.ports),
+            "shared_contacts": link_count, "native_sink_uses": sum(len(signal.sinks) for signal in graph.signals.values()),
             "clock_leaf_uses": plan["summary"]["clock_leaf_uses"],
             "constant_terminals": len(graph.constants), "status": "structural-contacts-passed",
             "runtime_verified": False}
