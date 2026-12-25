@@ -227,11 +227,22 @@ def _stack_logic(context, cid, children, limit):
 
 def _join(context, cid, children, limit, *, shorter_row, stacked_logic):
     ready = trial_children(context, cid, children)
-    node = _stack_logic(context, cid, ready, limit) if stacked_logic else None
-    if node is None and shorter_row:
-        node = placement._parent_with_shorter_south_row(context, cid, ready, limit, fallback=facade._parent)
-    elif node is None:
-        node = facade._parent(context, cid, ready, limit)
+    def standard(ctx, key, group, ceiling):
+        if stacked_logic:
+            candidate = _stack_logic(ctx, key, group, ceiling)
+            if candidate is not None:
+                return candidate
+        if shorter_row:
+            return placement._parent_with_shorter_south_row(ctx, key, group, ceiling, fallback=facade._parent)
+        return facade._parent(ctx, key, group, ceiling)
+    if getattr(context, "compact_io", False) and cid == context.plan["root_cluster"]:
+        from .hardware.io_compaction import try_compact_io
+        node = try_compact_io(context, cid, ready, limit, fallback=standard)
+    elif getattr(context, "compact_wiring", False):
+        from .hardware.logic_compaction import try_compact_logic
+        node = try_compact_logic(context, cid, ready, limit, fallback=standard)
+    else:
+        node = standard(context, cid, ready, limit)
     return finish_parent(node)
 
 
@@ -246,7 +257,8 @@ def _leaf(context, cid, limit):
 def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                      checkpoint_leaves=128, reserve_bytes=8 << 30, progress=None,
                      resume_sha256=None, seeds=None, shorter_row=False, stacked_logic=False,
-                     clock_only_padding=False, group_port_nets=False):
+                     clock_only_padding=False, group_port_nets=False, compact_wiring=False,
+                     compact_io=False, surface_y=-61, maximum_y=285):
     """Place one full trusted map. Retain siblings on disk until their parent needs them.
 
     A caller importing prior producer data must authenticate its source,
@@ -255,32 +267,40 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
     """
     if (type(checkpoint_leaves) is not int or checkpoint_leaves < 1
             or type(reserve_bytes) is not int or reserve_bytes < 0
+            or type(surface_y) is not int or type(maximum_y) is not int
+            or not -64 <= surface_y < maximum_y <= 319
             or any(type(flag) is not bool for flag in (shorter_row, stacked_logic, clock_only_padding,
-                                                        group_port_nets))):
+                                                        group_port_nets, compact_wiring, compact_io))):
         raise ValueError("invalid checkpoint policy")
     directory = Path(directory).resolve()
     with checkpoint.serial_lease(), _writer_lock(directory):
         return _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                       checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
-                      stacked_logic, clock_only_padding, group_port_nets)
+                      stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
+                      surface_y, maximum_y)
 
 
 def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
            checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
-           stacked_logic, clock_only_padding, group_port_nets):
+           stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
+           surface_y, maximum_y):
     index = directory / "frontier.json"
     if (directory / "complete.json").exists():
         raise FileExistsError("complete result already exists")
     identity = {"schema": "shama-placement-frontier-v1", "top": top,
                 "map_sha256": mapped_sha256, "plan_sha256": bundle_sha256,
                 "emitter_pins": checkpoint.emitter_source_pins(),
-                "surface_y": -61, "maximum_y": 285, "shorter_row": shorter_row}
+                "surface_y": surface_y, "maximum_y": maximum_y, "shorter_row": shorter_row}
     if stacked_logic:
         identity["stacked_logic"] = True
     if clock_only_padding:
         identity["clock_only_padding"] = True
     if group_port_nets:
         identity["group_port_nets"] = True
+    if compact_wiring:
+        identity["compact_wiring"] = True
+    if compact_io:
+        identity["compact_io"] = True
     _check_space(directory, reserve_bytes)
     if resume_sha256 is not None:
         if seeds is not None:
@@ -309,14 +329,17 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
             progress(stage, **fields)
 
     graph, plan = load_plan(mapped, mapped_sha256, top, bundle, bundle_sha256)
-    context = facade._Context(plan, -61, 285)
+    context = facade._Context(plan, surface_y, maximum_y)
     context.compact_routes = True
+    context.compact_io = compact_io
+    context.compact_wiring = compact_wiring
     context.clock_only_padding = clock_only_padding
     context.group_port_nets = group_port_nets
     clocks = [s for s in plan["signals"] if any(p["pin"] == "C" for p in s["sinks"])]
     pins = {p["entity"] for s in clocks for p in (s["source"], *s["sinks"])
             if context.entities[p["entity"]]["kind"] == "port"}
-    context.finalize_tracks = partial(shorten_data_branches,
+    from .hardware.track_compaction import compact_data_branches
+    context.finalize_tracks = partial(compact_data_branches if compact_wiring else shorten_data_branches,
         clock_bits={s["bit"] for s in clocks}, clock_port_entities=pins)
     clusters = context.clusters
     root = plan["root_cluster"]
@@ -328,7 +351,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
         counts[cid] = sum(measure(child, below) for child in clusters[cid]["children"]) or 1
         return counts[cid]
 
-    measure(root, 285)
+    measure(root, maximum_y)
     for cid in roots:
         if cid not in counts:
             raise ValueError("frontier names an unplanned cluster")
@@ -400,7 +423,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
         placed = restore(root)
     if set(roots) != {root}:
         raise ValueError("unconsumed frontier roots")
-    part = BoundedPartition(graph, plan, placed, -61, 285)
+    part = BoundedPartition(graph, plan, placed, surface_y, maximum_y)
     part.audit()
     checkpoint.verify_files(checkpoint.BOOT_SOURCES)
     checkpoint.verify_files({str(mapped): mapped_sha256, str(bundle): bundle_sha256,
@@ -427,10 +450,12 @@ def main(argv=None):
     parser.add_argument("--stacked-logic", action="store_true", help="Try vertical logic packing first")
     parser.add_argument("--clock-only-padding", action="store_true", help="Avoid stretching unrelated data wires")
     parser.add_argument("--group-port-nets", action="store_true", help="Place related I/O-only contacts together")
+    parser.add_argument("--compact-wiring", action="store_true", help="Reuse data tracks without moving clocks")
+    parser.add_argument("--compact-io", action="store_true", help="Compare pin-aligned I/O and ordinary layouts")
     args = parser.parse_args(argv)
     if args.operation == "plan":
         if (args.plan_sha256 or args.resume_sha256 or args.shorter_row or args.stacked_logic
-                or args.clock_only_padding or args.group_port_nets):
+                or args.clock_only_padding or args.group_port_nets or args.compact_wiring or args.compact_io):
             parser.error("plan does not take placement options")
         report = prepare_plan(args.mapped, args.map_sha256, args.top, args.directory, port_budget=args.port_budget)
     else:
@@ -448,7 +473,8 @@ def main(argv=None):
             directory=args.directory / "placement", progress=log,
             resume_sha256=args.resume_sha256, shorter_row=args.shorter_row,
             stacked_logic=args.stacked_logic, clock_only_padding=args.clock_only_padding,
-            group_port_nets=args.group_port_nets)
+            group_port_nets=args.group_port_nets, compact_io=args.compact_io,
+            compact_wiring=args.compact_wiring)
     print(json.dumps(report, sort_keys=True))
 
 
