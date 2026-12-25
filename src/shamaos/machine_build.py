@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from . import bounded_checkpoint as cp, placement_restart as restart, system_build as system
@@ -33,6 +34,12 @@ def _digest(record):
 
 
 def _tool(executable):
+    if str(executable) == "yosys" and sys.prefix != sys.base_prefix:
+        # Running .venv/bin/shamaos directly does not activate its PATH.
+        # Prefer the matching project tool when the environment contains it.
+        sibling = shutil.which("yosys", path=str(Path(sys.executable).parent))
+        if sibling:
+            executable = sibling
     path = shutil.which(str(executable))
     if not path:
         raise ValueError("Yosys is missing. Use --yosys with the path to Yosys 0.33.")
@@ -126,7 +133,7 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
             progress(stage, name=name, **fields)
     pins = place_component(mapped, top, work / name, progress=event,
         reserve_bytes=reserve, port_budget=budget, stacked_logic=name in ("u_ram", "u_flash"),
-        compact_wiring=True, compact_io=True, **settings)
+        compact_wiring=True, compact_io=True, packed_geometry=True, **settings)
     part = cp.seal_placement(**pins, cache=scratch / name, reuse_geometry=True)
     stack.callback(part.close)
     return part
@@ -206,6 +213,16 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
             source_pins = {str(Path(path).relative_to(cp.PACKAGE)): value for path, value in cp.BOOT_SOURCES.items()}
             policy = _digest(dict(source=source_pins, maps=shell.parent.name, surface=surface, roof=PARTITION_ROOF))
             work = directory / "components" / policy
+            from .shell_partition import partition_shell
+            original_shell = shell
+            extra_shell = work / "shell" / "mapped.json"
+            extra_child = work / "shell" / "logic.json"
+            extracted = partition_shell(original_shell, "shama_soc", [a[0] for a in artifacts],
+                                        extra_shell, extra_child)
+            if extracted is not None:
+                shell = extra_shell
+                artifacts.append((extracted["instance"], extracted["top"], extra_child))
+                restart._save_json(work / "shell" / "connections.json", extracted, reserve_bytes)
             parts = {}
             for name, top, mapped in artifacts:
                 progress("placing", name=name)
@@ -217,5 +234,11 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
             progress("connecting", name="shell")
             # The global alignment pass will set the precise horizontal origin
             # using the completed shell's real ports and device contacts.
-            return connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y)
+            connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y)
+            if extracted is not None:
+                cp.verify_files({str(original_shell): extracted["source_sha256"],
+                                 str(shell): extracted["shell_sha256"],
+                                 str(extra_child): extracted["child_sha256"]})
+                connected.shell.source["shell_partition"] = extracted
+            return connected
         yield prepare

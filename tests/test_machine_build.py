@@ -1,7 +1,7 @@
 """Exercise the compact generation path using tiny mapped circuits, entirely in memory."""
-from dataclasses import replace
 import json
 from pathlib import Path
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -127,3 +127,19 @@ def test_component_cache_must_be_outside_the_world(tmp_path):
     with pytest.raises(generator.WorldWriteError, match="separate directories"):
         generator.write_available_placements(tmp_path / "world", config, None)
     assert not (tmp_path / "world").exists()
+
+
+def test_direct_venv_command_resolves_matching_local_tool(monkeypatch, tmp_path):
+    bin_dir = tmp_path / "Scripts"
+    monkeypatch.setattr(machine.sys, "executable", str(bin_dir / "python"))
+    monkeypatch.setattr(machine.sys, "prefix", str(tmp_path))
+    requested = []
+    def which(cmd, path=None):
+        requested.append((cmd, path))
+        return str(CHILD) if path == str(bin_dir) or cmd == str(CHILD) else None
+    monkeypatch.setattr(shutil, "which", which)
+    monkeypatch.setattr(machine.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout="Yosys 0.33 (pinned)"))
+    assert machine._tool("yosys")["sha256"] == machine.cp.sha(CHILD)
+    assert requested[0] == ("yosys", str(bin_dir))
+    with pytest.raises(ValueError, match="Yosys is missing"):
+        machine._tool("explicitly-missing")
