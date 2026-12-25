@@ -662,7 +662,7 @@ def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None)
         if prepared.fabric_routes is None:
             fabric = plan_fabric_routes(prepared.nets, access=routing.access, obstacles=routing.obstacles,
                 endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds,
-                minimum_y=routing.minimum_y, branch_y=315, trunk_y=319)
+                minimum_y=routing.minimum_y, branch_y=315, trunk_y=319, compact_walls=True)
             prepared = replace(prepared, fabric_routes=fabric,
                 metadata={**prepared.metadata, "external_wiring": fabric.report()})
         elif prepared.fabric_routes.nets != prepared.nets:

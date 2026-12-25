@@ -8,22 +8,23 @@ either side. Repeater totals are wire delays only, without logic or simulation.
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 import heapq
 from itertools import chain
 from typing import Iterable, Iterator, Mapping
 
 from .external_router import (
-    ExternalNet, _Escape, _endpoint_path, _plan_escapes, _trunk,
+    ExternalNet, _Escape, _PrefixReservations, _climb_headroom, _endpoint_path,
+    _escape_points, _plan_escapes, _trunk,
 )
 from .local_router import _axis_ticks, _clock_trunk_delays
-from .memory import SUPPORT
+from .memory import DUST, SUPPORT
 from .packed_parent_union import _AxisWire, _endpoint_inventory
 from .routing import iter_stair
 from ..model import Box, Placement, Vec3
 from ..placement_footprint import ChunkFootprint
-from ..worldio import validate_position
+from ..worldio import WorldWriteError, validate_position
 
 
 def _assign(spans, pitch):
@@ -181,6 +182,8 @@ class FabricRoutes:
             "router_model": "compact-external-escaped-tracks",
             "nets": len(self.nets), "endpoint_uses": len(self.escapes),
             "unique_endpoints": len(self.escapes),
+            "west_wall_exits": sum(e.wall_lead_z is not None and e.branch_x < p.x
+                                   for p, e in self.escapes.items()),
             "branch_y": self.branch_y, "trunk_y": self.trunk_y,
             "track_spacing": self.track_spacing, "tracks": len(rows),
             "reused_tracks": sum(n > 1 for n in rows.values()),
@@ -256,6 +259,101 @@ def _check_upper(plan, obstacles, boxes):
         check(min(columns), max(columns), plan.trunk_y, z, z)
 
 
+def _west_pins(points, access, owners, obstacles):
+    """Select only unboxed debug-wall pins, never console backend terminals."""
+    from .debug import iter_debug_panel
+
+    walls = defaultdict(list)
+    for p in points:
+        if access.get(p) == ("wall-south",) and p not in owners:
+            walls[p.z].append(p)
+    if not walls:
+        return set()
+    # Derive all six native pin/driver/lamp states from the actual template.
+    template = tuple(iter_debug_panel(Vec3(0, -1, 0), fields=(("probe", 1),), columns=1))
+    native = {p.offset(b.pos.x, b.pos.y, b.pos.z)
+              for wall in walls.values() for p in wall for b in template}
+    states = {}
+    terminals = {p: DUST for wall in walls.values() for p in wall}
+    terminals.update({p.offset(dy=-1): SUPPORT for p in terminals})
+    for block in obstacles:
+        if block.pos not in native:
+            continue
+        if block.pos in terminals and terminals[block.pos] != block.block:
+            raise ValueError(f"conflicting state at wall terminal {block.pos}")
+        if states.setdefault(block.pos, block.block) != block.block:
+            raise ValueError(f"conflicting wall obstacles at {block.pos}")
+    west = set()
+    for wall in walls.values():
+        left, right = min(p.x for p in wall), max(p.x for p in wall)
+        if left == right or len({p.y for p in wall}) < 2:
+            continue
+        if any((p.x - left) % 4 or (p.y - wall[0].y) % 4 for p in wall):
+            continue
+        if any(states.get(p.offset(b.pos.x, b.pos.y, b.pos.z)) != b.block
+               for p in wall for b in template):
+            continue
+        west.update(p for p in wall if 2 * p.x < left + right)
+    return west
+
+
+def _split_escapes(points, west, branch_y, obstacles, boxes, access, owners, minimum_y, maximum_y):
+    """Search west in reflected coordinates so the east-only prefix test sees
+    the *entire* horizontal wall leg. The emitter handles either X direction.
+    """
+    def flip(p):
+        return Vec3(-p.x, p.y, p.z)
+
+    mirrored = _PrefixReservations(map(flip, points),
+        (Placement(flip(b.pos), b.block, b.component) for b in obstacles))
+    reflected = tuple(map(flip, west))
+    volumes = (Box(Vec3(-b.max.x, b.min.y, b.min.z), Vec3(-b.min.x, b.max.y, b.max.z))
+               for b in boxes)
+    exits = _plan_escapes(reflected, branch_y, reservations=mirrored,
+        access=dict.fromkeys(reflected, ("wall-south",)), obstacle_bounds=volumes,
+        minimum_y=minimum_y, maximum_y=maximum_y)
+    del mirrored
+
+    # Replay accepted prefixes one at a time, including their stair headroom.
+    # All other terminals were already reserved in the reflected search.
+    native = _PrefixReservations(points, obstacles)
+    escapes = {}
+    for point, e in exits.items():
+        path = _escape_points(point, e.escape_z, e.branch_x, branch_y, wall_lead_z=e.wall_lead_z)
+        wires = list(map(flip, path))
+        native.reserved.update(wires)
+        native.blocked_wires.update(wires)
+        native.heads.update(_climb_headroom(wires))
+        native.branch_x.add(-e.branch_x)
+        p = flip(point)
+        escapes[p] = _Escape(p, e.escape_z, -e.branch_x, wall_lead_z=e.wall_lead_z)
+    escapes.update(_plan_escapes((p for p in points if p not in west), branch_y,
+        reservations=native, access=access, endpoint_bounds=owners, obstacle_bounds=boxes,
+        minimum_y=minimum_y, maximum_y=maximum_y, north_lane_limit=max(128, len(points))))
+    return escapes
+
+
+def _wire_length(plan):
+    """Exact horizontal steps across all legs, stairs and trunks.
+
+    Each stair advances one horizontal block per step. Automatic tracks have
+    a straight run between their two turns. The constant number of terminal
+    and trunk end placements is identical for both versions of a given net.
+    """
+    length = 0
+    for net, z in zip(plan.nets, plan.track_zs, strict=True):
+        columns = []
+        for p in (net.source, *net.sinks):
+            e = plan.escapes[p]
+            columns.append(e.branch_x)
+            x = p.x if e.escape_x is None else e.escape_x
+            lead = p.z if e.wall_lead_z is None else e.wall_lead_z
+            length += (abs(p.x - x) + abs(x - e.branch_x) + abs(p.z - lead)
+                       + abs(lead - e.escape_z) + abs(e.escape_z - z))
+        length += max(columns) - min(columns)
+    return length
+
+
 def plan_fabric_routes(
     nets: tuple[ExternalNet, ...] | list[ExternalNet],
     *,
@@ -270,13 +368,18 @@ def plan_fabric_routes(
     endpoint_bounds: Mapping[Vec3, Box] | None = None,
     obstacle_bounds: Iterable[Box] = (),
     track_base_z: int | None = None,
+    compact_walls: bool = False,
 ) -> FabricRoutes:
     """Plan all escapes jointly before choosing any automatic track.
 
     Automatic pitch rounds up to the next multiple of four, so the track set
     is representable by a LocalTile. An explicit base fixes every track at
     base + index * spacing and participates in the directional escape search.
+    For automatic tracks, compact_walls also tries a split debug wall. Keep
+    the original when the split is blocked or fails to shorten total wiring.
     """
+    if type(compact_walls) is not bool:
+        raise ValueError("compact_walls must be a boolean")
     if any(type(n) is not int for n in (branch_y, trunk_y, track_spacing, minimum_y, maximum_y)):
         raise ValueError("routing heights and spacing must be integers")
     if trunk_y - branch_y != 4 or track_spacing < 4:
@@ -306,25 +409,48 @@ def plan_fabric_routes(
             yield block
 
     boxes = tuple(obstacle_bounds)
-    # A dense shell can have more than 128 distinct north-facing prefixes.
-    # Preserve the original lane order, extending only the search horizon.
-    escapes = _plan_escapes(points, branch_y, capture(), access=access, minimum_y=minimum_y,
-                            maximum_y=maximum_y, endpoint_bounds=endpoint_bounds,
-                            obstacle_bounds=boxes, track_targets=targets, transition_run=4,
-                            north_lane_limit=max(128, len(points)))
-    if track_base_z is None:
+    west = set()
+    if compact_walls and targets is None:
+        obstacles = tuple(obstacles)
+        west = _west_pins(points, access or {}, endpoint_bounds or {}, obstacles)
+    if targets is None:
         track_spacing = 4 * ((track_spacing + 3) // 4)
+
+    def finish(escapes):
         spans = []
-        for i, net in enumerate(nets):
-            endpoints = [escapes[p] for p in (net.source, *net.sinks)]
-            xs = [e.branch_x for e in endpoints]
-            limit = min(e.escape_z for e in endpoints) - 16
-            spans.append((min(xs), max(xs), limit, i))
-        tracks = _assign(spans, track_spacing) if spans else ()
-    result = FabricRoutes(nets, component, branch_y, trunk_y, track_spacing, tracks, escapes,
-                          _bounds(escapes, tracks, branch_y, trunk_y))
-    _check_upper(result, upper, [box for box in boxes if box.max.y >= branch_y - 2])
-    return result
+        if targets is None:
+            for i, net in enumerate(nets):
+                endpoints = [escapes[p] for p in (net.source, *net.sinks)]
+                xs = [e.branch_x for e in endpoints]
+                limit = min(e.escape_z for e in endpoints) - 16
+                spans.append((min(xs), max(xs), limit, i))
+        rows = tracks if targets is not None else (_assign(spans, track_spacing) if spans else ())
+        result = FabricRoutes(nets, component, branch_y, trunk_y, track_spacing, rows, escapes,
+                              _bounds(escapes, rows, branch_y, trunk_y))
+        _check_upper(result, upper, [box for box in boxes if box.max.y >= branch_y - 2])
+        return result
+
+    # Preserve the original lane order, extending only the search horizon.
+    try:
+        original = finish(_plan_escapes(points, branch_y, capture(), access=access, minimum_y=minimum_y,
+            maximum_y=maximum_y, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
+            track_targets=targets, transition_run=4, north_lane_limit=max(128, len(points))))
+    except (ValueError, WorldWriteError):
+        if not west:
+            raise
+        original = None
+    if not west:
+        return original
+    try:
+        candidate = finish(_split_escapes(points, west, branch_y, obstacles, boxes, access,
+                                          endpoint_bounds, minimum_y, maximum_y))
+    except (ValueError, WorldWriteError):
+        if original is None:
+            raise
+        return original
+    if original is None or _wire_length(candidate) < _wire_length(original):
+        return candidate
+    return original
 
 
 def iter_fabric_routes(
@@ -341,10 +467,11 @@ def iter_fabric_routes(
     endpoint_bounds: Mapping[Vec3, Box] | None = None,
     obstacle_bounds: Iterable[Box] = (),
     track_base_z: int | None = None,
+    compact_walls: bool = False,
 ) -> Iterator[Placement]:
     """Plan and emit all connections using the compact external router."""
     plan = plan_fabric_routes(nets, component=component, branch_y=branch_y, trunk_y=trunk_y,
         track_spacing=track_spacing, obstacles=obstacles, access=access, minimum_y=minimum_y,
         maximum_y=maximum_y, endpoint_bounds=endpoint_bounds, obstacle_bounds=obstacle_bounds,
-        track_base_z=track_base_z)
+        track_base_z=track_base_z, compact_walls=compact_walls)
     yield from plan.iter_placements()
