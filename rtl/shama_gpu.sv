@@ -31,6 +31,12 @@ module shama_gpu #(
     output logic        busy,
     output logic        capacity_fault,
     input  logic        clear_capacity_fault
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+    ,output logic [7:0]   queue_row_address
+    ,output logic [127:0] queue_write_data
+    ,output wire          queue_write_commit
+    ,input  wire [127:0]  queue_selected_word
+`endif
 );
     localparam integer PIXELS = WIDTH*HEIGHT;
     localparam integer FRAME_BYTES = (PIXELS+7)/8;
@@ -331,6 +337,21 @@ module shama_gpu #(
     wire push_event=mmio_valid && mmio_we && mmio_addr==12'h028 && q_count<QUEUE_DEPTH;
     // A direct text/sprite write waits for queued drawing to finish. It must
     // not prevent that queue from draining, or the two sides deadlock.
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+    // Four parallel 256 x 32 banks share one row address. Only the SET_CLIP
+    // discriminator stays in flip-flops. Count an accepted submission right
+    // away, but keep the port reserved until its write and hold finish.
+    logic [QUEUE_DEPTH-1:0] queue_tags;
+    logic queue_setup,queue_read_pending;
+    logic queue_pulse=1'b0;
+    WRITE_GUARD queue_gate(.A(queue_pulse),.B(rst),.Y(queue_write_commit));
+    wire queue_available=!rst && !queue_setup && !queue_pulse;
+    // Give a waiting reader priority. After one full cycle of settling, the
+    // edge sampling its row can also launch setup for a new submission.
+    wire queue_start_read=queue_available && !queue_read_pending &&
+                          state==ST_IDLE && q_count!=0;
+    wire pop_event=queue_read_pending && state==ST_IDLE && q_count!=0;
+`else
     wire pop_event=(state==ST_IDLE) && (q_count!=0);
 
     // Decode the read row once for all 129 lanes. A balanced OR tree of
@@ -346,6 +367,7 @@ module shama_gpu #(
     for(genvar node=1;node<QUEUE_DEPTH;node=node+1) begin: queue_merge
         assign q_tree[node] = q_tree[2*node] | q_tree[2*node+1];
     end
+`endif
 
     // Direct text/sprite RAM writes are serviced through the physical VRAM
     // interface only while the raster engine is idle and the queue is empty.
@@ -433,6 +455,10 @@ module shama_gpu #(
             // submit is never silently discarded.
             if(mmio_we && mmio_addr==12'h028 && q_count>=QUEUE_DEPTH)
                 mmio_ready=1'b0;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+            if(mmio_we && mmio_addr==12'h028 && (!queue_available || queue_start_read))
+                mmio_ready=1'b0;
+`endif
         end
 
         // Direct VRAM MMIO.
@@ -543,6 +569,11 @@ module shama_gpu #(
         begin
             capacity_fault<=1;queue_error<=1;state<=ST_IDLE;
             q_head<=0;q_tail<=0;q_count<=0;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+            // A younger submit may have coincided with the failed dequeue.
+            // Discard its reservation before the staged write can fire.
+            queue_setup<=0;queue_pulse<=0;queue_read_pending<=0;
+`endif
         end
     endtask
 
@@ -561,6 +592,11 @@ module shama_gpu #(
             command_reg<=0;
             for(i=0;i<8;i=i+1) arg_reg[i]<=0;
             q_head<=0;q_tail<=0;q_count<=0;current<=0;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+            // Empty pointers hide stale rows and tags. Preserve address and
+            // data through reset, including when it inhibits an active pulse.
+            queue_setup<=0;queue_pulse<=0;queue_read_pending<=0;
+`endif
 
             pix_y<=0;pixel_action<=0;pixel_value<=0;
             pixel_word_addr<=0;pixel_bit_index<=0;pixel_word<=0;
@@ -597,12 +633,29 @@ module shama_gpu #(
                     queue_error<=1;
             end
 
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+            // Edge N captures pins, N+1 asserts the registered write, N+2
+            // drops it. The next address change is permitted only at N+3.
+            queue_setup<=push_event && mmio_ready;
+            queue_pulse<=queue_setup;
+            queue_read_pending<=queue_start_read;
+            if(queue_start_read) queue_row_address<=q_head;
+`endif
             if(push_event && mmio_ready) begin
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+                queue_row_address<=q_tail;
+                queue_write_data<=submitted[127:0];
+                queue_tags[q_tail]<=submitted[128];
+`endif
                 q_tail<=(q_tail==QUEUE_DEPTH-1)?0:q_tail+1'b1;
             end
 
             if(pop_event) begin
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+                current<={queue_tags[q_head],queue_selected_word};
+`else
                 current<=q_tree[1];
+`endif
                 q_head<=(q_head==QUEUE_DEPTH-1)?0:q_head+1'b1;
                 state<=ST_DISPATCH;
             end
