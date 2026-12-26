@@ -153,3 +153,71 @@ def test_files_shared_rendering_preserves_fences_in_every_display_mode():
     machine.event(B)
     assert machine.frames > 30
     assert machine.frames == sum(view == SYSCALLS["SYS_UI_FILE_LIST"] for view, _ in machine.views)
+
+
+def _visible_program(source):
+    machine = DeferredTextMachine("editor")
+    machine.settle()
+    machine.event(DOWN)
+    machine.event(A)
+    machine.type("Z")
+    machine.event(1,13)
+    machine.type(source[:-1])
+    machine.draws.clear()
+    machine.type(source[-1])
+    return machine
+
+
+def _shown(machine):
+    return [(args[3],text) for op,args,text in machine.draws if op==0xc and args[3]>=56]
+
+
+def test_final_newline_preserves_the_program_and_advances_the_cursor():
+    m = _visible_program("LDI R1 42\nHLT\n")
+    assert _shown(m)==[(56,b"LDI R1 42"),(66,b"HLT")]
+    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(4,76)
+    assert m.word(EDIT_CTX+28)==0 and m.word(EDIT_CTX+24)==14
+    m.event(A)
+    assert m.fs.read_file("Z.ASM")==b"LDI R1 42\nHLT\n"
+
+
+@pytest.mark.parametrize("count", [47,48,49,95,96,97])
+def test_exact_wrap_and_newline_share_one_row_boundary(count):
+    m = _visible_program("K"*count+"\nB")
+    rows = (count+47)//48
+    assert _shown(m)==[(56+10*i,b"K"*min(48,count-i*48)) for i in range(rows)]+[(56+rows*10,b"B")]
+    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(10,56+rows*10)
+
+
+@pytest.mark.parametrize("keyboard",[False,True])
+def test_top_and_bottom_scroll_limits_keep_all_eight_rows(keyboard):
+    m = _visible_program("A\nB\nC\nD\nE\nF\nG\nH\nI")
+    assert _shown(m)==[(56+10*i,bytes([66+i])) for i in range(8)]
+    assert m.word(EDIT_CTX+28)==2
+    assert m.word(EDIT_CTX+56)==126
+    def nav(direction):
+        m.draws.clear()
+        if keyboard: m.event(1,0x80+direction-UP)
+        else: m.event(direction)
+    for _ in range(8): nav(UP)
+    assert m.word(EDIT_CTX+28)==0 and m.word(EDIT_CTX+24)==1
+    assert _shown(m)[0]==(56,b"A")
+    nav(LEFT)
+    assert m.word(EDIT_CTX+52)==4
+    nav(RIGHT)
+    for _ in range(8): nav(DOWN)
+    assert m.word(EDIT_CTX+24)==17 and m.word(EDIT_CTX+56)==126
+
+
+def test_last_byte_of_full_source_keeps_a_complete_bounded_view():
+    m = _visible_program("A")
+    data = b"K"*65535
+    m.memory[EDIT_BUF:EDIT_BUF+len(data)]=data
+    m.regs[7]=len(data)
+    m.regs[15]=len(data)-1
+    m.draws.clear()
+    m.event(RIGHT)
+    assert m.word(EDIT_CTX+24)==len(data)
+    assert m.word(EDIT_CTX+28)==len(data)-8*48
+    assert _shown(m)==[(56+y*10,b"K"*48) for y in range(8)]
+    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(292,126)

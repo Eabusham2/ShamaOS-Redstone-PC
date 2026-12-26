@@ -99,14 +99,11 @@ CMP r8 r14
 BRS.EQ .diagnostic
 JMPS .name_input
 .menu
-LEA r14 r0 0x10
-CMP r12 r14
+SUBIS r12 0x10
 BRS.EQ .menu_up
-LEA r14 r0 0x11
-CMP r12 r14
+DEC r12
 BRS.EQ .menu_down
-LEA r14 r0 0x14
-CMP r12 r14
+SUBIS r12 3
 BRS.NE .universal
 CMP r9 r0
 BRS.EQ .new_text
@@ -147,11 +144,9 @@ LDIS r14 CTX
 STW r14 r0 44
 JMPS .redraw
 .name_input
-LEA r14 r0 0x15
-CMP r12 r14
+SUBIS r12 0x15
 BRS.EQ .name_cancel
-LEA r14 r0 1
-CMP r12 r14
+ADDIS r12 20
 BRS.NE .universal
 LEA r14 r0 13
 CMP r13 r14
@@ -266,47 +261,33 @@ POP r2
 POP r10
 JMPS .error
 .edit
-LEA r14 r0 1
-CMP r12 r14
+DEC r12
 BRS.EQ .key
-LEA r14 r0 0x14
-CMP r12 r14
+SUBIS r12 19
 BRS.EQ .save_action
-LEA r14 r0 0x15
-CMP r12 r14
+DEC r12
 BRS.EQ .open_actions
-LEA r14 r0 0x10
-CMP r12 r14
+ADDIS r12 5
+.arrow
+; Controller 10..13 and keyboard 80..83 share a zero-based selector.
 BRS.EQ .up
-LEA r14 r0 0x11
-CMP r12 r14
+DEC r12
 BRS.EQ .down
-LEA r14 r0 0x12
-CMP r12 r14
+DEC r12
 BRS.EQ .left
-LEA r14 r0 0x13
-CMP r12 r14
+DEC r12
 BRS.EQ .right
 JMPS .universal
 .key
+MOV r12 r13
+SUBIS r12 0x80
+BRS.GE .arrow
 LEA r14 r0 8
 CMP r13 r14
 BRS.EQ .backspace
 LEA r14 r0 127
 CMP r13 r14
 BRS.EQ .delete_char
-LEA r14 r0 0x80
-CMP r13 r14
-BRS.EQ .up
-LEA r14 r0 0x81
-CMP r13 r14
-BRS.EQ .down
-LEA r14 r0 0x82
-CMP r13 r14
-BRS.EQ .left
-LEA r14 r0 0x83
-CMP r13 r14
-BRS.EQ .right
 LEA r14 r0 13
 CMP r13 r14
 BRS.NE .key_tab
@@ -404,15 +385,36 @@ CMP r15 r1
 BRS.LE .show_cursor
 MOV r15 r1
 .show_cursor
+; Keep the current top while the insertion point fits. Scan at most
+; eight rows back, so even the last byte of a 65535-byte line is cheap.
 MOV r1 r15
-CALLS .line_start
-; Long lines scroll horizontally in 48-character segments.
+LDIS r2 TEXT
+LEA r3 r0 7
+LEA r4 r0 48
+LEA r14 r0 10
+.view_scan
+CMP r1 r5
+BRS.EQ .redraw
+CMP r1 r0
+BRS.EQ .view_top
+ADD r12 r2 r1
+LDB r12 r12 -1
+CMP r12 r14
+BRS.EQ .view_newline
+DEC r4
+BRS.GE .view_keep
+LEA r4 r0 47
+JMPS .view_previous
+.view_newline
+LEA r4 r0 48
+.view_previous
+DEC r3
+BRS.LT .view_top
+.view_keep
+DEC r1
+JMPS .view_scan
+.view_top
 MOV r5 r1
-SUB r1 r15 r1
-LEA r2 r0 48
-DIV r1 r1 r2
-MUL r1 r1 r2
-ADD r5 r5 r1
 JMPS .redraw
 .line_start
 CMP r1 r0
@@ -443,17 +445,13 @@ LEA r8 r0 4
 MOV r9 r0
 JMPS .redraw
 .actions
-LEA r14 r0 0x15
-CMP r12 r14
+SUBIS r12 0x15
 BRS.EQ .back_edit
-LEA r14 r0 0x10
-CMP r12 r14
+ADDIS r12 5
 BRS.EQ .menu_up
-LEA r14 r0 0x11
-CMP r12 r14
+DEC r12
 BRS.EQ .action_down
-LEA r14 r0 0x14
-CMP r12 r14
+SUBIS r12 3
 BRS.NE .universal
 CMP r9 r0
 BRS.EQ .save_action
@@ -574,23 +572,17 @@ CMP r2 r0
 BRS.NE .error
 JMPS .back_edit
 .confirm
-LEA r14 r0 0x15
-CMP r12 r14
+SUBIS r12 0x10
+BRS.EQ .cancel_select
+DEC r12
+BRS.EQ .delete_select
+DEC r12
+BRS.EQ .cancel_select
+DEC r12
+BRS.EQ .delete_select
+SUBIS r12 2
 BRS.EQ .back_edit
-LEA r14 r0 0x12
-CMP r12 r14
-BRS.EQ .cancel_select
-LEA r14 r0 0x10
-CMP r12 r14
-BRS.EQ .cancel_select
-LEA r14 r0 0x13
-CMP r12 r14
-BRS.EQ .delete_select
-LEA r14 r0 0x11
-CMP r12 r14
-BRS.EQ .delete_select
-LEA r14 r0 0x14
-CMP r12 r14
+INC r12
 BRS.NE .universal
 CMP r9 r0
 BRS.EQ .back_edit
@@ -630,11 +622,9 @@ STW r14 r8 40
 LEA r8 r0 8
 JMPS .redraw
 .diagnostic
-LEA r14 r0 0x14
-CMP r12 r14
+SUBIS r12 0x14
 BRS.EQ .diagnostic_back
-LEA r14 r0 0x15
-CMP r12 r14
+DEC r12
 BRS.NE .universal
 .diagnostic_back
 LDIS r14 CTX
@@ -888,31 +878,30 @@ STW r12 r13 52
 STW r12 r2 56
 .draw_not_cursor
 CMP r1 r7
-BRS.GE .draw_line_ready
-LEA r14 r0 48
-CMP r4 r14
-BRS.GE .draw_line_ready
+BRS.GE .draw_last
 LDIS r12 TEXT
 ADD r12 r12 r1
 LDB r13 r12 0
 LEA r14 r0 10
 CMP r13 r14
 BRS.EQ .draw_newline
+LEA r14 r0 48
+CMP r4 r14
+BRS.GE .draw_line_ready
 INC r4
 INC r1
 JMPS .draw_count
 .draw_newline
 INC r1
 .draw_line_ready
-LDIS r14 TEXT
-ADD r3 r3 r14
-CALLS .draw_span
-CMP r1 r7
-BRS.GE .draw_cursor
+CALLS .draw_source_span
 LEA r2 r2 10
 LEA r14 r0 136
 CMP r2 r14
 BRS.LT .draw_line
+JMPS .draw_cursor
+.draw_last
+CALLS .draw_source_span
 .draw_cursor
 LDIS r12 CTX
 LDW r2 r12 52
@@ -977,6 +966,9 @@ LEA r1 r0 0x14
 SYS SYS_GPU_SUBMIT
 SYS SYS_GPU_FENCE
 RET
+.draw_source_span
+LDIS r14 TEXT
+ADD r3 r3 r14
 .draw_span
 ; RAM pointer r3, count r4, y r2. Only r1/r2 carry caller row/index state.
 ; The private renderer may overwrite r3/r4 and r12-r14.
