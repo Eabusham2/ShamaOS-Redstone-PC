@@ -93,27 +93,34 @@ Tab `09`, Escape `1B` and Delete `7F`.
 
 ## Event buffering and overflow
 
-The default FIFO holds **16 events**. A physical 53-bit capture bank samples
-the keyboard rows, columns, controller, acknowledgement and its complete payload
-on each raw edge. History and admission consume that captured epoch at the next
-raw edge: queue updates have **one raw epoch of interface latency**. The bank
-still accepts a complete new epoch on every edge, including all eleven
-simultaneous arrivals. Reset flushes both the queue and the captured epoch.
-With an empty queue, controller status reports the most recent captured level.
-Presses can remain queued while the slower core is executing. One acknowledgement
-pops one event even when its assertion spans several raw clocks. This prevents a
-slow CPU acknowledgement from draining several pending keys.
-The acknowledgement carries the consumed event snapshot, so a newly arriving
-Home/Exit action cannot be removed in place of an older key already consumed by
-the slower services clock.
+The compact build keeps a **16-event queue**. A separate bank samples all
+26 input lines every 70 redstone ticks. A physical pulse extension carries
+the sample to a 32-slot buffer of changed levels. A normal tap occupies
+two slots, one for the press and one for the release. A held key does
+not consume further slots. The buffer can retain 16 complete taps during
+a pause if it starts empty and each press and release is distinguishable.
+
+**Wait for release before another key.** A second tap on the same line
+while it is still held can merge into the first. After a tap, allow the
+input busy lamp to turn on and go out. It is in the flags row of the debug
+panel at column 17, counting from zero. During a pause the lamp may stay
+on until the core resumes. The generator records the selected buffer period
+and pulse extension in `wired-timing.json`.
+
+The reader, event queue and Services run on the same core clock. The
+queue captures the 26 delivered levels and processes them on the following
+edge, including up to eleven simultaneous arrivals. A rising acknowledgement
+removes one exact 26-bit event. Holding the acknowledgement cannot drain
+several keys. This also protects a newly arriving Home or Exit event from
+an acknowledgement intended for the previous key.
 
 Ordinary events retain FIFO order. Universal actions select the oldest queued
 universal event ahead of ordinary typing so a nonpolling app remains escapable.
 Simultaneous fresh controller presses enter in Editor, Files, Exit, Home, Up,
 Down, Left, Right, A, B order, followed by a keyboard character.
 
-On each raw edge, a rising acknowledgement from the prior captured epoch first removes the oldest exact
-26-bit payload match. The queue then uses its free slots in the priority order
+On each admission edge, a rising acknowledgement first removes the oldest
+exact payload match. The queue then uses its free slots in the priority order
 above. When a universal action would overflow, the first such action on that
 edge can displace the newest surviving ordinary record and append after the
 already admitted events. At most one ordinary record is evicted per edge.
@@ -124,7 +131,9 @@ arrivals that reach a full queue.
 For example, with one free slot behind three ordinary keys A, B and C, pressing
 Editor and Files together leaves A, B, Editor and Files queued. The presented
 universal event is Editor. Dropping an arrival or evicting an ordinary record
-sets the sticky overflow flag until reset. `SYS_INPUT_STATUS` returns count in
+sets the sticky overflow flag until reset. If the transition buffer fills,
+it keeps its older levels, reports overflow and retries the latest level
+when space returns. `SYS_INPUT_STATUS` returns the event count in
 bits 0–7 and overflow in bit 8. The physical overflow output is available for
 diagnostics.
 
@@ -142,23 +151,23 @@ The clock uses 1,485 blocks within its existing 17-chunk footprint. Pausing
 and manual stepping operate on complete divided-core pulses. The oscillator's
 local timing does not establish timing closure for the complete routed machine.
 
-The full mapped input FIFO has not passed that 70-tick period. Source-RTL and
-zero-delay mapped transactions pass, but native gate propagation can miss a
-queue update before the next edge. The capture bank addresses a measured race
-between direct history sampling and delayed event admission; it does not qualify
-the complete input routes or arbitrary skew within the ACK/payload bundle. Increasing
-the server tick rate does not shorten this delay measured in redstone ticks.
+The original 515-register FIFO could not settle in a 70-tick raw period.
+The compact version uses 488 registers and takes acknowledgements directly
+from Services on the common clock. Only the first input sampler needs the
+70-tick period. The complete input chain still needs native pulse and reset
+tests. Increasing the server tick rate leaves the number of redstone ticks
+per operation unchanged.
 
 A real stone-button press lasts 10 redstone ticks. Physical delay lines stretch
 controller/reset/step signals to **94 ticks** and keyboard row/column signals to
 **119 ticks**. Wait for the stretched release before another key. The longer
 keyboard pulse allows the two independently routed matrix lines to overlap at
 the sampling clock. All 64 native keys and the dedicated Shift button have at
-least **101 ticks** of simultaneous row/column high. The all-actuator routed
-console test measures a minimum **81 ticks** against the required 80 ticks:
-one raw period plus the DFF's eight-tick
-setup and two-tick hold budget. Full-system routes must preserve that margin too. Tick-rate
-acceleration advances these same circuits; it does not bypass the input FIFO.
+least **101 ticks** of simultaneous row/column high in the keyboard test.
+The earlier all-actuator route had a minimum 81-tick overlap against its
+80-tick target. The current check reserves 12 ticks for setup and 12 for
+hold, for a total of **94 ticks** including one raw period. The earlier
+measurement cannot certify this stricter target.
 
 All **79 actuators fit within a 16×16 walking area**: 64 matrix keys, ten
 controller buttons, Reset, Step, Power, Pause, and a dedicated Shift button.

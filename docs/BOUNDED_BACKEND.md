@@ -1,10 +1,10 @@
 # Compact bounded physical backend
 
-The complete-machine generator now has an explicit bounded logic backend. It
-uses the same thirteen direct synthesized modules, mapping choices, and mapped top shell
-as the existing backend. Each complete child graph is partitioned and placed
-with real exterior contacts, and its original bus vectors are connected through
-the existing shell and global routers.
+The compact generator connects 13 principal modules, two input modules,
+one physical pulse bank and eight dedicated storage banks to the SoC shell.
+An additional internal group carries the shell's combinational logic.
+Each child exposes physical contacts in its original bus order. The four
+specialized clock circuits remain inside the clock-control module.
 
 The shipped `configs/default.toml` selects this path for `shamaos generate`.
 The Python API retains its earlier defaults for callers without that command
@@ -19,27 +19,32 @@ python -m shamaos generate --world build/bounded-world \
 This command attempts the complete machine and can fail on placement, clock
 matching, routing, height, resources, or native-world validation. It does not
 publish a release, assert a playable machine, or bypass an acceptance gate.
-The full set of thirteen bounded partitions has not yet been generated and run
-as one saved Minecraft computer.
+Complete production placement, native timing and boot in one saved Minecraft
+computer remain unverified.
 
 ## What the compact command does
 
 The input-only check is `shamaos generate --world build/ShamaOS --check-only`.
-It reads the version of Yosys, validates the firmware against the compiled-in
+It checks Yosys 0.33 and its mapping library, validates the firmware against the compiled-in
 boot parameters, checks the memory and screen contract and reports free space.
 The ordinary command runs these stages when invoked.
 
-1. Map the thirteen original children and the shell, preserving the four
-   named children of clock control. For a large shell, place its ordinary
+1. Map the hardware and the shell, preserving the four named children of
+   clock control. The filesystem and assembler can absorb private inversions
+   into adjacent gates. Each map has a `.folds.json` receipt with its input
+   and output digests and removed gate count. For a large shell, place its ordinary
    combinational gates as an internal group. Flattening that group must
    reproduce every original bit, cell and connection. The sequential cells,
    owner clock receipt, STEP ticket and clock island stay in the shell.
-2. Place complete groups from grass + 1 through Y287. Try stacked logic,
-   adjacent I/O pairs, short data tracks and clock-only padding. Compare
-   RAM, flash and VRAM controller layouts against their ordinary layouts.
-   The cache keeps its dedicated write guard and clock reservations.
+2. Place complete groups from one block above grass through Y287. Try
+   nine-column AND, NAND, NOR and register cells, raised terminals, adjacent
+   I/O pairs and stacked gates. A short transition reserves six blocks to
+   turn, two for a private repeater run and four to reach the trunk.
+   Compare alternative placements for the cache, RAM, flash and VRAM
+   controllers. Each uses its actual mapped clock tree.
 3. Arrange the components by the spans of actual connected terminals.
-   Compare legal stacks after routing the connections and matching clocks.
+   Compare legal stacks and a folded second row after routing the connections
+   and matching clocks. Each fold moves all the pins of a stack together.
    The clock island retains its own clear column. Only a layout that keeps
    or lowers both the occupied chunk count and shell wiring count can win.
 4. Use Y301 and Y305 for shell wiring. Count the complete path from each
@@ -51,17 +56,48 @@ The ordinary command runs these stages when invoked.
    positions. Use Y315 and Y319 for the final crossings. Match parallel
    keyboard, display and memory wires within their signal groups, respecting
    the reversed drivers on shared read-return buses. A complete shell exposes
-   1,918 bits. The additional row-index and commit lamps fit in the existing
-   flag row on the diagnostic panel.
+   1,919 external bits and 1,996 device contacts. The row index, commit and
+   input busy lamps fit in the existing flag row on the diagnostic panel.
 
-The keyboard and controller alignment includes the 26 actual capture-gate
-paths. The return handshake from Services to the input queue carries a
-separate 26-bit record. A delay on the acknowledgement line leaves the
-latest payload bit one 70-tick raw sample plus eight setup ticks and two
-hold ticks before the earliest acknowledgement. The planner counts the
-repeater settings again before emitting those wires. This protects payload
-ordering. The FIFO's internal feedback paths and cross-clock electrical
-behavior still need independent checks at the raw period.
+## Storage and timing
+
+The CPU has separate 256 × 32-bit CALL and PUSH stores. Four banks hold
+the 128-bit GPU payload of each command. Its clip flag stays in the GPU.
+Two banks hold assembler symbol keys and values, with 128 label slots
+and 128 definition slots. These eight stores have 516 distinct private
+signals. They consume no application RAM or extra flash. The physical
+assembler and filesystem controllers are separate from the files they
+process on flash.
+
+The main memory adapters latch an address at edge 0, enable the read at
+edge 1 and sample the return at edge 3. A write merges bytes at edge 3,
+asserts the guarded strobe at edge 4 and releases it at edge 5. Data and
+address remain stable through edge 6. The timing report checks the live
+physical contacts in both directions and charges a conservative local
+bank delay. A permanently selected single-bank cache requires a real
+constant-high terminal. The earlier domain-6 clock reservation belongs
+to the previous cache mapping.
+
+All 26 keyboard and controller lines are sampled at the original 70-tick
+raw period. Physical delay lines hold a press for the faster side of a
+32-entry transition buffer. The planner selects its producer clock from
+the measured data paths, including the acknowledgment and reuse paths.
+The consumer, the 16-event FIFO and Services use the same core clock.
+Services registers the acknowledgement with the entire event value.
+The receiver checks a 12-tick setup and 12-tick hold aperture on all 27
+lines. See [controls](CONTROLS.md) for pulse separation and overflow.
+
+The display bridge captures a complete row before it unlocks that row.
+One guarded output per row prevents an address transition from driving
+the panel without a commit pulse. The calculation includes the tower
+torches, row-bus repeaters, and pixel lock path for every lamp. The next
+row cannot replace data on the relock edge.
+
+## Size and timing reports
+
+`shamaos plan --chunks` reports just the fixed devices. Folded, stacked and
+shared devices can occupy the same horizontal chunk. Adding their individual
+counts overstates the total.
 
 The machine command uses `build/physical` by default. Its component archive
 stores each cluster's local geometry with a separate compressed record.
@@ -73,13 +109,11 @@ automatically import unrelated experimental checkpoints.
 * `wired-footprint.json` includes each actual component, the combined logic
   and the projected whole PC. The total uses the X/Z union. The bounding
   rectangle includes gaps. Terrain and the spawn platform are excluded.
-* `wired-timing.json` includes measured repeater sums, gate-delay estimates,
-  setup and hold bounds for direct synchronous register paths, separate
-  clock domains and device-bus timing. Check `static_violations` and the
-  component coverage before drawing conclusions. Unresolved generated
-  clocks, through-component paths, asynchronous handoffs and pulse behavior
-  require further qualification. The regular readback gate checks blocks.
-  Runtime acceptance remains separate.
+* `wired-timing.json` includes repeater sums, gate-delay estimates, direct
+  and multi-component synchronous paths, clock domains, memory phases and
+  display margins. The generator stops before writing the world on a
+  detected static timing violation. Asynchronous crossings, startup, pulse
+  behavior and electrical operation still require native verification.
 
 ## Restarting one large placement
 

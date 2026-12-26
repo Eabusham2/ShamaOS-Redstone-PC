@@ -108,6 +108,20 @@ A return/pop from an empty stack also faults.
 Reset and service-directed app replacement empty both stacks by resetting their
 pointers; each entry is overwritten by a push/call before it can be read again.
 
+In the compact generator a successful push or call adds a setup clock before
+the private bank write. The two full-depth stacks occupy 2 KiB together
+outside main RAM. An in-progress operation cannot write after a reset or
+replacement jump.
+
+## Compact arithmetic timing
+
+`MUL`, `DIV` and `MOD` use the same two arithmetic stages. Each pair of bits
+takes one active clock. With immediate instruction fetch, the instruction
+takes 18 active clocks including fetch, issue and 16 arithmetic steps. A
+hold freezes the partial result. A replacement jump or reset cancels the
+operation. Division by zero returns `0xffffffff` and remainder by zero
+returns the dividend. These instructions retire once each.
+
 ## Loads and stores
 
 The actual assembler syntax is three operands, without brackets:

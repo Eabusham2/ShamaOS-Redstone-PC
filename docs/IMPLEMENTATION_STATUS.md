@@ -17,11 +17,26 @@ from 1,009 to 489 occupied chunks with full clock matching and reconnected
 wires. This is a fixture result. The complete PC has no measured final
 size, timing closure or boot result yet.
 
-A connection check against the retained mapped shell's port shapes accounts
-for 1,918 top-level bits and 1,995 physical device contacts. It uses distinct
-terminal labels to check device binding before physical placement. The
-result establishes direction and coverage only. The older component counts
-below remain useful for measuring changes against the previous layouts.
+The compact generator now binds 24 modules to the outer shell. A source
+check elaborates the actual modules together. A separate test maps the
+outer logic with only their port declarations, partitions the connecting
+gates and checks the complete wiring again after setting the input clock.
+That test covers 1,919 top-level bits and 1,996 physical device contacts,
+including the new input busy indicator. Checkpoints below with 1,918 bits
+predate that lamp.
+
+At the standard grass height, the fixed devices occupy 20,627 horizontal
+chunks inside a 147 × 402 rectangle. This includes all 79 memory banks
+across RAM, cache, VRAM and flash. The eight private stores and all other
+logic and system routes are additional. Use `shamaos plan --chunks` for the
+table or the connected `wired-footprint.json` for the full-machine result.
+
+The bounded RTL startup test uses a faster divider and passive storage.
+It checks the firmware mount request, first 25 allocation bitmap writes,
+first directory read, a key queued while paused and a deliberately blank
+flash image. This test ends before loading Desktop. In the native world,
+clock delivery, actual transactions, save and reopen still need end-to-end
+qualification.
 
 ### Saved-world and release tooling
 

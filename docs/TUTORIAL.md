@@ -142,7 +142,13 @@ source, firmware, toolchain and destination. This check creates no world.
 
 ```bash
 shamaos generate --world build/ShamaOS --check-only
+shamaos plan --chunks
 ```
+
+The planning table gives X and Z spans in chunks and the number actually
+occupied by each fixed device. The last line counts shared columns only once.
+The complete machine dimensions appear in `wired-footprint.json` after
+logic placement and wiring.
 
 Run the following command only when ready to generate the entire PC. Choose
 an empty destination or a closed disposable save created by this generator.

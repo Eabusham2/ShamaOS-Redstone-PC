@@ -14,19 +14,27 @@ been released. See [implementation status](docs/IMPLEMENTATION_STATUS.md) and th
 ## Generate the computer
 
 From a source checkout with the [project dependencies and Yosys 0.33](docs/TUTORIAL.md)
-installed, check the configuration with the first command. Run the second
-when you want to generate a new Java 1.20.4 superflat save.
+installed, check the configuration and view the fixed-device footprint.
 
 ```sh
 shamaos generate --world build/ShamaOS --check-only
+shamaos plan --chunks
+```
+
+The first command checks the configuration, firmware, Yosys libraries and
+destination. The second writes a planning manifest with component X and Z
+spans and occupied chunks. Neither creates a world. The compact default
+storage, screen, controls, diagnostic wall and oscillator share **20,627
+occupied chunks in a 147 × 402 chunk rectangle**. Logic, its internal banks
+and connecting wires still need routing before the complete PC can be sized.
+
+To generate the Java 1.20.4 machine in a new save, run
+
+```sh
 shamaos generate --world build/ShamaOS
 ```
 
-The first command reads the configuration, firmware, toolchain and destination.
-It does not run synthesis, place hardware or create a world. A successful
-check leaves full disk fit, timing and boot unverified.
-
-The second command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
+This command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
 It places the complete logic components, matches clock arrivals, tries shorter
 wires and vertical stacks, and connects the screen, controls and physical banks.
 Keep `build/physical/checkpoints` to resume completed work with the same
@@ -36,8 +44,17 @@ separate, empty save directory. The full build can be very large and slow.
 Before emitting the world, the generator writes `wired-footprint.json`
 and `wired-timing.json` in the build directory. The first counts occupied
 chunks once across overlapping layers. The second reports register constraints,
-clock paths, bus alignment and unresolved timing. Inspect `static_violations`
-before using the circuit. Electrical operation still requires live verification.
+clock paths, bus alignment and unresolved timing. Detected static violations
+stop generation before world emission. Electrical operation still needs live
+verification.
+
+Eight private 1 KiB banks serve the two CPU stacks, 256-command GPU queue
+and assembler tables. All 96 KiB of main RAM remains installed. The compact
+controller adds a data-settle cycle to writes. Multiply, divide and remainder
+take 18 active clocks with immediate fetch. See [ISA timing](docs/ISA.md)
+and [the input and display controls](docs/CONTROLS.md).
+
+## Earlier validation results
 
 The `99ee940` checkpoint passed
 [all 20 CI jobs](https://github.com/Eabusham2/ShamaOS-Redstone-PC/actions/runs/45340047612),
@@ -67,9 +84,9 @@ retains all four nested clock-control maps and logs.
 The [default-height input receiver review](experiments/input_receiver_review/README.md)
 independently checks all 141 saved console cases and every retained signal tick,
 including the physical clock-skew failure. A fresh engine run and a fresh export
-of the Minecraft regions reproduce the retained results. The CPU request/return
-connections, packet memory and complete worker still require physical timing;
-this component evidence does not activate the unfinished input replacement.
+of the Minecraft regions reproduce the retained results.
+The current generator uses a separate raw sampler, transition buffer and
+core-clock event queue. Its connected native timing still needs validation.
 
 The owner reopened app/cache optimization on November 13, 2026 (America/Chicago). Shared app routines
 and explicit one-word instruction forms now reduce all nine executables. The
