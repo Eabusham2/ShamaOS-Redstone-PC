@@ -171,3 +171,30 @@ def test_best_clock_phase_must_also_improve_the_whole_machine(monkeypatch,trial_
     selected,report = opt.choose_chunk_alignment(baseline,None)
     assert (selected is trial) == ok
     assert report["computer"]["occupied_horizontal_chunks"] == (trial_chunks if ok else 20)
+
+
+@pytest.mark.parametrize("failures,baseline_errors,retry", [
+    ([], [], False),
+    (["memory-vram"], [], True),
+    (["display-latches"], [], True),
+    (["memory-cache", "display-latches"], ["memory-cache"], True),
+    (["u_cpu", "memory-ram"], [], False),
+])
+def test_device_timing_can_veto_a_smaller_alignment(monkeypatch, failures, baseline_errors, retry):
+    from shamaos import machine_timing, system_compaction
+    original, smaller = object(), object()
+    reports = ({"alignment_comparison": {"selected": True}}, {"alignment_comparison": {"selected": False}})
+    monkeypatch.setattr(system_compaction, "_chunk_alignments",
+                        lambda p, g: ((smaller, reports[0]), (original, reports[1])))
+    calls = []
+    def measure(p, *, geometry):
+        calls.append(p)
+        return dict(static_violations=failures if p is smaller else baseline_errors)
+    monkeypatch.setattr(machine_timing, "machine_timing", measure)
+    selected, report, timing = system_compaction.choose_timed_alignment(original, None)
+    assert selected is (original if retry else smaller)
+    assert calls == ([smaller, original] if retry else [smaller])
+    assert timing["static_violations"] == (baseline_errors if retry else failures)
+    assert report["alignment_comparison"]["selected"] == (not retry)
+    if retry:
+        assert report["alignment_comparison"]["trial_timing_violations"] == failures

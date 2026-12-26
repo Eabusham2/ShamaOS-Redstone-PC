@@ -40,8 +40,11 @@ The ordinary command runs these stages when invoked.
    nine-column AND, NAND, NOR, OR, write guard and register cells, raised terminals, adjacent
    I/O pairs and stacked gates. A short transition reserves six blocks to
    turn, two for a private repeater run and four to reach the trunk.
-   Compare alternative placements for the cache, RAM, flash and VRAM
-   controllers. Each uses its actual mapped clock tree.
+   Check the register timing of each candidate before accepting it. Retry
+   a failed compact layout with the original spacing. For the cache, RAM,
+   flash and VRAM controllers, compare all viable layouts and retain the
+   smallest by occupied chunk count. The two-clock input bridge is checked
+   against its allowable timer taps and measured again at the selected tap.
 3. Arrange the components by the spans of actual connected terminals.
    Compare legal stacks and a folded second row after routing the connections
    and matching clocks. Each fold moves all the pins of a stack together.
@@ -57,6 +60,9 @@ The ordinary command runs these stages when invoked.
 5. Move the assembled logic toward the devices using their actual pin
    positions. Compare a nearby alignment that minimizes the stored clock
    footprint, including the cost of reconnecting the external hardware.
+   If the smaller alignment fails memory or display timing, check the
+   original alignment again before continuing. The footprint report records
+   the reason for rejecting the trial.
    Use Y315 and Y319 for the final crossings. Match parallel
    keyboard, display and memory wires within their signal groups, respecting
    the reversed drivers on shared read-return buses. A complete shell exposes
