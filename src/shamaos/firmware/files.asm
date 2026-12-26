@@ -97,44 +97,33 @@ LEA r13 r0 18
 SHR r14 r1 r13
 ANDIS r14 0xff
 
-; Mode-specific input.
-LEA r13 r0 1
-CMP r9 r13
+; Walk the consecutive mode IDs with a scratch register.
+MOV r13 r9
+DEC r13
 BRS.EQ .confirm_event
-LEA r13 r0 2
-CMP r9 r13
+DEC r13
 BRS.EQ .viewer_event
-LEA r13 r0 3
-CMP r9 r13
+DEC r13
 BRS.EQ .rename_event
-LEA r13 r0 4
-CMP r9 r13
+DEC r13
 BRS.EQ .error_event
-LEA r13 r0 5
-CMP r9 r13
+DEC r13
 BRS.EQ .rename_event
 
-; List mode.
-LEA r13 r0 EVT_KEY
-CMP r12 r13
+; List mode. Keep r1 intact for SYS_APP_EVENT.
+SUBIS r12 EVT_KEY
 BRS.EQ .list_key
-LEA r13 r0 EVT_UP
-CMP r12 r13
+SUBIS r12 15
 BRS.EQ .prev
-LEA r13 r0 EVT_DOWN
-CMP r12 r13
+DEC r12
 BRS.EQ .next
-LEA r13 r0 EVT_LEFT
-CMP r12 r13
+DEC r12
 BRS.EQ .edit_selected
-LEA r13 r0 EVT_RIGHT
-CMP r12 r13
+DEC r12
 BRS.EQ .ask_delete
-LEA r13 r0 EVT_A
-CMP r12 r13
+DEC r12
 BRS.EQ .open_selected
-LEA r13 r0 EVT_B
-CMP r12 r13
+DEC r12
 BRS.EQ .up_directory
 
 ; Hardware handles Home/Exit/Editor/Files even if this path is never reached.
@@ -272,23 +261,17 @@ STW r13 r0 36
 JMPS .redraw
 
 .confirm_event
-LEA r13 r0 EVT_LEFT
-CMP r12 r13
+SUBIS r12 EVT_UP
 BRS.EQ .cancel_choice
-LEA r13 r0 EVT_UP
-CMP r12 r13
+DEC r12
+BRS.EQ .delete_choice
+DEC r12
 BRS.EQ .cancel_choice
-LEA r13 r0 EVT_RIGHT
-CMP r12 r13
+DEC r12
 BRS.EQ .delete_choice
-LEA r13 r0 EVT_DOWN
-CMP r12 r13
-BRS.EQ .delete_choice
-LEA r13 r0 EVT_A
-CMP r12 r13
+DEC r12
 BRS.EQ .confirm_choice
-LEA r13 r0 EVT_B
-CMP r12 r13
+DEC r12
 BRS.EQ .delete_no
 SYS SYS_APP_EVENT
 JMPS .redraw
@@ -325,18 +308,14 @@ MOV r9 r0
 JMPS .redraw
 
 .viewer_event
-LEA r13 r0 EVT_B
-CMP r12 r13
-BRS.EQ .viewer_close
-LEA r13 r0 EVT_UP
-CMP r12 r13
+SUBIS r12 EVT_UP
 BRS.EQ .viewer_up
-LEA r13 r0 EVT_DOWN
-CMP r12 r13
+DEC r12
 BRS.EQ .viewer_down
-LEA r13 r0 EVT_LEFT
-CMP r12 r13
+DEC r12
 BRS.EQ .open_editor
+SUBIS r12 3
+BRS.EQ .viewer_close
 SYS SYS_APP_EVENT
 JMPS .redraw
 
@@ -405,11 +384,9 @@ BRS.LT .viewer_row_scan
 RET
 
 .rename_event
-LEA r13 r0 EVT_B
-CMP r12 r13
+SUBIS r12 EVT_B
 BRS.EQ .rename_cancel
-LEA r13 r0 EVT_KEY
-CMP r12 r13
+ADDIS r12 20
 BRS.NE .rename_universal
 
 LEA r13 r0 KEY_ENTER
@@ -493,17 +470,13 @@ JMPS .redraw
 MOV r12 r10
 ANDIS r12 0xff
 
-LEA r13 r0 TYPE_TXT
-CMP r12 r13
+SUBIS r12 TYPE_TXT
 BRS.EQ .open_text
-LEA r13 r0 TYPE_ASM
-CMP r12 r13
+DEC r12
 BRS.EQ .open_editor
-LEA r13 r0 TYPE_BIN
-CMP r12 r13
+DEC r12
 BRS.EQ .run_binary
-LEA r13 r0 7
-CMP r12 r13
+SUBIS r12 4
 BRS.EQ .enter_directory
 JMPS .redraw
 
@@ -552,11 +525,9 @@ JMPS .redraw
 .edit_selected
 MOV r12 r10
 ANDIS r12 0xff
-LEA r13 r0 TYPE_TXT
-CMP r12 r13
+SUBIS r12 TYPE_TXT
 BRS.EQ .open_editor
-LEA r13 r0 TYPE_ASM
-CMP r12 r13
+DEC r12
 BRS.NE .redraw
 
 .open_editor
@@ -636,11 +607,9 @@ STW r13 r2 32
 LEA r9 r0 4
 JMPS .redraw
 .error_event
-LEA r13 r0 EVT_A
-CMP r12 r13
+SUBIS r12 EVT_A
 BRS.EQ .delete_no
-LEA r13 r0 EVT_B
-CMP r12 r13
+DEC r12
 BRS.EQ .delete_no
 SYS SYS_APP_EVENT
 JMPS .redraw
@@ -951,38 +920,31 @@ BRS.EQ .metadata_done
 MOV r1 r10
 ANDIS r1 255
 LDI r3 0x41544144
-LEA r2 r0 1
-CMP r1 r2
+DEC r1
 BRS.NE .meta_type_1
 LDI r3 0x20545854
 .meta_type_1
-LEA r2 r0 2
-CMP r1 r2
+DEC r1
 BRS.NE .meta_type_2
 LDI r3 0x204d5341
 .meta_type_2
-LEA r2 r0 3
-CMP r1 r2
+DEC r1
 BRS.NE .meta_type_3
 LDI r3 0x204e4942
 .meta_type_3
-LEA r2 r0 4
-CMP r1 r2
+DEC r1
 BRS.NE .meta_type_4
 LDI r3 0x20535953
 .meta_type_4
-LEA r2 r0 5
-CMP r1 r2
+DEC r1
 BRS.NE .meta_type_5
 LDI r3 0x20474f4c
 .meta_type_5
-LEA r2 r0 6
-CMP r1 r2
+DEC r1
 BRS.NE .meta_type_6
 LDI r3 0x20474643
 .meta_type_6
-LEA r2 r0 7
-CMP r1 r2
+DEC r1
 BRS.NE .meta_type_7
 LDI r3 0x20524944
 .meta_type_7
