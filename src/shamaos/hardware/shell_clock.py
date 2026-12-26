@@ -200,7 +200,7 @@ def _ack_links(tile, partitions):
 
 
 def _ack_arrivals(tile, paths):
-    from .clock import CLOCK_HALF_PERIOD
+    from ..native_input_lifecycle import GATES
     nets = {net.bit: net for net in tile.physical.nets}
     bounds = []
     for bit, low, high in paths:
@@ -208,8 +208,7 @@ def _ack_arrivals(tile, paths):
         bounds.append((wire.ticks+low, wire.ticks+high))
     # Let an entire raw sample and both D apertures pass between the last
     # changing payload bit and the earliest acknowledgment edge.
-    dff = template_for("DFF")
-    guard = 2 * CLOCK_HALF_PERIOD + dff.setup_ticks + dff.hold_ticks
+    guard = GATES["period_rt"] + GATES["setup_rt"] + GATES["hold_rt"]
     latest = max(high for _, high in bounds[1:])
     return dict(payload_bits=len(bounds)-1, latest_payload_ticks=latest,
                 earliest_ack_ticks=bounds[0][0], minimum_lead_ticks=guard,

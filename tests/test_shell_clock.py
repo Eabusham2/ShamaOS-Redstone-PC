@@ -118,7 +118,7 @@ def test_ack_waits_for_latest_physical_payload_and_register_paths():
     latest = max(ticks[i] + launch[i]["max_ticks"] + capture[i]["max_ticks"] for i in range(1, 27))
     assert wiring.acknowledgment["payload_bits"] == 26
     assert wiring.acknowledgment["latest_payload_ticks"] == latest
-    assert ticks[0] + 9 - latest == wiring.acknowledgment["lead_ticks"] >= 80
+    assert ticks[0] + 9 - latest == wiring.acknowledgment["lead_ticks"] >= 94
     receives["event_ack_data"].reverse()
     with pytest.raises(ValueError, match="unrelated physical bit"):
         wire_shell(physical, routing, parts, maximum_y=319)
