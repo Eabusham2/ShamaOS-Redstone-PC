@@ -37,7 +37,7 @@ The ordinary command runs these stages when invoked.
    reproduce every original bit, cell and connection. The sequential cells,
    owner clock receipt, STEP ticket and clock island stay in the shell.
 2. Place complete groups from one block above grass through Y287. Try
-   nine-column AND, NAND, NOR and register cells, raised terminals, adjacent
+   nine-column AND, NAND, NOR, OR, write guard and register cells, raised terminals, adjacent
    I/O pairs and stacked gates. A short transition reserves six blocks to
    turn, two for a private repeater run and four to reach the trunk.
    Compare alternative placements for the cache, RAM, flash and VRAM
@@ -45,7 +45,9 @@ The ordinary command runs these stages when invoked.
 3. Arrange the components by the spans of actual connected terminals.
    Compare legal stacks and a folded second row after routing the connections
    and matching clocks. Each fold moves all the pins of a stack together.
-   The clock island retains its own clear column. Only a layout that keeps
+   The counter and startup circuits stay intact. The corner beside them
+   can hold a short group after checking the complete stored clock wiring.
+   Only a layout that keeps
    or lowers both the occupied chunk count and shell wiring count can win.
 4. Use Y301 and Y305 for shell wiring. Count the complete path from each
    exterior clock contact through its internal route to its registers.
@@ -53,7 +55,9 @@ The ordinary command runs these stages when invoked.
    uses the phase offsets of the checked clock island and the one-tick
    owner C-to-Y tap. It still needs electrical waveform verification.
 5. Move the assembled logic toward the devices using their actual pin
-   positions. Use Y315 and Y319 for the final crossings. Match parallel
+   positions. Compare a nearby alignment that minimizes the stored clock
+   footprint, including the cost of reconnecting the external hardware.
+   Use Y315 and Y319 for the final crossings. Match parallel
    keyboard, display and memory wires within their signal groups, respecting
    the reversed drivers on shared read-return buses. A complete shell exposes
    1,919 external bits and 1,996 device contacts. The row index, commit and
@@ -98,9 +102,35 @@ row cannot replace data on the relock edge.
 
 ## Size and timing reports
 
-`shamaos plan --chunks` reports just the fixed devices. Folded, stacked and
-shared devices can occupy the same horizontal chunk. Adding their individual
-counts overstates the total.
+`shamaos plan --chunks` reports the fixed devices and a separate lower bound
+for the whole PC. The default origin and grass level give these results.
+
+| Fixed device | X × Z in chunks | Occupied chunks |
+| --- | ---: | ---: |
+| Screen | 84 × 2 | 108 |
+| Walkable controls and pulse circuits | 14 × 9 | 47 |
+| Debug wall | 9 × 1 | 9 |
+| Oscillator | 7 × 4 | 17 |
+| Cache | 20 × 386 | 7,328 |
+| Main RAM | 18 × 386 | 6,558 |
+| Flash | 37 × 387 | 13,116 |
+| VRAM | 19 × 386 | 6,943 |
+| **Fixed device union** | **147 × 402** | **20,627** |
+
+Cache, VRAM and RAM have separate data and address lines but share horizontal
+space at different heights. The two flash tile groups are offset by one
+chunk in Z to separate their read turns. Adding individual counts would
+count some columns more than once.
+
+The separate clock controller has a 23,901 × 6,837 block X/Z envelope.
+The planner unions its two stored layouts at all 256 possible chunk
+alignments. They occupy at least 28,811 chunks. The entire logic envelope
+is separated from the devices by at least 16 blocks in Z. At the default
+origin that gives **a minimum of 49,438 occupied chunks** and **a minimum
+enclosing rectangle of 1,494 × 830 chunks**. The rectangle includes empty
+space. Actual placement of the remaining hardware and wiring determines
+the final size. The compiler compares complete projected footprints
+before accepting a different alignment.
 
 The machine command uses `build/physical` by default. Its component archive
 stores each cluster's local geometry with a separate compressed record.

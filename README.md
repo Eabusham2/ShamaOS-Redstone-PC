@@ -25,8 +25,10 @@ The first command checks the configuration, firmware, Yosys libraries and
 destination. The second writes a planning manifest with component X and Z
 spans and occupied chunks. Neither creates a world. The compact default
 storage, screen, controls, diagnostic wall and oscillator share **20,627
-occupied chunks in a 147 × 402 chunk rectangle**. Logic, its internal banks
-and connecting wires still need routing before the complete PC can be sized.
+occupied chunks in a 147 × 402 chunk rectangle**. Including the separate
+clock circuits raises the lower bound to **49,438 occupied chunks** and
+**1,494 × 830 chunks of space**. The full PC still needs routing for its
+actual dimensions. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
 

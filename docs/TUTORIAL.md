@@ -146,7 +146,8 @@ shamaos plan --chunks
 ```
 
 The planning table gives X and Z spans in chunks and the number actually
-occupied by each fixed device. The last line counts shared columns only once.
+occupied by each fixed device. The device union counts shared columns once.
+The separate minimum sizes include the controller's two stored clock layouts.
 The complete machine dimensions appear in `wired-footprint.json` after
 logic placement and wiring.
 
