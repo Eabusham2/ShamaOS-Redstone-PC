@@ -1,3 +1,4 @@
+`timescale 1ns/1ps
 // Sample all 26 physical input lines on every edge of the original raw
 // clock. There is no feedback from the slow queue into this first bank.
 module shama_panel_sample(
