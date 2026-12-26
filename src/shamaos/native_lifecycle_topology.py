@@ -9,6 +9,7 @@ import re
 from .generator import (build_plan, generation_preflight, geometry_from_config, manifest, physical_sections,
                         source_provenance, validate_manifest_capacity)
 from .hardware.appearance import appearance_for_system
+from .hardware.casing import STAGE as CASING_STAGE, cased_stages
 from .literal_union import literal_union
 from .model import BlockState, Placement, Vec3
 from .system_build import finalize_prepared_system, iter_interconnect, iter_logic, iter_system_infrastructure, prepare_system
@@ -32,7 +33,7 @@ def check_manifest(generated, config, commit):
             raise WorldWriteError(f"Generated manifest differs from the source configuration at {key}")
     sections = {s["name"] for s in expected["physical_sections"]}
     stages = generated.get("stage_counts", {})
-    required = sections | {"system-infrastructure", "synthesized-soc", "system-interconnect"}
+    required = sections | {"system-infrastructure", "synthesized-soc", "system-interconnect", CASING_STAGE}
     if (set(stages) != required or any(type(v) is not int or v <= 0 for v in stages.values())
             or sum(stages.values()) != generated.get("written_placements")
             or not {"display", "input"} <= sections
@@ -131,9 +132,14 @@ def check_topology(world: Path, config, generated, output: Path):
     spawn = Vec3(config["world"]["origin_x"]-16, config["world"]["surface_y"]+2, config["world"]["origin_z"]-16)
     platform = (Placement(spawn.offset(dx, -1, dz), BlockState.of("minecraft:stone"), "spawn-platform")
                 for dx in range(-4, 5) for dz in range(-4, 5))
+    casings = {}
+    finished = cased_stages(source_stages, appearance, surface_y=config["world"]["surface_y"],
+                            report=casings, spawn=spawn)
     stages = chain([("spawn-platform", platform)],
-                   ((name, map(appearance.apply, placements)) for name, placements in source_stages))
+                   ((name, map(appearance.apply, placements)) for name, placements in finished))
     report = check_placements(world, stages, readback, output)
+    if casings != generated["system_build"].get("casings"):
+        raise WorldWriteError("Component casing inventory differs from the source geometry")
     if report["counts"] != (generated["stage_counts"] | {"spawn-platform": 81}):
         raise WorldWriteError("Re-emitted production stage totals differ from the manifest")
     return report | {"anvil": readback}

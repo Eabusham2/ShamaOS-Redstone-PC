@@ -182,7 +182,8 @@ def test_compact_generator_stops_unsafe_runs_before_streaming_the_checked_wires(
         def consume(path, stages, **kwargs):
             assert path == target and not target.exists()
             streams = {name: list(items) for name, items in stages}
-            assert list(streams) == ["panel", "system-infrastructure", "synthesized-soc", "system-interconnect"]
+            assert list(streams) == ["panel", "system-infrastructure", "synthesized-soc", "system-interconnect",
+                                     "component-casings"]
             assert all(streams.values())
             counts = {name: len(items) for name, items in streams.items()}
             states = _literal_states(p for items in streams.values() for p in items)
@@ -206,6 +207,7 @@ def test_compact_generator_stops_unsafe_runs_before_streaming_the_checked_wires(
         result = generator._generate_machine(target, config, BuildPlan())
         assert len(received) == 1
         data = result.system_metadata
+        assert data["casings"]["added_blocks"] == data["stage_counts"]["component-casings"] > 0
         assert data["wired_footprint"]["computer"]["occupied_horizontal_chunks"] == len(received[0])
         assert data["mapped_resource_preflight"]["bounded_logic_measurement_status"] == "exact-union-measured"
         assert data["runtime_validation"] == {"status": "not-run"}

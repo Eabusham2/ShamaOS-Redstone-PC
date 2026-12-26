@@ -817,11 +817,17 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
         # crosses or replaces another component must fail before publication.
         yield "system-interconnect", iter_interconnect(prepared)
 
+    from .hardware.casing import cased_stages
     appearance = appearance_for_system(geometry_from_config(config), partitions=prepared.logic.partitions)
+    spawn = Vec3(config["world"]["origin_x"] - 16, config["world"]["surface_y"] + 2,
+                 config["world"]["origin_z"] - 16)
+    casings = {}
+    finished = cased_stages(stages(), appearance, surface_y=config["world"]["surface_y"],
+                            report=casings, spawn=spawn)
     count, stage_counts, verification = write_placement_stages(
-        world_path, stages(), save_every=save_every,
+        world_path, finished, save_every=save_every,
         validate_after_write=config.get("generator", {}).get("validate_after_write", True),
-        spawn=Vec3(config["world"]["origin_x"] - 16, config["world"]["surface_y"] + 2, config["world"]["origin_z"] - 16),
+        spawn=spawn,
         surface_y=config["world"]["surface_y"],
         appearance=appearance,
     )
@@ -834,6 +840,7 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
     metadata["generation_preflight"] = preflight
     metadata["mapped_resource_preflight"] = mapped_preflight
     metadata["appearance"] = appearance.manifest()
+    metadata["casings"] = casings
     if verification.get("status") == "passed":
         from .world_loading import saved_world_chunks, write_loading_bundle
         metadata["loading_plan"] = write_loading_bundle(Path(world_path), saved_world_chunks(Path(world_path)))

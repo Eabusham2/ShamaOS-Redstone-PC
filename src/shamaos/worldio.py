@@ -75,15 +75,14 @@ _HORIZONTAL = {"north", "east", "south", "west"}
 _STATE_PROPERTIES: dict[str, dict[str, tuple[str, set[str]]]] = {
     name: {} for name in (
         "air", "stone", "smooth_stone", "black_concrete", "polished_deepslate",
-        "smooth_quartz", "redstone_block", "bedrock", "barrier", "dirt",
+        "smooth_quartz", "redstone_block", "bedrock", "barrier", "dirt", "tinted_glass",
     )
 }
-# The appearance pass only replaces full-cube stone supports with full-cube
-# concrete; every dye variant is an exact Java state with no properties.
-_STATE_PROPERTIES.update({f"{color}_concrete": {} for color in (
+# Support colors and the separate casing pass use property-free Java blocks.
+_STATE_PROPERTIES.update({f"{color}_{material}": {} for color in (
     "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
     "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black",
-)})
+) for material in ("concrete", "stained_glass")})
 _STATE_PROPERTIES.update({
     "grass_block": {"snowy": ("false", _BOOL)},
     "target": {"power": ("0", {str(i) for i in range(16)})},
