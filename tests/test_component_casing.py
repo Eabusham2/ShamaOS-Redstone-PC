@@ -135,3 +135,25 @@ def test_native_chunk_round_trip_keeps_tint_trim_wiring_and_owned_air():
         assert section.put(i, canonical_block_state(state), Vec3(i%16,16,i//16), "test")
     decoded = _decode_chunk(_chunk_nbt(chunk),0,0,require_native_ownership=True)
     assert decoded.fingerprint() == chunk.fingerprint()
+
+
+def test_operator_can_see_every_pixel_past_the_framed_console():
+    from pathlib import Path
+    from shamaos.cli import _use_compact_geometry
+    from shamaos.generator import geometry_from_config, load_config
+    from shamaos.hardware.appearance import appearance_for_system
+    from shamaos.hardware.viewing import screen_visibility
+    from shamaos.layout import default_origins
+
+    config = load_config(Path(__file__).resolve().parents[1] / "configs/default.toml")
+    _use_compact_geometry(config)
+    geometry = geometry_from_config(config)
+    style = appearance_for_system(geometry)
+    original = list(iter_controls(default_origins(geometry).input))
+    stages = cased_stages([("console", original)], style, surface_y=geometry.surface_y, report={})
+    result = {name: list(style.placements(stream)) for name, stream in stages}
+    assert result["console"] == list(style.placements(original))
+    assert result[STAGE]
+    sight = screen_visibility(geometry, result["console"] + result[STAGE])
+    assert sight["visible_pixels"] == 320 * 180
+    assert sight["blocked_pixels"] == 0
