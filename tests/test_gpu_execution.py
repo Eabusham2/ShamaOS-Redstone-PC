@@ -162,6 +162,14 @@ def test_seeded_line_rasterization_all_octants_and_signed_coordinates(gpu_binary
     run(gpu_binary, tmp_path, s)
 
 
+def test_circle_squared_distance_and_radius_limits(gpu_binary, tmp_path):
+    s = Scenario()
+    for x, y, radius in [(512, 8, 512), (-512, 9, 512), (18, 512, 512),
+                         (4, -512, 512), (512, 512, 512), (5, 5, 1), (6, 6, 0)]:
+        s.command(G.CLEAR, 0).command(G.CIRCLE, x, y, radius).check()
+    run(gpu_binary, tmp_path, s)
+
+
 def test_entire_resident_ascii_font_and_text_ram_lanes(gpu_binary, tmp_path):
     assert (ROOT / 'rtl/shama_font5x7.sv').read_text() == verilog_source()
     assert FONT5X7[ord('a')] != FONT5X7[ord('A')]
@@ -190,6 +198,16 @@ def test_blit_and_transparent_sprites_use_exact_bounded_resources(gpu_binary, tm
         for height in (0, 1, 1023, 1024):
             s.command(op, 0, 0, 0, 1, height).check().read(0x18, height)
     s.command(G.SWAP_BUFFER).check()
+    run(gpu_binary, tmp_path, s)
+
+
+def test_sprite_source_advances_through_clipped_and_transparent_pixels(gpu_binary, tmp_path):
+    s = Scenario()
+    s.resource(0, random.Random(714).randbytes(1024), sprite=True)
+    for op in (G.BLIT, G.SPRITE):
+        for args in [(0, -1000, 5, 1024, 1), (0, 5, -1000, 1, 1024), (1, -2, -3, 31, 33)]:
+            s.command(G.CLEAR, 0).command(op, *args).check()
+            s.capacity_status(False)
     run(gpu_binary, tmp_path, s)
 
 
@@ -303,7 +321,7 @@ def test_dirty_rows_swaps_and_cursor_are_visible_without_changing_vram(gpu_binar
     run(gpu_binary, tmp_path, s, bridge=bridge, drain_delay=31)
 
 
-@pytest.mark.parametrize('depth', [1, 4])
+@pytest.mark.parametrize('depth', [1, 3, 4])
 def test_queue_backpressure_and_direct_ram_wait_never_drop_or_deadlock(gpu_binary, tmp_path, depth):
     s = Scenario()
     s.command(G.FILL_RECT, 0, 0, 37, 23)
@@ -321,16 +339,37 @@ def test_queue_backpressure_and_direct_ram_wait_never_drop_or_deadlock(gpu_binar
 def test_full_256_entry_queue_reports_count_without_overlapping_status_flags(gpu_binary, tmp_path):
     s = Scenario()
     s.command(G.LINE, -4096, 0, 4096, 0)
-    for _ in range(256):
-        s.command(G.NOP)
+    for index in range(256):
+        s.command(G.SET_PIXEL, index % 37, 1 + index // 37)
     s.read(0, (256 << 4) | 1)
     s.command(G.NOP).command(G.SWAP_BUFFER).command(G.FENCE).check()
     s.read(0, 1 << 16)
     run(gpu_binary, tmp_path, s, depth=256, queue_stall=True)
 
 
+def test_packed_queue_captures_full_clip_and_mmio_words(gpu_binary, tmp_path):
+    s = Scenario()
+    clip = (0x80000000, 0xdeadbeef, 0x7fffffff, 0x6432abcd)
+    cursor = (0x7fedcba9, 0x80000123, 0xfffffff3)
+    words = (0x98765432, 0x80000000, 0x7fffffff, 0xffff0002,
+             0x80000400, 0xaa55aa55, 0xcafef00d, 0xffffffff)
+    s.command(G.LINE, 7, -4096, 7, 4096)
+    s.command(G.SET_CLIP, *clip).command(G.SET_CURSOR, *cursor)
+    s.command(G.NOP, *words).check()
+    for index, value in enumerate(clip):
+        s.read(0x44 + index * 4, value)
+    s.read(0x34, cursor[0]).read(0x38, cursor[1]).read(0x40, 3)
+    for index, value in enumerate(words):
+        s.read(8 + index * 4, value)
+    s.command(G.LINE, 3, 4096, 3, -4096).command(G.SWAP_BUFFER).check()
+    run(gpu_binary, tmp_path, s, depth=3)
+
+
 @pytest.mark.parametrize('op,args', [
     (G.LINE, (0x80000000, 0, 2, 2)), (G.LINE, (0, 0, 0x7fffffff, 1)),
+    (G.LINE, (0, 0, 2, 0x10001)), (G.DRAW_TEXT, (0, 1, 0, 0xffff0002)),
+    (G.RECT, (0, 0, 3, 0x80000001)), (G.SPRITE, (0, 0, 0, 0x10001, 1)),
+    (G.BLIT, (0, 0, 0, 1024, 1024)), (G.SPRITE, (0, 0, 0, 33, 32)),
     (G.RECT, (0, 0, 0xffffffff, 4)), (G.FILL_RECT, (0, 0, 4, 0x7fffffff)),
     (G.CIRCLE, (2, 2, 0xffffffff)), (G.CIRCLE, (2, 2, 513)),
     (G.BLIT, (1023, 0, 0, 2, 1)), (G.SPRITE, (0, 0, 0, 0x10000, 0x10000)),
@@ -338,15 +377,18 @@ def test_full_256_entry_queue_reports_count_without_overlapping_status_flags(gpu
       for height in (1025, 2048, 0x10400, 0x80000000, 0xffffffff)],
     (G.DRAW_TEXT, (255, 2, 0, 0)), (G.DRAW_TEXT, (0xffffffff, 2, 0, 0)),
     (G.DRAW_CHAR, (65, 0x7fffffff, 0)), (G.SET_FONT, (1,)), (0xff, ()),
+    (0x20, ()), (0x2e, ()), (0x38, ()), (0x49, ()),
 ])
 def test_malformed_commands_fail_atomically_and_leave_queue_live(gpu_binary, tmp_path, op, args):
     s = Scenario()
     s.command(G.SET_PIXEL, 2, 2).check()
     s.command(op, *args).check()
-    if len(args) > 4:
-        s.read(0x18, args[4])
+    s.read(0x04, int(op))
+    for index, value in enumerate(args):
+        s.read(8 + index * 4, value)
     assert s.gpu.error
-    resource_fault = op in (G.BLIT, G.SPRITE, G.DRAW_TEXT)
+    # Bad coordinates report a command error without triggering recovery.
+    resource_fault = op in (G.BLIT, G.SPRITE) or (op == G.DRAW_TEXT and args[0] + args[1] > 256)
     s.capacity_status(resource_fault, acknowledge=resource_fault)
     s.command(G.SET_PIXEL, 3, 3).command(G.SWAP_BUFFER).command(G.FENCE).check()
     run(gpu_binary, tmp_path, s)
