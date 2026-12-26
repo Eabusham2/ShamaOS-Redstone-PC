@@ -2,6 +2,7 @@
 from dataclasses import replace
 import json
 import lzma
+from types import SimpleNamespace
 
 import pytest
 
@@ -87,3 +88,37 @@ def test_step_delayed_at_either_end_remains_matched_after_emission(delay):
     matched.overrides.clear()
     with pytest.raises(ValueError, match="arrivals|transports"):
         check_clock_arrivals(matched, original.loads, step=True)
+
+
+def test_ack_waits_for_latest_physical_payload_and_register_paths():
+    sends, receives, nets, launch, capture = {}, {}, [], [], []
+    for pin, width in (("event_ack", 1), ("event_ack_data", 26)):
+        sends[pin], receives[pin] = [], []
+        for i in range(width):
+            start = Vec3(len(nets)*32, -59, 0)
+            end = start.offset(dx=12, dz=60)
+            sends[pin].append(start)
+            receives[pin].append(end)
+            nets.append(RoutedNet(len(nets), Endpoint(f"macro:u_services[{i}]", pin, start, True),
+                (Endpoint(f"macro:u_input[{i}]", pin, end, False),), 0))
+            row = dict(port=pin, index=i, clock={"port":"clk", "index":0})
+            launch.append(dict(row, min_ticks=7, max_ticks=7+10*i))
+            capture.append(dict(row, min_ticks=2, max_ticks=2+i))
+    parts = {"u_services": SimpleNamespace(output_ports=sends,
+                 register_timing=lambda: {"register_to_output":launch}),
+             "u_input": SimpleNamespace(input_ports=receives,
+                 register_timing=lambda: {"input_to_register":capture})}
+    physical = PhysicalNetlist("ack", Vec3(0, -60, 0), {}, {}, {}, {}, tuple(nets), (),
+                               routing_branch_y=-34, routing_trunk_y=-30, minimum_build_y=-60)
+    access = {e.pos: ("south",) for n in nets for e in (n.source, *n.sinks)}
+    routing = RoutingInterfaces(access, (), {}, (), -60)
+    wiring = wire_shell(physical, routing, parts, maximum_y=319)
+    states = _literal_states(wiring.iter_placements("input-test"))
+    ticks = [_literal_ticks(states, net.source.pos, net.sinks[0].pos) for net in nets]
+    latest = max(ticks[i] + launch[i]["max_ticks"] + capture[i]["max_ticks"] for i in range(1, 27))
+    assert wiring.acknowledgment["payload_bits"] == 26
+    assert wiring.acknowledgment["latest_payload_ticks"] == latest
+    assert ticks[0] + 9 - latest == wiring.acknowledgment["lead_ticks"] >= 80
+    receives["event_ack_data"].reverse()
+    with pytest.raises(ValueError, match="unrelated physical bit"):
+        wire_shell(physical, routing, parts, maximum_y=319)

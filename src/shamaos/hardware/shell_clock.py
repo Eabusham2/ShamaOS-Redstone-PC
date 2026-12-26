@@ -163,6 +163,78 @@ def _step_delays(tile, paths):
     return c, d, back.ticks
 
 
+def _port_paths(part, label):
+    if hasattr(part, "register_timing"):
+        timing = part.register_timing()
+    elif hasattr(part, "placed"):
+        from .register_timing import analyze_register_timing
+        timing = analyze_register_timing(part.plan, part.placed)
+    else:
+        timing = None
+    return {(row["port"], row["index"]): row for row in (timing or {}).get(label, ())}
+
+
+def _ack_links(tile, partitions):
+    """Bind every payload bit to its own physical service and input contacts."""
+    if "u_input" not in partitions or "u_services" not in partitions:
+        return ()
+    service, queue = partitions["u_services"], partitions["u_input"]
+    launch = _port_paths(service, "register_to_output")
+    capture = _port_paths(queue, "input_to_register")
+    sources, receivers = service.output_ports, queue.input_ports
+    by_driver = {net.source.pos: net for net in tile.physical.nets}
+    paths = []
+    for pin, width in (("event_ack", 1), ("event_ack_data", 26)):
+        if len(sources.get(pin, ())) != width or len(receivers.get(pin, ())) != width:
+            raise ValueError("incomplete input acknowledgment bundle")
+        for i in range(width):
+            net = by_driver.get(sources[pin][i])
+            if (net is None or len(net.sinks) != 1 or net.sinks[0].pos != receivers[pin][i]
+                    or net.source.pin != pin or net.sinks[0].pin != pin):
+                raise ValueError("input acknowledgment crosses an unrelated physical bit")
+            a, b = launch.get((pin, i)), capture.get((pin, i))
+            if not a or not b or any(row.get("clock") != {"port": "clk", "index": 0} for row in (a, b)):
+                raise ValueError(f"unresolved register path for {pin}[{i}]")
+            paths.append((net.bit, a["min_ticks"] + b["min_ticks"], a["max_ticks"] + b["max_ticks"]))
+    return tuple(paths)
+
+
+def _ack_arrivals(tile, paths):
+    from .clock import CLOCK_HALF_PERIOD
+    nets = {net.bit: net for net in tile.physical.nets}
+    bounds = []
+    for bit, low, high in paths:
+        wire, = iter_net_delays(tile, nets[bit])
+        bounds.append((wire.ticks+low, wire.ticks+high))
+    # Let an entire raw sample and both D apertures pass between the last
+    # changing payload bit and the earliest acknowledgment edge.
+    dff = template_for("DFF")
+    guard = 2 * CLOCK_HALF_PERIOD + dff.setup_ticks + dff.hold_ticks
+    latest = max(high for _, high in bounds[1:])
+    return dict(payload_bits=len(bounds)-1, latest_payload_ticks=latest,
+                earliest_ack_ticks=bounds[0][0], minimum_lead_ticks=guard,
+                lead_ticks=bounds[0][0]-latest, runtime_verified=False)
+
+
+def _match_ack(tile, paths):
+    if not paths:
+        return None
+    net = next(net for net in tile.physical.nets if net.bit == paths[0][0])
+    previous = None
+    while True:
+        report = _ack_arrivals(tile, paths)
+        missing = report["minimum_lead_ticks"] - report["lead_ticks"]
+        if missing <= 0:
+            return report
+        if previous is not None and missing >= previous:
+            raise ValueError("failed to create physical input acknowledgment guard")
+        try:
+            _pad_sink(tile, net, net.sinks[0], missing)
+            previous = missing
+        except ClockCapacityError as failure:
+            _move_track(tile, net, failure.remaining_delay)
+
+
 def check_clock_arrivals(tile, loads, *, step=False):
     """Read back programmed routes and reject any remaining skew at real loads."""
     reports = []
@@ -231,11 +303,15 @@ class ShellWiring:
     loads: dict
     timing: dict
     resources: dict
+    ack_paths: tuple = ()
+    acknowledgment: dict | None = None
 
     def iter_placements(self, component):
         # Check the exact settings again immediately before emitting wire.
         if check_clock_arrivals(self.tile, self.loads, step="step" in self.timing) != self.timing:
             raise ValueError("shell clock settings changed after matching")
+        if self.ack_paths and _ack_arrivals(self.tile, self.ack_paths) != self.acknowledgment:
+            raise ValueError("input acknowledgment timing changed after matching")
         actual = tuple(self.tile.track_base_z + 4*self.tile.tracks[n.bit] for n in self.tile.physical.nets)
         if actual != self.routes.track_zs or self.tile.escapes != self.routes.escapes:
             raise ValueError("shell routes changed after matching")
@@ -278,6 +354,9 @@ def wire_shell(physical, routing, partitions, *, maximum_y):
                 or partitions["u_clock_control"].manifest()["layout_sha256"] != TEMPLATE_SHA):
             raise ValueError("STEP phase requires the source-bound clock island")
     tile, timing = match_shell_clocks(original, loads, step=step)
+    paths = _ack_links(tile, partitions)
+    ack = _match_ack(tile, paths)
+    timing["programmed_blocks"] = len(tile.overrides)
     tracks = tuple(tile.track_base_z + 4*tile.tracks[n.bit] for n in physical.nets)
     routes = replace(routes, track_zs=tracks, bounds=_bounds(routes.escapes, tracks,
                                                             routes.branch_y, routes.trunk_y))
@@ -292,4 +371,4 @@ def wire_shell(physical, routing, partitions, *, maximum_y):
                 report["maximum_single_net_repeater_ticks"] = row.ticks
                 report["maximum_single_net_delay_lower_bound_redstone_ticks"] = row.ticks
                 report["delay_lower_bound_net"] = f"shell-bit-{net.bit}"
-    return ShellWiring(routes, tile, loads, timing, report)
+    return ShellWiring(routes, tile, loads, timing, report, paths, ack)

@@ -309,6 +309,7 @@ class BoundedShell:
         if self.wiring is not None:
             report.update(routing_tracks=self.wiring.resources["tracks"],
                           shell_clock_matching=self.wiring.timing,
+                          input_acknowledgment=self.wiring.acknowledgment,
                           min_route_z=self.wiring.resources["track_z_bounds"][0] if self.physical.nets else None,
                           max_route_z=self.wiring.resources["track_z_bounds"][1] if self.physical.nets else None)
         return report

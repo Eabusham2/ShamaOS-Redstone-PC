@@ -117,7 +117,8 @@ def machine_timing(prepared):
         if group["hold_ok"] is False or group["setup_ok"] is False:
             violations.append(f"shell-bit-{group['clock_bit']}")
     return dict(components=reports, direct_register_handoffs=handoffs,
-                shell_clocks=wiring.timing, device_buses=prepared.fabric_routes.bus_timing,
+                shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
+                device_buses=prepared.fabric_routes.bus_timing,
                 nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=CORE_PERIOD,
                 static_violations=violations, complete_machine_timing_verified=False, runtime_verified=False,
                 scope="Internal register paths, direct synchronous shell crossings and device wire skew. "
