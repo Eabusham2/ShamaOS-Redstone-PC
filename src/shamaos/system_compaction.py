@@ -94,6 +94,9 @@ def align_devices(prepared):
     if planned_bounds(moved) != box or logic_interfaces(moved, box) != shifted:
         raise ValueError("logic alignment changed an exterior contact or component envelope")
     access = {**regular.access, **shifted.access}
+    from .hardware.bus_timing import match_bus_routes, shell_offsets
+    routes = match_bus_routes(routes, shell_offsets(moved.shell.wiring.tile),
+                              obstacles=merged.obstacles, obstacle_bounds=merged.obstacle_bounds)
     return replace(prepared, logic=moved, routing=replace(regular, access=access),
         nets=nets, fabric_routes=routes,
         metadata={**prepared.metadata, "logic": moved.manifest(),

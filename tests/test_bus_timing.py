@@ -1,0 +1,80 @@
+"""Count actual directed redstone repeaters after device timing compensation."""
+import pytest
+
+from shamaos.hardware.bus_timing import match_bus_routes, program_wire, shell_offsets
+from shamaos.hardware.external_router import ExternalNet, _wire_z
+from shamaos.hardware.fabric_routes import plan_fabric_routes
+from shamaos.hardware.partition_placement import _literal_states
+from shamaos.model import Vec3
+from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
+from shamaos.hardware.local_router import LocalTile
+from test_fabric_routes import _literal_ticks
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("length", [6, 11, 22, 97])
+def test_private_range_exact_capacity_in_both_directions(length, reverse):
+    a = Vec3(-17, 31, -32)
+    b = a.offset(dz=length)
+    start, end = (b, a) if reverse else (a, b)
+    wire = list(_wire_z(start, end, signal_forward=True,
+                        component="test", include_start=False, include_end=False))
+    delay = lambda blocks: sum(int(dict(p.block.properties).get("delay", 0)) for p in blocks)
+    capacity = 4*(length-1) - delay(wire)
+    for n in (1, 3, 4, capacity-1, capacity):
+        actual = list(program_wire(wire, x=a.x, y=a.y, lo=a.z, hi=b.z, reverse=reverse, ticks=n))
+        assert [p.pos for p in actual] == [p.pos for p in wire]
+        assert delay(actual) == delay(wire) + n
+        assert {dict(p.block.properties)["facing"] for p in actual if p.block.name == "minecraft:repeater"} == (
+            {"south"} if reverse else {"north"})
+    with pytest.raises(ValueError, match="insufficient"):
+        list(program_wire(wire, x=a.x, y=a.y, lo=a.z, hi=b.z, reverse=reverse, ticks=capacity+1))
+
+
+@pytest.mark.parametrize("backwards", [False, True])
+def test_match_broadcast_and_return_paths_to_each_real_bank(backwards):
+    family = "ram_selected_word" if backwards else "ram_write_data"
+    nets = [ExternalNet(f"{family}[{i}]", Vec3(64*i, 1, 0),
+                        (Vec3(64*i+16, 1, 0), Vec3(64*i+32, 1, 0)), wired_or=backwards)
+            for i in range(3)]
+    nets.append(ExternalNet("ram_write_commit", Vec3(224, 1, 0), (Vec3(256, 1, 0),)))
+    plan = plan_fabric_routes(nets, branch_y=19, trunk_y=23)
+    tails = {net.source: 130*i for i, net in enumerate(nets)}
+    result = match_bus_routes(plan, tails)
+    assert plan.track_zs != result.track_zs
+    assert result.track_zs[-1] == plan.track_zs[-1]
+    assert result.extra_ticks
+    states = _literal_states(result.iter_placements())
+    actual = []
+    for wire in result.iter_delays():
+        assert wire.ticks == _literal_ticks(states, wire.source, wire.sink)
+        if wire.name.startswith(family):
+            actual.append(wire.ticks + tails[wire.sink if backwards else wire.source])
+    assert len(actual) == 6 and set(actual) == {result.bus_timing[family]["matched_ticks"]}
+    assert result.report()["bus_timing"][family]["before_skew_ticks"] > 0
+    with pytest.raises(ValueError, match="already programmed"):
+        match_bus_routes(result, tails)
+
+
+def test_keyboard_column_and_row_include_real_shell_wires_and_share_one_capture_epoch():
+    signals = ("kb_cols", "kb_rows", "controller")
+    ports = [Vec3(100*i, 1, 0) for i in range(3)]
+    ends = [p.offset(dx=30+10*i, dz=40) for i, p in enumerate(ports)]
+    nets = tuple(RoutedNet(i, Endpoint(f"port:{pin}[0]", pin, p, True),
+                      (Endpoint("macro:u_input[0]", pin, e, False),), i)
+                 for i, (pin, p, e) in enumerate(zip(signals, ports, ends)))
+    physical = PhysicalNetlist("ports", Vec3(0, 0, 0), {}, {}, {}, {}, nets, ())
+    layout = plan_fabric_routes([ExternalNet(str(i), p, (e,)) for i, (p, e) in enumerate(zip(ports, ends))],
+                                branch_y=19, trunk_y=23)
+    base = min(layout.track_zs)
+    tile = LocalTile(physical, dict(layout.escapes), {i:(z-base)//4 for i,z in enumerate(layout.track_zs)},
+                     base, 19, 23)
+    offsets = shell_offsets(tile)
+    assert offsets == {path.source:path.ticks for path in layout.iter_delays()}
+    inputs = [ExternalNet(f"{name}[0]", p.offset(dx=32, dz=90+i*12), (p,))
+              for i, (name, p) in enumerate(zip(signals, ports))]
+    external = plan_fabric_routes(inputs, branch_y=37, trunk_y=41)
+    matched = match_bus_routes(external, offsets)
+    report = matched.report()["bus_timing"]["input_capture"]
+    assert report["direct_shell_paths"] == 3
+    assert {p.ticks + offsets[p.sink] for p in matched.iter_delays()} == {report["matched_ticks"]}

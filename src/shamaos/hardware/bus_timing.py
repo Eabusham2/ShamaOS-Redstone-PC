@@ -1,0 +1,148 @@
+"""Match parallel device wires through the shell without padding unrelated nets."""
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import replace
+import re
+
+from .local_router import _axis_ticks
+from .memory import DUST, repeater
+from .route_timing import iter_net_delays
+
+
+def _room(length, n):
+    return 4 * n - _axis_ticks(length, 1, n)
+
+
+def program_wire(placements, *, x, y, lo, hi, reverse, ticks):
+    """Emit added ticks only on one tap's private Z run, between the two stairs."""
+    length = hi - lo
+    if ticks <= 0 or length < 2 or _room(length, length - 1) < ticks:
+        raise ValueError("insufficient private bus wire for the requested delay")
+    direction = "north" if reverse else "south"
+    spent = 0
+    for p in placements:
+        if spent < ticks and p.pos.x == x and p.pos.y == y and lo < p.pos.z < hi:
+            n = hi - p.pos.z if reverse else p.pos.z - lo
+            current = _axis_ticks(length, n, n)
+            if p.block != (repeater(direction) if current else DUST):
+                raise ValueError("bus delay would overwrite an unexpected block or reverse a diode")
+            add = min(ticks - spent, 4 - current)
+            p = replace(p, block=repeater(direction, delay=current + add))
+            spent += add
+        yield p
+    if spent != ticks:
+        raise ValueError("programmed bus delay differs from the actual branch length")
+
+
+def _family(name):
+    field = name.partition("[")[0]
+    if field in ("kb_rows", "kb_cols", "controller"):
+        return "input_capture"
+    if field in ("display_row_data", "display_row_select"):
+        return field
+    memory = re.fullmatch(r"(cache|ram|vram|flash)_(bank_select|row_address|row_select|write_data|"
+                          r"selected_word|read_enable|write_commit)", field)
+    if memory:
+        kind = memory[2]
+        # The controller intentionally advances address, enables and write
+        # data in different states. Match bits within each phase separately.
+        if kind in ("row_select", "bank_select", "row_address"):
+            kind = "address"
+        return f"{memory[1]}_{kind}"
+    return None
+
+
+def shell_offsets(tile):
+    """Read the directed path from each top terminal to its controller contact."""
+    offsets = {}
+    for net in tile.physical.nets:
+        if not any(e.name.startswith("port:") and _family(e.pin)
+                   for e in (net.source, *net.sinks)):
+            continue
+        for row in iter_net_delays(tile, net):
+            for terminal, other in ((row.source, row.sink), (row.sink, row.source)):
+                if not terminal.name.startswith("port:") or not _family(terminal.pin):
+                    continue
+                if not other.name.startswith("macro:"):
+                    # A native decode gate is a separate stage. Do not
+                    # invent a through-path where none has been measured.
+                    continue
+                if terminal.pos in offsets and offsets[terminal.pos] != row.ticks:
+                    raise ValueError(f"ambiguous device handoff at {terminal.pos}")
+                offsets[terminal.pos] = row.ticks
+    return offsets
+
+
+def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
+    """Adjust automatic tracks, then match all bits with physical repeaters.
+
+    Each row includes the actual shell segment when there is a direct
+    controller contact. Wired-OR branches run from tile to central receiver.
+    Native device circuits beyond their exposed pins are outside this model.
+    """
+    from .fabric_routes import _bounds, _check_upper
+    if routes.extra_ticks or routes.bus_timing:
+        raise ValueError("device wires already programmed")
+    groups = defaultdict(list)
+    edges = []
+    for i, net in enumerate(routes.nets):
+        pins = (net.source, *net.sinks)
+        xs = [routes.escapes[p].branch_x for p in pins]
+        edges.append((min(xs), max(xs)))
+        family = _family(net.name)
+        if family and net.sinks:
+            if any(routes.escapes[p].branch_direction != -1 for p in pins):
+                raise ValueError("device bus matching requires automatic northbound tracks")
+            groups[family].append(i)
+    tracks = list(routes.track_zs)
+    added, reports = {}, {}
+
+    def extend(i, missing):
+        left, right = edges[i]
+        blocked = {tracks[j] for j, (a, b) in enumerate(edges)
+                   if j != i and a <= right + 3 and left <= b + 3}
+        z = tracks[i] - 4 * max(1, (missing + 11) // 12)
+        while z in blocked:
+            z -= 4
+        tracks[i] = z
+
+    def arrivals(i):
+        net, z = routes.nets[i], tracks[i]
+        partial = replace(routes, nets=(net,), track_zs=(z,))
+        results = []
+        for p, row in zip(net.sinks, partial.iter_delays(), strict=True):
+            length = routes.escapes[p].escape_z - 6 - (z + 4)
+            if length < 2:
+                raise ValueError("private bus run is too short")
+            results.append((p, row.ticks + offsets.get(net.source, 0) + offsets.get(p, 0),
+                            _room(length, length-1), net.source in offsets or p in offsets))
+        return results
+
+    for name, indices in groups.items():
+        paths = {i: arrivals(i) for i in indices}
+        original = [row[1] for rows in paths.values() for row in rows]
+        while True:
+            target = max(t for rows in paths.values() for _, t, _, _ in rows)
+            short = {i: max(target - t - room for _, t, room, _ in rows)
+                     for i, rows in paths.items()}
+            missing = [(i, n) for i, n in short.items() if n > 0]
+            if not missing:
+                break
+            for i, n in missing:
+                extend(i, n)
+                paths[i] = arrivals(i)
+            _bounds(routes.escapes, tracks, routes.branch_y, routes.trunk_y)
+        for rows in paths.values():
+            for point, ticks, _, _ in rows:
+                if ticks < target:
+                    added[point] = target - ticks
+        reports[name] = dict(paths=len(original), before_skew_ticks=max(original)-min(original),
+                             matched_ticks=target, direct_shell_paths=sum(row[3] for rows in paths.values()
+                                                                         for row in rows))
+    result = replace(routes, track_zs=tuple(tracks), extra_ticks=added, bus_timing=reports,
+                     bounds=_bounds(routes.escapes, tracks, routes.branch_y, routes.trunk_y))
+    if result.track_zs != routes.track_zs:
+        _check_upper(result, [p for p in obstacles if p.pos.y >= routes.branch_y - 2],
+                     [box for box in obstacle_bounds if box.max.y >= routes.branch_y - 2])
+    return result

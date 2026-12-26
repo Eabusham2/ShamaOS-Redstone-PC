@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import heapq
 from itertools import chain
 from typing import Iterable, Iterator, Mapping
@@ -82,6 +82,8 @@ class FabricRoutes:
     track_zs: tuple[int, ...]
     escapes: Mapping[Vec3, _Escape]
     bounds: Box | None
+    extra_ticks: Mapping[Vec3, int] = field(default_factory=dict)
+    bus_timing: dict = field(default_factory=dict)
 
     def _legs(self, net, z, path):
         """Use exactly the same path and transition orientation for either inventory."""
@@ -94,6 +96,10 @@ class FabricRoutes:
                 source=(i == 0) != net.wired_or, component=component,
                 escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z,
                 branch_direction=escape.branch_direction)
+            if i and point in self.extra_ticks and path is _endpoint_path:
+                from .bus_timing import program_wire
+                prefix = program_wire(prefix, x=branch.x, y=branch.y, lo=branch.z, hi=escape.escape_z-6,
+                                      reverse=net.wired_or, ticks=self.extra_ticks[point])
             start, end = (branch, trunk) if i == 0 else (trunk, branch)
             stair = iter_stair(start, end, axis="z", signal_forward=not net.wired_or,
                                component=component)
@@ -131,7 +137,7 @@ class FabricRoutes:
             yield placements, tuple(
                 FabricDelay(net.name, sink if net.wired_or else net.source,
                             net.source if net.wired_or else sink,
-                            delays[0] + trunk_ticks[tap.x] + delay)
+                            delays[0] + trunk_ticks[tap.x] + delay + self.extra_ticks.get(sink, 0))
                 for sink, tap, delay in zip(net.sinks, taps[1:], delays[1:], strict=True))
 
     def iter_delays(self) -> Iterator[FabricDelay]:
@@ -180,6 +186,7 @@ class FabricRoutes:
                        for p in (net.source, *net.sinks))
         return {
             "router_model": "compact-external-escaped-tracks",
+            "bus_timing": self.bus_timing,
             "nets": len(self.nets), "endpoint_uses": len(self.escapes),
             "unique_endpoints": len(self.escapes),
             "west_wall_exits": sum(e.wall_lead_z is not None and e.branch_x < p.x
