@@ -407,12 +407,17 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         raise ValueError("shell routing planes do not clear every bounded partition above grass")
     boxes = [part.bounds for part in partitions.values()]
     from .hardware.stack_bank import StackBank
+    from .hardware.clock_control import ClockControlPartition
     members = tuple(partitions.values())
     for i,first in enumerate(members):
         for second in members[i+1:]:
             if type(first) is StackBank and type(second) is StackBank:
                 if not first.isolated_from(second):
                     raise ValueError("private bank decoder or storage isolation lost")
+            elif type(first) is ClockControlPartition or type(second) is ClockControlPartition:
+                control,other = (first,second) if type(first) is ClockControlPartition else (second,first)
+                if any(box.intersects(other.bounds) for box in control.collision_boxes):
+                    raise ValueError("component enters the protected clock planes or control contacts")
             elif first.bounds.intersects(second.bounds):
                 raise ValueError("complete bounded partition envelopes overlap")
     source = {"path": str(Path(shell_mapped).resolve()), "sha256": _sha(shell_mapped), "top": shell_top}

@@ -338,3 +338,52 @@ def compare_layouts(baseline, candidate, *alternatives):
     scores = [score(fp,logic) for fp,logic in zip(projected,circuits,strict=True)]
     _, selected = min((value,i) for i,value in enumerate(scores) if value[1] <= scores[0][1])
     return circuits[selected]
+
+
+def use_clock_front(parts, *, shell_origin, native_width):
+    """Close one X gap using only the measured vacant corner of the clock.
+
+    Translate a whole side of the row together. The shell, the relative
+    positions on that side, all phases inside the clock, and each component's
+    chunk alignment stay fixed. Every connection is rerouted afterwards.
+    """
+    clock = parts.get("u_clock_control")
+    if clock is None or len(clock.collision_boxes)!=2:
+        return None
+    edge, back = clock.collision_boxes
+    left, right = clock.bounds.min.x,clock.bounds.max.x
+    shell_right = shell_origin.x+native_width
+    if not (shell_right<left or shell_origin.x>right):
+        raise ValueError("native shell overlaps the clock")
+    east = {}
+    for name,part in parts.items():
+        if part is clock:
+            continue
+        if part.bounds.max.x<left:
+            continue
+        if part.bounds.min.x<=right:
+            raise ValueError("clock must initially have a clear column")
+        east[name]=part
+    if not east:
+        return None
+    # The entire shift ends at the first ineligible front, with four
+    # empty blocks remaining alongside it. A short stack can span the
+    # slot's east edge, because the next column moves with the stack.
+    distance = min(p.bounds.min.x-(edge.max.x if p.bounds.min.z>back.max.z else right)-5
+                   for p in east.values())
+    move_clock = shell_origin.x>right
+    if move_clock:
+        distance = min(distance,shell_origin.x-right-5)
+    delta = (distance//16)*16
+    if delta<=0:
+        return None
+    result = {}
+    for name,part in parts.items():
+        if (name in east) != move_clock:
+            part = _translate(part,(part.input_ports,part.output_ports),delta if move_clock else -delta)
+        result[name] = part
+    moved = result["u_clock_control"]
+    if any(part.bounds.intersects(box) for name,part in result.items() if name!="u_clock_control"
+           for box in moved.collision_boxes):
+        raise ValueError("clock-front fold obstructs a protected terminal")
+    return result

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -31,6 +32,22 @@ TEMPLATE = Path(__file__).with_name("data") / "clock_control.blocks.xz"
 TEMPLATE_SHA = "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149"
 RECORD = Struct("<hhhH")
 LITERAL_BLOCKS = 2401356
+
+
+@lru_cache(maxsize=2)
+def _east_edge(layout):
+    """Measure every wrapper block once in its pinned coordinate frame."""
+    if sha256(layout).hexdigest() != TEMPLATE_SHA:
+        raise ValueError("unknown clock layout for clearance measurement")
+    with lzma.open(BytesIO(layout),"rb") as stream:
+        header = json.loads(stream.readline())
+        count, edge = 0,header["min"][0]
+        while group := stream.read(RECORD.size*8192):
+            edge = max(edge,max(row[0] for row in RECORD.iter_unpack(group)))
+            count += len(group)//RECORD.size
+    if count != header["assigned"]:
+        raise ValueError("incomplete controller clearance measurement")
+    return edge
 
 
 class JoinedStartupPartition(StartupPartition):
@@ -179,6 +196,27 @@ class ClockControlPartition:
     @property
     def origin(self):
         return self.bounds.min
+
+    @property
+    def collision_boxes(self):
+        """Reserve the clock body and leave the eastern front corner clear.
+
+        The counter spans most of X. The reset receiver, startup circuit,
+        STEP and the connecting wires occupy only its west end. Keep 128
+        blocks clear south of the counter for its 69 terminals, and 16
+        blocks east of the last wrapper circuit. Actual stairs are routed
+        against all endpoints and obstacles before a candidate can win.
+        """
+        children = dict(self.children)
+        raw = children.pop("u_raw_counter").bounds
+        box = self.bounds
+        east = max(self.translation.x+_east_edge(self.layout),
+                   *(c.bounds.max.x for c in children.values())) + 16
+        south = raw.max.z + 128
+        if east>=box.max.x or south>=box.max.z:
+            return (box,)
+        return (Box(box.min,Vec3(east,box.max.y,box.max.z)),
+                Box(Vec3(east+1,box.min.y,box.min.z),Vec3(box.max.x,box.max.y,south)))
 
     @property
     def input_ports(self):

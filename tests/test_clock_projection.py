@@ -51,3 +51,75 @@ def test_packed_clock_rejects_corruption_and_applies_receipt_overlay(monkeypatch
                 children=(("child",NS(add_footprint=lambda f:f.point(10,120))),))
     clock_control.ClockControlPartition.add_footprint(parent,fp)
     assert fp.report()["occupied_horizontal_chunks"]==4
+
+
+def test_clear_corner_accounts_for_every_retained_wire_and_child():
+    from shamaos.model import Box
+    layout = clock_control.TEMPLATE.read_bytes()
+    with lzma.open(clock_control.TEMPLATE) as stream:
+        header = json.loads(stream.readline())
+    with lzma.open(raw_counter.TEMPLATE) as stream:
+        raw = json.loads(stream.readline())
+    assert clock_control._east_edge(layout)==6116
+    child = Box(Vec3(*raw["min"]),Vec3(raw["max"][0],37,raw["max"][2]))
+    extend = Box(Vec3(5500,-60,4780),Vec3(6240,12,4900))
+    sample = NS(translation=Vec3(0,0,0),layout=layout,
+                bounds=Box(Vec3(*header["min"]),Vec3(*header["max"])),
+                children=(("u_raw_counter",NS(bounds=child)),("u_step",NS(bounds=extend))))
+    edge,back = clock_control.ClockControlPartition.collision_boxes.fget(sample)
+    assert edge.max.x==6256 and back.max.z==raw["max"][2]+128
+    assert edge.max.x+1==back.min.x and edge.max.y==back.max.y==sample.bounds.max.y
+    with pytest.raises(ValueError,match="unknown clock"):
+        clock_control._east_edge(layout+b"extra")
+
+
+@pytest.mark.parametrize("side",[1,-1])
+def test_only_short_stacks_fit_in_retained_clock_front(side):
+    from dataclasses import dataclass,replace
+    from shamaos.model import Box
+    from shamaos.shell_placement import use_clock_front
+    from shamaos.hardware.stack_bank import place_stack_bank
+
+    @dataclass(frozen=True)
+    class Control:
+        x: int
+        surface_y = -61
+        maximum_y = 287
+        top = "shama_clock_control"
+
+        @property
+        def bounds(self):
+            return Box(Vec3(self.x,-60,-450),Vec3(self.x+1023,152,0))
+
+        @property
+        def collision_boxes(self):
+            return (Box(self.bounds.min,Vec3(self.x+300,152,0)),
+                    Box(Vec3(self.x+301,-60,-450),Vec3(self.x+1023,152,-90)))
+
+        @property
+        def input_ports(self):
+            return {"clk":(Vec3(self.x+8,-59,0),)}
+
+        @property
+        def output_ports(self):
+            return {"counter":(Vec3(self.x+510,-43,-110),)}
+
+        def translated(self,offset):
+            assert not offset.y and not offset.z
+            return replace(self,x=self.x+offset.x)
+
+    c=Control(1000 if side>0 else -2200)
+    def bank(words,dx):
+        b = place_stack_bank(words=words)
+        return b.translated(Vec3(c.bounds.max.x+dx,0,-b.bounds.max.z))
+    near,far = bank(8,16),bank(32,320)
+    parts = {"u_clock_control":c,"near":near,"far":far}
+    kwargs = dict(shell_origin=Vec3(0,-60,0),native_width=220)
+    moved = use_clock_front(parts,**kwargs)
+    clock = moved["u_clock_control"]
+    assert clock.bounds.intersects(moved["near"].bounds)
+    assert all(not box.intersects(moved["near"].bounds) for box in clock.collision_boxes)
+    assert not clock.bounds.intersects(moved["far"].bounds)
+    assert moved["far"].base.x-moved["near"].base.x==far.base.x-near.base.x
+    assert all((p.bounds.min.x-parts[name].bounds.min.x)%16==0 for name,p in moved.items())
+    assert use_clock_front({"u_clock_control":c,"deep":bank(32,16)},**kwargs) is None

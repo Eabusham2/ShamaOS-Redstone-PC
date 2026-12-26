@@ -379,6 +379,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
             shell_origin=shell_origin, branch_y=branch_y, trunk_y=trunk_y,
             front_clearance=16, compact_routes=True)
     from .fold_placement import fold_components
+    from .shell_placement import use_clock_front
     choices, failed = [], []
     def offer(label, group):
         try:
@@ -404,6 +405,12 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
                 offer("staggered-banks",staggered)
     # Score only rigid moves. Reconnect the most promising rear row
     # and compare actual routed costs with the single-row alternatives.
+    for group in (staggered,stacked,positioned):
+        if group is None:
+            continue
+        inside = use_clock_front(group,shell_origin=shell_origin,native_width=native_right)
+        if inside is not None and offer("clock-front",inside):
+            break
     for group in (staggered, stacked, positioned):
         if group is None:
             continue
