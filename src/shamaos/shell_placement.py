@@ -100,6 +100,51 @@ def _minimum_order(nets, widths, gap):
     return best[-1]
 
 
+def _owner_order(names, widths, nets, gap):
+    """Order private memories with their owners while retaining every endpoint.
+
+    Distances are measured west from the east edge of each group. Distinct
+    bits in one group still contribute their full span. Only groups that
+    communicate through the shell need a subset state.
+    """
+    if len(names) <= 16:
+        return _minimum_order(nets, widths, gap)
+    from .system_build import PRIVATE_BANKS
+    groups = {name: owner for owner, blocks in PRIVATE_BANKS.items()
+              if owner in names for name in blocks}
+    for helper in ("u_panel_sample", "u_panel_pulse", "u_input_capture"):
+        if "u_input" in names:
+            groups[helper] = "u_input"
+    runs = {}
+    for i, name in enumerate(names):
+        runs.setdefault(groups.get(name, name), []).append(i)
+    if len(runs) > 16:
+        return None
+    lengths, members = [], {}
+    for gi, group in enumerate(runs.values()):
+        distance = 0
+        for i in group:
+            members[i] = (gi, distance)
+            distance += widths[i] + gap
+        lengths.append(distance-gap)
+    external, internal = [], 0
+    for net in nets:
+        clipped = {}
+        for i, lo, hi in net:
+            group, start = members[i]
+            a, b = start + lo, start + hi
+            first, last = clipped.get(group, (a, b))
+            clipped[group] = min(first, a), max(last, b)
+        if len(clipped) == 1:
+            first, last = next(iter(clipped.values()))
+            internal += last - first
+        else:
+            external.append(tuple((i, a, b) for i, (a, b) in clipped.items()))
+    score, order = _minimum_order(external, lengths, gap)
+    grouped = tuple(runs.values())
+    return score + internal, tuple(j for i in order for j in grouped[i])
+
+
 def _translate(part, ports, dx):
     if not dx:
         return part
@@ -152,11 +197,12 @@ def plan_shell_placement(partitions: Mapping, *, provisional: PhysicalNetlist,
     nets = _connections(provisional, names, right, widths, ports)
     original = _span(nets, right)
     baseline = ShellPlacement(parts, shell_origin, names, original, original)
-    # The mapped SoC has 13 macros plus its native shell. Bound the exponential
-    # search for larger designs and retain their original audited layout.
-    if not original or len(names) > 16:
+    if not original:
         return baseline
-    score, order = _minimum_order(nets, widths, component_gap)
+    choice = _owner_order(names, widths, nets, component_gap)
+    if choice is None:
+        return baseline
+    score, order = choice
     if score >= original:
         return baseline
     targets = [0] * len(names)

@@ -195,7 +195,7 @@ def _strict_shell(path, top, partitions):
     _expand_sequential_cells(module)
     if top == "shama_soc" and any(k in partitions for k in ("u_call_stack", "u_data_stack")):
         from .stack_links import verify_stack_links
-        verify_stack_links(module)
+        verify_stack_links(module, full="u_gpu" in partitions or "u_asm" in partitions)
     if top == "shama_soc" and "u_clock_control" in partitions:
         cells = module.get("cells", {})
         control = cells.get("u_clock_control", {}).get("connections", {})

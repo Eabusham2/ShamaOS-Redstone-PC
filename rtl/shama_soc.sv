@@ -171,7 +171,26 @@ module shama_soc #(
     logic [31:0] gpu_vram_wdata,gpu_vram_rdata;
     logic [3:0] gpu_vram_wstrb;
 
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+    wire [7:0] queue_row_address;
+    wire [127:0] queue_write_data, queue_selected_word;
+    wire queue_write_commit;
+    // Explicit instance names survive black-box synthesis and are checked
+    // against the real lane offsets before the physical banks are placed.
+    shama_stack_bank u_gpu_queue_0(.row_address(queue_row_address), .write_commit(queue_write_commit),
+        .write_data(queue_write_data[31:0]), .selected_word(queue_selected_word[31:0]));
+    shama_stack_bank u_gpu_queue_1(.row_address(queue_row_address), .write_commit(queue_write_commit),
+        .write_data(queue_write_data[63:32]), .selected_word(queue_selected_word[63:32]));
+    shama_stack_bank u_gpu_queue_2(.row_address(queue_row_address), .write_commit(queue_write_commit),
+        .write_data(queue_write_data[95:64]), .selected_word(queue_selected_word[95:64]));
+    shama_stack_bank u_gpu_queue_3(.row_address(queue_row_address), .write_commit(queue_write_commit),
+        .write_data(queue_write_data[127:96]), .selected_word(queue_selected_word[127:96]));
+`endif
+
     shama_gpu u_gpu(
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+        .queue_row_address, .queue_write_data, .queue_selected_word, .queue_write_commit,
+`endif
         .clk(core_clk),.rst,
         .mmio_valid(gpu_mmio_valid),.mmio_we(gpu_mmio_we),
         .mmio_addr(gpu_mmio_addr),.mmio_wdata(gpu_mmio_wdata),
@@ -315,7 +334,20 @@ module shama_soc #(
     logic [31:0] asm_dma_addr,asm_dma_wdata,asm_dma_rdata;
     logic [3:0] asm_dma_wstrb;
 
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+    wire [7:0] table_row_address;
+    wire [63:0] table_write_data, table_selected_word;
+    wire table_write_commit;
+    shama_stack_bank u_asm_hash(.row_address(table_row_address), .write_commit(table_write_commit),
+        .write_data(table_write_data[31:0]), .selected_word(table_selected_word[31:0]));
+    shama_stack_bank u_asm_value(.row_address(table_row_address), .write_commit(table_write_commit),
+        .write_data(table_write_data[63:32]), .selected_word(table_selected_word[63:32]));
+`endif
+
     shama_asm_accel u_asm(
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+        .table_row_address, .table_write_data, .table_selected_word, .table_write_commit,
+`endif
         .clk(core_clk),.rst,
         .req_valid(asm_call_valid),.req_args(asm_call_args),
         .req_ready(asm_call_ready),.req_ret(asm_call_ret),

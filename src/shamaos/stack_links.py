@@ -1,4 +1,4 @@
-"""Private hardware stack port conservation and timing checks."""
+"""Private CPU, GPU and assembler memory port conservation and timing checks."""
 from collections import defaultdict
 
 from .hardware.logic import template_for
@@ -6,38 +6,57 @@ from .hardware.route_timing import iter_net_delays
 from .hardware.stack_bank import STACK_PHASE_TICKS
 
 
-def _links(kind):
-    return (("row_address", f"{kind}_row_address", 8, "input"),
-            ("write_data", "stack_write_data", 32, "input"),
-            ("write_commit", f"{kind}_write_commit", 1, "input"),
-            ("selected_word", f"{kind}_selected_word", 32, "output"))
+def _links(owner, lane):
+    if owner == "u_cpu":
+        group = ("call", "data")[lane]
+        return (("row_address", f"{group}_row_address", 8, "input", 0),
+                ("write_data", "stack_write_data", 32, "input", 0),
+                ("write_commit", f"{group}_write_commit", 1, "input", 0),
+                ("selected_word", f"{group}_selected_word", 32, "output", 0))
+    group = {"u_gpu": "queue", "u_asm": "table"}[owner]
+    return (("row_address", f"{group}_row_address", 8, "input", 0),
+            ("write_data", f"{group}_write_data", 32, "input", lane*32),
+            ("write_commit", f"{group}_write_commit", 1, "input", 0),
+            ("selected_word", f"{group}_selected_word", 32, "output", lane*32))
 
 
-def verify_stack_links(module):
-    """Allow only the intentional shared 32-bit write fanout, no other taps."""
+def verify_stack_links(module, *, full=False):
+    """Verify every lane, including intentional shared address, data and strobe taps."""
+    from .system_build import PRIVATE_BANKS
     cells = {name.lstrip("\\"): cell for name, cell in module["cells"].items()}
     cpu = cells.get("u_cpu", {})
     if len(cells) != len(module["cells"]) or cpu.get("type") != "shama_cpu":
         raise ValueError("private stack banks require a unique CPU")
     required = defaultdict(set)
     signals = {}
-    for kind in ("call", "data"):
-        key = f"u_{kind}_stack"
+    groups = PRIVATE_BANKS if full else {"u_cpu": PRIVATE_BANKS["u_cpu"]}
+    expected_types = {"u_cpu":"shama_cpu", "u_gpu":"shama_gpu", "u_asm":"shama_asm_accel"}
+    allowed = {name for banks in groups.values() for name in banks}
+    if {name for name, cell in cells.items() if cell.get("type") == "shama_stack_bank"} != allowed:
+        raise ValueError("private stack bank set differs from its owners")
+    for owner, lane, key in ((owner, i, key) for owner, banks in groups.items()
+                              for i, key in enumerate(banks)):
+        source = cells.get(owner, {})
+        if source.get("type") != expected_types[owner]:
+            raise ValueError("incompatible private memory owner")
         cell = cells.get(key, {})
         if (cell.get("type") != "shama_stack_bank" or cell.get("parameters")
-                or set(cell.get("connections", ())) != {p for p, *_ in _links(kind)}):
-            raise ValueError(f"missing or incompatible {kind} stack bank")
-        for pin, cpu_pin, width, direction in _links(kind):
+                or set(cell.get("connections", ())) != {p for p, *_ in _links(owner, lane)}):
+            raise ValueError(f"missing or incompatible {key} bank")
+        for pin, port, width, direction, start in _links(owner, lane):
             wires = cell["connections"][pin]
             opposite = "output" if direction == "input" else "input"
-            if (len(wires) != width or wires != cpu["connections"].get(cpu_pin)
+            bus = source["connections"].get(port, [])
+            expected = width * (len(groups[owner]) if width == 32 and owner != "u_cpu" else 1)
+            if (len(bus) != expected or len(wires) != width or wires != bus[start:start+width]
                     or cell.get("port_directions", {}).get(pin, direction) != direction
-                    or cpu.get("port_directions", {}).get(cpu_pin, opposite) != opposite):
-                raise ValueError(f"incorrect CPU {kind} stack wiring at {pin}")
+                    or source.get("port_directions", {}).get(port, opposite) != opposite):
+                raise ValueError(f"incorrect {owner} wiring at {key}.{pin}")
             for i, bit in enumerate(wires):
-                if type(bit) is not int or bit < 0 or signals.setdefault(bit, (cpu_pin, i)) != (cpu_pin, i):
+                driver = owner, port, start + i
+                if type(bit) is not int or bit < 0 or signals.setdefault(bit, driver) != driver:
                     raise ValueError("aliased or undriven stack bit")
-                required[bit].update((("u_cpu", cpu_pin, i), (key, pin, i)))
+                required[bit].update((driver, (key, pin, i)))
     actual = defaultdict(set)
     for name, cell in cells.items():
         for pin, wires in cell["connections"].items():
@@ -46,11 +65,11 @@ def verify_stack_links(module):
                     actual[bit].add((name, pin, i))
     if (actual != required or any(b in required for port in module["ports"].values() for b in port["bits"])):
         raise ValueError("private stack storage leaked onto another connection")
-    return {"banks": 2, "words_per_bank": 256, "bits_per_word": 32,
-            "stored_bits": 16384, "private_signals": len(signals), "application_ram_bytes_used": 0}
+    return {"banks": len(allowed), "words_per_bank": 256, "bits_per_word": 32,
+            "stored_bits": len(allowed)*8192, "private_signals": len(signals), "application_ram_bytes_used": 0}
 
 
-def stack_timing(logic, cpu_timing, *, period):
+def stack_timing(logic, timing_report, *, period, owner="u_cpu"):
     """Check physical command, data, address and read-return paths per bank.
 
     A push loads row and payload together. A full core cycle precedes the
@@ -59,31 +78,32 @@ def stack_timing(logic, cpu_timing, *, period):
     storage settling are conservative design budgets, not engine timings.
     """
     parts = dict(logic.partitions)
-    cpu = parts["u_cpu"]
+    from .system_build import PRIVATE_BANKS
+    client = parts[owner]
     tile = logic.shell.wiring.tile
     address = {net.source.pos: net for net in tile.physical.nets}
-    launches = {(row["port"], row["index"]): row for row in cpu_timing["register_to_output"]}
-    captures = {(row["port"], row["index"]): row for row in cpu_timing["input_to_register"]}
-    ports = cpu.input_ports | cpu.output_ports
+    launches = {(row["port"], row["index"]): row for row in timing_report["register_to_output"]}
+    captures = {(row["port"], row["index"]): row for row in timing_report["input_to_register"]}
+    ports = client.input_ports | client.output_ports
     result = {}
-    for kind in ("call", "data"):
-        bank = parts[f"u_{kind}_stack"]
+    for lane, kind in enumerate(PRIVATE_BANKS[owner]):
+        bank = parts[kind]
         pins = bank.input_ports | bank.output_ports
         rows = {}
-        for pin, cpu_pin, width, direction in _links(kind):
+        for pin, port, width, direction, start_index in _links(owner, lane):
             driving = direction == "input"
             timing = launches if driving else captures
             paths = []
             for i in range(width):
-                a, b = ports[cpu_pin][i], pins[pin][i]
+                a, b = ports[port][start_index+i], pins[pin][i]
                 start, end = (a, b) if driving else (b, a)
                 net = address.get(start)
                 if net is None:
                     raise ValueError(f"unrouted {kind} stack {pin}[{i}]")
                 wire, = [row for row in iter_net_delays(tile, net) if row.sink.pos == end]
-                stage = timing.get((cpu_pin, i))
+                stage = timing.get((port, start_index+i))
                 if not stage or stage["clock"] != {"port":"clk", "index":0}:
-                    raise ValueError(f"missing CPU register timing for {cpu_pin}[{i}]")
+                    raise ValueError(f"missing register timing for {owner}.{port}[{start_index+i}]")
                 paths.append((wire.ticks + stage["min_ticks"], wire.ticks + stage["max_ticks"]))
             rows[pin] = dict(paths=width, earliest=min(lo for lo, _ in paths),
                              latest=max(hi for _, hi in paths))

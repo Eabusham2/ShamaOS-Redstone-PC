@@ -109,7 +109,10 @@ def machine_timing(prepared):
     stacks = {}
     if "u_call_stack" in reports or "u_data_stack" in reports:
         from .stack_links import stack_timing
-        stacks = stack_timing(prepared.logic, reports["u_cpu"], period=CORE_PERIOD)
+        from .system_build import PRIVATE_BANKS
+        for owner, pins in PRIVATE_BANKS.items():
+            if any(pin in reports for pin in pins):
+                stacks.update(stack_timing(prepared.logic, reports[owner], period=CORE_PERIOD, owner=owner))
     violations = [name for name, r in reports.items()
                   if any(r.get(k) is False for k in ("clock_period_ok", "setup_ok", "hold_ok"))]
     for group in handoffs["domains"]:
@@ -120,7 +123,7 @@ def machine_timing(prepared):
         group["hold_ok"] = group["minimum_hold_margin_ticks"] >= 0
         if group["hold_ok"] is False or group["setup_ok"] is False:
             violations.append(f"shell-bit-{group['clock_bit']}")
-    return dict(components=reports, direct_register_handoffs=handoffs, private_stacks=stacks,
+    return dict(components=reports, direct_register_handoffs=handoffs, private_memory=stacks,
                 shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
                 device_buses=prepared.fabric_routes.bus_timing,
                 nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=CORE_PERIOD,

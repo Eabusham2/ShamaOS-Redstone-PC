@@ -132,7 +132,8 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
     """Save each complete synthesis output, including every clock child and its shell."""
     tool = _tool(yosys)
     sources = _sources(root)
-    identity = dict(schema=1, tool=tool, sources=sources, specs=system.PARTITION_SPECS,
+    stores = system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys()
+    identity = dict(schema=3, tool=tool, sources=sources, specs=system.PARTITION_SPECS, private_stores=stores,
                     mapping=cp.sha(cp.PACKAGE / "synthesis.py"),
                     driver=cp.sha(cp.PACKAGE / "system_build.py"))
     signature = _digest(identity)
@@ -166,7 +167,10 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
                 temp = Path(scratch) / path.name
                 if shell:
                     system.synthesize_soc_shell(root, temp, yosys=tool["path"],
-                        clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json")
+                        clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json",
+                        **({"private_stores": True} if stores else {}))
+                elif stores and name in system.PRIVATE_BANKS:
+                    system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
                 if any(not (temp.parent / p.name).is_file() for p in outputs):
@@ -179,8 +183,13 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
             restart._save_json(manifest, dict(identity=identity, maps=records), reserve_bytes)
         if not shell:
             artifacts.append((name, top, path))
+            if stores:
+                artifacts.extend((key, "shama_stack_bank", None) for key in system.PRIVATE_BANKS.get(name, ()))
     if sources != _sources(root):
         raise ValueError("RTL changed while binding component maps")
+    if stores:
+        from .stack_links import verify_stack_links
+        verify_stack_links(json.loads(path.read_bytes())["modules"]["shama_soc"], full=True)
     return artifacts, path
 
 
@@ -194,8 +203,8 @@ def _variants(name):
         # Wider rows and shorter trunks do not always reduce occupied
         # chunks. Keep the original controller available for comparison.
         yield "original", original
-        yield "stack", dict(port_budget=_CONTROLLER_GROUPS[name], stacked_logic=True)
-    yield "compact", dict(port_budget=_CONTROLLER_GROUPS.get(name, 120), stacked_logic=False)
+        yield "stack", dict(port_budget=_CONTROLLER_GROUPS[name], stacked_logic=True, low_profile=True)
+    yield "compact", dict(port_budget=_CONTROLLER_GROUPS.get(name, 120), stacked_logic=False, low_profile=True)
     if name not in _CONTROLLER_GROUPS:
         # Local compaction can leave insufficient space at a later parent.
         # Only retry the large hierarchy after a real routing rejection.
@@ -204,6 +213,9 @@ def _variants(name):
 
 def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserve, progress):
     settings = dict(surface_y=surface, maximum_y=roof)
+    if top == "shama_stack_bank" and any(name in group for group in system.PRIVATE_BANKS.values()):
+        from .hardware.stack_bank import place_stack_bank
+        return place_stack_bank(**settings)
     if top == "shama_clock_control":
         return place_clock_control(mapped, system.clock_control_artifacts(mapped),
                                    origin=Vec3(0, surface+1, 0), **settings)

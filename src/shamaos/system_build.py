@@ -110,6 +110,11 @@ def clock_control_artifacts(mapped: Path) -> dict[str, Path]:
 
 
 STACK_INSTANCES = ("u_call_stack", "u_data_stack")
+PRIVATE_BANKS = {
+    "u_cpu": STACK_INSTANCES,
+    "u_gpu": tuple(f"u_gpu_queue_{i}" for i in range(4)),
+    "u_asm": ("u_asm_hash", "u_asm_value"),
+}
 
 
 def _private_stack_sources(sources, root):
@@ -119,8 +124,14 @@ def _private_stack_sources(sources, root):
             if source != root / "rtl/shama_soc.sv"]
 
 
+def _private_store_sources(sources, root):
+    unit = root / "rtl/shama_compact_machine.svh"
+    return [unit if source == root / "rtl/shama_cpu.sv" else source for source in sources
+            if source.name not in ("shama_gpu.sv", "shama_soc.sv", "shama_asm_accel.sv")]
+
+
 def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys",
-                         private_stacks=False):
+                         private_stacks=False, private_stores=False):
     blackboxes = ()
     if module_type == "shama_clock_control":
         artifacts = clock_control_artifacts(output)
@@ -130,7 +141,11 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
                 mapping_mode=partition_mapping_mode(child))
         blackboxes = tuple(child for _, child in CLOCK_CONTROL_CHILDREN)
     sources = partition_rtl_files(root, module_type)
-    if private_stacks:
+    if private_stores:
+        if module_type not in ("shama_gpu", "shama_asm_accel", "shama_cpu"):
+            raise ValueError("no private memory binding for this partition")
+        sources = _private_store_sources(sources, root)
+    elif private_stacks:
         if module_type != "shama_cpu":
             raise ValueError("the private stack interface belongs only to the CPU")
         sources = _private_stack_sources(sources, root)
@@ -140,7 +155,7 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
 
 
 def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mapped=None,
-                         private_stacks=False):
+                         private_stacks=False, private_stores=False):
     """Bind the exact mapped control interface before parameter derivation.
 
     Reading its original parameterized RTL here would allow hierarchy to
@@ -169,7 +184,9 @@ def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mappe
                          + ",\n".join(ports) + "\n);\nendmodule\n")
     sources = [interface if name == "rtl/shama_clock_control.sv" else root / name
                for name in SOC_RTL_FILES]
-    if private_stacks:
+    if private_stores:
+        sources = _private_store_sources(sources, root)
+    elif private_stacks:
         sources = _private_stack_sources(sources, root)
     result = synthesize_json(sources, top="shama_soc", output_json=output,
         yosys=yosys, repo_root=root,
