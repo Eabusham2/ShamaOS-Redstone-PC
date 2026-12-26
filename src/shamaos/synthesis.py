@@ -64,10 +64,14 @@ class PhysicalNetlist:
     north_constant_high: tuple[Vec3, ...] = ()
     narrow_gates: bool = False
     narrow_registers: bool = False
+    narrow_drivers: bool = False
 
     def uses_narrow_cell(self, name):
-        if normalize_cell_type(self.cell_types[name]) == "DFF":
+        kind = normalize_cell_type(self.cell_types[name])
+        if kind == "DFF":
             return self.narrow_registers
+        if kind in ("WRITE_GUARD","CLOCK_OR"):
+            return self.narrow_drivers
         return self.narrow_gates
 
     def cell_template(self, name):

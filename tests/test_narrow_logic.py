@@ -21,6 +21,7 @@ def test_old_archives_cannot_switch_to_the_new_cell_pins():
     physical = PhysicalNetlist("legacy",origin,{"gate":origin},{"gate":"AND"},{},{},(),())
     del physical.narrow_gates  # No field in historical archived instances.
     del physical.narrow_registers
+    del physical.narrow_drivers
     checked_dataclass(physical,PhysicalNetlist)
     assert physical.cell_template("gate").pins["Y"].x == 21
     assert list(physical._iter_local_placements("test")) == list(logic.emit_and(origin,"test:gate"))
@@ -29,7 +30,7 @@ def test_old_archives_cannot_switch_to_the_new_cell_pins():
         checked_dataclass(physical, PhysicalNetlist)
 
 
-@pytest.mark.parametrize("name", ("NAND", "AND", "NOR"))
+@pytest.mark.parametrize("name", ("NAND", "AND", "NOR","CLOCK_OR"))
 def test_narrow_cells_keep_delays_and_isolate_all_inputs(name):
     original = logic.template_for(name)
     narrow = logic.template_for(name, narrow=True)
@@ -53,7 +54,8 @@ def test_narrow_cells_keep_delays_and_isolate_all_inputs(name):
                            bool(row[b.x,b.y,b.z]) == bool(second[1]) for row in trace)
                 traces.append([bool(row[y.x,y.y,y.z]) for row in trace])
             assert traces[0] == traces[1]
-            truth = {"NAND": lambda a,b:not(a and b), "AND": lambda a,b:a and b, "NOR":lambda a,b:not(a or b)}
+            truth = {"NAND": lambda a,b:not(a and b), "AND": lambda a,b:a and b, "NOR":lambda a,b:not(a or b),
+                     "CLOCK_OR":lambda a,b: a or b}
             assert traces[1] == [truth[name](*first)]*(_GATE[name]-1) + [truth[name](*second)]*(9-_GATE[name])
 
 
@@ -133,3 +135,23 @@ def test_register_storage_and_delay_on_both_edges_with_live_neighbors():
         assert edge == [expected]*6+[data]*6
         expected = data
         assert step(data,0,12,1-i%2) == [data]*12
+
+
+def test_write_guard_blocks_cold_and_uses_both_actual_drive_repeaters():
+    from test_input_latch_bank import _trace
+    initial = [(0,0,12)]
+    changes = [(a,b,7) for a,b in ((1,1),(1,0),(0,0),(1,0),(1,1),(0,1),(0,0))]
+    results = []
+    for narrow in (False,True):
+        cell = logic.template_for("WRITE_GUARD",narrow=narrow)
+        states = _literal_states(cell.emitter(Vec3(0,0,0),"guard"))
+        pins = tuple(cell.pins[k] for k in ("A","B","Y"))
+        trace = _trace(states,pins,initial+changes)
+        assert not any(trace[0])
+        before = False
+        for segment,(a,b,n) in zip(trace[1:],changes,strict=True):
+            after = bool(a and not b)
+            assert segment==[before]*2+[after]*(n-2)
+            before = after
+        results.append((len(states),trace))
+    assert results[1][0] < results[0][0] and results[1][1]==results[0][1]

@@ -82,6 +82,7 @@ def emitter_source_pins(package=None):
 # False. Their original cells, pin coordinates and route emitters are unchanged.
 # An unreviewed revision on either side cannot use this import path.
 _REVIEWED_PRODUCERS = {
+    "0f4bace507f651fcc9a7993229af60ca3ac800b4715185db0023ef9459374947",  # 11a6e27
     "04ea6e164c49ac776f44200c8d372d2b331e4388e045df4d63ec60b2f943de53",  # 503db14
     "35c7d1495bf3e32a4680ae900d90380d4e578b14da7505f7ceebebd5ed3e8126",  # 503db14
     "7638e249c88a16a3ffbbd0c3b1c48b4f49ba766402a0852f36297b39b2a12563",  # 9a18239
@@ -96,7 +97,7 @@ _REVIEWED_PRODUCERS = {
 }
 # The constant-high support and display probes are outside every partition. The external
 # connections are always routed afresh after the component checks.
-_REVIEWED_READER = "0f4bace507f651fcc9a7993229af60ca3ac800b4715185db0023ef9459374947"
+_REVIEWED_READER = "2527d4280318f79fef9683b3bbbeafda2279cb02e607720580f4bef0f0525f9a"
 
 
 def _emitter_digest(pins):
@@ -216,7 +217,7 @@ def checked_dataclass(value, exact):
     if exact is PhysicalNetlist:
         # Older archives had only the original gate shapes. An absent
         # selector means precisely that shape, never the current default.
-        for field in ("narrow_gates","narrow_registers"):
+        for field in ("narrow_gates","narrow_registers","narrow_drivers"):
             if field not in vars(value):
                 setattr(value,field,False)
             if type(getattr(value,field)) is not bool:

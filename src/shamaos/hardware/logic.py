@@ -132,6 +132,14 @@ def emit_narrow_nor(origin: Vec3, component: str) -> Iterator[Placement]:
         yield from _dust(origin, 8, z, component)
 
 
+def emit_narrow_or(origin: Vec3, component: str) -> Iterator[Placement]:
+    yield from _narrow_pair(origin,component,invert=False)
+    for x in range(6,9):
+        yield from _dust(origin,x,-2,component)
+    for z in (-1,0):
+        yield from _dust(origin,8,z,component)
+
+
 def emit_narrow_nand(origin: Vec3, component: str) -> Iterator[Placement]:
     yield from _narrow_pair(origin, component, invert=True)
     for x in range(6, 9):
@@ -177,6 +185,24 @@ def emit_write_guard(origin: Vec3, component: str) -> Iterator[Placement]:
         yield from _dust(origin, x, -4, component)
     for z in range(-3, 1):
         yield from _dust(origin, 14, z, component)
+
+
+def emit_narrow_write_guard(origin: Vec3, component: str) -> Iterator[Placement]:
+    """Two full-strength inputs drive a subtract comparator from cold zero."""
+    yield from _dust(origin,0,0,component)
+    yield from _dust(origin,1,0,component)
+    yield from _repeater(origin,1,-1,"north",component)
+    yield _place(origin,1,0,-2,SUPPORT,component)
+    yield _place(origin,1,1,-2,comparator("north"),component)
+    for z in (0,-1,-2):
+        yield from _dust(origin,4,z,component)
+    yield from _dust(origin,3,-2,component)
+    yield from _repeater(origin,2,-2,"west",component)
+    yield from _dust(origin,1,-3,component)
+    for x in range(1,9):
+        yield from _dust(origin,x,-4,component)
+    for z in range(-3,1):
+        yield from _dust(origin,8,z,component)
 
 
 def emit_clock_guard(origin: Vec3, component: str) -> Iterator[Placement]:
@@ -322,7 +348,8 @@ NARROW_TEMPLATES = {
     kind: replace(TEMPLATES[kind], width=9,
                   pins={"A": Vec3(0, 1, 0), "B": Vec3(4, 1, 0), "Y": Vec3(8, 1, 0)},
                   emitter=emit)
-    for kind, emit in (("NOR", emit_narrow_nor), ("NAND", emit_narrow_nand), ("AND", emit_narrow_and))
+    for kind, emit in (("NOR", emit_narrow_nor), ("NAND", emit_narrow_nand), ("AND", emit_narrow_and),
+                       ("WRITE_GUARD", emit_narrow_write_guard), ("CLOCK_OR", emit_narrow_or))
 }
 NARROW_TEMPLATES["DFF"] = replace(
     TEMPLATES["DFF"], width=9, depth=9, emitter=emit_narrow_dff,
