@@ -30,17 +30,31 @@ def test_mapping_uses_installed_abc_capabilities(tmp_path, monkeypatch, help_tex
     synthesis._abc_supports_fast.cache_clear()
 
 
-def test_real_binary_location_and_missing_techmap_are_checked(tmp_path):
+@pytest.mark.parametrize("can_link",(True,False))
+def test_real_binary_location_and_missing_techmap_are_checked(tmp_path,monkeypatch,can_link):
     from shamaos.machine_build import _tool
     real = tmp_path / "real folder" / "yosys"
     real.parent.mkdir()
-    real.write_text("""#!/bin/sh
-if [ "$1" = "-V" ]; then echo "Yosys 0.33 (fixture)"; exit 0; fi
-test -f "$(dirname "$0")/share/techmap.v" || exit 1
-""")
-    real.chmod(0o755)
+    real.write_bytes(b"fixture")
     link = tmp_path / "yosys"
-    link.symlink_to(real)
+    try:
+        if not can_link:
+            raise PermissionError("fixture without link privileges")
+        link.symlink_to(real)
+    except OSError:
+        # A Windows account without symbolic link privileges can still
+        # exercise canonicalization using a parent-directory path.
+        link = real.parent/".."/real.parent.name/real.name
+    monkeypatch.setattr(synthesis.shutil,"which",lambda command:str(link))
+    def execute(command,**kwargs):
+        assert command[0]==str(real.resolve())
+        if command[1:]==["-V"]:
+            return subprocess.CompletedProcess(command,0,"Yosys 0.33 (fixture)\n")
+        assert command[-1]=="read_verilog -lib +/techmap.v" and kwargs["check"]
+        if not (Path(command[0]).parent/"share/techmap.v").exists():
+            raise subprocess.CalledProcessError(1,command,stderr="missing techmap")
+        return subprocess.CompletedProcess(command,0,"")
+    monkeypatch.setattr(synthesis.subprocess,"run",execute)
     with pytest.raises(ValueError, match="cannot load"):
         _tool(link)
     (real.parent / "share").mkdir()

@@ -79,3 +79,19 @@ def test_screen_viewer_embeds_checked_pixels_and_rejects_changed_data(tmp_path):
     raw.write_text(raw.read_text().replace("1","2",1))
     with pytest.raises(ValueError,match="inconsistent"):
         gallery(tmp_path)
+
+
+def test_pixel_check_rejects_an_extra_cursor_mark_even_on_background_pixels():
+    from shamaos.font5x7 import glyph_rows
+    from tools.check_rtl_pixels import check_line
+    rows = [0]*180
+    for i,ch in enumerate("ABC"):
+        for y,pattern in enumerate(glyph_rows(ord(ch))):
+            for x in range(5):
+                rows[56+y] |= ((pattern>>(4-x))&1) << (4+6*i+x)
+    assert check_line(rows,56,"ABC")==105
+    for col in (4,20):
+        rows[56] ^= 1<<col
+        with pytest.raises(ValueError,match="changed pixel"):
+            check_line(rows,56,"ABC")
+        rows[56] ^= 1<<col
