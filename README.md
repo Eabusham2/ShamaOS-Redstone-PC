@@ -135,14 +135,14 @@ connected saved-world execution proof.
 The current implementation has **96 KiB RAM, 200 KiB flash, 4 KiB cache and
 16 KiB VRAM**. History updates stage a **128-byte record** in existing reserved
 metadata, retaining all 256 complete records and interrupted-save recovery.
-Editor peaks at **69,244 bytes (70.44% of RAM)** when editing or assembling.
-Explorer uses **3,588 bytes (3.65%)** and reads selected files from flash. The complete 65,535-byte source and 16,380-byte
+Editor peaks at **69,172 bytes (70.37% of RAM)** when editing or assembling.
+Explorer uses **3,436 bytes (3.50%)** and reads selected files from flash. The complete 65,535-byte source and 16,380-byte
 assembly/save limits remain. Miner uses **6.50% RAM**, including its full
 software-SHA workspace and 5,004-byte code backing. Its first 4,096 code bytes
 occupy cache and the remaining 908 execute from RAM. Its ordinary native-mining
 and UI code is entirely within the cached prefix.
 
-The initial flash allocates **143.5 KiB (71.75%)**, including all editable
+The initial flash allocates **142.5 KiB (71.25%)**, including all editable
 sources, binaries and persistent records. Two full screen buffers plus
 text/sprites fit in **15,680 bytes**; scrolling reserves no third frame.
 All shipped programs fit the unchanged 8 KiB execution limit. Larger user
@@ -161,8 +161,8 @@ installed persistent data; shared metadata and documents are counted separately.
 | App | Code bytes | RAM bytes | RAM | Cache bytes | Of 4 KiB cache | Attributed flash |
 |---|---:|---:|---:|---:|---:|---:|
 | Desktop | 184 | 196 | 0.20% | 184 | 4.49% | 0.84% |
-| Editor | 3,484 | 69,244 | 70.44% | 3,484 | 85.06% | 11.20% |
-| File Explorer | 3,364 | 3,588 | 3.65% | 3,364 | 82.13% | 11.27% |
+| Editor | 3,412 | 69,172 | 70.37% | 3,412 | 83.30% | 11.17% |
+| File Explorer | 3,212 | 3,436 | 3.50% | 3,212 | 78.42% | 10.70% |
 | Bitcoin Miner | 5,004 | 6,392 | 6.50% | 4,096 | 100.00% | 31.32% |
 | System Monitor | 40 | 52 | 0.05% | 40 | 0.98% | 0.40% |
 | Terminal | 1,488 | 2,524 | 2.57% | 1,488 | 36.33% | 4.48% |
@@ -177,9 +177,9 @@ Editor additionally has 20 KiB of allocatable heap, Explorer 84 KiB and Miner
 80 KiB. Other apps have 80–84 KiB depending on their workspace. The allocator
 protects overlapping workspaces; free bytes are not all interchangeable heap.
 
-Flash's 143.5 KiB consists of **72.25 KiB sources, 17.50 KiB separate executables,
+Flash's 142.5 KiB consists of **71.50 KiB sources, 17.25 KiB separate executables,
 16 KiB packed loader, 32 KiB Miner history, 0.25 KiB Miner state, 1 KiB welcome
-documents and 4.5 KiB metadata**. It leaves **56.5 KiB free**, with **46.5 KiB**
+documents and 4.5 KiB metadata**. It leaves **57.5 KiB free**, with **47.5 KiB**
 of allocation headroom before the **190 KiB / 95% write guard**. Copy-on-write
 saves also need their temporary replacement extent to fit. Miner history uses
 its bounded record journal and needs no replacement extent. At this capacity,
@@ -195,37 +195,37 @@ The default superflat layout starts one block above grass. A shared column
 stacks cache's 1 bank, VRAM's 4 and RAM's 24; flash uses two more columns.
 The top regular-component geometry reaches Y=304 in the grass-at-Y=-61 world.
 All local bank selectors, binary row decoders and read-return wiring are counted.
-The compact regular layout spans **2,483 × 6,404 blocks** in the geometry
-model, before adding the logic and connecting wires. The following older
-measurements describe the previous spacing and diagnostic panel.
+The compact regular layout spans **2,329 × 6,424 blocks** in the geometry
+model, before adding the logic and connecting wires. The figures below include the
+new input busy lamp and staggered flash groups.
 
 | Component | Physical capacity | Bank modules | Occupied X/Z chunks |
 |---|---:|---:|---:|
 | Shared cache + RAM + VRAM column and local wiring | 4 + 96 + 16 KiB | 29 | 7,330 |
-| Flash and local wiring | 200 KiB | 50 | 13,886 |
+| Flash and local wiring | 200 KiB | 50 | 13,116 |
 | Screen | 320×180 pixels | — | 108 |
 | Keyboard / controller circuitry | — | — | 47 |
 | Debug panel | — | — | 9 |
 | Clock | — | — | 17 |
-| **Measured regular-component subtotal** | **316 KiB memory** | **79** | **21,397** |
+| **Measured regular-component subtotal** | **316 KiB memory** | **79** | **20,627** |
 | Synthesized CPU/GPU/assembler/OS logic and connecting routes | — | — | **Not yet established** |
 
 The [separate component measurements](docs/IMPLEMENTATION_STATUS.md#latest-component-checkpoint)
 give the occupied chunks and enclosing dimensions for nine logic partitions.
 The earlier OS services placement touched 2,952,380 chunks. Its logic cells touched
 93,070 of those chunks, which makes shortening the wiring a priority. The
-21,397 subtotal above excludes all of these logic partitions.
+20,627 subtotal above excludes all of these logic partitions.
 
-Those earlier regular components occupied an envelope of **3,331×6,388×365 blocks**
+The earlier regular components occupied an envelope of **3,331×6,388×365 blocks**
 (width × depth × height),
 or **209×400 = 83,600 chunks** including gaps. Four-block bit columns and
 isolated write-data towers remove 10,031,104 placement operations and 1,931
 occupied chunks from the five-block-pitch layout. The resulting subtotal is
 **190,035,905 placement operations**. Physical capacity, the upright screen and
-the 79 controls are included in the [current geometry report](docs/evidence/four-block-memory-preflight.json).
+the 79 controls are included in the [earlier geometry report](docs/evidence/four-block-memory-preflight.json).
 
-Flash is the largest regular component: **117,872,596 placement operations**
-and **13,886 occupied chunks**. It accounts for about 62% of the subtotal's
+Flash is the largest regular component. Its **117,872,596 placement operations**
+now occupy **13,116 chunks**. It accounts for about 62% of the subtotal's
 placement operations. The synthesized
 logic and global wires still prevent this subtotal from being a complete-PC
 size. General bounded routing now tries compact child rows and nearby exterior

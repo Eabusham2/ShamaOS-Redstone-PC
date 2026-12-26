@@ -19,8 +19,8 @@ source file, separate binary and packed loader record.
 | App | Restored executable | Current executable | Reduction | Cached bytes | Direct-RAM tail |
 |---|---:|---:|---:|---:|---:|
 | Desktop | 232 | 184 | 20.69% | 184 | 0 |
-| Editor | 4,696 | 3,484 | 25.81% | 3,484 | 0 |
-| File Explorer | 5,320 | 3,364 | 36.77% | 3,364 | 0 |
+| Editor | 4,696 | 3,412 | 27.34% | 3,412 | 0 |
+| File Explorer | 5,320 | 3,212 | 39.62% | 3,212 | 0 |
 | Bitcoin Miner | 6,904 | 5,004 | 27.52% | 4,096 | 908 |
 | System Monitor | 52 | 40 | 23.08% | 40 | 0 |
 | Terminal | 1,920 | 1,488 | 22.50% | 1,488 | 0 |
@@ -28,7 +28,7 @@ source file, separate binary and packed loader record.
 | Paint | 868 | 696 | 19.82% | 696 | 0 |
 | Settings | 772 | 608 | 21.24% | 608 | 0 |
 
-Together the nine executables fall from **22,588 to 16,316 bytes**, a **27.77%**
+Together the nine executables fall from **22,588 to 16,092 bytes**, a **28.76%**
 reduction. Editor/Files share private launch, redraw and formatting paths. Miner
 shares snapshot/save tails, repeated digest/configuration rows and hexadecimal
 formatting, and copies aligned workspaces by words. Explicit one-word branch,
@@ -72,22 +72,22 @@ recovery; the 65,535-byte editing and 16,380-byte assembly/save limits remain.
 
 ## Savings outside the executable cache
 
-The installed image uses **146,944 bytes / 143.50 KiB / 71.750% of 200 KiB
+The installed image uses **145,920 bytes / 142.50 KiB / 71.250% of 200 KiB
 flash**, down from 158.5 KiB / 79.25%. It still contains all 32 entries and the
-full 32 KiB Miner history. There are **56.50 KiB free**, with **46.50 KiB** of
+full 32 KiB Miner history. There are **57.50 KiB free**, with **47.50 KiB** of
 allocation headroom before the 95% write guard. Editor's maximum assembly
-working set falls to **69,244 bytes / 70.44% of RAM**. Explorer uses **3,588
-bytes / 3.65%** after moving text viewing and executable loading to flash. Miner
+working set falls to **69,172 bytes / 70.37% of RAM**. Explorer uses **3,436
+bytes / 3.50%** after moving text viewing and executable loading to flash. Miner
 uses **6,392 bytes / 6.50%** including its complete software-SHA workspace and
 RAM code backing.
 
 Removing one physical cache bank eliminates **32,768 storage cells**. Regular
 storage/local-circuit emissions fell from **202,522,304 to 200,066,290 operations**
 at that capacity-change checkpoint. The later stopped-clock interlock adds 719
-blocks, making the current regular-component count **200,067,009 operations**.
+blocks, making the then-current regular-component count **200,067,009 operations**.
 Because these banks are vertically stacked, the regular-component horizontal
-union remains **23,328 chunks**. It excludes synthesized logic and external
-wires. The [current preflight](evidence/clock-interlock-preflight-2026-11-24.json) and
+union at that checkpoint remained **23,328 chunks**. The newer [device layout](BOUNDED_BACKEND.md#size-and-timing-reports) occupies **20,627 chunks**. It excludes synthesized logic and external
+wires. The [earlier preflight](evidence/clock-interlock-preflight-2026-11-24.json) and
 [regular geometry](evidence/regular-geometry-cache4-2026-11-14.json) preserve that
 scope; halving cache bytes is not a claim of halving the complete world.
 

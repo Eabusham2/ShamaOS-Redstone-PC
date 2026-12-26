@@ -86,3 +86,20 @@ def test_every_app_fits_with_peak_workspace_and_all_eligible_heap_pages(image):
 def test_resource_report_rejects_an_image_for_a_different_physical_capacity(image):
     with pytest.raises(ValueError, match="agreed flash capacity"):
         software_resource_usage(replace(image, image=image.image[:-256]))
+
+
+def test_readme_current_app_byte_and_cache_table_matches_image(image):
+    from pathlib import Path
+    report = software_resource_usage(image)
+    readme = (Path(__file__).resolve().parents[1]/"README.md").read_text()
+    labels = {"desktop":"Desktop","editor":"Editor","files":"File Explorer","miner":"Bitcoin Miner",
+              "monitor":"System Monitor","terminal":"Terminal","calculator":"Calculator",
+              "paint":"Paint","settings":"Settings"}
+    assert len(report["apps"]) == len(labels)
+    for app in report["apps"]:
+        expected = (f"| {labels[app['app']]} | {app['executable_bytes']:,} | {app['ram_bytes']:,} | "
+                    f"{app['ram_percent']:.2f}% | {app['fast_bytes']:,} | {app['fast_percent']:.2f}% | "
+                    f"{app['installed_flash_capacity_percent']:.2f}% |")
+        assert expected in readme
+    flash = report["flash"]
+    assert f"{flash['used_bytes']/1024:.1f} KiB ({flash['used_percent']:.2f}%)" in readme

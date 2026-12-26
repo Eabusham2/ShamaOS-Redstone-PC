@@ -136,8 +136,8 @@ jobs to fit their existing deadlines.
 Editor and Files recheck selected file identity and size before handoff,
 rename or deletion. Editor also checks the transferred document length while
 reading it. This protects a file changed after selection. Shared kernel drawing
-calls reduce Editor to 3,484 executable bytes and Files to 3,364 bytes. Their
-fixed RAM peaks are 69,244 and 3,588 bytes. All nine apps, the complete source
+calls and shorter menu branches reduce Editor to 3,412 executable bytes and
+Files to 3,212 bytes. Their fixed RAM peaks are 69,172 and 3,436 bytes. All nine apps, the complete source
 and assembly limits, and the installed memory capacities remain in place.
 
 The top-level clock return now comes from the actual clock contact of the
@@ -322,8 +322,8 @@ clock/data closure, saved-world boot and user flows remain open.
 ### Earlier software and component work
 
 The December 1 compaction retains 96 KiB RAM, 4 KiB cache, 16 KiB VRAM,
-200 KiB flash and all nine apps. The current Editor peak is 69,244 bytes and
-Files' peak is 3,588 bytes. Three 48-byte name buffers replace the 512-byte staging
+200 KiB flash and all nine apps. At that checkpoint the Editor peak was 69,244 bytes and
+Files' peak was 3,588 bytes. Three 48-byte name buffers replace the 512-byte staging
 area without moving the public name/context addresses or reducing source,
 assembly or pathname limits. Files' corrected wrapped-line/CRLF scrolling
 also saves 60 executable bytes. `python -m shamaos software-usage` reports
@@ -543,8 +543,8 @@ for that non-RTL revision. Neither result is evidence for the new cache changes.
 On November 13, 2026 (America/Chicago), the owner reopened app/cache optimization
 and requested much smaller cache construction. The implementation now uses **4 KiB cache** with the
 original **8 KiB executable RAM window**, and reduces all nine shipped binaries.
-Editor is 3,484 bytes, Files 3,364 and Miner 5,004; Miner uses a 908-byte RAM tail.
-The current installed image uses 143.5 KiB / 71.75% of the unchanged 200 KiB
+Editor is 3,412 bytes, Files 3,212 and Miner 5,004. Miner uses a 908-byte RAM tail.
+The current installed image uses 142.5 KiB / 71.25% of the unchanged 200 KiB
 flash. [CACHE_REDUCTION.md](CACHE_REDUCTION.md) records the measured savings,
 source identities, instruction semantics, tests and remaining physical proof.
 The current CI scopes are recorded above. Completing physical routing,
@@ -563,7 +563,8 @@ complete-world deliverable; it is not a percentage-complete estimate.
 | World ZIP, schematic, installer and simple guide | Packaging/workflow and copied-world installer implemented and tested; README includes acceleration and viewing guidance | Generate and validate the full world before publishing these complete-machine assets |
 | Agents implement, audit, then redistribute | App reductions and ISA/backing reviews complete; physical cache routing, independent conservation audit and native runner restoration active; root independently reviews results | Continue through full routing, loading, runtime and release acceptance |
 
-The four-block bit pitch reduces the regular-component union to **21,397 occupied
+The four-block bit pitch reduced the device union to 21,397 occupied chunks.
+Aligning the decoders and staggering flash brings it to **20,627 occupied
 X/Z chunks** and preserves all 2,588,672 stored bits. This subtotal
 excludes synthesized CPU/GPU/assembler/OS logic and their connecting routes.
 **No verified complete-computer chunk total or complete-world download exists

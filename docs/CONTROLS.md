@@ -281,6 +281,9 @@ While editing, keyboard characters insert at the visible cursor. D-pad and
 keyboard arrows navigate; Up/Down follows logical lines. Enter inserts a
 newline, Tab inserts a tab, Backspace removes the previous byte, and Delete
 removes the current byte. Long lines wrap into 48-character display segments.
+The eight-row view keeps the preceding rows visible as you type. Enter at
+the end of a document leaves the cursor on a new blank row. Once eight
+rows are full, the view scrolls to keep the insertion point on screen.
 
 A saves. B opens the visibly selected action menu; Up/Down chooses and A runs
 Save, Save As, Rename, Delete, Assemble, Assemble and Run, New Text, New Program,
