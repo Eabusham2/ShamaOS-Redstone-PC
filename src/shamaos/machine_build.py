@@ -184,15 +184,22 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
     return artifacts, path
 
 
+_CONTROLLER_GROUPS = {"u_ram": 104, "u_flash": 120, "u_vram": 96}
+
+
 def _variants(name):
-    budgets = {"u_ram": 104, "u_flash": 120, "u_vram": 96}
-    if name in budgets:
+    original = dict(port_budget=64, stacked_logic=False, compact_wiring=False, compact_io=False,
+                    group_port_nets=False, shorter_row=False, clock_only_padding=False)
+    if name in _CONTROLLER_GROUPS:
         # Wider rows and shorter trunks do not always reduce occupied
         # chunks. Keep the original controller available for comparison.
-        yield "original", dict(port_budget=64, stacked_logic=False, compact_wiring=False, compact_io=False,
-                               group_port_nets=False, shorter_row=False, clock_only_padding=False)
-        yield "stack", dict(port_budget=budgets[name], stacked_logic=True)
-    yield "compact", dict(port_budget=budgets.get(name, 120), stacked_logic=False)
+        yield "original", original
+        yield "stack", dict(port_budget=_CONTROLLER_GROUPS[name], stacked_logic=True)
+    yield "compact", dict(port_budget=_CONTROLLER_GROUPS.get(name, 120), stacked_logic=False)
+    if name not in _CONTROLLER_GROUPS:
+        # Local compaction can leave insufficient space at a later parent.
+        # Only retry the large hierarchy after a real routing rejection.
+        yield "original", original
 
 
 def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserve, progress):
@@ -218,14 +225,13 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
             pins = place_component(mapped, top, work / name / label, progress=event,
                 reserve_bytes=reserve, packed_geometry=True, **settings, **options)
         except (PlacementError, ClockCapacityError) as error:
-            if len(variants) == 1:
-                raise
             details[label] = {"rejected": str(error)}
+            progress("layout-rejected", name=name, layout=label, reason=str(error))
             continue
         part = cp.seal_placement(**pins, cache=scratch / (name + "-" + label),
                                  reuse_geometry=True, period_ticks=period_for(name))
         stack.callback(part.close)
-        if len(variants) == 1:
+        if name not in _CONTROLLER_GROUPS:
             return part
         footprint = ChunkFootprint()
         part.add_footprint(footprint)
@@ -296,6 +302,8 @@ def _report(stage, *, name, **fields):
         detail = f" {fields['width']} x {fields['height']} x {fields['depth']} blocks"
     elif stage == "selected":
         detail = f" {fields['layout']} with {fields['occupied_horizontal_chunks']:,} occupied chunks"
+    elif stage == "layout-rejected":
+        detail = f" {fields['layout']} ({fields['reason'][:240]})"
     elif stage == "restored":
         return
     print(f"[{name}] {stage}{detail}", flush=True)

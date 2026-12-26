@@ -126,6 +126,23 @@ def test_compact_generation_refuses_changed_cached_rtl_map(tmp_path, monkeypatch
             _logic(factory, tmp_path)
 
 
+def test_routing_failure_keeps_all_native_pins_under_ordinary_spacing(tmp_path, monkeypatch):
+    place = machine.place_component
+    attempts = []
+    def reject_compact(*args, **kwargs):
+        attempts.append(kwargs["port_budget"])
+        if len(attempts) == 1:
+            raise machine.PlacementError("blocked parent")
+        return place(*args, **kwargs)
+    monkeypatch.setattr(machine, "place_component", reject_compact)
+    with ExitStack() as stack:
+        p = machine._place_one("u_cpu", "pipeline", CHILD, tmp_path/"work", tmp_path/"scratch",
+            stack, surface=-61, roof=287, reserve=0, progress=lambda *a, **kw: None)
+        assert attempts == [120, 64]
+        assert p.native_cell_counts()["cells"] == 3
+        assert p.input_clock_loads()[("clk", 0)][1] == 2
+
+
 @pytest.mark.parametrize("name", ["u_ram", "u_flash", "u_vram"])
 def test_controller_keeps_the_smallest_valid_layout_and_reuses_it(name, tmp_path):
     selected = []
