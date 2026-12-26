@@ -17,6 +17,7 @@ const Y_OFFSET: i32 = 64;
 // Determine registry identity from actual linked native states, never a marker
 // feature. Prepared builds bind that identity to the audited source patch.
 const TERRAIN_PATCH_SHA256: &str = "8ebd0e097d07e93a6b2b158e08ad19c2660b0b7e2521c6b6d34a4583a10bfbdc";
+const CASED_PATCH_SHA256: &str = "a02e52d085ea8515e513097a3b81260be96d1aa792a4866213270c4229a7fa5f";
 fn linked_registry_description() -> &'static str {
     let names=["minecraft:bedrock","minecraft:dirt","minecraft:grass_block"];
     let implemented:Vec<_>=names.iter().map(|name|Block::from_name(name)).collect();
@@ -30,6 +31,14 @@ fn linked_registry_description() -> &'static str {
             assert_eq!(block.get_id(),id,"native terrain registry identity changed");
             assert_eq!(Block::from_id(id),block);
             assert!(block.is_solid() && block.is_cube());
+        }
+        if let Some(glass) = Block::from_name("minecraft:tinted_glass") {
+            assert_eq!(option_env!("SHAMA_TERRAIN_PATCH_SHA256"),Some(CASED_PATCH_SHA256));
+            assert_eq!(glass.get_id(),22317);
+            assert_eq!(Block::from_id(22317),glass);
+            assert_eq!(glass.get_name(),"minecraft:tinted_glass");
+            assert!(glass.is_glass() && glass.is_cube() && !glass.is_solid());
+            return "pinned registry plus native terrain and tinted glass";
         }
         assert_eq!(option_env!("SHAMA_TERRAIN_PATCH_SHA256"),Some(TERRAIN_PATCH_SHA256),"native terrain registry requires its audited source digest");
         "pinned registry plus explicit native bedrock/dirt/grass states"
@@ -1079,7 +1088,12 @@ mod tests {
             for name in ["minecraft:bedrock","minecraft:dirt","minecraft:grass_block"] {assert!(Block::from_name(name).is_none());}
             return;
         }
-        assert_eq!(linked_registry_description(),"pinned registry plus explicit native bedrock/dirt/grass states");
+        let expected=if Block::from_name("minecraft:tinted_glass").is_some() {
+            "pinned registry plus native terrain and tinted glass"
+        } else {
+            "pinned registry plus explicit native bedrock/dirt/grass states"
+        };
+        assert_eq!(linked_registry_description(),expected);
         for (name,id) in [("minecraft:bedrock",79),("minecraft:dirt",10),("minecraft:grass_block",9)] {
             let block=Block::from_name(name).expect("linked terrain registry");
             assert_eq!(block.get_name(),name);

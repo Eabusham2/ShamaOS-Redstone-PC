@@ -23,6 +23,7 @@ import tempfile
 import nbtlib
 
 from .mchprs_import import _snapshot, digest
+from .mchprs_trace import CASED_PATCH
 from .model import BlockState, Vec3
 from .snapshot_inventory import SnapshotInventory
 from .worldio import (
@@ -246,7 +247,7 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
             if header is None:
                 if kind != "snapshot_header" or record.get("schema") != "shama-mchprs-quiescent-snapshot-v1":
                     raise WorldWriteError("unsupported or missing snapshot header")
-                if record.get("engine_revision") != ENGINE_REVISION or record.get("engine_registry_patch_sha256") not in (None, TERRAIN_PATCH):
+                if record.get("engine_revision") != ENGINE_REVISION or record.get("engine_registry_patch_sha256") not in (None, TERRAIN_PATCH, CASED_PATCH):
                     raise WorldWriteError("snapshot engine provenance is not supported")
                 for field in ("imported_stream_sha256", "scenario_sha256"):
                     if not isinstance(record.get(field), str) or not re.fullmatch(r"[0-9a-f]{64}", record[field]):
@@ -258,7 +259,7 @@ def _restore_snapshot(snapshot: Path, source_world: Path, destination: Path, *, 
                     raise WorldWriteError("snapshot source data version differs from native output")
                 reader = NativeWorldReader(source_world, max_cached_chunks=1)
                 source_reader = reader
-                if reader.surface_y is not None and record.get("engine_registry_patch_sha256") != TERRAIN_PATCH:
+                if reader.surface_y is not None and record.get("engine_registry_patch_sha256") not in (TERRAIN_PATCH, CASED_PATCH):
                     raise WorldWriteError("native terrain snapshot requires the exact terrain registry provenance")
                 if record["surface_y"] != reader.surface_y:
                     raise WorldWriteError("snapshot source level or terrain configuration changed")

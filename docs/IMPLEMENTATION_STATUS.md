@@ -1180,8 +1180,11 @@ and exact-commit CI remain required.
 
 The generator applies deterministic component colors to existing stone supports
 after circuit/routing positions have been determined. The console receives a
-dark deck, alternating keyboard rows and colored action controls. No blocks are
-added or moved, and all other functional states stay unchanged. Actual-engine
+dark deck, alternating keyboard rows and colored action controls. The support
+color pass adds and moves no blocks. The final casing stage adds framed
+tinted glass around components inside existing chunks. Its geometry and
+palette have in-memory tests. A full cased save still needs native validation.
+Earlier actual-engine
 checks cover all 16 concrete colors, then saved/reopened memory, display and all
 79 console actuators. The combined appearance/native/world-writing regression
 passes 64 cases without skips. [APPEARANCE.md](APPEARANCE.md) contains the palette,

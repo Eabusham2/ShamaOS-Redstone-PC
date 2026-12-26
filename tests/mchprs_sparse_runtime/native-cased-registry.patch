@@ -1,0 +1,159 @@
+--- a/crates/blocks/src/generated.rs
++++ b/crates/blocks/src/generated.rs
+@@ -7,7 +7,11 @@
+ pub enum Block {
+     Air,
+     Stone,
++    Bedrock,
++    Dirt,
++    GrassBlock { snowy: bool },
+     Glass,
++    TintedGlass,
+     Glowstone,
+     RedstoneWire(RedstoneWire),
+     OakWallSign {
+@@ -312,7 +316,11 @@
+         match self {
+             Block::Air => "minecraft:air",
+             Block::Stone => "minecraft:stone",
++            Block::Bedrock => "minecraft:bedrock",
++            Block::Dirt => "minecraft:dirt",
++            Block::GrassBlock { .. } => "minecraft:grass_block",
+             Block::Glass => "minecraft:glass",
++            Block::TintedGlass => "minecraft:tinted_glass",
+             Block::Glowstone => "minecraft:glowstone",
+             Block::RedstoneWire(_) => "minecraft:redstone_wire",
+             Block::OakWallSign { .. } => "minecraft:oak_wall_sign",
+@@ -462,7 +470,11 @@
+         Some(match name {
+             "minecraft:air" => Block::Air,
+             "minecraft:stone" => Block::Stone,
++            "minecraft:bedrock" => Block::Bedrock,
++            "minecraft:dirt" => Block::Dirt,
++            "minecraft:grass_block" => Block::GrassBlock { snowy: false },
+             "minecraft:glass" => Block::Glass,
++            "minecraft:tinted_glass" => Block::TintedGlass,
+             "minecraft:glowstone" => Block::Glowstone,
+             "minecraft:redstone_wire" => Block::RedstoneWire(RedstoneWire {
+                 east: RedstoneWireSide::None,
+@@ -742,6 +754,7 @@
+     pub fn is_solid(self) -> bool {
+         match self {
+             Block::Stone => true,
++            Block::Bedrock | Block::Dirt | Block::GrassBlock { .. } => true,
+             Block::RedstoneLamp { .. } => true,
+             Block::Target { .. } => true,
+             Block::Barrel { .. } => true,
+@@ -821,7 +834,9 @@
+     pub fn is_cube(self) -> bool {
+         match self {
+             Block::Stone => true,
++            Block::Bedrock | Block::Dirt | Block::GrassBlock { .. } => true,
+             Block::Glass => true,
++            Block::TintedGlass => true,
+             Block::Glowstone => true,
+             Block::RedstoneLamp { .. } => true,
+             Block::RedstoneBlock => true,
+@@ -921,6 +936,7 @@
+     pub fn is_transparent(self) -> bool {
+         match self {
+             Block::Glass => true,
++            Block::TintedGlass => true,
+             Block::Glowstone => true,
+             Block::RedstoneBlock => true,
+             Block::Hopper { .. } => true,
+@@ -952,7 +968,10 @@
+         match self {
+             Block::Air => {}
+             Block::Stone => {}
++            Block::Bedrock | Block::Dirt => {}
++            Block::GrassBlock { snowy } => { <bool as BlockProperty>::decode(snowy, &props, "snowy"); }
+             Block::Glass => {}
++            Block::TintedGlass => {}
+             Block::Glowstone => {}
+             Block::RedstoneWire(RedstoneWire {
+                 east,
+@@ -1379,7 +1398,10 @@
+         match self {
+             Block::Air => {}
+             Block::Stone => {}
++            Block::Bedrock | Block::Dirt => {}
++            Block::GrassBlock { snowy } => { <bool as BlockProperty>::encode(*snowy, &mut props, "snowy"); }
+             Block::Glass => {}
++            Block::TintedGlass => {}
+             Block::Glowstone => {}
+             Block::RedstoneWire(RedstoneWire {
+                 east,
+@@ -1806,7 +1828,9 @@
+         match self {
+             Block::Air => {}
+             Block::Stone => {}
++            Block::Bedrock | Block::Dirt | Block::GrassBlock { .. } => {}
+             Block::Glass => {}
++            Block::TintedGlass => {}
+             Block::Glowstone => {}
+             Block::RedstoneWire(RedstoneWire {
+                 east,
+@@ -2226,7 +2250,9 @@
+         match self {
+             Block::Air => {}
+             Block::Stone => {}
++            Block::Bedrock | Block::Dirt | Block::GrassBlock { .. } => {}
+             Block::Glass => {}
++            Block::TintedGlass => {}
+             Block::Glowstone => {}
+             Block::RedstoneWire(RedstoneWire {
+                 east,
+@@ -2646,7 +2672,11 @@
+         match self {
+             Block::Air => 0,
+             Block::Stone => 1,
++            Block::Bedrock => 79,
++            Block::Dirt => 10,
++            Block::GrassBlock { snowy } => if snowy { 8 } else { 9 },
+             Block::Glass => 519,
++            Block::TintedGlass => 22317,
+             Block::Glowstone => 5863,
+             Block::RedstoneWire(RedstoneWire {
+                 east,
+@@ -2924,6 +2954,10 @@
+     }
+     pub fn from_id(mut id: u32) -> Block {
+         match id {
++            79 => Block::Bedrock,
++            22317 => Block::TintedGlass,
++            10 => Block::Dirt,
++            8..=9 => Block::GrassBlock { snowy: id == 8 },
+             0..1 => {
+                 id -= 0;
+                 Block::Air
+@@ -3740,6 +3774,7 @@
+     pub fn is_stone(self) -> bool {
+         match self {
+             Block::Stone => true,
++            Block::Bedrock => true,
+             Block::Sandstone => true,
+             Block::CoalBlock => true,
+             Block::WhiteConcrete => true,
+@@ -3781,6 +3816,7 @@
+     pub fn is_glass(self) -> bool {
+         match self {
+             Block::Glass => true,
++            Block::TintedGlass => true,
+             Block::WhiteStainedGlass => true,
+             Block::OrangeStainedGlass => true,
+             Block::MagentaStainedGlass => true,
+--- a/mc_data/gen_info.yaml
++++ b/mc_data/gen_info.yaml
+@@ -22,7 +22,11 @@
+ blocks:
+   "minecraft:air": ""
+   "minecraft:stone": "solid,cube,simple_item,stone"
++  "minecraft:bedrock": "solid,cube,stone"
++  "minecraft:dirt": "solid,cube"
++  "minecraft:grass_block": "solid,cube"
+   "minecraft:glass": "transparent,cube,simple_item,glass"
++  "minecraft:tinted_glass": "transparent,cube,glass"
+   "minecraft:glowstone": "transparent,cube,simple_item"
+   "minecraft:redstone_wire": "prop_struct,complex_transform"
+   "minecraft:oak_wall_sign": "wood"

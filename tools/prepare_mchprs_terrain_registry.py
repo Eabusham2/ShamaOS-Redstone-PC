@@ -139,7 +139,26 @@ def apply_owned_compiler(source: Path, destination: Path, specification: dict) -
         (destination / relative).write_bytes(data)
 
 
-def prepare(source: Path, output: Path, *, owned_compiler: bool = False) -> dict:
+def _add_tinted_glass(text):
+    """Register the exact Java state alongside the existing inert glass arms."""
+    text = text.replace("    Glass,\n", "    Glass,\n    TintedGlass,\n", 1)
+    text = insert_method(text, "get_name", '            Block::Glass => "minecraft:glass",',
+                         '\n            Block::TintedGlass => "minecraft:tinted_glass",')
+    text = insert_method(text, "from_name", '            "minecraft:glass" => Block::Glass,',
+                         '\n            "minecraft:tinted_glass" => Block::TintedGlass,')
+    for method in ("is_cube", "is_transparent", "is_glass"):
+        text = insert_method(text, method, "            Block::Glass => true,",
+                             "\n            Block::TintedGlass => true,")
+    for method in ("set_properties", "properties", "rotate", "flip"):
+        text = insert_method(text, method, "            Block::Glass => {}",
+                             "\n            Block::TintedGlass => {}")
+    text = insert_method(text, "get_id", "            Block::Glass => 519,",
+                         "\n            Block::TintedGlass => 22317,")
+    return insert_method(text, "from_id", "            79 => Block::Bedrock,",
+                         "\n            22317 => Block::TintedGlass,")
+
+
+def prepare(source: Path, output: Path, *, owned_compiler: bool = False, tinted_glass: bool = False) -> dict:
     PINNED = source.resolve()
     ROOT = output.resolve()
     DEST = ROOT / "vendor/mchprs"
@@ -172,6 +191,8 @@ def prepare(source: Path, output: Path, *, owned_compiler: bool = False) -> dict
         "minecraft:grass_block": [{"id": 8, "properties": {"snowy": "true"}},
                                   {"default": True, "id": 9, "properties": {"snowy": "false"}}],
     }
+    if tinted_glass:
+        expected["minecraft:tinted_glass"] = [{"default": True, "id": 22317}]
     for name, states in expected.items():
         assert registry[name]["states"] == states
     rel = "crates/blocks/src/generated.rs"
@@ -197,6 +218,8 @@ def prepare(source: Path, output: Path, *, owned_compiler: bool = False) -> dict
     pos = text.index("        match id {", start) + len("        match id {")
     text = text[:pos] + "\n            79 => Block::Bedrock,\n            10 => Block::Dirt,\n            8..=9 => Block::GrassBlock { snowy: id == 8 }," + text[pos:]
     text = insert_method(text, "is_stone", "            Block::Stone => true,", "\n            Block::Bedrock => true,")
+    if tinted_glass:
+        text = _add_tinted_glass(text)
     (DEST / rel).write_text(text)
     yaml_rel = "mc_data/gen_info.yaml"
     original_yaml = (PINNED / yaml_rel).read_text()
@@ -205,6 +228,9 @@ def prepare(source: Path, output: Path, *, owned_compiler: bool = False) -> dict
                                 '  "minecraft:bedrock": "solid,cube,stone"\n'
                                 '  "minecraft:dirt": "solid,cube"\n'
                                 '  "minecraft:grass_block": "solid,cube"', 1)
+    if tinted_glass:
+        anchor = '  "minecraft:glass": "transparent,cube,simple_item,glass"'
+        yaml = yaml.replace(anchor, anchor + '\n  "minecraft:tinted_glass": "transparent,cube,glass"', 1)
     (DEST / yaml_rel).write_text(yaml)
     patch = "".join(difflib.unified_diff(original.splitlines(True), text.splitlines(True),
                                          fromfile="a/" + rel, tofile="b/" + rel))
@@ -225,10 +251,12 @@ def prepare(source: Path, output: Path, *, owned_compiler: bool = False) -> dict
         "extended_generated_sha256": sha(DEST / rel),
         "added_native_states": expected,
         "redstone_source_unchanged_sha256": redstone,
-        "scope": "native inert full-cube terrain registration only; all redstone implementation unchanged",
+        "scope": ("Terrain and tinted glass registration with unchanged redstone logic" if tinted_glass
+                  else "native inert full-cube terrain registration only; all redstone implementation unchanged"),
     }
     (ROOT / "terrain-engine-provenance.json").write_text(json.dumps(report, indent=2) + "\n")
-    expected_patch = REPOSITORY / "tests/mchprs_sparse_runtime/native-terrain-registry.patch"
+    profile = "native-cased-registry.patch" if tinted_glass else "native-terrain-registry.patch"
+    expected_patch = REPOSITORY / "tests/mchprs_sparse_runtime" / profile
     if patch != expected_patch.read_text():
         raise ValueError("generated terrain extension differs from the audited patch")
     if owned_compiler:
@@ -315,8 +343,9 @@ if __name__ == "__main__":
     parser.add_argument("--build", action="store_true", help="build both terrain harnesses offline using cached Rust dependencies")
     parser.add_argument("--compiled", action="store_true", help="prepare the audited owned Direct engine; normal runtime selection stays interpreted")
     parser.add_argument("--test", action="store_true", help="also run the existing prepared Rust unit tests")
+    parser.add_argument("--tinted-glass", action="store_true", help="support the framed computer's glass cases")
     args = parser.parse_args()
-    report = prepare(args.source, args.output, owned_compiler=args.compiled)
+    report = prepare(args.source, args.output, owned_compiler=args.compiled, tinted_glass=args.tinted_glass)
     if args.build or args.test:
         build_prepared(report, args.output.resolve(), run_tests=args.test)
     print(json.dumps({key: value for key, value in report.items() if key != "redstone_source_unchanged_sha256"}, indent=2))

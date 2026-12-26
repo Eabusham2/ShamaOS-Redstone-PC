@@ -1,11 +1,27 @@
-# Component colors
+# Component colors and glass cases
 
-The full-world writer colors existing stone supports after every circuit and
-route has been placed. Components use a body color with two-block alignment
-stripes every 64 blocks. The console has a dark deck, alternating light keyboard
-rows, and colored action controls. No new walls, support frames, signs, platforms
-or filled air are added. The block positions, placement count, occupied chunks,
-world height and perimeter are unchanged by this pass.
+Components use a body color with two-block alignment stripes every 64 blocks.
+The console has a dark deck, alternating light keyboard rows and colored
+action controls. The original support color pass keeps every block in place.
+
+The generator adds a separate `component-casings` stage after all wiring.
+Tinted glass panels have concrete perimeter rails, accent corners and
+color-matched stained glass trim. Elevated cases also have an underside.
+The keyboard and controls get side guards, with open access and an unobstructed
+view toward the screen. The display and diagnostic lamps have open fronts.
+
+The casing pass tracks the original occupied coordinates in a temporary
+compressed index. It skips the original blocks, reserved air, their 26 adjacent
+positions and the spawn platform. It stays above grass, at or below Y319 and
+inside the original occupied chunks. Cable exits, narrow clearances, and
+unoccupied chunks can leave openings. The panels add generation time, temporary
+disk usage and blocks. See `system_build.casings` for the emitted counts by
+region and material. The wiring and timing reports describe the circuit.
+
+For simulator checks of a cased save, add `--tinted-glass` when preparing
+the MCHPRS runner with `tools/prepare_mchprs_terrain_registry.py`. This
+registers the exact Java 1.20.4 tinted glass state (22317). The original
+registry remains available for earlier fixtures.
 
 ![Console operating layer and component colors](images/component-colors.svg)
 
@@ -84,9 +100,9 @@ checks all 79 actuators; memory checks addressed writes, read masking and
 retained neighboring words; display checks every pixel during repeated row
 updates. These fixture proofs do not assert complete-machine timing or runtime.
 
-The generation manifest records the full palette, component region bounds,
-control positions, zero added/moved blocks, and a source hash for the appearance
-module. The exported schematic derives its states from the generated world,
+The support-color entry in the manifest records the full palette, component
+regions, control positions and zero added or moved support blocks. The separate
+casing entry records all additional blocks. The exported schematic derives its states from the generated world,
 so it can retain the same component colors.
 
 ## Design references and compaction assessment

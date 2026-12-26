@@ -255,14 +255,16 @@ steps. In-client legibility with complete-machine routes, global timing and
 complete-world boot remain release gates. See [MEMORY.md](docs/MEMORY.md) for per-fabric counts
 and [VALIDATION.md](docs/VALIDATION.md) for evidence boundaries.
 
-### Component colors
+### Component colors and glass cases
 
-Existing supports now give each component a distinct color, with simple alignment
-stripes: red CPU, blue GPU, green RAM, orange flash, yellow cache and cyan VRAM.
-The compact console has a dark deck, alternating keyboard rows and colored
-action controls. This adds **no blocks, height, chunks or perimeter**. Functional
-blocks and their positions remain unchanged. Saved/read-back memory, display and
-all 79 console actuators pass actual-engine checks with the colors applied.
+The generator surrounds the completed components with tinted glass, colored
+trim and concrete frames. It leaves a gap around the circuitry and keeps the
+console, display and diagnostic lamp faces open. The cases add blocks within
+already occupied chunks. They leave the original blocks and wiring in place.
+
+The red CPU, blue GPU, green RAM, orange flash, yellow cache and cyan VRAM
+retain their striped supports. The console keeps its dark deck, alternating
+keyboard rows and colored action controls.
 
 ![Console operating layer and component colors](docs/images/component-colors.svg)
 

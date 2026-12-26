@@ -18,6 +18,7 @@ from types import MappingProxyType
 SCHEMA = "shama-mchprs-trace-jsonl-v1"
 ENGINE_REVISION = "f9e10d2572116bf5dcb9a36a305f28e40641a61a"
 TERRAIN_PATCH = "8ebd0e097d07e93a6b2b158e08ad19c2660b0b7e2521c6b6d34a4583a10bfbdc"
+CASED_PATCH = "a02e52d085ea8515e513097a3b81260be96d1aa792a4866213270c4229a7fa5f"
 OWNED_PATCH = "e83b3c24aac0bec97195972cf7e77ff23b3fd7748b36f6d8bb9b65c60af554a2"
 _U64 = (1 << 64) - 1
 _HEADER = frozenset(("kind", "schema", "encoding", "source", "imported_stream_sha256",
@@ -120,6 +121,9 @@ def _header(value):
     elif registry == "pinned registry plus explicit native bedrock/dirt/grass states":
         if value["engine_registry_patch_sha256"] != TERRAIN_PATCH:
             raise TraceError("terrain registry patch pin differs")
+    elif registry == "pinned registry plus native terrain and tinted glass":
+        if value["engine_registry_patch_sha256"] != CASED_PATCH:
+            raise TraceError("tinted glass registry patch pin differs")
     else:
         raise TraceError("unsupported native registry")
     if value["owned_compiler_patch_sha256"] not in (None, OWNED_PATCH):

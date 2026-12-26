@@ -615,6 +615,23 @@ def test_stream_trace_reader_checks_every_sample_then_footer_before_verification
             trace.header["backend"] = "forged"
 
 
+def test_casing_registry_requires_the_exact_tinted_glass_patch(tmp_path):
+    from shamaos.mchprs_trace import CASED_PATCH, TERRAIN_PATCH, TraceReader, TraceError
+
+    assert digest(Path("tests/mchprs_sparse_runtime/native-cased-registry.patch")) == CASED_PATCH
+    records = _trace_fixture_records()
+    records[0].update(engine_registry="pinned registry plus native terrain and tinted glass",
+                      engine_registry_patch_sha256=CASED_PATCH)
+    path, pins = _write_trace_fixture(tmp_path, records)
+    with TraceReader(path, **pins) as trace:
+        assert len(list(trace)) == 3 and trace.verified
+    records[0]["engine_registry_patch_sha256"] = TERRAIN_PATCH
+    path, pins = _write_trace_fixture(tmp_path, records)
+    with pytest.raises(TraceError, match="tinted glass registry"):
+        with TraceReader(path, **pins) as trace:
+            list(trace)
+
+
 def test_stream_trace_reader_provenance_and_verification_properties_are_read_only(tmp_path):
     from shamaos.mchprs_trace import TraceReader
 
