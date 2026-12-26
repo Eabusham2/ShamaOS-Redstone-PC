@@ -387,7 +387,43 @@ module shama_cpu (
     end
 
     integer i;
-    logic [32:0] wide;
+    // ADD/ADC, SUB/SBC, unary arithmetic, compare, immediates and
+    // effective addresses use one 33-bit adder. A subtract carry is
+    // "no borrow", even for 0xffffffff plus an incoming borrow.
+    logic [31:0] alu_left, alu_right;
+    always @* begin
+        alu_left=ra_value;
+        alu_right=rb_value;
+        case(opcode)
+            OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS:begin alu_left=rd_value;alu_right=immediate_value;end
+            OP_CMP:begin alu_left=rd_value;alu_right=ra_value;end
+            OP_NEG:begin alu_left=0;alu_right=ra_value;end
+            OP_INC,OP_DEC:begin alu_left=rd_value;alu_right=1;end
+            OP_LDB,OP_LDH,OP_LDW,OP_STB,OP_STH,OP_STW,OP_LEA:
+                alu_right={{20{imm12[11]}},imm12};
+            default:begin end
+        endcase
+    end
+    wire alu_subtract=opcode==OP_SUB || opcode==OP_SUBI || opcode==OP_SUBIS ||
+                      opcode==OP_SBC || opcode==OP_NEG || opcode==OP_DEC || opcode==OP_CMP;
+    wire alu_carry_in=(opcode==OP_ADC || opcode==OP_SBC) ? flag_c : alu_subtract;
+    wire [31:0] alu_b=alu_right ^ {32{alu_subtract}};
+    wire [32:0] alu_wide={1'b0,alu_left}+{1'b0,alu_b}+alu_carry_in;
+    wire [31:0] alu_value=alu_wide[31:0];
+    wire alu_overflow=!(alu_left[31]^alu_b[31]) && (alu_left[31]^alu_value[31]);
+
+    // A left shift is a right shift with reversed input/output bit order.
+    // Reversal is fixed wiring. The upper half supplies ones, zeros or a
+    // second copy of the operand for a rotate.
+    function automatic [31:0] reverse_bits(input logic [31:0] value);
+        for(integer k=0;k<32;k=k+1) reverse_bits[k]=value[31-k];
+    endfunction
+    wire shift_left=opcode==OP_SHL || opcode==OP_ROL;
+    wire rotation=opcode==OP_ROL || opcode==OP_ROR;
+    wire [31:0] shift_word=shift_left ? reverse_bits(ra_value) : ra_value;
+    wire [31:0] shift_fill=rotation ? shift_word : {32{opcode==OP_SAR && ra_value[31]}};
+    wire [63:0] barrel={shift_fill,shift_word} >> rb_value[4:0];
+    wire [31:0] shift_value=shift_left ? reverse_bits(barrel[31:0]) : barrel[31:0];
     logic [31:0] result;
     logic [31:0] t1_dbg, t2_dbg;
 
@@ -465,35 +501,16 @@ module shama_cpu (
                         OP_MOV: begin regs[rd] <= rreg(ra); state <= S_FETCH; end
                         OP_LDI, OP_LDIS: begin regs[rd] <= immediate_value; state <= S_FETCH; end
                         OP_LUI: begin regs[rd] <= ext_word << 12; state <= S_FETCH; end
-                        OP_ADDI, OP_ADDIS: begin
-                            wide={1'b0,rd_value}+{1'b0,immediate_value}; result=wide[31:0];
-                            regs[rd]<=result; flag_c<=wide[32]; set_zn(result);
-                            flag_v<=(~(rd_value[31]^immediate_value[31]))&(rd_value[31]^result[31]); state<=S_FETCH;
-                        end
-                        OP_SUBI, OP_SUBIS: begin
-                            result=rd_value-immediate_value; regs[rd]<=result; flag_c<=(rd_value>=immediate_value); set_zn(result);
-                            flag_v<=(rd_value[31]^immediate_value[31])&(rd_value[31]^result[31]); state<=S_FETCH;
+                        OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS,OP_ADD,OP_ADC,OP_SUB,OP_SBC,
+                        OP_NEG,OP_INC,OP_DEC,OP_CMP:begin
+                            if(opcode!=OP_CMP) regs[rd]<=alu_value;
+                            flag_c<=alu_wide[32];flag_v<=alu_overflow;set_zn(alu_value);
+                            state<=S_FETCH;
                         end
                         OP_ANDI, OP_ANDIS: begin result=rd_value&immediate_value; regs[rd]<=result; set_zn(result); state<=S_FETCH; end
                         OP_ORI, OP_ORIS: begin result=rd_value|immediate_value; regs[rd]<=result; set_zn(result); state<=S_FETCH; end
                         OP_XORI, OP_XORIS: begin result=rd_value^immediate_value; regs[rd]<=result; set_zn(result); state<=S_FETCH; end
 
-                        OP_ADD, OP_ADC: begin
-                            wide = {1'b0,rreg(ra)} + {1'b0,rreg(rb)}
-                                 + ((opcode==OP_ADC && flag_c) ? 1 : 0);
-                            result = wide[31:0];
-                            regs[rd] <= result; flag_c <= wide[32]; set_zn(result);
-                            flag_v <= (~(ra_value[31]^rb_value[31])) & (ra_value[31]^result[31]);
-                            state <= S_FETCH;
-                        end
-                        OP_SUB, OP_SBC: begin
-                            result = rreg(ra) - rreg(rb) - ((opcode==OP_SBC && !flag_c) ? 1 : 0);
-                            regs[rd] <= result;
-                            flag_c <= ({1'b0,rreg(ra)} >= ({1'b0,rreg(rb)}+((opcode==OP_SBC && !flag_c)?33'd1:33'd0)));
-                            set_zn(result);
-                            flag_v <= (ra_value[31]^rb_value[31]) & (ra_value[31]^result[31]);
-                            state <= S_FETCH;
-                        end
 `ifdef SHAMA_COMPACT_ARITHMETIC
                         OP_MUL, OP_DIV, OP_MOD: begin
                             // Count once at EXEC, as for multi-cycle loads.
@@ -507,9 +524,6 @@ module shama_cpu (
                         OP_DIV: begin result=(rreg(rb)==0)?32'hffffffff:(rreg(ra)/rreg(rb)); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
                         OP_MOD: begin result=(rreg(rb)==0)?rreg(ra):(rreg(ra)%rreg(rb)); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
 `endif
-                        OP_NEG: begin result=-rreg(ra); regs[rd]<=result; set_zn(result); flag_c<=(ra_value==0); flag_v<=(ra_value==32'h80000000); state<=S_FETCH; end
-                        OP_INC: begin result=rreg(rd)+1; regs[rd]<=result; set_zn(result); flag_c<=(rd_value==32'hffffffff); flag_v<=(rd_value==32'h7fffffff); state<=S_FETCH; end
-                        OP_DEC: begin result=rreg(rd)-1; regs[rd]<=result; set_zn(result); flag_c<=(rreg(rd)!=0); flag_v<=(rd_value==32'h80000000); state<=S_FETCH; end
 
                         OP_AND: begin result=rreg(ra)&rreg(rb); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
                         OP_OR: begin result=rreg(ra)|rreg(rb); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
@@ -518,19 +532,8 @@ module shama_cpu (
                         OP_NAND: begin result=~(rreg(ra)&rreg(rb)); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
                         OP_XNOR: begin result=~(rreg(ra)^rreg(rb)); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
                         OP_NOT: begin result=~rreg(ra); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
-                        OP_SHL: begin result=rreg(ra) << rb_value[4:0]; regs[rd]<=result; set_zn(result); state<=S_FETCH; end
-                        OP_SHR: begin result=rreg(ra) >> rb_value[4:0]; regs[rd]<=result; set_zn(result); state<=S_FETCH; end
+                        OP_SHL,OP_SHR,OP_SAR,OP_ROL,OP_ROR:begin regs[rd]<=shift_value;set_zn(shift_value);state<=S_FETCH;end
                         OP_RSH1: begin result=rreg(ra)>>1; regs[rd]<=result; set_zn(result); state<=S_FETCH; end
-                        OP_SAR: begin result=$signed(rreg(ra)) >>> rb_value[4:0]; regs[rd]<=result; set_zn(result); state<=S_FETCH; end
-                        OP_ROL: begin result=(rreg(ra)<<rb_value[4:0]) | (rreg(ra)>>(32-rb_value[4:0])); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
-                        OP_ROR: begin result=(rreg(ra)>>rb_value[4:0]) | (rreg(ra)<<(32-rb_value[4:0])); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
-
-                        OP_CMP: begin
-                            result = rreg(rd)-rreg(ra);
-                            flag_c <= (rreg(rd)>=rreg(ra)); set_zn(result);
-                            flag_v <= (rd_value[31]^ra_value[31]) & (rd_value[31]^result[31]);
-                            state <= S_FETCH;
-                        end
                         OP_TEST: begin result=rreg(rd)&rreg(ra); set_zn(result); state<=S_FETCH; end
 
                         OP_JMP, OP_JMPS: begin pc<=branch_target; state<=S_FETCH; end
@@ -585,24 +588,24 @@ module shama_cpu (
                         end
 
                         OP_LDB,OP_LDH,OP_LDW: begin
-                            effective_addr <= rreg(ra)+{{20{imm12[11]}},imm12};
+                            effective_addr <= alu_value;
                             load_dest <= rd;
                             mem_size <= (opcode==OP_LDB)?0:(opcode==OP_LDH)?1:2;
-                            result=rreg(ra)+{{20{imm12[11]}},imm12};
+                            result=alu_value;
                             if(!data_address_ok(result,(opcode==OP_LDB)?1:(opcode==OP_LDH)?2:4)) fault(8'd8);
                             else if((opcode==OP_LDH && result[0])||(opcode==OP_LDW && |result[1:0])) fault(8'd7);
                             else state <= S_LOAD;
                         end
                         OP_STB,OP_STH,OP_STW: begin
-                            effective_addr <= rreg(ra)+{{20{imm12[11]}},imm12};
+                            effective_addr <= alu_value;
                             store_value <= rreg(rb);
                             mem_size <= (opcode==OP_STB)?0:(opcode==OP_STH)?1:2;
-                            result=rreg(ra)+{{20{imm12[11]}},imm12};
+                            result=alu_value;
                             if(!data_address_ok(result,(opcode==OP_STB)?1:(opcode==OP_STH)?2:4)) fault(8'd8);
                             else if((opcode==OP_STH && result[0])||(opcode==OP_STW && |result[1:0])) fault(8'd7);
                             else state <= S_STORE;
                         end
-                        OP_LEA: begin regs[rd]<=rreg(ra)+{{20{imm12[11]}},imm12}; state<=S_FETCH; end
+                        OP_LEA: begin regs[rd]<=alu_value; state<=S_FETCH; end
 
                         OP_SYS: state <= S_SYS;
                         OP_FENCE: state <= S_FETCH;
