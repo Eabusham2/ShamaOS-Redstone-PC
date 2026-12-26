@@ -307,3 +307,35 @@ def test_preflight_only_parses_compact_source_without_elaboration(monkeypatch):
     monkeypatch.setattr(machine.subprocess,"run",read)
     with pytest.raises(ValueError,match="bad declaration"):
         machine._check_rtl(ROOT,"yosys-checked")
+
+
+def test_mapping_source_keys_ignore_benches_and_include_cell_library(tmp_path):
+    for directory in ("rtl","synth"):
+        (tmp_path/directory).mkdir()
+    files = ("rtl/engine.sv","rtl/header.svh","rtl/tb_engine.sv",
+             "synth/redstone.ys","synth/redstone_aig.ys","synth/redstone.lib")
+    for path in files:
+        (tmp_path/path).write_text("v1")
+    inputs = machine._sources(tmp_path)
+    assert inputs.keys() == set(files)-{"rtl/tb_engine.sv"}
+    (tmp_path/"rtl/tb_engine.sv").write_text("v2")
+    assert machine._sources(tmp_path)==inputs
+    (tmp_path/"synth/redstone.lib").write_text("v2")
+    assert machine._sources(tmp_path)!=inputs
+
+
+def test_identical_child_geometry_reused_after_shell_source_change(tmp_path,monkeypatch):
+    calls = _tiny(tmp_path,monkeypatch)
+    directory = tmp_path/"checkpoints"
+    steps = []
+    sources = machine._sources
+    for revision in ("rev1","rev2"):
+        monkeypatch.setattr(machine,"_sources",lambda root:dict(sources(root),sibling=revision))
+        with machine.machine_factory(directory,reserve_bytes=0,
+                progress=lambda stage,**fields:steps.append(stage)) as factory:
+            built = _logic(factory,tmp_path)
+            assert dict(built.partitions)["u_pipeline"].native_cell_counts()["cells"]==3
+    assert calls == ["pipeline","shell"]*2
+    assert steps.count("plan")==1
+    assert len(list(directory.rglob("component.json")))==1
+    assert len(list((directory/"maps").glob("*/maps.json")))==2

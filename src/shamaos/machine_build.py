@@ -62,8 +62,11 @@ def _tool(executable):
 
 
 def _sources(root):
-    files = [p for p in (root / "rtl").rglob("*") if p.suffix in (".v", ".sv", ".svh", ".vh")]
-    files.extend(root / "synth" / n for n in ("redstone.ys", "redstone_aig.ys"))
+    # Unit-test workloads are never design inputs. Pin the actual gate
+    # library as well as both Yosys scripts and every design/header file.
+    files = [p for p in (root / "rtl").rglob("*") if p.suffix in (".v", ".sv", ".svh", ".vh")
+             and not p.name.startswith("tb_")]
+    files.extend(root / "synth" / n for n in ("redstone.ys", "redstone_aig.ys", "redstone.lib"))
     return {str(p.relative_to(root)): cp.sha(p) for p in sorted(files)}
 
 
@@ -453,8 +456,12 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
             artifacts, shell = map_machine(root, directory, yosys, reserve_bytes=reserve_bytes, progress=progress)
             surface = minimum_build_y - 1
             source_pins = {str(Path(path).relative_to(cp.PACKAGE)): value for path, value in cp.BOOT_SOURCES.items()}
-            policy = _digest(dict(source=source_pins, maps=shell.parent.name, surface=surface, roof=PARTITION_ROOF))
-            work = directory / "components" / policy
+            policy = _digest(dict(source=source_pins, surface=surface, roof=PARTITION_ROOF))
+            base = directory / "components" / policy
+            # The shell is always pinned to the entire set of maps. Child
+            # placement is keyed by the exact mapped bytes, independent of
+            # changes in a sibling. A hit still undergoes a fresh full audit.
+            work = base / "systems" / shell.parent.name
             from .shell_partition import partition_shell
             original_shell = shell
             extra_shell = work / "shell" / "mapped.json"
@@ -472,7 +479,8 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
             parts = {}
             for name, top, mapped in artifacts:
                 progress("placing", name=name)
-                part = _place_one(name, top, mapped, work, scratch, stack, surface=surface,
+                component_work = base / "circuits" / cp.sha(mapped) if mapped is not None else work
+                part = _place_one(name, top, mapped, component_work, scratch, stack, surface=surface,
                                   roof=PARTITION_ROOF, reserve=reserve_bytes, progress=progress)
                 size = part.bounds.size
                 progress("placed", name=name, width=size.x, height=size.y, depth=size.z)
