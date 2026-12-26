@@ -1,4 +1,5 @@
 """Count actual directed redstone repeaters after device timing compensation."""
+from types import SimpleNamespace
 import pytest
 
 from shamaos.hardware.bus_timing import match_bus_routes, program_wire, shell_offsets
@@ -78,3 +79,31 @@ def test_keyboard_column_and_row_include_real_shell_wires_and_share_one_capture_
     report = matched.report()["bus_timing"]["input_capture"]
     assert report["direct_shell_paths"] == 3
     assert {p.ticks + offsets[p.sink] for p in matched.iter_delays()} == {report["matched_ticks"]}
+
+
+def test_input_epoch_matches_all_26_paths_through_the_capture_gates():
+    ports, inner, timings, nets = {}, {}, [], []
+    for name, width in (("kb_rows", 8), ("kb_cols", 8), ("controller", 10)):
+        ports[name], inner[name] = [], []
+        for i in range(width):
+            p = Vec3(48*len(nets), 1, 0)
+            q = p.offset(dx=16, dz=48)
+            ports[name].append(p)
+            inner[name].append(q)
+            timings.append(dict(port=name, index=i, min_ticks=30*i, max_ticks=30*i,
+                                clock=dict(port="clk", index=0)))
+            nets.append(RoutedNet(len(nets), Endpoint(f"port:{name}[{i}]", name, p, True),
+                                  (Endpoint(f"macro:u_input[{i}]", name, q, False),), 0))
+    part = SimpleNamespace(input_ports=inner, register_timing=lambda: {"input_to_register":timings})
+    physical = PhysicalNetlist("capture", Vec3(0,0,0), {}, {}, ports, {}, tuple(nets), ())
+    fabric = [ExternalNet(str(n.bit), n.source.pos, (n.sinks[0].pos,)) for n in nets]
+    plan = plan_fabric_routes(fabric, branch_y=19, trunk_y=23)
+    base = min(plan.track_zs)
+    tile = LocalTile(physical, dict(plan.escapes), {i:(z-base)//4 for i,z in enumerate(plan.track_zs)},
+                     base, 19, 23)
+    offsets = shell_offsets(tile, {"u_input":part})
+    for wire, row in zip(plan.iter_delays(), timings, strict=True):
+        assert offsets[wire.source] == wire.ticks + row["max_ticks"]
+    inner["kb_cols"].reverse()
+    with pytest.raises(ValueError, match="swapped"):
+        shell_offsets(tile, {"u_input":part})

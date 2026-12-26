@@ -53,8 +53,30 @@ def _family(name):
     return None
 
 
-def shell_offsets(tile):
-    """Read the directed path from each top terminal to its controller contact."""
+def _capture_pins(partitions):
+    if not partitions or "u_input" not in partitions:
+        return {}
+    from .shell_clock import _port_paths
+    child = partitions["u_input"]
+    ports = child.input_ports
+    timings = _port_paths(child, "input_to_register")
+    receivers = {}
+    for name, width in (("kb_rows", 8), ("kb_cols", 8), ("controller", 10)):
+        if len(ports.get(name, ())) != width:
+            raise ValueError(f"input capture changed the {name} width")
+        for i, point in enumerate(ports[name]):
+            row = timings.get((name, i))
+            if (not row or row["clock"] != {"port": "clk", "index": 0}
+                    or row["min_ticks"] != row["max_ticks"] or point in receivers):
+                raise ValueError(f"ambiguous register timing for {name}[{i}]")
+            receivers[point] = name, i, row["max_ticks"]
+    return receivers
+
+
+def shell_offsets(tile, partitions=None):
+    """Read directed device wires, including the final raw capture gate for each key."""
+    receivers = _capture_pins(partitions)
+    pending = set(receivers)
     offsets = {}
     for net in tile.physical.nets:
         if not any(e.name.startswith("port:") and _family(e.pin)
@@ -68,9 +90,19 @@ def shell_offsets(tile):
                     # A native decode gate is a separate stage. Do not
                     # invent a through-path where none has been measured.
                     continue
-                if terminal.pos in offsets and offsets[terminal.pos] != row.ticks:
+                ticks = row.ticks
+                if other.pos in receivers:
+                    name, i, tail = receivers[other.pos]
+                    if (terminal.pin != name or tile.physical.input_ports[name][i] != terminal.pos
+                            or other.pin != name or not terminal.is_source or other.pos not in pending):
+                        raise ValueError("input shell swapped or duplicated a capture bit")
+                    ticks += tail
+                    pending.remove(other.pos)
+                if terminal.pos in offsets and offsets[terminal.pos] != ticks:
                     raise ValueError(f"ambiguous device handoff at {terminal.pos}")
-                offsets[terminal.pos] = row.ticks
+                offsets[terminal.pos] = ticks
+    if pending:
+        raise ValueError("missing controller or keyboard capture contacts")
     return offsets
 
 

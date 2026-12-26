@@ -95,7 +95,7 @@ def align_devices(prepared):
         raise ValueError("logic alignment changed an exterior contact or component envelope")
     access = {**regular.access, **shifted.access}
     from .hardware.bus_timing import match_bus_routes, shell_offsets
-    routes = match_bus_routes(routes, shell_offsets(moved.shell.wiring.tile),
+    routes = match_bus_routes(routes, shell_offsets(moved.shell.wiring.tile, dict(moved.partitions)),
                               obstacles=merged.obstacles, obstacle_bounds=merged.obstacle_bounds)
     return replace(prepared, logic=moved, routing=replace(regular, access=access),
         nets=nets, fabric_routes=routes,
