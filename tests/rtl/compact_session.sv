@@ -1,0 +1,187 @@
+    // Follow actual top-level pins. Every stored row is decoded back to its
+    // visible logical polarity, with the leftmost pixel in bit 0.
+    integer ticks=0, rows=0;
+    reg [179:0] touched=0;
+    reg [319:0] frame[0:179];
+    always @(posedge dut.core_clk) begin
+        ticks<=ticks+1;
+        if(!dut.rst && dut.display_row_commit) begin
+            if(!$onehot(dut.display_row_select) || dut.display_row_index>=180 ||
+                    dut.display_row_select!==(180'b1<<dut.display_row_index) ||
+                    (^dut.display_row_data)===1'bx)
+                $fatal(1,"unknown or incorrectly addressed screen row");
+            frame[dut.display_row_index]<=dut.display_row_data ^ {320{dut.display_row_index[0]}};
+            rows<=rows+1;
+            touched<=touched|dut.display_row_select;
+        end
+        if(!dut.rst && (debug_fault!==0 || dut.gpu_capacity_fault!==0 || input_overflow!==0))
+            $fatal(1,"fault at PC %x CPU %x GPU %b overflow %b",debug_pc,debug_fault,dut.gpu_capacity_fault,input_overflow);
+        if(ticks%250000==1000) begin
+            $display("clock %0d pc=%x svc=%0d fs=%0d gpu=%0d flash=%0d load=%b app=%0d rows=%0d",
+                 ticks,debug_pc,dut.u_services.state,dut.u_fs.state,dut.u_gpu.state,flash_store.read_samples,
+                 dut.os_loaded,debug_app,rows);
+            $fflush();
+        end
+        if(ticks>16000000) $fatal(1,"core clock watchdog");
+    end
+    integer raw_ticks=0;
+    always @(posedge clk) begin
+        raw_ticks<=raw_ticks+1;
+        if(raw_ticks>33000000) $fatal(1,"raw clock watchdog");
+    end
+
+    task automatic capture(input [8*48-1:0] label);
+        integer fh,j;
+        begin
+            if(!(&touched) || halted || input_overflow || dut.gpu_capacity_fault)
+                $fatal(1,"missing screen or fault");
+            fh=$fopen($sformatf("%0s.hex",label),"w");
+            if(fh==0) $fatal(1,"cannot open frame");
+            for(j=0;j<180;j=j+1) $fdisplay(fh,"%080x",frame[j]);
+            $fclose(fh);
+            $display("FRAME %0s core=%0d commits=%0d app=%0d pc=%0d",label,ticks,rows,debug_app,debug_pc);
+            $fflush();
+        end
+    endtask
+    task automatic idle(input [3:0] app);
+        begin
+            wait(dut.os_loaded && debug_app==app && dut.sys_valid && dut.sys_id==12'h003 &&
+                 dut.u_services.state==0 && !dut.event_ack && !dut.event_valid && !dut.input_capture_busy);
+            repeat(8) @(negedge dut.core_clk);
+        end
+    endtask
+    task automatic press_control(input integer bit_number);
+        begin
+            @(negedge clk);
+            controller[bit_number]=1;
+            #94; controller[bit_number]=0;
+            wait(dut.event_ack===1);
+            if(dut.event_ack_data[7:0]!==8'h10+bit_number)
+                $fatal(1,"wrong control ACK %h",dut.event_ack_data);
+            wait(!dut.event_ack);
+        end
+    endtask
+    task automatic control(input integer bit_number, input [3:0] target);
+        begin
+            press_control(bit_number);
+            idle(target);
+        end
+    endtask
+    task automatic key(input integer r, input integer c, input [7:0] code, input [3:0] app);
+        begin
+            @(negedge clk);
+            kb_rows[r]=1;
+            #18;kb_cols[c]=1;
+            #101;kb_rows[r]=0;
+            #18;kb_cols[c]=0;
+            wait(dut.event_ack===1);
+            if(dut.event_ack_data[15:0]!=={code,8'h01})
+                $fatal(1,"wrong key ACK %h expected %h",dut.event_ack_data,code);
+            wait(!dut.event_ack);
+            idle(app);
+        end
+    endtask
+    task automatic program_test;
+        integer source,binary,i,base,sa,ba;
+        begin
+            // Use only front-panel controls to create and run Z.ASM.
+            control(8,1);
+            control(1,1);
+            control(4,1);
+            key(3,1,"Z",1);key(4,5,8'h0d,1);
+            key(1,3,"L",1);key(0,3,"D",1);key(1,0,"I",1);key(4,4," ",1);
+            key(2,1,"R",1);key(3,3,"1",1);key(4,4," ",1);key(3,6,"4",1);
+            key(3,4,"2",1);key(4,5,8'h0d,1);
+            key(0,7,"H",1);key(1,3,"L",1);key(2,3,"T",1);key(4,5,8'h0d,1);
+            if(ram_store.memory[(`SHAMA_EDIT_CTX+8)>>2]!==14) $fatal(1,"typed source length");
+            capture("source");
+            control(5,1);
+            repeat(5) control(1,1);
+            capture("assemble");
+            press_control(4);
+            wait(debug_app==15 && halted);
+            repeat(4) @(negedge dut.core_clk);
+            if(dut.u_cpu.regs[1]!==32'd42) $fatal(1,"program failed to load R1");
+            source=-1;binary=-1;
+            for(i=0;i<64;i=i+1) begin
+                base=(`SHAMA_FS_TABLE_FLASH_OFFSET+i*64)>>2;
+                if(flash_store.memory[base][7:0]!=0) begin
+                    if(flash_store.memory[base+5]==32'h412e5a05 &&
+                       flash_store.memory[base+6][15:0]==16'h4d53) source=base;
+                    if(flash_store.memory[base+5]==32'h422e5a05 &&
+                       flash_store.memory[base+6][15:0]==16'h4e49) binary=base;
+                end
+            end
+            if(source<0 || binary<0 || flash_store.memory[source][15:8]!==2 ||
+               flash_store.memory[source+1]!==14 || flash_store.memory[binary][15:8]!==3 ||
+               flash_store.memory[binary+1]!==12) $fatal(1,"source or executable metadata");
+            sa=flash_store.memory[source+2]*64;
+            ba=flash_store.memory[binary+2]*64;
+            if(flash_store.memory[sa]!==32'h2049444c || flash_store.memory[sa+1]!==32'h34203152 ||
+               flash_store.memory[sa+2]!==32'h4c480a32 || flash_store.memory[sa+3][15:0]!==16'h0a54 ||
+               flash_store.memory[ba]!==32'h03100000 || flash_store.memory[ba+1]!==32'd42 ||
+               flash_store.memory[ba+2]!==32'h01000000) $fatal(1,"saved code differs");
+            $display("PROGRAM PASS Z.ASM=14 Z.BIN=12 R1=%0d HLT",dut.u_cpu.regs[1]);
+            control(6,0);
+            if(ram_store.memory[`SHAMA_RUN_STAGING>>2]!==0 || debug_lifecycle!==0)
+                $fatal(1,"running program retained staging");
+            capture("home");
+        end
+    endtask
+    integer frozen;
+    initial begin
+        repeat(5) @(negedge clk);
+        power_switch=1;reset_button=0;
+        idle(0);
+        capture("desktop");
+        if($test$plusargs("session")) begin
+            pause_switch=1;repeat(12) @(negedge clk);
+            frozen=dut.u_cpu.cycle_counter;
+            repeat(16) @(negedge clk);
+            if(dut.u_cpu.cycle_counter!==frozen) $fatal(1,"pause did not hold");
+            step_button=1;repeat(6) @(negedge clk);step_button=0;repeat(12) @(negedge clk);
+            if(dut.u_cpu.cycle_counter!==frozen+1) $fatal(1,"STEP credit error");
+            pause_switch=0;
+            control(8,1);
+            capture("editor");
+            control(4,1);
+            key(2,7,"X",1);
+            key(4,5,8'h0d,1);
+            if(!dut.u_cpu.regs[10]) $fatal(1,"document handle missing");
+            key(0,0,"A",1); key(0,1,"B",1); key(0,2,"C",1);
+            if(ram_store.memory[`SHAMA_EDIT_BUF>>2][23:0]!==24'h434241 ||
+               ram_store.memory[(`SHAMA_EDIT_CTX+20)>>2]!==1) $fatal(1,"typed content or dirty flag missing");
+            capture("typed");
+            control(6,0);
+            if(ram_store.memory[`SHAMA_EDIT_BUF>>2]!==0 || debug_lifecycle!==0)
+                $fatal(1,"dirty close or cleanup");
+            pause_switch=1; power_switch=0;
+            wait(shutdown_ready);wait(!clock_hold);
+            repeat(12) @(negedge clk);
+            if(cache_store.memory[0]!==0) $fatal(1,"uncleared cache");
+            pause_switch=0;power_switch=1;
+            idle(0);
+            capture("reboot");
+            control(9,2);key(2,7,"X",2);
+            if(ram_store.memory[`SHAMA_EDIT_NAME>>2]!==32'h58542e58)
+                $fatal(1,"X.TXT missing from the directory");
+            capture("files");
+            control(2,1);
+            if(ram_store.memory[`SHAMA_EDIT_BUF>>2][23:0]!==24'h434241)
+                $fatal(1,"lost saved text");
+            capture("reopened");
+        end
+        if($test$plusargs("program")) begin
+            if($test$plusargs("session")) control(6,0);
+            program_test();
+        end
+        if(cache_store.committed_writes==0 || ram_store.committed_writes==0 ||
+           flash_store.committed_writes==0 || vram_store.committed_writes==0 ||
+           cache_store.read_samples==0 || ram_store.read_samples==0 ||
+           flash_store.read_samples==0 || vram_store.read_samples==0)
+            $fatal(1,"incomplete memory bus exercise");
+        $display("COMPACT RTL PASS writes cache=%0d ram=%0d flash=%0d vram=%0d",
+            cache_store.committed_writes,ram_store.committed_writes,flash_store.committed_writes,vram_store.committed_writes);
+        $finish;
+    end
+endmodule
