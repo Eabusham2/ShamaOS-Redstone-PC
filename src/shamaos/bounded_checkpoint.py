@@ -135,7 +135,7 @@ from shamaos.hardware.interfaces import RoutingInterfaces
 from shamaos.hardware.local_router import LocalTile
 from shamaos.hardware.partition_planner import Graph, audit_plan
 from shamaos.model import BlockState, Box, Placement, Vec3
-from shamaos.resource_accounting import _cell_counts
+from shamaos.resource_accounting import native_cell_inventory
 from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
 from shamaos.worldio import validate_position
 
@@ -626,7 +626,7 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                     for name, point in tile.physical.cell_origins.items():
                         kind = tile.physical.cell_types[name]
                         database.execute("INSERT INTO cells VALUES (?,?,?,?,?,?)", (count, name, kind, point.x, point.y, point.z))
-                        kinds[kind] += 1
+                        kinds[kind,tile.physical.narrow_gates] += 1
                         count += 1
             database.close()
             if count != part.graph.cell_count:
@@ -637,9 +637,7 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                 "surface_y": part.surface_y, "maximum_y": part.maximum_y,
                 "input_ports": part.input_ports, "output_ports": part.output_ports,
                 "routing": part.routing_interfaces(),
-                "counts": {"cells": count, "cell_types": dict(kinds),
-                    "literal_cell_placements": sum(_cell_counts(kind)[0] * n for kind, n in kinds.items()),
-                    "literal_unique_cell_blocks": sum(_cell_counts(kind)[1] * n for kind, n in kinds.items())}})
+                "counts": native_cell_inventory(kinds)})
             if period_ticks is not None:
                 from .hardware.register_timing import analyze_register_timing
                 metadata["register_timing"] = analyze_register_timing(

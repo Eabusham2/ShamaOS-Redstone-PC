@@ -156,6 +156,13 @@ class BoundedPartition:
     def add_footprint(self, footprint):
         footprint.add_cluster(self.placed)
 
+    def native_cell_counts(self):
+        from collections import Counter
+        from .resource_accounting import native_cell_inventory
+        return native_cell_inventory(Counter(
+            (kind,tile.physical.narrow_gates) for tile in self.placed.all_modules().values()
+            for kind in tile.physical.cell_types.values()))
+
     def manifest(self):
         modules = (*self.placed.all_modules().values(), *self.placed.all_facade_modules().values())
         return {"top": self.top, "cell_count": self.graph.cell_count,

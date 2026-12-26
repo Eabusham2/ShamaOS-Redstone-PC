@@ -163,9 +163,24 @@ def router_resource_lower_bound(
 
 
 @lru_cache(maxsize=64)
-def _cell_counts(cell_type: str) -> tuple[int, int]:
-    blocks = list(template_for(cell_type).emitter(Vec3(0, 64, 0), "resource-profile"))
+def _cell_counts(cell_type: str, narrow=False) -> tuple[int, int]:
+    blocks = list(template_for(cell_type,narrow=narrow).emitter(Vec3(0, 64, 0), "resource-profile"))
     return len(blocks), len({block.pos for block in blocks})
+
+
+def native_cell_inventory(variants):
+    """Count actual leaf choices, including mixed compact and fallback rows."""
+    kinds = Counter()
+    literal = unique = compact = 0
+    for (kind, narrow), count in variants.items():
+        total, distinct = _cell_counts(kind, narrow)
+        if narrow and template_for(kind,narrow=True) is not template_for(kind):
+            compact += count
+        kinds[kind] += count
+        literal += total*count
+        unique += distinct*count
+    return dict(cells=sum(kinds.values()), cell_types=dict(kinds), narrow_binary_gates=compact,
+                literal_cell_placements=literal,literal_unique_cell_blocks=unique)
 
 
 def physical_netlist_resource_lower_bound(physical) -> dict[str, object]:
@@ -175,7 +190,6 @@ def physical_netlist_resource_lower_bound(physical) -> dict[str, object]:
     if isinstance(physical, BoundedPartition):
         # This compact child is also used by the flat shell. Count its
         # actual footprint. The global unbounded router never emits its nets.
-        kinds = Counter(physical.cell_types.values())
         chunks = set()
         route_placements = 0
         for tile in (*physical.placed.all_modules().values(), *physical.placed.all_facade_modules().values()):
@@ -183,9 +197,7 @@ def physical_netlist_resource_lower_bound(physical) -> dict[str, object]:
                 route_placements += 1
                 chunks.add((block.pos.x // 16, block.pos.z // 16))
         regions = {(x // 32, z // 32) for x, z in chunks}
-        return {**physical.manifest(), "cells": len(physical.cell_types), "cell_types": dict(kinds),
-                "literal_cell_placements": sum(_cell_counts(kind)[0] * n for kind, n in kinds.items()),
-                "literal_unique_cell_blocks": sum(_cell_counts(kind)[1] * n for kind, n in kinds.items()),
+        return {**physical.manifest(), **physical.native_cell_counts(),
                 "routing": {"minimum_route_chunks": len(chunks),
                             "minimum_route_region_bytes": 4096 * len(chunks) + 8192 * len(regions),
                             "minimum_emitted_route_placements": route_placements,
@@ -194,8 +206,9 @@ def physical_netlist_resource_lower_bound(physical) -> dict[str, object]:
     shell = physical if isinstance(physical, BoundedShell) else None
     physical = shell.physical if shell else physical
     cell_types = Counter(physical.cell_types.values())
-    emitted_cells = sum(_cell_counts(kind)[0] * count for kind, count in cell_types.items())
-    unique_cell_blocks = sum(_cell_counts(kind)[1] * count for kind, count in cell_types.items())
+    narrow = getattr(physical, "narrow_gates", False)
+    emitted_cells = sum(_cell_counts(kind,narrow)[0] * count for kind, count in cell_types.items())
+    unique_cell_blocks = sum(_cell_counts(kind,narrow)[1] * count for kind, count in cell_types.items())
     access = {endpoint.pos: (("south",) if endpoint.name.startswith("macro:") else ("north",))
               for net in physical.nets for endpoint in (net.source, *net.sinks)
               if endpoint.name.startswith(("port:", "macro:"))}

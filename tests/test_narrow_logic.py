@@ -92,6 +92,12 @@ def test_complete_timed_chain_uses_smaller_real_cell_geometry(tmp_path, monkeypa
           "required ticks",old_timing["minimum_period_ticks"],timing["minimum_period_ticks"])
     leaf = next(t for t in part.placed.all_modules().values() if t.physical.cell_types)
     assert leaf.physical.narrow_gates
+    counts = part.native_cell_counts()
+    assert counts["narrow_binary_gates"] == 18
+    physical = leaf.physical
+    cells = [p for k,v in physical.cell_origins.items() for p in physical.cell_template(k).emitter(v,k)]
+    assert counts["literal_cell_placements"] == len(cells)
+    assert counts["literal_unique_cell_blocks"] == len({p.pos for p in cells})
     leaf.physical.narrow_gates = False
     with pytest.raises((PlacementError,ValueError)):
         part.audit()
