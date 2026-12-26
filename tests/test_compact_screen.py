@@ -46,3 +46,36 @@ def test_incomplete_frames_are_not_rendered(tmp_path,damage):
     source.write_text("\n".join(data))
     with pytest.raises(ValueError,match="known bits"):
         screen_data(source)
+
+
+def test_screen_viewer_embeds_checked_pixels_and_rejects_changed_data(tmp_path):
+    from base64 import b64encode
+    from hashlib import sha256
+    import json
+    from tools.rtl_gallery import gallery
+    raw,png = tmp_path/"desktop.hex",tmp_path/"desktop.png"
+    rows = [1<<n for n in range(180)]
+    raw.write_text("".join(f"{x:080x}\n" for x in rows))
+    write_png(rows,png)
+    report = dict(physical_runtime_verified=False,display=[320,180],frames=[
+        dict(name="desktop",core_edges=123456,row_commits=180,app_id=0,pc=6,lit_pixels=180,
+             rows_sha256=sha256(raw.read_bytes()).hexdigest())])
+    path = tmp_path/"session.json"
+    path.write_text(json.dumps(report))
+    html = gallery(tmp_path)
+    assert "123,456" in html and b64encode(png.read_bytes()).decode("ascii") in html
+    assert "passive storage" in html and "<script" not in html and "https:" not in html
+    report["program_checked"]=True
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError,match="incomplete"):
+        gallery(tmp_path)
+    report["program_checked"]=False
+    path.write_text(json.dumps(report))
+    original = png.read_bytes()
+    png.write_bytes(original[:-1])
+    with pytest.raises(ValueError,match="disagrees"):
+        gallery(tmp_path)
+    png.write_bytes(original)
+    raw.write_text(raw.read_text().replace("1","2",1))
+    with pytest.raises(ValueError,match="inconsistent"):
+        gallery(tmp_path)
