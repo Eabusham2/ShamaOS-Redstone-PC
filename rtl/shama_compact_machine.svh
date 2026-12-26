@@ -3,6 +3,7 @@
 `define SHAMA_PRIVATE_GPU_QUEUE
 `define SHAMA_PRIVATE_ASM_TABLE
 `define SHAMA_BUFFERED_INPUT
+`define SHAMA_COMPACT_ARITHMETIC
 `include "shama_panel_sample.sv"
 `include "shama_input_capture.sv"
 `include "shama_private_stacks.svh"
@@ -11,3 +12,4 @@
 `undef SHAMA_PRIVATE_ASM_TABLE
 `undef SHAMA_PRIVATE_GPU_QUEUE
 `undef SHAMA_BUFFERED_INPUT
+`undef SHAMA_COMPACT_ARITHMETIC

@@ -78,6 +78,9 @@ module shama_cpu (
 `ifdef SHAMA_PRIVATE_STACKS
         , S_STACK_SETUP
 `endif
+`ifdef SHAMA_COMPACT_ARITHMETIC
+        , S_ARITHMETIC
+`endif
     } state_t;
 
     state_t state;
@@ -165,7 +168,37 @@ module shama_cpu (
 `else
     wire stack_stall = 1'b0;
 `endif
-    assign debug_stall = external_hold || stack_stall || (mem_valid && !mem_ready) || (sys_valid && !sys_ready) || sha_busy;
+`ifdef SHAMA_COMPACT_ARITHMETIC
+    // No data transfer can overlap this state. Reuse the load/store latches
+    // for {partial product or remainder, unread dividend bits and quotient}.
+    // IR and the source register bank stay stable until the final writeback.
+    logic [3:0] arithmetic_pair;
+    function automatic [63:0] arithmetic_step(
+        input logic [63:0] work, input logic [31:0] operand, input logic multiply
+    );
+        logic [31:0] shifted,addend,partial;
+        logic [32:0] trial;
+        begin
+            // Consume one dividend/multiplier bit, most significant first.
+            // For division the partial remainder is bounded by the prefix
+            // consumed so far, so its left shift fits through step 32.
+            shifted={work[62:32],!multiply && work[31]};
+            addend=multiply ? (work[31] ? operand : 32'd0) : ~operand;
+            trial={1'b0,shifted}+{1'b0,addend}+!multiply;
+            // A subtraction carry accepts the new quotient bit. For zero
+            // divisor every bit succeeds and the remainder is the dividend.
+            partial=(multiply || trial[32]) ? trial[31:0] : shifted;
+            arithmetic_step={partial,work[30:0],!multiply && trial[32]};
+        end
+    endfunction
+    wire [63:0] first_step=arithmetic_step({effective_addr,store_value},rb_value,opcode==OP_MUL);
+    wire [63:0] next_pair=arithmetic_step(first_step,rb_value,opcode==OP_MUL);
+    wire arithmetic_stall=state==S_ARITHMETIC;
+`else
+    wire arithmetic_stall=1'b0;
+`endif
+    assign debug_stall = external_hold || stack_stall || arithmetic_stall ||
+                         (mem_valid && !mem_ready) || (sys_valid && !sys_ready) || sha_busy;
     genvar register_index;
     generate for(register_index=0;register_index<16;register_index=register_index+1) begin: debug_regs
         assign debug_registers[register_index*32 +:32] = register_index==0 ? 32'd0 : regs[register_index];
@@ -376,6 +409,9 @@ module shama_cpu (
             retired_counter <= 0;
             cycle_snapshot_hi<=0;retired_snapshot_hi<=0;time_snapshot_hi<=0;
             effective_addr <= 0; store_value <= 0; mem_size <= 0; load_dest <= 0;
+`ifdef SHAMA_COMPACT_ARITHMETIC
+            arithmetic_pair <= 0;
+`endif
             sha64_message <= 0; dsha_header <= 0;
             sha64_start <= 0; dsha_start <= 0;
             sha_word_index <= 0; sha_src_ptr <= 0; sha_dst_ptr <= 0;
@@ -458,9 +494,19 @@ module shama_cpu (
                             flag_v <= (ra_value[31]^rb_value[31]) & (ra_value[31]^result[31]);
                             state <= S_FETCH;
                         end
+`ifdef SHAMA_COMPACT_ARITHMETIC
+                        OP_MUL, OP_DIV, OP_MOD: begin
+                            // Count once at EXEC, as for multi-cycle loads.
+                            effective_addr<=0;
+                            store_value<=ra_value;
+                            arithmetic_pair<=0;
+                            state<=S_ARITHMETIC;
+                        end
+`else
                         OP_MUL: begin result=rreg(ra)*rreg(rb); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
                         OP_DIV: begin result=(rreg(rb)==0)?32'hffffffff:(rreg(ra)/rreg(rb)); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
                         OP_MOD: begin result=(rreg(rb)==0)?rreg(ra):(rreg(ra)%rreg(rb)); regs[rd]<=result; set_zn(result); state<=S_FETCH; end
+`endif
                         OP_NEG: begin result=-rreg(ra); regs[rd]<=result; set_zn(result); flag_c<=(ra_value==0); flag_v<=(ra_value==32'h80000000); state<=S_FETCH; end
                         OP_INC: begin result=rreg(rd)+1; regs[rd]<=result; set_zn(result); flag_c<=(rd_value==32'hffffffff); flag_v<=(rd_value==32'h7fffffff); state<=S_FETCH; end
                         OP_DEC: begin result=rreg(rd)-1; regs[rd]<=result; set_zn(result); flag_c<=(rreg(rd)!=0); flag_v<=(rd_value==32'h80000000); state<=S_FETCH; end
@@ -619,6 +665,21 @@ module shama_cpu (
                     endcase
                 end
 
+`ifdef SHAMA_COMPACT_ARITHMETIC
+                S_ARITHMETIC: begin
+                    // Holds freeze both words and the counter. A jump or reset
+                    // abandons the state and no delayed completion can fire.
+                    if(arithmetic_pair==4'd15) begin
+                        result=(opcode==OP_DIV) ? next_pair[31:0] : next_pair[63:32];
+                        regs[rd]<=result;
+                        set_zn(result);
+                        state<=S_FETCH;
+                    end else begin
+                        {effective_addr,store_value}<=next_pair;
+                        arithmetic_pair<=arithmetic_pair+1'b1;
+                    end
+                end
+`endif
                 S_LOAD: if(mem_ready) begin
                     case(mem_size)
                         0: regs[load_dest] <= (mem_rdata >> (8*effective_addr[1:0])) & 32'hff;
