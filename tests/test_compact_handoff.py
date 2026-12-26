@@ -73,6 +73,7 @@ WORKLOAD = r"""
             accepted <= accepted+1;
         end
         if(!dut.rst && debug_fault!==0) $fatal(1,"boot fault %h",debug_fault);
+        if(!dut.rst && input_overflow!==0) $fatal(1,"unexpected or unknown overflow at startup");
     end
     initial begin
         repeat(5) @(negedge clk);

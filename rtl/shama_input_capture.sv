@@ -11,7 +11,9 @@ module shama_input_capture(
     output wire queue_reset, input_busy,
     output wire [25:0] feedback,
     output wire feedback_reset,
-    output reg capture_overflow
+    // The divider can be stationary throughout the system reset. Match
+    // the unpowered physical storage bit before its first producer edge.
+    output reg capture_overflow = 1'b0
 );
     // The divider can stop during reset. Hold the request until it has passed
     // two queue edges and returned to the raw domain. The queue remains reset
