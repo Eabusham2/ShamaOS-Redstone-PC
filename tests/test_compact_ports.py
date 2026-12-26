@@ -114,3 +114,38 @@ def test_every_declared_compact_pin_has_a_device(tmp_path, command_defaults):
     busy, = flags["input_capture_busy"]
     assert busy["x"] == flags["debug_flags"][0]["x"] + 4*17
     assert sum(map(len, flags.values())) == 1003
+
+
+@pytest.mark.skipif(not shutil.which("iverilog"), reason="source elaboration needs Icarus")
+def test_compact_headers_and_actual_modules_elaborate_as_one_unit():
+    sources = system._private_store_sources([ROOT / path for path in system.SOC_RTL_FILES], ROOT)
+    result = subprocess.run(["iverilog","-g2012","-tnull","-I","rtl","-s","shama_soc",*sources],
+                            cwd=ROOT,capture_output=True,text=True,timeout=30)
+    assert result.returncode == 0, result.stderr[-1800:]
+    assert not re.search(r"warning: Port .* expects", result.stderr)
+
+
+def test_clock_receipt_all_macro_bindings_and_exact_shell_cut(tmp_path):
+    from shamaos.shell_partition import partition_shell,_bindings
+    from shamaos.bounded_system import _strict_shell
+    from shamaos.synthesis import synthesize_json
+
+    _ports(tmp_path)
+    yosys = shutil.which("yosys", path=str(Path(sys.executable).parent)) or shutil.which("yosys")
+    mapped = tmp_path/"interconnect.json"
+    # The declaration file contains no processor, application, queue,
+    # controller or memory implementation. Only the outer glue is mapped.
+    synthesize_json([tmp_path/"ports.sv"], top="shama_soc", output_json=mapped, repo_root=ROOT, yosys=yosys)
+    instances = [name for name,_ in (*system.PARTITION_SPECS,*system.INPUT_HELPERS)]
+    instances += [bank for group in system.PRIVATE_BANKS.values() for bank in group]+["u_panel_pulse"]
+    assert len(instances)==24
+    raw = json.loads(mapped.read_bytes())
+    _strict_shell(mapped,"shama_soc",_bindings(raw,"shama_soc",instances))
+    pins,body = tmp_path/"pins.json",tmp_path/"body.json"
+    record = partition_shell(mapped,"shama_soc",instances,pins,body)
+    assert record["flattened_connections_verified"] and record["cells"]>0
+    assigned = InputSchedule(11)
+    path = bind_panel_clocks(pins,tmp_path/"assigned.json",assigned)
+    new = json.loads(path.read_bytes())
+    module = _strict_shell(path,"shama_soc",_bindings(new,"shama_soc",instances+[record["instance"]]))
+    assert verify_panel_links(module) == assigned
