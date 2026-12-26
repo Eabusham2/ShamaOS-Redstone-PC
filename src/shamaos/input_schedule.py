@@ -56,6 +56,35 @@ def choose_schedule(capture, fifo, *, delivery=0, feedback=0):
     raise ValueError(f"no safe input schedule for capture={fast}, queue={slow}")
 
 
+def _verify_core_controls(cells, public, controller):
+    """Tie each core consumer to the real controller, including power and STEP."""
+    from .system_build import PARTITION_SPECS
+
+    controls = ("clk", "power_switch", "reset_button", "pause_switch", "step_button",
+                "clock_hold", "shutdown_ready")
+    seen = set(controller["time_counter"])
+    for pin in (*controls, "core_clk", "rst"):
+        bits = controller.get(pin, ())
+        if len(bits) != 1 or type(bits[0]) is not int or bits[0] in seen:
+            raise ValueError(f"disconnected or aliased controller signal {pin}")
+        seen.add(bits[0])
+        if pin in controls:
+            port = public.get(pin, {})
+            direction = "output" if pin in ("clock_hold", "shutdown_ready") else "input"
+            if port.get("direction") != direction or port.get("bits") != bits:
+                raise ValueError(f"wrong controller contact at {pin}")
+    if cells["u_services"]["connections"].get("shutdown_ready") != controller["shutdown_ready"]:
+        raise ValueError("service shutdown acknowledgment is disconnected")
+    for name, _ in PARTITION_SPECS:
+        if name == "u_clock_control":
+            continue
+        pins = cells.get(name, {}).get("connections", {})
+        # Input reset crosses the capture queue and is checked separately.
+        if (pins.get("clk") != controller["core_clk"]
+                or (name != "u_input" and pins.get("rst") != controller["rst"])):
+            raise ValueError(f"wrong core clock or reset on {name}")
+
+
 def verify_panel_links(module):
     """Reject disconnected, truncated or aliased control and clock buses."""
     cells = {key.lstrip("\\"): value for key, value in module["cells"].items()}
@@ -72,6 +101,7 @@ def verify_panel_links(module):
     timer = controller["time_counter"]
     if len(timer) != 64 or len(set(timer)) != 64 or not all(type(i) is int for i in timer):
         raise ValueError("input requires the complete original counter")
+    _verify_core_controls(cells, public, controller)
     if (raw["clk"] != public["clk"]["bits"] or raw["clk"] != controller["clk"]
             or bank["rst"] != controller["rst"] or bridge["rst"] != bank["held_reset"]
             or fifo["rst"] != bridge["queue_reset"] or fifo["clk"] != bridge["queue_clk"]
@@ -101,9 +131,6 @@ def verify_panel_links(module):
         raise ValueError("input lanes are aliased or disconnected")
     if len(bridge["clk"]) != 1 or len(fifo["clk"]) != 1:
         raise ValueError("input clock pin must be scalar")
-    if (fifo["clk"] != controller["core_clk"] or any(
-            cells[k]["connections"]["clk"] != fifo["clk"] for k in ("u_cpu","u_services"))):
-        raise ValueError("event FIFO and consumers must share the core clock")
     service = cells["u_services"]["connections"]
     event_wires = set()
     for field, width in (("event_ack",1), ("event_ack_data",26), ("event_valid",1),

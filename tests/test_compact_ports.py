@@ -61,12 +61,24 @@ def test_compact_source_wiring(tmp_path):
     assert changed == {("u_input_capture", "clk")}
     # Faults are introduced one at a time into the original, elaborated pins.
     from copy import deepcopy
-    for fault in ("clock", "extra", "short", "swap", "reset", "detached", "alias", "public", "ack", "event","release"):
+    for fault in ("clock", "extra", "short", "swap", "reset", "detached", "alias", "public", "ack", "event",
+                  "release", "fs-clock", "gpu-reset", "buttons", "shutdown", "counter-alias"):
         broken = deepcopy(actual)
         nets = {k: cell["connections"] for k, cell in broken["cells"].items()}
         bridge = nets["u_input_capture"]
         if fault == "clock":
             nets["u_input"]["clk"] = bridge["clk"]
+        elif fault == "fs-clock":
+            nets["u_fs"]["clk"] = nets["u_clock_control"]["clk"]
+        elif fault == "gpu-reset":
+            nets["u_gpu"]["rst"] = bridge["queue_reset"]
+        elif fault == "buttons":
+            ctrl = nets["u_clock_control"]
+            ctrl["reset_button"], ctrl["step_button"] = ctrl["step_button"], ctrl["reset_button"]
+        elif fault == "shutdown":
+            nets["u_services"]["shutdown_ready"] = ["1"]
+        elif fault == "counter-alias":
+            nets["u_clock_control"]["time_counter"][10] = nets["u_cpu"]["clk"][0]
         elif fault == "extra":
             nets["u_cpu"]["stray"] = bridge["clk"]
         elif fault == "short":
