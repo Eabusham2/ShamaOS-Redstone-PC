@@ -293,13 +293,23 @@ def _bits(bits, *, driving):
 
 
 def _front_ports(physical, front_z):
+    from collections import Counter
     moved = {p: Vec3(p.x, p.y, front_z) for ports in (physical.input_ports, physical.output_ports)
              for pins in ports.values() for p in pins}
     endpoint = lambda end: replace(end, pos=moved[end.pos]) if end.name.startswith("port:") else end
+    # A macro can occupy the provisional X/Z of an exterior port. Only
+    # port ties follow that port to the front, even when two ties coincide
+    # in this temporary coordinate system.
+    remaining = Counter(physical.north_constant_high)
+    def move_tie(point):
+        if remaining[point]:
+            remaining[point] -= 1
+            return moved[point]
+        return point
     return replace(physical,
         input_ports={name: tuple(moved[p] for p in pins) for name, pins in physical.input_ports.items()},
         output_ports={name: tuple(moved[p] for p in pins) for name, pins in physical.output_ports.items()},
-        constant_high=tuple(moved.get(p, p) for p in physical.constant_high),
+        constant_high=tuple(move_tie(p) for p in physical.constant_high),
         north_constant_high=tuple(moved[p] for p in physical.north_constant_high),
         nets=tuple(replace(net, source=endpoint(net.source), sinks=tuple(endpoint(sink) for sink in net.sinks)) for net in physical.nets))
 

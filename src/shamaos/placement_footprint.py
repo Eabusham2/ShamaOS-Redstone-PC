@@ -14,6 +14,57 @@ from .model import Vec3
 _COLUMN = sum(1 << (row * 32) for row in range(32))
 
 
+def component_projections(positions):
+    """Resolve all sub-chunk positions of one circuit in a single archive pass.
+
+    Whole-chunk translations can reuse a mask directly. A smaller move
+    requires rounding the original block coordinates again before union.
+    Yield a mask and the remaining chunk-aligned shift for each variant.
+    """
+    from .bounded_checkpoint import FileBackedPartition
+
+    base = positions[0]
+    start = base.bounds.min
+    sealed = isinstance(base, FileBackedPartition)
+    phases = {}
+    shifts = []
+    for part in positions:
+        if type(base) is not type(part) or base.top != part.top or base.bounds.size != part.bounds.size:
+            raise ValueError("layout comparison changed a complete component")
+        if sealed and part._proof is not base._proof:
+            raise ValueError("alignment replaced a sealed circuit")
+        dx, dz = part.bounds.min.x-start.x, part.bounds.min.z-start.z
+        key = dx % 16, dz % 16
+        if key not in phases:
+            phases[key] = ChunkFootprint(), dx, dz, part
+        mask, x, z, _ = phases[key]
+        shifts.append((mask, dx-x, dz-z))
+
+    if sealed and len(phases) > 1:
+        copies = tuple((mask,x,z) for mask,x,z,_ in phases.values())
+
+        class Project(ChunkFootprint):
+            def point(self, x, z):
+                for mask, dx, dz in copies:
+                    mask.point(x+dx, z+dz)
+
+            def horizontal(self, z, start, end):
+                for mask, dx, dz in copies:
+                    mask.horizontal(z+dz, start+dx, end+dx)
+
+            def vertical(self, x, start, end):
+                for mask, dx, dz in copies:
+                    mask.vertical(x+dx, start+dz, end+dz)
+
+        base.add_footprint(Project())
+    else:
+        # Bank and clock projections can use pre-rounded chunk formulas.
+        # Evaluate those on a real representative of each required phase.
+        for mask, _, _, part in phases.values():
+            mask.add_component(part)
+    return shifts
+
+
 class ChunkFootprint:
     """One 1,024-bit chunk mask per occupied Anvil region."""
 

@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from . import bounded_checkpoint as cp, placement_restart as restart, system_build as system
-from .bounded_system import prepare_bounded_logic, _strict_shell
+from .bounded_system import SHELL_BRANCH_CLEARANCE, prepare_bounded_logic, _strict_shell
 from .component_build import place_component
 from .hardware.clock_control import place_clock_control
 from .hardware.local_router import ClockCapacityError
@@ -27,7 +27,7 @@ from .synthesis import MacroInstance, build_physical_netlist
 # below each pair. The upper pair at 315/319 belongs to the device routes.
 SHELL_BRANCH = 301
 SHELL_TRUNK = 305
-PARTITION_ROOF = SHELL_BRANCH - 14
+PARTITION_ROOF = SHELL_BRANCH - SHELL_BRANCH_CLEARANCE
 GAP = 16
 
 
@@ -369,7 +369,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     right = 0
     for name, part in parts.items():
         box = part.bounds
-        if box.min.y != minimum_y or box.max.y > branch_y - 14:
+        if box.min.y != minimum_y or box.max.y > branch_y - SHELL_BRANCH_CLEARANCE:
             raise ValueError(f"{name} is not grounded or enters the shell wiring planes")
         row[name] = part.translated(Vec3(right - box.max.x, 0, -box.max.z))
         right = row[name].bounds.min.x - gap
@@ -385,16 +385,20 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     offset = Vec3(origin.x - native_right//2 - ordered.shell_origin.x, 0, origin.z)
     positioned = {name: part.translated(offset) for name, part in ordered.partitions.items()}
     shell_origin = ordered.shell_origin.offset(offset.x, 0, offset.z)
-    def connect(group):
+    def connect(group, level):
         return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=group,
-            shell_origin=shell_origin, branch_y=branch_y, trunk_y=trunk_y,
+            shell_origin=shell_origin, branch_y=level, trunk_y=level+trunk_y-branch_y,
             front_clearance=16, compact_routes=True)
     from .fold_placement import fold_components
     from .shell_placement import use_clock_front
     choices, failed = [], []
-    def offer(label, group):
+    def offer(label, group, *, close=False):
+        # The shell planes are ceilings. Short stacks can reach a lower
+        # pair without reducing the keepout above any circuit.
+        level = (max(p.bounds.max.y for p in group.values()) + SHELL_BRANCH_CLEARANCE
+                 if close else branch_y)
         try:
-            connected = connect(group)
+            connected = connect(group, level)
         except ValueError as error:
             failed.append((label,str(error)[:400]))
             return False
@@ -402,7 +406,8 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         choices.append(connected)
         return True
     offer("ordered", positioned)
-    limits = dict(shell_origin=shell_origin,native_width=native_right,minimum_y=minimum_y,roof=branch_y-14)
+    limits = dict(shell_origin=shell_origin,native_width=native_right,minimum_y=minimum_y,
+                  roof=branch_y-SHELL_BRANCH_CLEARANCE)
     stacked = layer_components(positioned,**limits)
     if stacked is not None:
         offer("stacked",stacked)
@@ -430,9 +435,14 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         label = "folded-staggered" if group is staggered else "folded"
         if folded is not None and offer(label,folded):
             break
+    from .compact_placement import compact_rows
+    previous_count = len(choices)
+    for label, group in compact_rows(positioned, provisional=provisional, shell_origin=shell_origin,
+                                     minimum_y=minimum_y, roof=limits["roof"]):
+        offer(label, group, close=True)
     if not choices:
         raise PlacementError(f"no connected machine layout passed the shell checks: {failed}")
-    best = compare_layouts(*choices) if len(choices)>1 else choices[0]
+    best = compare_layouts(*choices, previous_count=previous_count) if len(choices)>1 else choices[0]
     best.shell.source["layout_candidates"] = [c.shell.source["layout"] for c in choices]
     best.shell.source["rejected_layouts"] = failed
     return best

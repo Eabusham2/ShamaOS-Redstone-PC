@@ -71,7 +71,9 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
             assert part._proof.geometry.name.startswith("cluster-")
             assert not (part._proof.index.path.parent / "placements.pickle").exists()
             assert logic.shell.wiring.timing["registers"] >= 2
-            assert max(e.pos.y for e in logic.iter_placements()) == 305
+            wiring = logic.shell.wiring
+            assert part.bounds.max.y + 14 <= wiring.tile.branch_y <= 301
+            assert max(e.pos.y for e in logic.iter_placements()) == wiring.tile.trunk_y == wiring.tile.branch_y + 4
             if iteration:
                 assert events.count("mapped-reuse") == 2
                 assert events.count("plan") == 1

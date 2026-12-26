@@ -337,3 +337,60 @@ def test_second_row_keeps_real_pin_vectors_and_reduces_wires(shell_case):
     assert measurements[1][0] < measurements[0][0]
     assert measurements[1][1] < measurements[0][1]
     assert compare_layouts(*cases) is cases[1]
+
+
+def test_tight_row_compares_real_wires_and_positions_under_the_io_strip(shell_case, monkeypatch):
+    from shamaos import compact_placement
+    from shamaos.machine_build import connect_components
+    from shamaos.hardware.shell_clock import check_clock_arrivals
+    mapped, parts, _, _ = shell_case
+    def route():
+        return connect_components(parts, mapped, shell_top=TOP, origin=Vec3(0,-56,0), minimum_y=-60)
+    with monkeypatch.context() as patch:
+        patch.setattr(compact_placement, "compact_rows", lambda *a, **kw: ())
+        previous = route()
+    selected = route()
+    comparison = selected.shell.source["layout_comparison"]
+    assert comparison["prior"] == previous.shell.source["layout"]
+    assert comparison["selected"].startswith("tight-")
+    metrics = {row["layout"]: row for row in comparison["trials"]}
+    before, after = (metrics[comparison[key]] for key in ("prior","selected"))
+    for layout, expected in ((previous,before),(selected,after)):
+        wiring = layout.shell.wiring
+        states = _literal_states(layout.iter_placements())
+        chunks = {(v.x//16, v.z//16) for v in states}
+        assert len(chunks) == expected["chunks"]
+        for i, field in enumerate(("width","depth")):
+            assert max(p[i] for p in chunks) - min(p[i] for p in chunks) + 1 == expected[field]
+        assert sum(1 for _ in wiring.iter_placements("check")) == expected["wire_placements"]
+        arrivals = check_clock_arrivals(wiring.tile, wiring.loads)
+        assert arrivals["registers"] == 8
+        assert all(len(set(row["arrivals"].values())) == 1 for row in arrivals["domains"])
+        assert min(p.y for p in states) == -60
+        assert max(p.y for p in states) == expected["trunk_y"] <= 305
+        assert expected["branch_y"] >= max(p.bounds.max.y for _, p in layout.partitions) + 14
+    assert before["chunks"] == 720 and before["wire_placements"] == 38252
+    assert after["chunks"] < 0.6*before["chunks"]
+    assert after["wire_placements"] < 0.6*before["wire_placements"]
+    assert after["width"]*after["depth"] < before["width"]*before["depth"]
+    assert after["maximum_wire_ticks"] <= before["maximum_wire_ticks"]
+    def bindings(logic):
+        return {n.bit: sorted((p.name,p.pin,p.is_source) for p in (n.source,*n.sinks))
+                for n in logic.shell.physical.nets}
+    assert bindings(previous) == bindings(selected)
+    for name, part in selected.partitions:
+        source = parts[name]
+        a, b = source.bounds.min, part.bounds.min
+        for old, new in ((source.input_ports,part.input_ports),(source.output_ports,part.output_ports)):
+            assert {k:tuple(p.offset(b.x-a.x, b.y-a.y, b.z-a.z) for p in v) for k,v in old.items()} == new
+
+
+def test_only_top_level_ties_follow_front_ports_when_old_coordinates_collide(shell_case):
+    from shamaos.bounded_system import _front_ports
+    _, _, original, _ = shell_case
+    p = original.input_ports["clk"][0]
+    for count in (0, 1):
+        active = replace(original, constant_high=(p,)*(count+1), north_constant_high=(p,)*count)
+        result = _front_ports(active, p.z+24)
+        assert result.constant_high.count(p) == 1
+        assert result.north_constant_high == (p.offset(dz=24),)*count

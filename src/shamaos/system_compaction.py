@@ -168,41 +168,18 @@ def machine_footprint(prepared, geometry, *, component_masks=None):
 
 def _paired_masks(original, shifted, delta):
     """Project both placements in one pass through each large gate archive."""
-    from .bounded_checkpoint import FileBackedPartition
-    from .placement_footprint import ChunkFootprint
-
-    class Pair(ChunkFootprint):
-        def point(self,x,z):
-            super().point(x,z)
-            second.point(x+delta.x,z+delta.z)
-
-        def horizontal(self,z,start,end):
-            super().horizontal(z,start,end)
-            second.horizontal(z+delta.z,start+delta.x,end+delta.x)
-
-        def vertical(self,x,start,end):
-            super().vertical(x,start,end)
-            second.vertical(x+delta.x,start+delta.z,end+delta.z)
+    from .placement_footprint import ChunkFootprint, component_projections
 
     before,after = {},{}
     for (name,a),(other,b) in zip(original.partitions,shifted.partitions,strict=True):
         if name!=other or a.top!=b.top or move_box(a.bounds,delta)!=b.bounds:
             raise ValueError("alignment changed an internal circuit")
-        second = after[name] = ChunkFootprint()
-        if isinstance(a,FileBackedPartition):
-            if a._proof is not b._proof:
-                raise ValueError("alignment replaced a sealed circuit")
-            both = Pair()
-            a.add_footprint(both)
-            first = ChunkFootprint()
-            first.regions = both.regions
-        else:
-            # Banks and packed templates use chunk-level formulas which
-            # must see the actual offset before their coordinates are rounded.
-            first = ChunkFootprint()
-            first.add_component(a)
-            second.add_component(b)
-        before[name] = first
+        for target, (mask, dx, dz) in zip((before, after), component_projections((a, b)), strict=True):
+            if dx or dz:
+                target[name] = ChunkFootprint()
+                target[name].merge(mask, dx=dx, dz=dz)
+            else:
+                target[name] = mask
     return before,after
 
 

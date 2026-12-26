@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .model import Box, Vec3
-from .placement_footprint import ChunkFootprint
+from .placement_footprint import ChunkFootprint, component_projections
 from .synthesis import PhysicalNetlist
 
 
@@ -313,30 +313,42 @@ def layer_components(parts, *, shell_origin, native_width, minimum_y, roof, stag
     return result
 
 
-def compare_layouts(baseline, candidate, *alternatives):
+def compare_layouts(baseline, candidate, *alternatives, previous_count=None):
     """Compare actual occupied XZ columns and routed operations after clock matching."""
     circuits = (baseline,candidate,*alternatives)
     projected = [ChunkFootprint() for _ in circuits]
     variants = [dict(logic.partitions) for logic in circuits]
     if any(parts.keys() != variants[0].keys() for parts in variants):
         raise ValueError("layout comparison lost a complete component")
-    for name, part in baseline.partitions:
-        local = ChunkFootprint()
-        local.add_component(part)
-        for union,parts in zip(projected,variants,strict=True):
-            moved = parts[name]
-            if moved.bounds.size != part.bounds.size or moved.top != part.top:
-                raise ValueError("layout comparison changed a complete component")
-            union.merge(local,dx=moved.bounds.min.x - part.bounds.min.x,
-                              dz=moved.bounds.min.z - part.bounds.min.z)
+    for name, _ in baseline.partitions:
+        masks = component_projections([parts[name] for parts in variants])
+        for union, (mask, dx, dz) in zip(projected, masks, strict=True):
+            union.merge(mask, dx=dx, dz=dz)
+    measures = []
     def score(footprint, logic):
         wiring = logic.shell.wiring
         footprint.add_tile(wiring.tile)
         report = footprint.report()
+        measures.append(dict(layout=logic.shell.source.get("layout"), chunks=report["occupied_horizontal_chunks"],
+                             width=report["chunk_width"], depth=report["chunk_depth"],
+                             branch_y=wiring.tile.branch_y, trunk_y=wiring.tile.trunk_y,
+                             maximum_wire_ticks=wiring.resources["maximum_single_net_repeater_ticks"],
+                             wire_placements=wiring.resources["emitted_route_placements"]))
         return (report["occupied_horizontal_chunks"], wiring.resources["emitted_route_placements"],
                 report["chunk_width"] * report["chunk_depth"])
     scores = [score(fp,logic) for fp,logic in zip(projected,circuits,strict=True)]
-    _, selected = min((value,i) for i,value in enumerate(scores) if value[1] <= scores[0][1])
+    limit = previous_count or len(circuits)
+    _, selected = min((value,i) for i,value in enumerate(scores[:limit]) if value[1] <= scores[0][1])
+    if previous_count:
+        # The new search may only improve on the best previously available
+        # placement, including its wiring cost and enclosing rectangle.
+        original = selected
+        allowed = [i for i in range(limit,len(scores))
+                   if all(x <= y for x,y in zip(scores[i], scores[original], strict=True))]
+        selected = min([original, *allowed], key=scores.__getitem__)
+        circuits[selected].shell.source["layout_comparison"] = dict(
+            prior=measures[original]["layout"], selected=measures[selected]["layout"], trials=measures,
+            scope="logic with routed shell before the final device alignment")
     return circuits[selected]
 
 

@@ -1,0 +1,130 @@
+"""Pack intact circuits around the real gate row behind the external ports."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .fold_placement import _distance, _spans
+from .model import Vec3
+
+# Keep room for a case on both sides. Vertical pin clearance and the
+# shell's own stair allocator still have to pass for every proposed move.
+SIDE_GAP = 4
+TIER_GAP = 2
+
+
+def native_interval(provisional, shell):
+    """Only the gates occupy this row. The exterior pins move forward before routing."""
+    dx = shell.x - provisional.origin.x
+    left = right = None
+    for name, origin in provisional.cell_origins.items():
+        for block in provisional.cell_template(name).emitter(origin, "shell-cell"):
+            x = block.pos.x + dx
+            left = x if left is None else min(left, x)
+            right = x if right is None else max(right, x)
+    if left is None:
+        # A pass-through shell has only external pins and no local cells.
+        pins = [p.x + dx for bank in (provisional.input_ports, provisional.output_ports)
+                for vector in bank.values() for p in vector]
+        left = right = (min(pins) + max(pins)) // 2 if pins else shell.x
+    return left, right
+
+
+@dataclass(frozen=True)
+class _Stack:
+    members: tuple[str, ...]
+    width: int
+
+
+def _stacks(names, parts, minimum_y, roof):
+    """Shortest row of ordered stacks, allowing a tier to span the old shell break."""
+    best = [(0, ())] + [None] * len(names)
+    for start in range(len(names)):
+        width = 0
+        floor = minimum_y
+        length, prefix = best[start]
+        for end in range(start, len(names)):
+            part = parts[names[end]]
+            if end != start and part.top == "shama_clock_control":
+                break
+            top = floor + part.bounds.size.y - 1
+            if top > min(roof, part.maximum_y):
+                break
+            width = max(width, part.bounds.size.x)
+            cost = length + width + SIDE_GAP
+            if best[end+1] is None or cost < best[end+1][0]:
+                best[end+1] = cost, (*prefix, _Stack(names[start:end+1], width))
+            if part.top == "shama_clock_control":
+                break
+            floor = top + TIER_GAP + 1
+    if best[-1] is None:
+        raise ValueError("the grounded component row leaves the shell envelope")
+    return best[-1][1]
+
+
+def _translate(parts, shifts):
+    """Move complete modules and require identical local coordinates on every bus."""
+    result = {}
+    for name, part in parts.items():
+        delta = shifts[name]
+        other = part.translated(delta) if delta != Vec3(0, 0, 0) else part
+        if (type(other) is not type(part) or other.top != part.top or other.bounds.size != part.bounds.size
+                or other.bounds.min != part.bounds.min.offset(delta.x, delta.y, delta.z)
+                or other.surface_y != part.surface_y or other.maximum_y != part.maximum_y):
+            raise ValueError("tight placement changed the component envelope")
+        for before, after in ((part.input_ports, other.input_ports), (part.output_ports, other.output_ports)):
+            if {k: tuple(p.offset(delta.x, delta.y, delta.z) for p in v) for k, v in before.items()} != after:
+                raise ValueError("tight placement changed a component pin")
+        result[name] = other
+    return result
+
+
+def _stack_offsets(stacks, parts, split, left, right, minimum_y, alignment):
+    # Keep every component on the original Z face. Only the split between
+    # columns changes, so this search never needs another path through a gate.
+    cursor = left - sum(s.width + SIDE_GAP for s in stacks[:split])
+    shifts = {}
+    for i, stack in enumerate(stacks):
+        if i == split:
+            cursor = right + SIDE_GAP + 1
+        floor = minimum_y
+        for name in stack.members:
+            box = parts[name].bounds
+            inset = (stack.width - box.size.x) * alignment // 2
+            shifts[name] = Vec3(cursor + inset - box.min.x, floor - box.min.y, 0)
+            floor += box.size.y + TIER_GAP
+        cursor += stack.width + SIDE_GAP
+    return shifts
+
+
+def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
+    """Choose a few high-value trials before running the physical router.
+
+    Rank both edges and the center of each stack using the real endpoints
+    of every shared bus. A route and a projected chunk union, never this
+    estimate, decide whether any trial is used.
+    """
+    names = tuple(sorted(parts, key=lambda n: (parts[n].bounds.min.x, n)))
+    if any(p.bounds.min.y != minimum_y or p.bounds.max.z != shell_origin.z
+           or p.bounds.max.y > min(roof, p.maximum_y) for p in parts.values()):
+        raise ValueError("tight placement needs a complete grounded row")
+    left, right = native_interval(provisional, shell_origin)
+    stacks = _stacks(names, parts, minimum_y, roof)
+    indices = {name: i for i, name in enumerate(names)}
+    nets = tuple(_spans(provisional, parts, indices, shell_origin))
+    tried = set()
+    ranks = []
+    for split in range(len(stacks)+1):
+        for alignment in (1, 0, 2):
+            shifts = _stack_offsets(stacks, parts, split, left, right, minimum_y, alignment)
+            key = tuple(shifts[name] for name in names)
+            if key in tried:
+                continue
+            tried.add(key)
+            offsets = [(shift.x, 0) for shift in key] + [(0, 0)]
+            distance = _distance(nets, offsets)
+            ranks.append((distance, split, alignment, shifts))
+    # A second inset can let a stair start much closer to the front.
+    # Keep evaluations bounded even when the complete system has many buses.
+    for _, split, alignment, shifts in sorted(ranks, key=lambda r: r[0])[:3]:
+        yield f"tight-{split}-{('left','center','right')[alignment]}", _translate(parts, shifts)
