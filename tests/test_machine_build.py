@@ -192,7 +192,8 @@ def test_component_cache_must_be_outside_the_world(tmp_path):
 
 
 def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(machine, "_tool", lambda command: {"version": "Yosys 0.33"})
+    monkeypatch.setattr(machine, "_tool", lambda command: {"version": "Yosys 0.33","path":"pinned"})
+    monkeypatch.setattr(machine, "_check_rtl", lambda root,command: 17 if command=="pinned" else 0)
     def forbidden(*args, **kw):
         pytest.fail("check-only started a build or touched the destination")
     monkeypatch.setattr(cli, "build_plan", forbidden)
@@ -202,6 +203,8 @@ def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, m
                      "--build-dir", str(tmp_path / "intermediate")]) == 0
     report = json.loads(capsys.readouterr().out)
     assert len(report["direct_components"]) == 13 and report["firmware_apps"] == 9
+    assert report["parsed_compact_units"] == 17 and report["private_bytes"] == 8192
+    assert report["stack_depth_each"] == report["gpu_commands"] == 256
     assert (report["minimum_block_y"], report["maximum_block_y"]) == (-60, 319)
     assert report["physical_bytes"] == {"ram":98304, "vram":16384, "flash":204800, "cache":4096}
     assert not report["world_written"] and not report["geometry_generated"]
@@ -277,3 +280,30 @@ def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, m
     assert all(final["components"][k] == v for k,v in report["components"].items())
     assert len(physical_resources.regular_fabric_resources(geometry)["memory_local_controls"]) == 4
     assert not list(tmp_path.rglob("level.dat"))
+
+
+@pytest.mark.parametrize("section,field,value", [
+    ("cpu","general_registers",8), ("cpu","instruction_bits",16), ("cpu","data_stack_depth",128),
+    ("memory","bank_words",2048), ("memory","bank_word_bits",16), ("memory","row_decoder","onehot"),
+    ("generator","physical_cache",False), ("gpu","command_queue_entries",128),
+    ("display","double_buffer",False), ("os","boot_from_flash",False),
+    ("os","confirm_destructive_actions",0)])
+def test_preflight_catches_incompatible_settings_before_mapping(section,field,value):
+    config = generator.load_config("configs/default.toml")
+    machine._check_machine_options(config)
+    config[section][field] = value
+    with pytest.raises(ValueError,match=field):
+        machine._check_machine_options(config)
+
+
+def test_preflight_only_parses_compact_source_without_elaboration(monkeypatch):
+    def read(command,**options):
+        assert command[:3] == ["yosys-checked","-Qq","-p"]
+        read, = command[3].split(";")
+        assert read.startswith("read_verilog -sv -defer -I rtl ")
+        assert "shama_compact_machine.svh" in read and "shama_compact_display.svh" in read
+        assert "shama_compact_memory.svh" in read and "shama_compact_input.svh" in read
+        return SimpleNamespace(returncode=1,stderr="bad declaration")
+    monkeypatch.setattr(machine.subprocess,"run",read)
+    with pytest.raises(ValueError,match="bad declaration"):
+        machine._check_rtl(ROOT,"yosys-checked")

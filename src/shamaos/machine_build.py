@@ -67,11 +67,45 @@ def _sources(root):
     return {str(p.relative_to(root)): cp.sha(p) for p in sorted(files)}
 
 
+def _check_rtl(root, executable):
+    """Read the selected compilation units. No hierarchy, mapping or layout."""
+    sources = system._private_store_sources([root / name for name in system.SOC_RTL_FILES],root)
+    # These paths come from the package's fixed source list. They are
+    # relative to the checkout so a directory with spaces is unambiguous.
+    files = " ".join(f'"{source.relative_to(root).as_posix()}"' for source in sources)
+    checked = subprocess.run([executable,"-Qq","-p","read_verilog -sv -defer -I rtl "+files],
+                             cwd=root,text=True,capture_output=True,timeout=30)
+    if checked.returncode:
+        raise ValueError("compact hardware source error: " + (checked.stderr or checked.stdout)[-1800:])
+    return len(sources)
+
+
+def _check_machine_options(config):
+    """Reject options that contradict the physical modules before starting the mapper."""
+    fixed = {
+        "cpu": dict(word_bits=32,general_registers=16,instruction_bits=32,call_stack_depth=256,
+                    data_stack_depth=256,native_sha=True),
+        "memory": dict(bank_words=1024,bank_word_bits=32,row_decoder="binary"),
+        "gpu": dict(command_queue_entries=256,independent_processor=True),
+        "display": dict(double_buffer=True,pixel_pitch_x=3,pixel_pitch_y=2,font_width=6,font_height=8),
+        "os": dict(boot_from_flash=True,load_to_ram=True,resident_kernel=True,confirm_destructive_actions=True),
+        "generator": dict(physical_ram=True,physical_flash=True,physical_cache=True,physical_display=True,
+                          physical_input=True,synthesize_logic=True),
+    }
+    for section, fields in fixed.items():
+        settings = config.get(section,{})
+        for name, expected in fields.items():
+            actual = settings.get(name,expected)
+            if type(actual) is not type(expected) or actual != expected:
+                raise ValueError(f"compact hardware requires {section}.{name}={expected!r}")
+
+
 def check_inputs(config, world_path):
     """Validate the launch environment without mapping RTL or placing any blocks."""
     from .generator import _capacity_claims, geometry_from_config, validate_manifest_capacity
     from .hardware.clock_control import TEMPLATE, TEMPLATE_SHA
-    from .os_image import build_default_os_image, render_boot_parameters
+    from .hardware import raw_counter
+    from .os_image import APP_IDS, build_default_os_image, render_boot_parameters
     from .worldio import WorldWriteError
     settings = config["generator"]
     destination = Path(world_path).resolve()
@@ -98,8 +132,8 @@ def check_inputs(config, world_path):
     contract = validate_manifest_capacity(claims)
     if contract["errors"]:
         raise ValueError("invalid machine capacity: " + ", ".join(contract["errors"]))
-    if (geometry.display_orientation != "upright" or any(not settings.get(key, True)
-            for key in ("physical_display", "physical_input", "synthesize_logic"))):
+    _check_machine_options(config)
+    if geometry.display_orientation != "upright" or not geometry.memory_binary_rows:
         raise ValueError("the full machine requires the upright screen, physical inputs and synthesized logic")
     if settings.get("bounded_logic"):
         raise ValueError("custom bounded_logic settings require the standalone bounded backend")
@@ -115,13 +149,18 @@ def check_inputs(config, world_path):
         raise ValueError("incomplete source checkout, missing " + ", ".join(sorted(missing)))
     if cp.sha(TEMPLATE) != TEMPLATE_SHA:
         raise ValueError("the clock controller template has changed")
+    if cp.sha(raw_counter.TEMPLATE) != raw_counter.TEMPLATE_SHA:
+        raise ValueError("the divider and input counter template has changed")
     if find_spec("kahip") is None:
         raise ValueError("install the project dependency kahip==3.30 before generating the machine")
     image = build_default_os_image(geometry.flash_bytes)
+    if set(image.app_pc_words) != set(APP_IDS) or set(APP_IDS.values()) != set(range(9)):
+        raise ValueError("the physical image must contain all nine application entries")
     if ((root / "rtl/shama_boot_params.svh").read_text() != render_boot_parameters(image)
             or len(image.boot_binary) > geometry.cache_bytes):
         raise ValueError("boot firmware, physical cache and mapped RTL parameters disagree")
     tool = _tool(settings.get("yosys", "yosys"))
+    units = _check_rtl(root,tool["path"])
     def free(path):
         while not path.exists():
             path = path.parent
@@ -130,6 +169,8 @@ def check_inputs(config, world_path):
         return shutil.disk_usage(path).free
     banks = [key for group in system.PRIVATE_BANKS.values() for key in group]
     return dict(source_inputs="passed", yosys=tool["version"], rtl_files=len(inputs),
+        parsed_compact_units=units, cpu_word_bits=32, architectural_registers=16,
+        stack_depth_each=256, gpu_commands=256, display_buffers=2, input_event_slots=16,
         direct_components=[name for name, _ in system.PARTITION_SPECS],
         input_helpers=[name for name, _ in system.INPUT_HELPERS] + ["u_panel_pulse"],
         private_banks=banks, private_bytes=1024*len(banks),
