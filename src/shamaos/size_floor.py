@@ -76,14 +76,25 @@ def _stored_clock(control, counter):
                 raise ValueError("short clock template")
     counts = _phases(rows,west,width)
     return dict(_extent(width,south-north+1,limits["max"][1]-limits["min"][1]+1),
+                counts=tuple(tuple(row) for row in counts),
                 least_stored_chunks=min(map(min,counts)), greatest_stored_chunks=max(map(max,counts)),
                 checked_alignments=256)
+
+
+def clock_shift(translation):
+    """Closest minimum, leaving the console clearance at least as large."""
+    from .hardware import clock_control,raw_counter
+    counts = _stored_clock(clock_control.TEMPLATE.read_bytes(),raw_counter.TEMPLATE.read_bytes())["counts"]
+    _,_,_,x,z = min((counts[(translation.x+dx)%16][(translation.z+dz)%16],
+                     abs(dx)-dz,abs(dz),dx,dz) for dx in range(-8,8) for dz in range(-15,1))
+    return x,z
 
 
 def minimum_machine_size(devices):
     """A lower bound for the compact command with the pinned clock island."""
     from .hardware import clock_control,raw_counter
     clock = dict(_stored_clock(clock_control.TEMPLATE.read_bytes(), raw_counter.TEMPLATE.read_bytes()))
+    clock.pop("counts")
     # align_devices keeps the entire logic envelope at least 16 blocks
     # north of the fixed devices. Hence no clock column can count twice.
     return dict(

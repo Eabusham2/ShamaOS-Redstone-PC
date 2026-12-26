@@ -781,10 +781,10 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
         extra["yosys"] = options["yosys"]
     prepared = prepare_system(config, build_dir=build_dir, **extra)
     if getattr(prepared, "fabric_routes", None) is not None:
-        from .system_compaction import machine_footprint
+        from .system_compaction import choose_chunk_alignment
         from .machine_timing import machine_timing
+        prepared,footprint = choose_chunk_alignment(prepared,geometry_from_config(config))
         bind_component_bounds(plan, prepared.logic)
-        footprint = machine_footprint(prepared, geometry_from_config(config))
         write_manifest(build_dir / "wired-footprint.json", footprint)
         timing = machine_timing(prepared, geometry=geometry_from_config(config))
         write_manifest(build_dir / "wired-timing.json", timing)

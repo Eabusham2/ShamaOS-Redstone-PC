@@ -140,3 +140,34 @@ def test_all_possible_chunk_origins_match_independent_integer_division(width):
     for dx in range(16):
         for dz in range(16):
             assert result[dx][dz]==len({((x+dx)//16,(z+dz)//16) for x,z in coordinates})
+
+
+def test_clock_shift_minimizes_occupied_chunks_without_moving_toward_console():
+    from shamaos.size_floor import clock_shift,_stored_clock
+    details = _stored_clock(clock_control.TEMPLATE.read_bytes(),raw_counter.TEMPLATE.read_bytes())
+    for x in range(-12,4):
+        for z in range(-3,13):
+            dx,dz = clock_shift(Vec3(x,0,z))
+            assert -8<=dx<8 and -16<dz<=0
+            assert details["counts"][(x+dx)%16][(z+dz)%16]==details["least_stored_chunks"]
+    assert details["least_stored_chunks"] == 28811
+    assert details["greatest_stored_chunks"] == 38501
+
+
+@pytest.mark.parametrize("trial_chunks,wires,ok", [(19,30,True),(21,10,False),(19,31,False),(20,30,False)])
+def test_best_clock_phase_must_also_improve_the_whole_machine(monkeypatch,trial_chunks,wires,ok):
+    from shamaos import system_compaction as opt, size_floor, system_build
+    def stub(chunks,count):
+        return NS(logic=NS(partitions=[("u_clock_control",NS(translation=Vec3(1,-3,7)))]),
+                  metadata=dict(device_connections=17,external_wiring={"emitted_route_placements":count}),
+                  chunks=chunks)
+    baseline,trial = stub(20,30),stub(trial_chunks,wires)
+    monkeypatch.setattr(size_floor,"clock_shift",lambda p:(3,-5))
+    monkeypatch.setattr(opt,"align_devices",lambda *a,**kw:trial)
+    monkeypatch.setattr(system_build,"check_device_connections",lambda p:17)
+    monkeypatch.setattr(opt,"_paired_masks",lambda *a:({},{}))
+    monkeypatch.setattr(opt,"machine_footprint",lambda p,g,**kw:dict(computer=dict(
+        occupied_horizontal_chunks=p.chunks,chunk_width=5,chunk_depth=8)))
+    selected,report = opt.choose_chunk_alignment(baseline,None)
+    assert (selected is trial) == ok
+    assert report["computer"]["occupied_horizontal_chunks"] == (trial_chunks if ok else 20)

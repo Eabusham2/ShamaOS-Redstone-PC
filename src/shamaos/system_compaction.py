@@ -55,7 +55,7 @@ def _alignment(nets, pins):
     return median_low(boundaries) if boundaries else 0
 
 
-def align_devices(prepared):
+def align_devices(prepared, *, adjustment=None):
     """Choose the nearest routable south-facing corridor after binding every pin."""
     logic = prepared.logic
     bounds = planned_bounds(logic)
@@ -66,10 +66,12 @@ def align_devices(prepared):
     zmin = min([b.min.z for b in regular.obstacle_bounds]
                + [block.pos.z for block in regular.obstacles]
                + [point.z for point in regular.access])
-    dx = _alignment(prepared.nets, pins)
+    dx = _alignment(prepared.nets, pins) if adjustment is None else adjustment.x
     # Reserve enough room to run the real stair search, including the
     # backwards-facing pins on the display. Short clearances are tried first.
-    gap = 16
+    gap = 16 if adjustment is None else zmin-bounds.max.z-adjustment.z
+    if gap < 16 or (adjustment is not None and adjustment.y):
+        raise ValueError("a chunk alignment may not reduce device clearance or move above grass")
     while True:
         offset = Vec3(dx, 0, zmin - gap - bounds.max.z)
         shifted = move_contract(contract, offset)
@@ -85,7 +87,8 @@ def align_devices(prepared):
                 endpoint_bounds=merged.endpoint_bounds, obstacle_bounds=merged.obstacle_bounds,
                 minimum_y=merged.minimum_y, branch_y=315, trunk_y=319, compact_walls=True, short_landings=True)
         except ValueError as exc:
-            if "cannot isolate physical endpoint" not in str(exc) or gap >= 6*len(merged.access) + 512:
+            if (adjustment is not None or "cannot isolate physical endpoint" not in str(exc)
+                    or gap >= 6*len(merged.access) + 512):
                 raise
             gap *= 2
             continue
@@ -127,7 +130,7 @@ def device_footprint(geometry):
                 scope="Fixed devices only. Logic, internal storage and connecting wires await routing.")
 
 
-def machine_footprint(prepared, geometry):
+def machine_footprint(prepared, geometry, *, component_masks=None):
     """Project the connected PC at its final offsets before creating the save."""
     from .hardware.interfaces import iter_constant_high
     from .placement_footprint import ChunkFootprint
@@ -141,8 +144,11 @@ def machine_footprint(prepared, geometry):
         components[name] = local.report()
         total.merge_x(local)
     for name, part in prepared.logic.partitions:
-        local = ChunkFootprint()
-        local.add_component(part)
+        if component_masks is None:
+            local = ChunkFootprint()
+            local.add_component(part)
+        else:
+            local = component_masks[name]
         add(name, local)
     shell = ChunkFootprint()
     shell.add_tile(prepared.logic.shell.wiring.tile)
@@ -158,3 +164,80 @@ def machine_footprint(prepared, geometry):
     return dict(components=components, logic=logic, computer=total.report(),
                 scope="Connected circuit X/Z columns. Excludes terrain, spawn platform and save metadata.",
                 runtime_verified=False)
+
+
+def _paired_masks(original, shifted, delta):
+    """Project both placements in one pass through each large gate archive."""
+    from .bounded_checkpoint import FileBackedPartition
+    from .placement_footprint import ChunkFootprint
+
+    class Pair(ChunkFootprint):
+        def point(self,x,z):
+            super().point(x,z)
+            second.point(x+delta.x,z+delta.z)
+
+        def horizontal(self,z,start,end):
+            super().horizontal(z,start,end)
+            second.horizontal(z+delta.z,start+delta.x,end+delta.x)
+
+        def vertical(self,x,start,end):
+            super().vertical(x,start,end)
+            second.vertical(x+delta.x,start+delta.z,end+delta.z)
+
+    before,after = {},{}
+    for (name,a),(other,b) in zip(original.partitions,shifted.partitions,strict=True):
+        if name!=other or a.top!=b.top or move_box(a.bounds,delta)!=b.bounds:
+            raise ValueError("alignment changed an internal circuit")
+        second = after[name] = ChunkFootprint()
+        if isinstance(a,FileBackedPartition):
+            if a._proof is not b._proof:
+                raise ValueError("alignment replaced a sealed circuit")
+            both = Pair()
+            a.add_footprint(both)
+            first = ChunkFootprint()
+            first.regions = both.regions
+        else:
+            # Banks and packed templates use chunk-level formulas which
+            # must see the actual offset before their coordinates are rounded.
+            first = ChunkFootprint()
+            first.add_component(a)
+            second.add_component(b)
+        before[name] = first
+    return before,after
+
+
+def choose_chunk_alignment(prepared,geometry):
+    """Try the clock's best phase. Keep it only on a whole-PC improvement."""
+    from .size_floor import clock_shift
+    from .worldio import WorldWriteError
+    from .system_build import check_device_connections
+    clock = dict(prepared.logic.partitions).get("u_clock_control")
+    if clock is None:
+        return prepared,machine_footprint(prepared,geometry)
+    dx,dz = clock_shift(clock.translation)
+    if not dx and not dz:
+        return prepared,machine_footprint(prepared,geometry)
+    delta = Vec3(dx,0,dz)
+    try:
+        candidate = align_devices(prepared,adjustment=delta)
+    except (ValueError,WorldWriteError):
+        # Keep the already connected placement on an obstructed stair,
+        # inadequate timing capacity or an unavailable world-border margin.
+        return prepared,machine_footprint(prepared,geometry)
+    baseline_wires = prepared.metadata["external_wiring"]["emitted_route_placements"]
+    candidate_wires = candidate.metadata["external_wiring"]["emitted_route_placements"]
+    if candidate_wires>baseline_wires:
+        return prepared,machine_footprint(prepared,geometry)
+    if check_device_connections(candidate)!=prepared.metadata["device_connections"]:
+        raise ValueError("alignment changed the external signal inventory")
+    masks = _paired_masks(prepared.logic,candidate.logic,delta)
+    original = machine_footprint(prepared,geometry,component_masks=masks[0])
+    alternative = machine_footprint(candidate,geometry,component_masks=masks[1])
+    def score(report,wires):
+        totals = report["computer"]
+        return (totals["occupied_horizontal_chunks"],wires,totals["chunk_width"]*totals["chunk_depth"])
+    before,after = score(original,baseline_wires),score(alternative,candidate_wires)
+    selected,report = (candidate,alternative) if after<before else (prepared,original)
+    report["alignment_comparison"] = dict(shift=[dx,dz],selected=selected is candidate,
+        original_occupied=before[0],trial_occupied=after[0],original_wires=before[1],trial_wires=after[1])
+    return selected,report

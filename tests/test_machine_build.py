@@ -110,6 +110,17 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
             chunks.update((p.pos.x // 16, p.pos.z // 16) for p in iter_constant_high(aligned.constant_high))
             assert report["computer"]["occupied_horizontal_chunks"] == len(chunks)
             assert sum(v["occupied_horizontal_chunks"] for v in report["components"].values()) > len(chunks)
+            from shamaos.system_compaction import _paired_masks
+            adjustment = Vec3(-7,0,-11)
+            other = align_devices(aligned,adjustment=adjustment)
+            both = _paired_masks(aligned.logic,other.logic,adjustment)
+            assert machine_footprint(aligned,object(),component_masks=both[0])==report
+            assert machine_footprint(other,object(),component_masks=both[1])==machine_footprint(other,object())
+            other_states = _literal_states(iter([*other.logic.iter_placements(),*keepouts,
+                                               *other.fabric_routes.iter_placements()]))
+            other_chunks = {(p.x//16,p.z//16) for p in other_states}
+            other_chunks.update((p.pos.x//16,p.pos.z//16) for p in iter_constant_high(other.constant_high))
+            assert machine_footprint(other,object())["computer"]["occupied_horizontal_chunks"]==len(other_chunks)
             assert not list(tmp_path.rglob("level.dat"))
         assert not list(directory.glob(".indexes-*"))
     assert not list(directory.glob(".indexes-*"))
