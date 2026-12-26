@@ -273,6 +273,7 @@ class PreparedSystem:
     metadata: dict[str, object]
     routing: RoutingInterfaces
     fabric_routes: object | None = None
+    device_geometry: MachineGeometry | None = None
 
 
 def _geometry_from_config(config: dict) -> MachineGeometry:
@@ -535,10 +536,6 @@ def prepare_system(
     g = _geometry_from_config(config)
     if g.display_orientation != "upright":
         raise ValueError("the complete computer requires the upright display bridge; horizontal panels are standalone fixtures")
-    origins = default_origins(g)
-    cache_spec, ram_spec, flash_spec = memory_specs(g)
-    vram_fabric = vram_spec(g)
-
     build = Path(build_dir)
     build.mkdir(parents=True, exist_ok=True)
 
@@ -559,6 +556,32 @@ def prepare_system(
 
     inputs = logic.input_ports
     outputs = logic.output_ports
+    nets, clock_origin, constant_high, metadata = _device_netlist(g, inputs, outputs)
+    metadata.update(logic=logic.manifest(),
+                    logic_backend=config.get("generator", {}).get("logic_backend", "flat"))
+    prepared = PreparedSystem(
+        logic=logic,
+        nets=nets,
+        clock_origin=clock_origin,
+        constant_high=constant_high,
+        metadata=metadata,
+        routing=system_routing_interfaces(g, inputs, outputs, clock_origin=clock_origin, constant_high=constant_high),
+        device_geometry=g,
+    )
+    if getattr(getattr(logic, "shell", None), "wiring", None) is not None:
+        from .system_compaction import align_devices
+        prepared = align_devices(prepared)
+        if g.compact_regular_layout or "input_capture_busy" in outputs:
+            connections = check_device_connections(prepared)
+            prepared = replace(prepared, metadata={**prepared.metadata, "device_connections": connections})
+    return prepared
+
+
+def _device_netlist(g, inputs, outputs):
+    """Bind shell pins at their current locations to the regular device geometry."""
+    origins = default_origins(g)
+    cache_spec, ram_spec, flash_spec = memory_specs(g)
+    vram_fabric = vram_spec(g)
 
     nets: list[ExternalNet] = []
 
@@ -655,8 +678,6 @@ def prepare_system(
     )
 
     metadata = {
-        "logic": logic.manifest(),
-        "logic_backend": config.get("generator", {}).get("logic_backend", "flat"),
         "external_net_count": len(nets),
         "clock_origin": vars(clock_origin),
         "constant_high": vars(constant_high),
@@ -686,22 +707,13 @@ def prepare_system(
         },
     }
 
-    prepared = PreparedSystem(
-        logic=logic,
-        nets=tuple(nets),
-        clock_origin=clock_origin,
-        constant_high=constant_high,
-        metadata=metadata,
-        routing=system_routing_interfaces(g,inputs,outputs,clock_origin=clock_origin,constant_high=constant_high),
-    )
-    if getattr(getattr(logic, "shell", None), "wiring", None) is not None:
-        from .system_compaction import align_devices
-        moved = align_devices(prepared)
-        if g.compact_regular_layout or buffered:
-            connections = check_device_connections(moved)
-            moved = replace(moved, metadata={**moved.metadata, "device_connections": connections})
-        return moved
-    return prepared
+    return tuple(nets), clock_origin, constant_high, metadata
+
+
+_SHELL_ALIASES = {
+    "power": "power_switch", "reset": "reset_button", "clock": "clk",
+    "pause": "pause_switch", "manual_step": "step_button", "display_ready": "display_row_ready",
+}
 
 
 def check_device_connections(prepared):
@@ -727,11 +739,30 @@ def check_device_connections(prepared):
                 output, pin, bit = ports[point]
                 if output != ((i == 0) != net.wired_or):
                     raise ValueError(f"reversed external shell bit {pin}[{bit}]")
+                logical = _SHELL_ALIASES.get(net.name, net.name)
+                if logical != f"{pin}[{bit}]" and not (bit == 0 and logical == pin):
+                    raise ValueError(f"external device binding {net.name} goes to {pin}[{bit}]")
     for missing in ports.keys() - connected:
         _, pin, bit = ports[missing]
         raise ValueError(f"unwired shell bit {pin}[{bit}]")
     if prepared.routing.access.keys() != connected:
         raise ValueError("device terminal inventory differs from the connected wires")
+    # Re-derive the other ends from device geometry after shell alignment.
+    # Direction and inventory alone cannot detect swapped keys, pixels or banks.
+    if prepared.device_geometry is None:
+        raise ValueError("external device binding needs the regular device geometry")
+    expected, clock, high, _ = _device_netlist(
+        prepared.device_geometry, prepared.logic.input_ports, prepared.logic.output_ports)
+    if prepared.clock_origin != clock or prepared.constant_high != high:
+        raise ValueError("external device binding changed the clock or constant terminal")
+    actual = {net.name: net for net in prepared.nets}
+    for net in expected:
+        if actual.get(net.name) != net:
+            raise ValueError(f"external device binding changed for {net.name}")
+    if len(actual) != len(expected):
+        raise ValueError("unexpected external device binding")
+    if prepared.fabric_routes is not None and prepared.fabric_routes.nets != prepared.nets:
+        raise ValueError("preplanned device wiring changed")
     return {"shell_bits": len(ports), "device_contacts": len(connected) - len(ports),
             "external_nets": len(names), "unwired_shell_bits": 0}
 
@@ -750,6 +781,8 @@ def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None)
     if isinstance(prepared.logic, BoundedSystemLogic) and prepared.logic.shell.wiring is not None:
         from .bounded_system import planned_bounds, logic_interfaces
         from .hardware.fabric_routes import plan_fabric_routes
+        if prepared.device_geometry is not None:
+            check_device_connections(prepared)
         projected = planned_bounds(prepared.logic)
         routing = merge_interfaces(prepared.routing, logic_interfaces(prepared.logic, projected))
         if prepared.fabric_routes is None:

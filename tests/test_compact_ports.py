@@ -1,4 +1,5 @@
 """Bind just the real port declarations and outer assignments. No component mapping."""
+from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -116,6 +117,30 @@ def test_every_declared_compact_pin_has_a_device(tmp_path, command_defaults):
     busy, = flags["input_capture_busy"]
     assert busy["x"] == flags["debug_flags"][0]["x"] + 4*17
     assert sum(map(len, flags.values())) == 1003
+
+    # These corruptions preserve the inventory, driver directions and fanout.
+    # Both the shell end and the hardware end must retain their bit identity.
+    keyed = {n.name: n for n in prepared.nets}
+    for field, left, right in (
+        ("sinks", "reset", "manual_step"),
+        ("source", "controller[0]", "controller[1]"),
+        ("sinks", "kb_rows[0]", "kb_cols[0]"),
+        ("source", "display_row_data[0]", "display_row_data[319]"),
+        ("sinks", "display_row_select[0]", "display_row_select[179]"),
+        ("sinks", "ram_bank_select[0]", "ram_bank_select[1]"),
+        ("sinks", "flash_selected_word[0]", "flash_selected_word[1]"),
+        ("source", "cache_selected_word[0]", "cache_selected_word[1]"),
+        ("name", "ram_write_commit", "ram_read_enable"),
+    ):
+        a, b = keyed[left], keyed[right]
+        altered = dict(keyed)
+        altered[left] = replace(a, **{field: getattr(b, field)})
+        altered[right] = replace(b, **{field: getattr(a, field)})
+        with pytest.raises(ValueError, match="external device binding"):
+            system.check_device_connections(replace(prepared, nets=tuple(altered.values())))
+    with pytest.raises(ValueError, match="preplanned device wiring"):
+        stale = SimpleNamespace(nets=tuple(altered.values()))
+        system.check_device_connections(replace(prepared, fabric_routes=stale))
 
 
 @pytest.mark.skipif(not shutil.which("iverilog"), reason="source elaboration needs Icarus")
