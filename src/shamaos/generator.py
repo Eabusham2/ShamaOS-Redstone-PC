@@ -65,7 +65,12 @@ def source_provenance() -> dict[str, object]:
              "src/shamaos/hardware/data/raw_counter.blocks.xz",
              "src/shamaos/hardware/data/clock_control.blocks.xz"]
     from .system_build import SOC_RTL_FILES
-    files = list(dict.fromkeys((*files, *SOC_RTL_FILES)))
+    # Include the full placement/clock code and the actual software that
+    # will be preloaded. This also covers source trees without Git metadata.
+    generation_files = sorted(str(p.relative_to(root).as_posix()) for pattern in
+        ("src/shamaos/**/*.py", "src/shamaos/firmware/*.asm", "synth/*.ys", "rtl/*.svh")
+        for p in root.glob(pattern) if p.is_file())
+    files = list(dict.fromkeys((*files, *SOC_RTL_FILES, *generation_files)))
     result: dict[str, object] = {
         "files_sha256": {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in files if (root / name).is_file()},
     }

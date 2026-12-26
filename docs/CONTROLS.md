@@ -30,6 +30,11 @@ bundle stops at a deliberate HLT before Desktop: r1 retains the signed error and
 r2 is `0xFFFFFFFF`. This does not set a CPU instruction fault. Repair/replace the
 image, then reset. The machine does not silently format invalid persistent data.
 
+The compact generator also exposes the eight-bit display row index and its
+commit signal in unused positions on the flag row. From the lowest X end,
+columns 8 through 15 show row bits 0 through 7 and column 16 shows commit.
+Column numbering starts at zero. The panel retains all previous indicators.
+
 ## Controller and universal actions
 
 | Physical input | Bit | Event code | Ordinary app behavior |

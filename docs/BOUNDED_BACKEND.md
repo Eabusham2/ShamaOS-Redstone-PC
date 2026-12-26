@@ -54,6 +54,15 @@ The ordinary command runs these stages when invoked.
    1,918 bits. The additional row-index and commit lamps fit in the existing
    flag row on the diagnostic panel.
 
+The keyboard and controller alignment includes the 26 actual capture-gate
+paths. The return handshake from Services to the input queue carries a
+separate 26-bit record. A delay on the acknowledgement line leaves the
+latest payload bit one 70-tick raw sample plus eight setup ticks and two
+hold ticks before the earliest acknowledgement. The planner counts the
+repeater settings again before emitting those wires. This protects payload
+ordering. The FIFO's internal feedback paths and cross-clock electrical
+behavior still need independent checks at the raw period.
+
 The machine command uses `build/physical` by default. Its component archive
 stores each cluster's local geometry with a separate compressed record.
 Repeated descendant contacts are inherited only after an exact comparison.
@@ -198,12 +207,13 @@ cannot replace the fresh complete audit. These are trusted local producer
 checkpoints, rather than a format for untrusted pickle input.
 
 By default the producer and reader must have identical emitter pins. For
-the retained layouts from `904c929`, `5d0eab8` and `d409ad2`, pass the
+the retained layouts from `904c929`, `5d0eab8`, `d409ad2`, `3805719` and
+`41c7ec3`, pass the
 frozen producer's `src/shamaos` directory as `producer_package` alongside
 the original pins. This import path checks both versions against the exact
 reviewed emitter files and compares all five placement definitions. The
 review covers the coordinate storage change, planner changes and clock
-analysis through `3805719`. The two literal LocalTile emission methods
+analysis and the external constant and display monitors. The two literal LocalTile emission methods
 are unchanged. The package remains pinned during subsequent reads and all
 normal graph, port, geometry and clock checks still apply.
 
