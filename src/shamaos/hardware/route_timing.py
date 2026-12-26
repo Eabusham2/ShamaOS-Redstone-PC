@@ -151,6 +151,15 @@ def iter_net_delays(tile: LocalTile, net: RoutedNet) -> Iterator[LocalDelay]:
     yield from _TileTiming(tile).delays(net)
 
 
+def delay_reader(tile: LocalTile):
+    """Index the current repeater programming once for a read-only route pass.
+
+    A shell can have thousands of nets and millions of programmed positions.
+    Discard the reader before moving a track or changing any repeater.
+    """
+    return _TileTiming(tile).delays
+
+
 def _facade_delays(placed, entities):
     # Walk from the leaf outwards, reversing input paths only for this walk.
     # The facade net bit is a port entity ID, which can alias any mapped net.

@@ -1,0 +1,177 @@
+"""Wire physical input processing to actual spare counter taps."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+
+from .hardware.clock import CLOCK_HALF_PERIOD
+from .native_input_lifecycle import GATES
+
+
+RAW = CLOCK_HALF_PERIOD * 2
+
+
+@dataclass(frozen=True)
+class InputSchedule:
+    capture_bit: int
+    queue_bit: int
+
+    def __post_init__(self):
+        # Reserve at least four queue samples per normal core cycle. The
+        # 64-bit timer and the core admission midpoint at bit 17 stay intact.
+        if (type(self.capture_bit) is not int or type(self.queue_bit) is not int
+                or not 0 <= self.capture_bit < self.queue_bit <= 15):
+            raise ValueError("unsafe input counter taps")
+
+    @property
+    def capture(self):
+        return RAW << (self.capture_bit + 1)
+
+    @property
+    def queue(self):
+        return RAW << (self.queue_bit + 1)
+
+    def report(self):
+        return {**asdict(self), "raw_period_ticks":RAW, "capture_period_ticks":self.capture,
+                "queue_period_ticks":self.queue, "transition_slots":32, "event_slots":16,
+                "electrical_timing_verified":False}
+
+
+def choose_schedule(capture, fifo, *, delivery=0):
+    """Take the first available clock at or above each measured period floor."""
+    if not capture["controls_ok"]:
+        raise ValueError("invalid mailbox synchronizer or read/write authority")
+    if not capture["hold_ok"] or not fifo["hold_ok"]:
+        raise ValueError("negative input hold margin cannot be repaired by a slower clock")
+    fast = capture["minimum_period_ticks"]["clk"]
+    slow = max(capture["minimum_period_ticks"]["queue_clk"], fifo["minimum_period_ticks"], delivery)
+    if min(fast, slow) < 1:
+        raise ValueError("missing physical clock period bound")
+    for i in range(15):
+        if RAW << (i+1) < fast:
+            continue
+        for j in range(i+1, 16):
+            schedule = InputSchedule(i, j)
+            if schedule.queue >= slow:
+                return schedule
+    raise ValueError(f"no safe input tap pair for capture={fast}, queue={slow}")
+
+
+def verify_panel_links(module):
+    """Reject disconnected, truncated or aliased control and clock buses."""
+    cells = {key.lstrip("\\"): value for key, value in module["cells"].items()}
+    if len(cells) != len(module["cells"]):
+        raise ValueError("ambiguous input component identity")
+    required = {"u_panel_sample":"shama_panel_sample", "u_panel_pulse":"shama_input_pulse_bank",
+                "u_input_capture":"shama_input_capture", "u_input":"shama_input",
+                "u_clock_control":"shama_clock_control"}
+    for name, kind in required.items():
+        if cells.get(name, {}).get("type", "").lstrip("\\") != kind:
+            raise ValueError(f"missing input component {name}")
+    raw, bank, bridge, fifo, controller = [cells[k]["connections"] for k in required]
+    public = module["ports"]
+    timer = controller["time_counter"]
+    if len(timer) != 64 or len(set(timer)) != 64 or not all(type(i) is int for i in timer):
+        raise ValueError("input requires the complete original counter")
+    if (raw["clk"] != public["clk"]["bits"] or raw["clk"] != controller["clk"]
+            or bank["rst"] != controller["rst"] or bridge["rst"] != bank["held_reset"]
+            or fifo["rst"] != bridge["queue_reset"] or fifo["clk"] != bridge["queue_clk"]
+            or bridge["input_busy"] != public["input_capture_busy"]["bits"]):
+        raise ValueError("input clock, busy or reset handshake changed")
+    vectors = [raw["sample"], bank["held"], bank["held_reset"], bridge["queue_reset"]]
+    if (list(map(len, vectors)) != [26,26,1,1] or bank["sample"] != raw["sample"]):
+        raise ValueError("incomplete 26-bit raw sample")
+    for pin, out, start, end in (("kb_rows","rows_out",0,8), ("kb_cols","cols_out",8,16),
+                                 ("controller","controller_out",16,26)):
+        if (raw[pin] != public[pin]["bits"] or len(raw[pin]) != end - start
+                or bridge[pin] != bank["held"][start:end] or fifo[pin] != bridge[out]
+                or len(fifo[pin]) != end - start):
+            raise ValueError(f"input lane order changed at {pin}")
+        vectors += [raw[pin], bridge[out]]
+    for line in (raw["clk"], bank["rst"], bridge["input_busy"]):
+        if len(line) != 1:
+            raise ValueError("input control must be scalar")
+        vectors.append(line)
+    wires = [bit for vector in vectors for bit in vector]
+    if (len(wires) != len(set(wires)) or set(wires).intersection(timer)
+            or any(type(b) is not int for b in wires)):
+        raise ValueError("input lanes are aliased or disconnected")
+    if len(bridge["clk"]) != 1 or len(fifo["clk"]) != 1:
+        raise ValueError("input clock pin must be scalar")
+    schedule = InputSchedule(timer.index(bridge["clk"][0]), timer.index(fifo["clk"][0]))
+    # Only the three clock pins can use the two selected low counter bits.
+    allowed = {("u_input_capture","clk"), ("u_input_capture","queue_clk"), ("u_input","clk"),
+               ("u_clock_control","time_counter")}
+    selected = {timer[schedule.capture_bit], timer[schedule.queue_bit]}
+    if (any(selected.intersection(port["bits"]) for port in public.values()) or
+            any(selected.intersection(bits) for name, cell in cells.items()
+                for pin, bits in cell["connections"].items() if (name, pin) not in allowed)):
+        raise ValueError("selected input clocks have undeclared sinks")
+    # These internal signals are point-to-point. A hidden extra driver,
+    # swapped pair or live debug tap changes the actual transport.
+    private = {bit for pin in ("sample", "held", "held_reset") for bit in bank[pin]}
+    private.update(bit for pin in ("rows_out", "cols_out", "controller_out", "queue_reset")
+                   for bit in bridge[pin])
+    from collections import Counter
+    uses = Counter(bit for cell in cells.values() for bits in cell["connections"].values()
+                   for bit in bits if bit in private)
+    if (any(n != 2 for n in uses.values()) or set(uses) != private or
+            any(private.intersection(port["bits"]) for port in public.values())):
+        raise ValueError("private input link has an unexpected connection")
+    return schedule
+
+
+def bind_panel_clocks(original, target, schedule):
+    """Only the sampler and queue clock sinks change in this physical pass."""
+    from .placement_restart import _save_json
+    source = Path(original)
+    target = Path(target)
+    if source.resolve() == target.resolve():
+        raise ValueError("keep the mapped reference shell separate")
+    data = json.loads(source.read_bytes())
+    module = data["modules"]["shama_soc"]
+    if verify_panel_links(module) != InputSchedule(0, 1):
+        raise ValueError("unexpected initial input divider wiring")
+    cells = {key.lstrip("\\"): cell["connections"] for key, cell in module["cells"].items()}
+    timer = cells["u_clock_control"]["time_counter"]
+    cells["u_input_capture"]["clk"] = [timer[schedule.capture_bit]]
+    for name, pin in (("u_input_capture","queue_clk"), ("u_input","clk")):
+        cells[name][pin] = [timer[schedule.queue_bit]]
+    if verify_panel_links(module) != schedule:
+        raise ValueError("input divider wiring disagrees with selected physical taps")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _save_json(target, data, 0)
+    if json.loads(target.read_bytes()) != data:
+        raise ValueError("retimed shell did not retain the mapped connections")
+    return target
+
+
+def delivery_period(logic):
+    """From presented.Q across actual shell wires to the 26 queue capture D pins."""
+    from .hardware.route_timing import delay_reader
+    from .hardware.shell_clock import _port_paths
+    parts = dict(logic.partitions)
+    sender, queue = parts["u_input_capture"], parts["u_input"]
+    starts, ends = sender.output_ports, queue.input_ports
+    launches = _port_paths(sender, "register_to_output")
+    captures = _port_paths(queue, "input_to_register")
+    tile = logic.shell.wiring.tile
+    nets = {n.source.pos:n for n in tile.physical.nets}
+    read = delay_reader(tile)
+    delays = []
+    for out, pin, width in (("rows_out","kb_rows",8), ("cols_out","kb_cols",8),
+                             ("controller_out","controller",10)):
+        for i in range(width):
+            a, b = launches[out,i], captures[pin,i]
+            if a["clock"] != {"port":"queue_clk", "index":0} or b["clock"] != {"port":"clk", "index":0}:
+                raise ValueError("queue transfer lost its shared receive clock")
+            net = nets[starts[out][i]]
+            path, = read(net)
+            if path.sink.pos != ends[pin][i]:
+                raise ValueError("queue transfer changed physical bit ordering")
+            low = a["min_ticks"] + path.ticks + b["min_ticks"]
+            if low < GATES["hold_rt"]:
+                raise ValueError("insufficient hold time at queue capture")
+            delays.append(a["max_ticks"] + path.ticks + b["max_ticks"] + GATES["setup_rt"])
+    return max(delays)

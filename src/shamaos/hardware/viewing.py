@@ -27,7 +27,8 @@ def operator_obstacles(geometry: MachineGeometry, *, routed: bool = True) -> lis
     origins = default_origins(geometry)
     controls = list(iter_controls(origins.input))
     obstacles = controls + list(iter_clock(system_clock_origin(origins.input)))
-    obstacles += list(iter_debug_panel(origins.input.offset(dz=-224), display_signals=geometry.compact_regular_layout))
+    obstacles += list(iter_debug_panel(origins.input.offset(dz=-224), display_signals=geometry.compact_regular_layout,
+                                       capture_signal=geometry.compact_regular_layout))
     if routed:
         branch_y = 315 if geometry.compact_regular_layout else 314
         access = control_route_access(origins.input)

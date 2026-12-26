@@ -88,10 +88,11 @@ _REVIEWED_PRODUCERS = {
     "d0636191c5dd109caa0dc12e1409471670c24a4e3b4e12c7b2aba9ea62c2fec8",  # 3805719
     "99099b416d1ef6cf1c8012e4ce825de6d446bf1aa3e9ab35c7cdc2ae8fddc1d3",  # 41c7ec3
     "939680ef6b67c7bc94e0b2fb7f3f188ea727be0c487e29122c9cfa79df34a0ef",  # 2567a26
+    "266b04e5f4bcb5db13f1a2b954db6db228274d8925fc159d1d0ac3a9a2684933",  # 3036f51
 }
 # The constant-high support and display probes are outside every partition. The external
 # connections are always routed afresh after the component checks.
-_REVIEWED_READER = "266b04e5f4bcb5db13f1a2b954db6db228274d8925fc159d1d0ac3a9a2684933"
+_REVIEWED_READER = "cdb8da0ff1515773661fce70a3d053314f86646ea67a7924672941c6a7010669"
 
 
 def _emitter_digest(pins):
@@ -610,6 +611,12 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                 from .hardware.register_timing import analyze_register_timing
                 metadata["register_timing"] = analyze_register_timing(part.plan, part.placed,
                                                                        period_ticks=period_ticks)
+                if part.top == "shama_input":
+                    from .hardware.input_timing import analyze_input_timing
+                    metadata["register_timing"]["input_fifo"] = analyze_input_timing(part.plan, part.placed)
+                elif part.top == "shama_input_capture":
+                    from .hardware.capture_timing import analyze_capture_timing
+                    metadata["register_timing"]["mailboxes"] = analyze_capture_timing(part.plan, part.placed)
             if reuse_geometry:
                 # A standalone geometry stream already passed the restricted
                 # reader. Keep its original pin, never a second whole copy.

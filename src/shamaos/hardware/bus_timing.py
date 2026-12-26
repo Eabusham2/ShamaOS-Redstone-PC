@@ -7,7 +7,7 @@ import re
 
 from .local_router import _axis_ticks
 from .memory import DUST, repeater
-from .route_timing import iter_net_delays
+from .route_timing import delay_reader
 
 
 def _room(length, n):
@@ -57,7 +57,7 @@ def _capture_pins(partitions):
     if not partitions or "u_input" not in partitions:
         return {}
     from .shell_clock import _port_paths
-    child = partitions["u_input"]
+    child = partitions.get("u_panel_sample", partitions["u_input"])
     ports = child.input_ports
     timings = _port_paths(child, "input_to_register")
     receivers = {}
@@ -78,11 +78,12 @@ def shell_offsets(tile, partitions=None):
     receivers = _capture_pins(partitions)
     pending = set(receivers)
     offsets = {}
+    read = delay_reader(tile)
     for net in tile.physical.nets:
         if not any(e.name.startswith("port:") and _family(e.pin)
                    for e in (net.source, *net.sinks)):
             continue
-        for row in iter_net_delays(tile, net):
+        for row in read(net):
             for terminal, other in ((row.source, row.sink), (row.sink, row.source)):
                 if not terminal.name.startswith("port:") or not _family(terminal.pin):
                     continue

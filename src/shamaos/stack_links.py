@@ -2,7 +2,7 @@
 from collections import defaultdict
 
 from .hardware.logic import template_for
-from .hardware.route_timing import iter_net_delays
+from .hardware.route_timing import delay_reader
 from .hardware.stack_bank import STACK_PHASE_TICKS
 
 
@@ -81,6 +81,7 @@ def stack_timing(logic, timing_report, *, period, owner="u_cpu"):
     from .system_build import PRIVATE_BANKS
     client = parts[owner]
     tile = logic.shell.wiring.tile
+    delays = delay_reader(tile)
     address = {net.source.pos: net for net in tile.physical.nets}
     launches = {(row["port"], row["index"]): row for row in timing_report["register_to_output"]}
     captures = {(row["port"], row["index"]): row for row in timing_report["input_to_register"]}
@@ -100,7 +101,7 @@ def stack_timing(logic, timing_report, *, period, owner="u_cpu"):
                 net = address.get(start)
                 if net is None:
                     raise ValueError(f"unrouted {kind} stack {pin}[{i}]")
-                wire, = [row for row in iter_net_delays(tile, net) if row.sink.pos == end]
+                wire, = [row for row in delays(net) if row.sink.pos == end]
                 stage = timing.get((port, start_index+i))
                 if not stage or stage["clock"] != {"port":"clk", "index":0}:
                     raise ValueError(f"missing register timing for {owner}.{port}[{start_index+i}]")

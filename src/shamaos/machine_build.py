@@ -99,8 +99,13 @@ def check_inputs(config, world_path):
         raise ValueError("custom bounded_logic settings require the standalone bounded backend")
     root = system._repo_root()
     inputs = _sources(root)
-    if not set(system.SOC_RTL_FILES) <= inputs.keys():
-        raise ValueError("run the generator from a complete source checkout containing the RTL")
+    required = set(system.SOC_RTL_FILES)
+    required.update(f"rtl/{top}.sv" for _, top in system.INPUT_HELPERS)
+    required.update(("rtl/shama_private_stacks.svh", "rtl/shama_compact_machine.svh",
+                     "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
+    missing = required - inputs.keys()
+    if missing:
+        raise ValueError("incomplete source checkout, missing " + ", ".join(sorted(missing)))
     if cp.sha(TEMPLATE) != TEMPLATE_SHA:
         raise ValueError("the clock controller template has changed")
     if find_spec("kahip") is None:
@@ -116,8 +121,11 @@ def check_inputs(config, world_path):
         if not path.is_dir():
             raise ValueError(f"expected a directory at {path}")
         return shutil.disk_usage(path).free
+    banks = [key for group in system.PRIVATE_BANKS.values() for key in group]
     return dict(source_inputs="passed", yosys=tool["version"], rtl_files=len(inputs),
         direct_components=[name for name, _ in system.PARTITION_SPECS],
+        input_helpers=[name for name, _ in system.INPUT_HELPERS] + ["u_panel_pulse"],
+        private_banks=banks, private_bytes=1024*len(banks),
         physical_bytes=dict(ram=geometry.ram_bytes, cache=geometry.cache_bytes,
                             vram=geometry.vram_bytes, flash=geometry.flash_bytes),
         screen=[geometry.display_width, geometry.display_height], grass_y=geometry.surface_y,
@@ -133,7 +141,8 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
     tool = _tool(yosys)
     sources = _sources(root)
     stores = system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys()
-    identity = dict(schema=3, tool=tool, sources=sources, specs=system.PARTITION_SPECS, private_stores=stores,
+    specs = (*system.PARTITION_SPECS, *system.INPUT_HELPERS) if stores else system.PARTITION_SPECS
+    identity = dict(schema=4, tool=tool, sources=sources, specs=specs, private_stores=stores,
                     mapping=cp.sha(cp.PACKAGE / "synthesis.py"),
                     driver=cp.sha(cp.PACKAGE / "system_build.py"))
     signature = _digest(identity)
@@ -147,7 +156,7 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
             raise ValueError("mapped component sources differ from the current build")
         records = prior["maps"]
     artifacts = []
-    for name, top in (*system.PARTITION_SPECS, ("shell", "shama_soc")):
+    for name, top in (*specs, ("shell", "shama_soc")):
         shell = name == "shell"
         path = directory / ("shama_soc-shell-mapped.json" if shell else f"partition-{name}-{top}.json")
         outputs = [path]
@@ -189,7 +198,10 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
         raise ValueError("RTL changed while binding component maps")
     if stores:
         from .stack_links import verify_stack_links
-        verify_stack_links(json.loads(path.read_bytes())["modules"]["shama_soc"], full=True)
+        from .input_schedule import verify_panel_links
+        module = json.loads(path.read_bytes())["modules"]["shama_soc"]
+        verify_stack_links(module, full=True)
+        verify_panel_links(module)
     return artifacts, path
 
 
@@ -344,7 +356,11 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
             original_shell = shell
             extra_shell = work / "shell" / "mapped.json"
             extra_child = work / "shell" / "logic.json"
-            extracted = partition_shell(original_shell, "shama_soc", [a[0] for a in artifacts],
+            buffered = any(name == "u_input_capture" for name, _, _ in artifacts)
+            names = [a[0] for a in artifacts]
+            if buffered:
+                names.append("u_panel_pulse")
+            extracted = partition_shell(original_shell, "shama_soc", names,
                                         extra_shell, extra_child)
             if extracted is not None:
                 shell = extra_shell
@@ -361,7 +377,34 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
             progress("connecting", name="shell")
             # The global alignment pass will set the precise horizontal origin
             # using the completed shell's real ports and device contacts.
-            connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y)
+            if buffered:
+                from .input_schedule import bind_panel_clocks, choose_schedule, delivery_period
+                from .hardware.input_pulse_bank import place_input_pulse_bank
+                bridge = parts["u_input_capture"].register_timing()["mailboxes"]
+                fifo = parts["u_input"].register_timing()["input_fifo"]
+                schedule = choose_schedule(bridge, fifo)
+                pulse = place_input_pulse_bank(period_ticks=schedule.capture, surface_y=surface,
+                                               maximum_y=PARTITION_ROOF)
+                # Keep all new connections internal to the input cluster.
+                for key in ("u_panel_sample", "u_input_capture", "u_input"):
+                    parts[key] = parts.pop(key)
+                parts["u_panel_pulse"] = pulse
+                while True:
+                    path = work / "shell" / f"input-{schedule.capture_bit}-{schedule.queue_bit}.json"
+                    bind_panel_clocks(shell, path, schedule)
+                    connected = connect_components(parts, path, origin=base_origin, minimum_y=minimum_build_y)
+                    minimum = delivery_period(connected)
+                    if minimum <= schedule.queue:
+                        break
+                    # Only lengthen the queue interval. No raw or capture wiring
+                    # changes, and the new counter tap is routed from scratch.
+                    schedule = choose_schedule(bridge, fifo, delivery=minimum)
+                connected.shell.source["input_schedule"] = dict(schedule.report(),
+                    delivery_minimum_ticks=minimum, raw_controls=26, directed_clock_sinks=3)
+                restart._save_json(work / "shell" / "input-timing.json",
+                                   connected.shell.source["input_schedule"], reserve_bytes)
+            else:
+                connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y)
             if extracted is not None:
                 cp.verify_files({str(original_shell): extracted["source_sha256"],
                                  str(shell): extracted["shell_sha256"],

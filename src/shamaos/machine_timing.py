@@ -7,7 +7,7 @@ import re
 from .hardware.clock import CLOCK_HALF_PERIOD
 from .hardware.logic import template_for
 from .hardware.register_timing import analyze_register_timing
-from .hardware.route_timing import iter_net_delays
+from .hardware.route_timing import delay_reader
 
 
 RAW_PERIOD = 2 * CLOCK_HALF_PERIOD
@@ -16,7 +16,34 @@ CORE_PERIOD = RAW_PERIOD * (1 << 18)
 
 
 def period_for(name):
-    return RAW_PERIOD if name == "u_input" else CORE_PERIOD
+    return RAW_PERIOD if name in ("u_input", "u_input_capture", "u_panel_sample") else CORE_PERIOD
+
+
+def _apply_input_periods(reports, schedule):
+    """Apply the strict input apertures to the clocks actually wired in the shell."""
+    fifo, bridge = reports["u_input"], reports["u_input_capture"]
+    for report, detail, periods in (
+            (fifo, fifo["input_fifo"], {"clk": schedule.queue}),
+            (bridge, bridge["mailboxes"], {"clk":schedule.capture, "queue_clk":schedule.queue})):
+        needed = detail["minimum_period_ticks"]
+        required = needed if isinstance(needed, dict) else {"clk":needed}
+        if set(periods) != set(required) or set(periods) != {d["clock"]["port"] for d in report["domains"]}:
+            raise ValueError("timing analysis lost an input clock domain")
+        for domain in report["domains"]:
+            name = domain["clock"]["port"]
+            hold = (detail["domains"][name]["minimum_hold_margin_ticks"]
+                    if "domains" in detail else detail["minimum_hold_margin_ticks"])
+            domain.update(period_ticks=periods[name], minimum_period_ticks=required[name],
+                          setup_ok=periods[name] >= required[name], minimum_hold_margin_ticks=hold, hold_ok=hold >= 0)
+        ok = all(periods[name] >= required[name] for name in periods)
+        report.update(period_ticks=schedule.queue if report is fifo else None,
+                      assigned_periods=periods, setup_ticks=12, hold_ticks=12,
+                      minimum_hold_margin_ticks=detail["minimum_hold_margin_ticks"],
+                      minimum_period_ticks=max(required.values()), minimum_clock_period_ticks=max(required.values()),
+                      setup_ok=ok, hold_ok=detail["hold_ok"], clock_period_ok=ok,
+                      status="analyzed" if report["complete"] and ok and detail["hold_ok"] else "incomplete")
+        if not ok or not detail["hold_ok"]:
+            raise ValueError("assigned input clock fails setup or hold")
 
 
 def _port(end):
@@ -60,13 +87,14 @@ def _across_shell(wiring, reports):
     domains = {}
     pending = Counter()
     dff = template_for("DFF")
+    read = delay_reader(tile)
     for net in tile.physical.nets:
         driver = _port(net.source) or (net.source.name, net.source.pin)
         start = launches.get(driver)
         if start is None:
             pending["non_register_or_unresolved_launch"] += len(net.sinks)
             continue
-        for wire in iter_net_delays(tile, net):
+        for wire in read(net):
             receiver = _port(wire.sink) or (wire.sink.name, wire.sink.pin)
             end = captures.get(receiver)
             if end is None:
@@ -77,8 +105,9 @@ def _across_shell(wiring, reports):
             if capture_bit != bit:
                 pending["asynchronous_clock_crossing"] += 1
                 continue
-            setup = last + wire.ticks + latest + launch - capture + dff.setup_ticks
-            hold = first + wire.ticks + earliest + launch - capture - dff.hold_ticks
+            input_path = receiver[0] in ("u_input", "u_input_capture", "u_panel_sample")
+            setup = last + wire.ticks + latest + launch - capture + (12 if input_path else dff.setup_ticks)
+            hold = first + wire.ticks + earliest + launch - capture - (12 if input_path else dff.hold_ticks)
             group = domains.setdefault(bit, dict(clock_bit=bit, direct_paths=0, minimum_period_ticks=0,
                                                  minimum_hold_margin_ticks=None))
             group["direct_paths"] += 1
@@ -105,6 +134,9 @@ def machine_timing(prepared):
                           reason="specialized controller with internal clock sources")
         reports[name] = report
     wiring = prepared.logic.shell.wiring
+    schedule = wiring.panel_schedule
+    if schedule:
+        _apply_input_periods(reports, schedule)
     handoffs = _across_shell(wiring, reports)
     stacks = {}
     if "u_call_stack" in reports or "u_data_stack" in reports:
@@ -118,6 +150,10 @@ def machine_timing(prepared):
     for group in handoffs["domains"]:
         source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
         period = {"clk": RAW_PERIOD, "core_clk": CORE_PERIOD}.get(source["pin"])
+        if schedule and source["pin"] == "time_counter":
+            period = {f"macro:u_clock_control[{schedule.capture_bit}]":schedule.capture,
+                      f"macro:u_clock_control[{schedule.queue_bit}]":schedule.queue}.get(
+                          source["source"].replace("\\", ""))
         group["period_ticks"] = period
         group["setup_ok"] = period >= group["minimum_period_ticks"] if period is not None else None
         group["hold_ok"] = group["minimum_hold_margin_ticks"] >= 0
@@ -125,6 +161,7 @@ def machine_timing(prepared):
             violations.append(f"shell-bit-{group['clock_bit']}")
     return dict(components=reports, direct_register_handoffs=handoffs, private_memory=stacks,
                 shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
+                panel_transport=wiring.panel_report,
                 device_buses=prepared.fabric_routes.bus_timing,
                 nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=CORE_PERIOD,
                 static_violations=violations, complete_machine_timing_verified=False, runtime_verified=False,

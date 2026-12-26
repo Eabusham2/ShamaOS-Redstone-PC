@@ -2,8 +2,12 @@
 // the CPU, drawing engine, assembler and outer hardware connections.
 `define SHAMA_PRIVATE_GPU_QUEUE
 `define SHAMA_PRIVATE_ASM_TABLE
+`define SHAMA_BUFFERED_INPUT
+`include "shama_panel_sample.sv"
+`include "shama_input_capture.sv"
 `include "shama_private_stacks.svh"
 `include "shama_gpu.sv"
 `include "shama_asm_accel.sv"
 `undef SHAMA_PRIVATE_ASM_TABLE
 `undef SHAMA_PRIVATE_GPU_QUEUE
+`undef SHAMA_BUFFERED_INPUT

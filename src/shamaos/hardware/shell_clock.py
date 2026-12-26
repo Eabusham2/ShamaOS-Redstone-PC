@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from .local_router import ClockCapacityError, LocalTile
 from .logic import template_for
 from .memory import repeater
-from .route_timing import iter_net_delays
+from .route_timing import delay_reader, iter_net_delays
 from ..model import Vec3
 from ..worldio import validate_position
 
@@ -150,10 +150,11 @@ def _step_paths(tile):
 
 def _step_delays(tile, paths):
     core, owner, received, _, issue, _, returned = paths
-    forward = _one((row for row in iter_net_delays(tile, core) if row.sink == owner), "owner branch")
-    clock = _one(iter_net_delays(tile, received), "owner Y to tag C")
-    data = _one(iter_net_delays(tile, issue), "source D to tag D")
-    back = _one(iter_net_delays(tile, returned), "tag Q return")
+    read = delay_reader(tile)
+    forward = _one((row for row in read(core) if row.sink == owner), "owner branch")
+    clock = _one(read(received), "owner Y to tag C")
+    data = _one(read(issue), "source D to tag D")
+    back = _one(read(returned), "tag Q return")
     # The frozen STEP island exports the clock before it reaches issued.C,
     # and exports the ticket after issued.D. Reconstruct the relative phase
     # from the two measured equal-latency reference paths (see tests).
@@ -199,29 +200,30 @@ def _ack_links(tile, partitions):
     return tuple(paths)
 
 
-def _ack_arrivals(tile, paths):
+def _ack_arrivals(tile, paths, period=None):
     from ..native_input_lifecycle import GATES
     nets = {net.bit: net for net in tile.physical.nets}
     bounds = []
+    read = delay_reader(tile)
     for bit, low, high in paths:
-        wire, = iter_net_delays(tile, nets[bit])
+        wire, = read(nets[bit])
         bounds.append((wire.ticks+low, wire.ticks+high))
     # Let an entire raw sample and both D apertures pass between the last
     # changing payload bit and the earliest acknowledgment edge.
-    guard = GATES["period_rt"] + GATES["setup_rt"] + GATES["hold_rt"]
+    guard = (period if period is not None else GATES["period_rt"]) + GATES["setup_rt"] + GATES["hold_rt"]
     latest = max(high for _, high in bounds[1:])
     return dict(payload_bits=len(bounds)-1, latest_payload_ticks=latest,
                 earliest_ack_ticks=bounds[0][0], minimum_lead_ticks=guard,
                 lead_ticks=bounds[0][0]-latest, runtime_verified=False)
 
 
-def _match_ack(tile, paths):
+def _match_ack(tile, paths, period=None):
     if not paths:
         return None
     net = next(net for net in tile.physical.nets if net.bit == paths[0][0])
     previous = None
     while True:
-        report = _ack_arrivals(tile, paths)
+        report = _ack_arrivals(tile, paths, period)
         missing = report["minimum_lead_ticks"] - report["lead_ticks"]
         if missing <= 0:
             return report
@@ -237,9 +239,10 @@ def _match_ack(tile, paths):
 def check_clock_arrivals(tile, loads, *, step=False):
     """Read back programmed routes and reject any remaining skew at real loads."""
     reports = []
+    read = delay_reader(tile)
     for net, tails in _clock_domains(tile, loads).values():
         arrivals = {row.sink.pos: row.ticks + tails[row.sink.pos]
-                    for row in iter_net_delays(tile, net) if row.sink.pos in tails}
+                    for row in read(net) if row.sink.pos in tails}
         if arrivals.keys() != tails.keys() or len(set(arrivals.values())) != 1:
             raise ValueError(f"unmatched clock arrivals on shell signal {net.bit}")
         reports.append(dict(bit=net.bit, source=net.source.name, pin=net.source.pin,
@@ -304,13 +307,21 @@ class ShellWiring:
     resources: dict
     ack_paths: tuple = ()
     acknowledgment: dict | None = None
+    panel_lanes: tuple = ()
+    panel_schedule: object | None = None
+    panel_report: dict | None = None
 
     def iter_placements(self, component):
         # Check the exact settings again immediately before emitting wire.
         if check_clock_arrivals(self.tile, self.loads, step="step" in self.timing) != self.timing:
             raise ValueError("shell clock settings changed after matching")
-        if self.ack_paths and _ack_arrivals(self.tile, self.ack_paths) != self.acknowledgment:
+        period = self.panel_schedule.queue if self.panel_schedule else None
+        if self.ack_paths and _ack_arrivals(self.tile, self.ack_paths, period) != self.acknowledgment:
             raise ValueError("input acknowledgment timing changed after matching")
+        if self.panel_lanes:
+            from .panel_timing import check_panel
+            if check_panel(self.tile, self.panel_lanes, self.panel_schedule) != self.panel_report:
+                raise ValueError("panel transport changed after matching")
         actual = tuple(self.tile.track_base_z + 4*self.tile.tracks[n.bit] for n in self.tile.physical.nets)
         if actual != self.routes.track_zs or self.tile.escapes != self.routes.escapes:
             raise ValueError("shell routes changed after matching")
@@ -353,8 +364,12 @@ def wire_shell(physical, routing, partitions, *, maximum_y):
                 or partitions["u_clock_control"].manifest()["layout_sha256"] != TEMPLATE_SHA):
             raise ValueError("STEP phase requires the source-bound clock island")
     tile, timing = match_shell_clocks(original, loads, step=step)
+    lanes, schedule, panel = (), None, None
+    if "u_panel_pulse" in partitions:
+        from .panel_timing import match_panel
+        lanes, schedule, panel = match_panel(tile, partitions)
     paths = _ack_links(tile, partitions)
-    ack = _match_ack(tile, paths)
+    ack = _match_ack(tile, paths, schedule.queue if schedule else None)
     timing["programmed_blocks"] = len(tile.overrides)
     tracks = tuple(tile.track_base_z + 4*tile.tracks[n.bit] for n in physical.nets)
     routes = replace(routes, track_zs=tracks, bounds=_bounds(routes.escapes, tracks,
@@ -370,4 +385,4 @@ def wire_shell(physical, routing, partitions, *, maximum_y):
                 report["maximum_single_net_repeater_ticks"] = row.ticks
                 report["maximum_single_net_delay_lower_bound_redstone_ticks"] = row.ticks
                 report["delay_lower_bound_net"] = f"shell-bit-{net.bit}"
-    return ShellWiring(routes, tile, loads, timing, report, paths, ack)
+    return ShellWiring(routes, tile, loads, timing, report, paths, ack, lanes, schedule, panel)

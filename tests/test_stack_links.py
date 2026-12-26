@@ -116,3 +116,50 @@ def test_grouped_order_preserves_actual_internal_spans():
     for owner, banks in system.PRIVATE_BANKS.items():
         indices = [order.index(names.index(pin)) for pin in (owner, *banks)]
         assert max(indices) - min(indices) == len(banks)
+
+
+@pytest.mark.parametrize("owner", tuple(system.PRIVATE_BANKS))
+def test_read_and_write_margins_cover_every_private_lane(owner):
+    from types import SimpleNamespace as NS
+    from shamaos.hardware.interfaces import RoutingInterfaces
+    from shamaos.hardware.shell_clock import wire_shell
+    from shamaos.model import Vec3
+    from shamaos.stack_links import _links, stack_timing
+    from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
+
+    banks = system.PRIVATE_BANKS[owner]
+    fields = {name: NS(input_ports={}, output_ports={}) for name in (owner, *banks)}
+    timing = {"input_to_register": [], "register_to_output": []}
+    ports = fields[owner]
+    netlists = {}
+    for lane, name in enumerate(banks):
+        bank = fields[name]
+        for pin, port, width, direction, first in _links(owner, lane):
+            drive = direction == "input"
+            root = (ports.output_ports if drive else ports.input_ports).setdefault(port, [])
+            contacts = (bank.input_ports if drive else bank.output_ports).setdefault(pin, [])
+            for i in range(width):
+                j = i + first
+                if j >= len(root):
+                    root.append(Vec3(len(netlists)*72,-59,0))
+                    label = "register_to_output" if drive else "input_to_register"
+                    timing[label].append(dict(port=port, index=j, min_ticks=9, max_ticks=10+j,
+                                               clock={"port":"clk","index":0}))
+                contacts.append(root[j].offset(dx=12*(lane+1), dz=40))
+                a = Endpoint(f"macro:{owner}[{j}]", port, root[j], drive)
+                b = Endpoint(f"macro:{name}[{i}]", pin, contacts[i], not drive)
+                driver, sink = (a,b) if drive else (b,a)
+                netlists.setdefault(driver, []).append(sink)
+    nets = tuple(RoutedNet(i, a, tuple(bs), 0) for i, (a, bs) in enumerate(netlists.items()))
+    physical = PhysicalNetlist("stores", Vec3(0,-60,0), {}, {}, {}, {}, nets, (),
+                               routing_branch_y=-34, routing_trunk_y=-30, minimum_build_y=-60)
+    access = {e.pos:("south",) for n in nets for e in (n.source,*n.sinks)}
+    wires = wire_shell(physical, RoutingInterfaces(access, (), {}, (), -60), fields, maximum_y=319)
+    logic = NS(partitions=fields, shell=NS(wiring=wires))
+    report = stack_timing(logic, timing, period=2000, owner=owner)
+    assert tuple(report) == banks
+    for row in report.values():
+        assert sum(pin["paths"] for pin in row["pins"].values()) == 73
+        assert min(row["margins_ticks"].values()) > 0
+    with pytest.raises(ValueError, match="programmed core cycle"):
+        stack_timing(logic, timing, period=20, owner=owner)

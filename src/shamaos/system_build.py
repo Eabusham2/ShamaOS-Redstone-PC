@@ -115,6 +115,7 @@ PRIVATE_BANKS = {
     "u_gpu": tuple(f"u_gpu_queue_{i}" for i in range(4)),
     "u_asm": ("u_asm_hash", "u_asm_value"),
 }
+INPUT_HELPERS = (("u_panel_sample", "shama_panel_sample"), ("u_input_capture", "shama_input_capture"))
 
 
 def _private_stack_sources(sources, root):
@@ -133,6 +134,9 @@ def _private_store_sources(sources, root):
 def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys",
                          private_stacks=False, private_stores=False):
     blackboxes = ()
+    if module_type in dict(INPUT_HELPERS).values():
+        return synthesize_json([root / "rtl" / f"{module_type}.sv"], top=module_type,
+            output_json=output, yosys=yosys, repo_root=root)
     if module_type == "shama_clock_control":
         artifacts = clock_control_artifacts(output)
         for name, child in CLOCK_CONTROL_CHILDREN:
@@ -188,9 +192,10 @@ def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mappe
         sources = _private_store_sources(sources, root)
     elif private_stacks:
         sources = _private_stack_sources(sources, root)
+    macros = (*PARTITION_SPECS, *INPUT_HELPERS) if private_stores else PARTITION_SPECS
     result = synthesize_json(sources, top="shama_soc", output_json=output,
         yosys=yosys, repo_root=root,
-        blackbox_modules=tuple(module for _, module in PARTITION_SPECS))
+        blackbox_modules=tuple(module for _, module in macros))
     cell = json.loads(output.read_text())["modules"]["shama_soc"]["cells"]["u_clock_control"]
     if cell["type"] != "shama_clock_control" or cell.get("parameters", {}) != parameters:
         raise ValueError("SoC shell changed the mapped clock control identity or parameters")
@@ -564,7 +569,8 @@ def prepare_system(
     nets.append(ExternalNet("clock_hold", _require_port(outputs,"clock_hold",1)[0],(clock.hold,)))
     nets.append(ExternalNet("pause",controls.pause,(_require_port(inputs,"pause_switch",1)[0],)))
     nets.append(ExternalNet("manual_step",controls.step,(_require_port(inputs,"step_button",1)[0],)))
-    diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout)
+    diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout,
+                            capture_signal="input_capture_busy" in outputs)
     for name,pins in diagnostics.items():
         nets.extend(_vector_nets(name,_require_port(outputs,name,len(pins)),pins))
 
@@ -767,7 +773,8 @@ def iter_system_infrastructure(
     vram_fabric = vram_spec(g)
 
     yield from iter_clock(prepared.clock_origin)
-    yield from iter_debug_panel(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout)
+    yield from iter_debug_panel(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout,
+                                capture_signal="input_capture_busy" in prepared.logic.output_ports)
 
     from .hardware.interfaces import iter_constant_high
     yield from iter_constant_high(prepared.constant_high)
