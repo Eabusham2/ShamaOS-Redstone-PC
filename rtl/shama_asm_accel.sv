@@ -1,4 +1,7 @@
 `include "shama_boot_params.svh"
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+`include "shama_native_cells.svh"
+`endif
 
 module shama_asm_accel(
     input  logic         clk,
@@ -17,6 +20,12 @@ module shama_asm_accel(
     output logic [3:0]   dma_wstrb,
     input  logic         dma_ready,
     input  logic [31:0]  dma_rdata
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+    ,output logic [7:0]  table_row_address
+    ,output logic [63:0] table_write_data
+    ,output wire         table_write_commit
+    ,input  wire [63:0]  table_selected_word
+`endif
 );
     localparam integer MAX_SOURCE=65536;
     // Read-only mapped flash is also a source for the ordinary two-pass scanner.
@@ -60,6 +69,9 @@ module shama_asm_accel(
         ST_WRITE1,
         ST_DONE,
         ST_ERROR
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+        ,ST_TABLE_SETUP, ST_TABLE_WRITE, ST_TABLE_HOLD
+`endif
     } state_t;
 
     state_t state;
@@ -456,15 +468,12 @@ module shama_asm_accel(
         enc_header={op,rd,ra,rb,imm};
     endfunction
 
-    // Probe both tables once, at the existing token boundary. The counts
-    // exclude unwritten rows and stale data from earlier requests. Duplicate
-    // declarations (including a label and definition on the same line) are
-    // rejected before insertion, so at most one row can contribute a value.
+    // Both storage implementations resolve the token at ST_FINALIZE.
+    // Duplicate names are rejected across the two namespaces, including
+    // labels and definitions declared together on one source line.
     wire [31:0] lookup_hash=(state==ST_FINALIZE) ? hash_work : 32'd0;
-    wire [MAX_SYMBOLS-1:0] label_hits,def_hits;
-    wire [31:0] symbol_tree [1:2*MAX_SYMBOLS-1];
     wire [31:0] token_syscall=syscall_value(lookup_hash);
-    wire token_reserved=(|label_hits) || (|def_hits) || token_syscall!=32'hffffffff;
+    wire label_token=line_token_count==0 && (token_chars[0]=="." || token_last_char==":");
     wire [3:0] branch_condition=condition_code(first_argument);
 
     wire label_error=line_has_label && (label_count>=MAX_SYMBOLS || label_reserved);
@@ -473,6 +482,82 @@ module shama_asm_accel(
     wire insert_line=!rst && state==ST_PROCESS_LINE && !pass_two && !label_error;
     wire insert_label=insert_line && line_has_label;
     wire insert_definition=insert_line && slots_used!=0 && line_is_define && !definition_error;
+
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+    // Rows 0..127 are labels and 128..255 are definitions. Each half is an
+    // independent open-addressed set. The low seven hash bits choose the
+    // starting row only. Every hit requires the complete original hash.
+    // No entry is deleted during a request, so an empty row terminates that
+    // half's search. A full half stops after wrapping to its start.
+    logic [2*MAX_SYMBOLS-1:0] table_live;
+    logic [6:0] label_slot,definition_slot;
+    logic [1:0] probing; // bit 0 labels, bit 1 definitions
+    logic second_write;
+    logic table_pending=1'b0;
+    wire definition_name=line_is_define && slots_used==1;
+    wire definition_value=line_is_define && slots_used==2;
+    wire [63:0] definition_word={operand_value,first_argument};
+
+    // A register-looking name is legal as an immediate. Bypass the table by
+    // operand position, never just because a token was parsed as a register.
+    logic immediate_slot;
+    always_comb begin
+        case(dec[9:6])
+            FMT_J32,FMT_J24,FMT_BR32,FMT_BR20,FMT_SYS:
+                immediate_slot=slots_used==1;
+            FMT_RI32,FMT_RI20,FMT_BRCOND,FMT_BRSCOND,FMT_RSYS:
+                immediate_slot=slots_used==2;
+            FMT_MEM:immediate_slot=slots_used==3;
+            default:immediate_slot=0;
+        endcase
+    end
+    wire needs_symbol=token_syscall==32'hffffffff &&
+        (pass_two ? (!line_is_define && dec[18] && immediate_slot && !current_token_is_number) :
+                    (label_token || ((definition_name || definition_value) && !current_token_is_number)));
+
+    // A DEFINE value may refer to an earlier definition, never a label.
+    // Names and instruction immediates have to check both namespaces.
+    wire [1:0] first_sets={def_count!=0, label_count!=0 && (pass_two || !definition_value)};
+    wire [6:0] probe_index=table_row_address[6:0];
+    wire probe_definition=table_row_address[7];
+    wire occupied=table_live[table_row_address];
+    wire symbol_hit=(|probing) && occupied && table_selected_word[31:0]==hash_work;
+    wire label_hit=symbol_hit && !probe_definition;
+    wire [31:0] symbol_value=symbol_hit ? table_selected_word[63:32] : 32'd0;
+    wire token_reserved=symbol_hit || token_syscall!=32'hffffffff;
+    wire [6:0] next_index=probe_index+1'b1;
+    wire exhausted=!occupied || next_index==hash_work[6:0];
+    wire [1:0] next_sets=exhausted ? (probing & (probe_definition ? 2'b01 : 2'b10)) : probing;
+
+    // Register the entire write window. Reset inhibits the physical gate
+    // immediately without moving the row or data during a pending write.
+    // The first access always stages new pins before they are consumed.
+    WRITE_GUARD table_gate(.A(table_pending), .B(rst), .Y(table_write_commit));
+    integer slot;
+    always_ff @(posedge clk) begin
+        table_pending<=!rst && state==ST_TABLE_SETUP;
+        if(rst || state==ST_IDLE)
+            table_live<='0;
+        else if(state==ST_TABLE_WRITE)
+            for(slot=0;slot<2*MAX_SYMBOLS;slot=slot+1)
+                if(table_row_address==slot) table_live[slot]<=1'b1;
+
+        // Remember each declaration's own first vacancy while probing the
+        // other half for a duplicate. Same-line declarations need both slots.
+        if(state==ST_FINALIZE && !pass_two) begin
+            if(label_token && (!probing || (!probe_definition && !occupied)))
+                label_slot<=probing ? probe_index : hash_work[6:0];
+            if(definition_name && (!probing || (probe_definition && !occupied)))
+                definition_slot<=probing ? probe_index : hash_work[6:0];
+        end
+    end
+`else
+    // The parallel implementation masks uninitialized and stale rows by count.
+    wire [MAX_SYMBOLS-1:0] label_hits,def_hits;
+    wire [31:0] symbol_tree [1:2*MAX_SYMBOLS-1];
+    wire label_hit=|label_hits;
+    wire token_reserved=label_hit || (|def_hits) || token_syscall!=32'hffffffff;
+    wire [31:0] symbol_value=symbol_tree[1];
 
     genvar row;
     generate
@@ -503,6 +588,7 @@ module shama_asm_accel(
             assign symbol_tree[row]=symbol_tree[2*row] | symbol_tree[2*row+1];
         end
     endgenerate
+`endif
 
     always_comb begin
         req_ready=(state==ST_DONE || state==ST_ERROR);
@@ -544,6 +630,9 @@ module shama_asm_accel(
     always_ff @(posedge clk) begin
         if(rst) begin
             state<=ST_IDLE;
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+            probing<=0;second_write<=0;
+`endif
             source_flash<=0;src_ptr<=0;src_len<=0;dst_ptr<=0;dst_capacity<=0;
             scan_pos<=0;out_bytes<=0;pc_words<=0;
             error_code<=0;error_line<=0;
@@ -737,8 +826,26 @@ module shama_asm_accel(
                         error_code<=2;
                         error_line<=line_no+1'b1;
                         state<=ST_ERROR;
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+                    end else if(!probing && needs_symbol && (|first_sets)) begin
+                        // Hold the token and scanner still. Each registered
+                        // address gets a complete cycle before the next test.
+                        probing<=first_sets;
+                        table_row_address<={!first_sets[0],hash_work[6:0]};
+                    end else if((|probing) && !symbol_hit && (|next_sets)) begin
+                        probing<=next_sets;
+                        // Interleave matching indices in the two halves, so
+                        // a full table cannot delay a hit in the other one.
+                        if(!probe_definition && next_sets[1])
+                            table_row_address<={1'b1,probe_index};
+                        else
+                            table_row_address<={!next_sets[0],next_index};
+`endif
                     end else begin
-                        if(line_token_count==0 && (token_chars[0]=="." || token_last_char==":")) begin
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+                        probing<=0;
+`endif
+                        if(label_token) begin
                             line_has_label<=1;
                             label_name<=hash_work;
                             label_reserved<=token_reserved;
@@ -765,10 +872,10 @@ module shama_asm_accel(
                         // Exact arity checks below reject missing/extra tokens.
                         // DEFINE may alias other constants but never labels.
                         operand_exists<=current_token_is_number || token_reserved;
-                        operand_is_label<=!current_token_is_number && (|label_hits);
+                        operand_is_label<=!current_token_is_number && label_hit;
                         if(current_token_is_number) operand_value<=current_token_number;
                         else if(token_syscall!=32'hffffffff) operand_value<=token_syscall;
-                        else operand_value<=symbol_tree[1];
+                        else operand_value<=symbol_value;
                         line_token_count<=line_token_count+1'b1;
 
                         token_active<=0;
@@ -894,7 +1001,34 @@ module shama_asm_accel(
                         end else
                             state<=ST_WRITE0;
                     end
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+                    // Only successful pass-one lines write storage. Capture
+                    // a label's PC before a same-line instruction advances it.
+                    if((insert_label || insert_definition) &&
+                       (slots_used==0 || (line_is_define ? !definition_error : dec[18]))) begin
+                        second_write<=insert_label && insert_definition;
+                        table_row_address<=insert_label ? {1'b0,label_slot} : {1'b1,definition_slot};
+                        table_write_data<=insert_label ?
+                            {{(32-PC_BITS){1'b0}},pc_words,label_name} : definition_word;
+                        state<=ST_TABLE_SETUP;
+                    end
+`endif
                 end
+
+`ifdef SHAMA_PRIVATE_ASM_TABLE
+                ST_TABLE_SETUP:state<=ST_TABLE_WRITE;
+                ST_TABLE_WRITE:state<=ST_TABLE_HOLD;
+                ST_TABLE_HOLD:begin
+                    // Both banks have now had one full cycle to relock.
+                    if(second_write) begin
+                        second_write<=0;
+                        table_row_address<={1'b1,definition_slot};
+                        table_write_data<=definition_word;
+                        state<=ST_TABLE_SETUP;
+                    end else
+                        state<=ST_LINE_DONE;
+                end
+`endif
 
                 ST_WRITE0: if(dma_ready) begin
                     if(emit_two)
