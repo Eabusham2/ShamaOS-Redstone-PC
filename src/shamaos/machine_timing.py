@@ -119,7 +119,7 @@ def _across_shell(wiring, reports):
     return {"domains": list(domains.values()), "other_sink_uses": dict(pending)}
 
 
-def machine_timing(prepared):
+def machine_timing(prepared, *, geometry=None):
     """Summarize measured route delays and surface constraints without claiming a boot."""
     reports = {}
     for name, part in prepared.logic.partitions:
@@ -147,6 +147,13 @@ def machine_timing(prepared):
                 stacks.update(stack_timing(prepared.logic, reports[owner], period=CORE_PERIOD, owner=owner))
     violations = [name for name, r in reports.items()
                   if any(r.get(k) is False for k in ("clock_period_ok", "setup_ok", "hold_ok"))]
+    adapters = {}
+    if schedule:
+        from .memory_timing import memory_timing
+        if geometry is None:
+            raise ValueError("the compact machine requires its physical memory geometry")
+        adapters = memory_timing(prepared, geometry, reports, period=CORE_PERIOD)
+        violations.extend(f"memory-{key}" for key,row in adapters.items() if not row["phase_ok"])
     for group in handoffs["domains"]:
         source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
         period = {"clk": RAW_PERIOD, "core_clk": CORE_PERIOD}.get(source["pin"])
@@ -160,6 +167,7 @@ def machine_timing(prepared):
         if group["hold_ok"] is False or group["setup_ok"] is False:
             violations.append(f"shell-bit-{group['clock_bit']}")
     return dict(components=reports, direct_register_handoffs=handoffs, private_memory=stacks,
+                memory_transactions=adapters,
                 shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
                 panel_transport=wiring.panel_report,
                 device_buses=prepared.fabric_routes.bus_timing,

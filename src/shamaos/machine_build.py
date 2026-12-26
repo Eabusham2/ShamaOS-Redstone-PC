@@ -12,13 +12,11 @@ import sys
 import tempfile
 
 from . import bounded_checkpoint as cp, placement_restart as restart, system_build as system
-from .bounded_system import BoundedPartition, prepare_bounded_logic, _strict_shell
+from .bounded_system import prepare_bounded_logic, _strict_shell
 from .component_build import place_component
-from .hardware.cache_layout import cache_policy, place_compact_cache
 from .hardware.clock_control import place_clock_control
 from .hardware.local_router import ClockCapacityError
 from .hardware.partition_placement import PlacementError
-from .hardware.partition_planner import Graph
 from .model import Vec3
 from .placement_footprint import ChunkFootprint
 from .shell_placement import compare_layouts, layer_components, plan_shell_placement
@@ -101,7 +99,7 @@ def check_inputs(config, world_path):
     inputs = _sources(root)
     required = set(system.SOC_RTL_FILES)
     required.update(f"rtl/{top}.sv" for _, top in system.INPUT_HELPERS)
-    required.update(("rtl/shama_private_stacks.svh", "rtl/shama_compact_machine.svh",
+    required.update(("rtl/shama_private_stacks.svh", "rtl/shama_compact_machine.svh", "rtl/shama_compact_memory.svh",
                      "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
     missing = required - inputs.keys()
     if missing:
@@ -142,7 +140,7 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
     sources = _sources(root)
     stores = system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys()
     specs = (*system.PARTITION_SPECS, *system.INPUT_HELPERS) if stores else system.PARTITION_SPECS
-    identity = dict(schema=4, tool=tool, sources=sources, specs=specs, private_stores=stores,
+    identity = dict(schema=5, tool=tool, sources=sources, specs=specs, private_stores=stores,
                     mapping=cp.sha(cp.PACKAGE / "synthesis.py"),
                     driver=cp.sha(cp.PACKAGE / "system_build.py"))
     signature = _digest(identity)
@@ -178,7 +176,7 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
                     system.synthesize_soc_shell(root, temp, yosys=tool["path"],
                         clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json",
                         **({"private_stores": True} if stores else {}))
-                elif stores and name in system.PRIVATE_BANKS:
+                elif stores and (name in system.PRIVATE_BANKS or name in system.MEMORY_ADAPTERS):
                     system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
@@ -199,13 +197,15 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
     if stores:
         from .stack_links import verify_stack_links
         from .input_schedule import verify_panel_links
+        from .memory_timing import verify_memory_links
         module = json.loads(path.read_bytes())["modules"]["shama_soc"]
         verify_stack_links(module, full=True)
         verify_panel_links(module)
+        verify_memory_links(module)
     return artifacts, path
 
 
-_CONTROLLER_GROUPS = {"u_ram": 104, "u_flash": 120, "u_vram": 96}
+_CONTROLLER_GROUPS = {"u_cache": 96, "u_ram": 104, "u_flash": 120, "u_vram": 96}
 
 
 def _variants(name):
@@ -231,13 +231,9 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
     if top == "shama_clock_control":
         return place_clock_control(mapped, system.clock_control_artifacts(mapped),
                                    origin=Vec3(0, surface+1, 0), **settings)
-    if name == "u_cache":
-        graph = Graph.read(mapped, top)
-        if cache_policy(graph) is not None:
-            plan, placed = place_compact_cache(graph, **settings)
-            part = BoundedPartition(graph, plan, placed, surface, roof)
-            part.audit()
-            return part
+    # The old cache policy reserved a particular domain number in the
+    # separate-write-register map. The compact controllers share a register
+    # and require clock matching against their own actual domain IDs.
     def event(stage, **fields):
         if stage in ("checkpoint", "plan", "restored"):
             progress(stage, name=name, **fields)

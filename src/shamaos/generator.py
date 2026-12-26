@@ -782,11 +782,11 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
         bind_component_bounds(plan, prepared.logic)
         footprint = machine_footprint(prepared, geometry_from_config(config))
         write_manifest(build_dir / "wired-footprint.json", footprint)
-        timing = machine_timing(prepared)
+        timing = machine_timing(prepared, geometry=geometry_from_config(config))
         write_manifest(build_dir / "wired-timing.json", timing)
         if timing["static_violations"]:
-            print("[timing] Unresolved register paths in " + ", ".join(timing["static_violations"])
-                  + ". See wired-timing.json before using the generated circuit.", flush=True)
+            raise WorldWriteError("unsafe routed timing in " + ", ".join(timing["static_violations"])
+                                  + ". See wired-timing.json. No world blocks were emitted.")
         prepared = replace(prepared, metadata={**prepared.metadata, "wired_footprint": footprint,
                                               "wired_timing": timing})
         total = footprint["computer"]

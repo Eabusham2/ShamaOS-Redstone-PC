@@ -290,10 +290,14 @@ def analyze_register_timing(plan, placed, *, period_ticks=None):
               "min_data_ticks": None, "max_data_ticks": None, "minimum_period_ticks": None,
               "minimum_clock_period_ticks": None, "minimum_hold_margin_ticks": None,
               "setup_ok": None, "hold_ok": None, "clock_period_ok": None,
-              "input_to_register": [], "register_to_output": [], "input_to_output": []}
+              "input_to_register": [], "register_to_output": [], "input_to_output": [], "constant_outputs": []}
     if unsupported:
         return dict(report, reason="unsupported native cell timing")
     graph = _DataGraph(plan, placed, kinds)
+    report["constant_outputs"] = [
+        dict(graph.port(tie["endpoint"]["entity"]), value=tie["value"]) for tie in plan["constants"]
+        if kinds[tie["endpoint"]["entity"]] == _OUTPUT
+    ]
     if not graph.order_gates():
         return dict(report, reason="combinational cycle")
     if graph.inputs and graph.outputs:

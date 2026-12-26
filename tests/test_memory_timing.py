@@ -1,0 +1,90 @@
+"""Use the real device terminal vectors without generating banks or placing the CPU."""
+from dataclasses import replace
+from types import SimpleNamespace as NS
+
+import pytest
+
+from shamaos import memory_timing as mt
+from shamaos.generator import geometry_from_config, load_config
+from shamaos.hardware.bus_timing import _family
+from shamaos.hardware.fabric_routes import FabricDelay
+from shamaos.layout import default_origins, memory_specs, vram_spec
+from shamaos.model import Vec3
+from shamaos.system_build import memory_fabric_nets
+
+
+def _case(monkeypatch):
+    config = load_config("configs/default.toml")
+    config["generator"]["compact_regular_layout"] = True
+    g = geometry_from_config(config)
+    origins = default_origins(g)
+    ports, offsets, reports, rows, buses = {}, {}, {}, [], {}
+    for name, fabric in zip(("cache", "ram", "flash", "vram"), (*memory_specs(g), vram_spec(g)), strict=True):
+        timing = reports["u_"+name] = dict(register_to_output=[], input_to_register=[], constant_outputs=[])
+        for field, width in dict(mt._FIELDS, bank_select=fabric.bank_count).items():
+            vector = []
+            for i in range(width):
+                p = Vec3(len(offsets)*5,-59,-2500)
+                vector.append(p)
+                offsets[p] = 10 + i
+                if name == "cache" and field == "bank_select":
+                    timing["constant_outputs"].append(dict(port=field, index=0, value="1"))
+                    continue
+                stage = "input_to_register" if field == "selected_word" else "register_to_output"
+                timing[stage].append(dict(port=field,index=i,clock=dict(port="clk",index=0),
+                                          min_ticks=6,max_ticks=35+i))
+            ports[f"{name}_{field}"] = tuple(vector)
+        for net in memory_fabric_nets(name, getattr(origins,name), fabric, inputs=ports, outputs=ports):
+            buses[_family(net.name)] = {"matched_ticks":180}
+            for point in net.sinks:
+                a,b = (point,net.source) if net.wired_or else (net.source,point)
+                rows.append(FabricDelay(net.name,a,b,180-offsets[net.source]))
+    logic = NS(input_ports=ports,output_ports={},partitions=[],shell=NS(wiring=NS(tile=None)))
+    routes = NS(iter_delays=lambda:iter(rows),bus_timing=buses)
+    monkeypatch.setattr(mt, "shell_offsets", lambda tile, parts: offsets)
+    return NS(logic=logic,fabric_routes=routes),g,reports,rows
+
+
+def test_independent_bank_taps_and_reversed_readbacks(monkeypatch):
+    prepared,g,reports,rows = _case(monkeypatch)
+    result = mt.memory_timing(prepared,g,reports,period=500_000)
+    assert all(r["phase_ok"] for r in result.values())
+    assert len(rows) == 459
+    assert result["flash"]["device_contacts"] == 202
+    assert result["flash"]["paths"]["selected_word"]["paths"] == 64
+    assert result["flash"]["paths"]["bank_select"]["paths"] == 50
+    assert result["ram"]["paths"]["row_address"]["paths"] == 10
+    assert "bank_select" not in result["cache"]["paths"]
+    assert result["vram"]["paths"]["write_data"]["latest"] == 246
+    assert result["vram"]["paths"]["selected_word"]["earliest"] == 186
+    reports["u_ram"]["register_to_output"][-1]["max_ticks"] = 1_000_000
+    second = mt.memory_timing(prepared,g,reports,period=500_000)
+    assert not second["ram"]["phase_ok"]
+    assert second["ram"]["margins_ticks"]["select_before_read"] < 0
+    assert second["cache"] == result["cache"]
+
+
+@pytest.mark.parametrize("fault", ["drop","reverse","swap","late","clock","low","early_write"])
+def test_missing_reversed_mistimed_and_unknown_bank_signals(monkeypatch, fault):
+    prepared,g,reports,rows = _case(monkeypatch)
+    i = next(i for i,row in enumerate(rows) if row.name=="flash_selected_word[3]")
+    if fault == "drop":
+        del rows[i]
+    elif fault == "reverse":
+        rows[i] = replace(rows[i],source=rows[i].sink,sink=rows[i].source)
+    elif fault == "swap":
+        rows[i] = replace(rows[i],name="flash_selected_word[4]")
+    elif fault == "late":
+        rows[i] = replace(rows[i],ticks=rows[i].ticks+1)
+    elif fault == "clock":
+        reports["u_vram"]["input_to_register"][0]["clock"]["index"] = 1
+    elif fault == "low":
+        reports["u_cache"]["constant_outputs"][0]["value"] = "0"
+    elif fault == "early_write":
+        stage = next(r for r in reports["u_flash"]["register_to_output"] if r["port"]=="write_data")
+        stage["max_ticks"] = 1000000
+        report = mt.memory_timing(prepared,g,reports,period=500000)
+        assert report["flash"]["margins_ticks"]["write_setup"] < 0
+        return
+    with pytest.raises(ValueError):
+        mt.memory_timing(prepared,g,reports,period=500000)

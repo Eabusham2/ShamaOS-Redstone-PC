@@ -22,6 +22,80 @@ module shama_memory_adapter #(
     output logic [31:0] write_data,
     input logic [31:0] selected_word
 );
+`ifdef SHAMA_COMPACT_MEMORY
+    // At acceptance (edge 0), latch the entire request with both enables low.
+    // Read is active from edge 1. Edge 3 samples the delayed return. Writes
+    // then get a full setup cycle, the edge 4..5 pulse and a 5..6 hold cycle.
+    typedef enum logic [2:0] {
+        IDLE, ADDRESS_SETTLE, READ_SETTLE, ACCESS, DATA_SETTLE, COMMIT, POST_COMMIT, RESP
+    } state_t;
+    state_t state;
+    logic [BANK_BITS-1:0] selected_bank;
+    logic [ROW_BITS-1:0] selected_row;
+    logic latched_we;
+    logic [3:0] written_lanes;
+    logic [31:0] word_data;
+    logic read_pending = 1'b0;
+    logic commit_pending = 1'b0;
+
+    for(genvar bank=0;bank<BANK_COUNT;bank=bank+1)
+        assign bank_select[bank]=(BANK_COUNT==1) || selected_bank==bank;
+    assign row_address=selected_row;
+    assign req_ready=!rst && state==RESP;
+    assign read_enable=!rst && read_pending;
+    // One register holds the submitted bytes, then the merged word. The
+    // response is consumed only on ready and the write bus only on commit.
+    assign req_rdata=word_data;
+    assign write_data=word_data;
+
+    // The native startup guard consumes a registered pulse, never the
+    // combinational state decode. Reset inhibits the physical pin directly.
+    always_ff @(posedge clk)
+        commit_pending <= !rst && state==DATA_SETTLE;
+    if (GUARDED_WRITE) begin : guarded_write
+        WRITE_GUARD gate(.A(commit_pending), .B(rst), .Y(write_commit));
+    end else begin : direct_write
+        assign write_commit=!rst && commit_pending;
+    end
+
+    always_ff @(posedge clk) begin
+        if(rst) begin
+            state<=IDLE;read_pending<=0;latched_we<=0;written_lanes<=0;
+            // If reset cuts a write pulse short, leave its data and address
+            // untouched at this edge. They can change on the following edge.
+            if(!commit_pending) begin
+                selected_bank<=0;selected_row<=0;word_data<=0;
+            end
+        end else case(state)
+            IDLE:if(req_valid) begin
+                if(req_addr>=CAPACITY_BYTES) begin word_data<=0;state<=RESP;end
+                else begin
+                    selected_bank<=req_addr[ROW_BITS+2+:BANK_BITS];
+                    selected_row<=req_addr[2+:ROW_BITS];
+                    latched_we<=req_we;
+                    written_lanes<=req_we ? req_wstrb : 4'b0;
+                    word_data<=req_wdata;
+                    state<=ADDRESS_SETTLE;
+                end
+            end
+            ADDRESS_SETTLE:begin read_pending<=1;state<=READ_SETTLE;end
+            READ_SETTLE:state<=ACCESS;
+            ACCESS:begin
+                // Preserve strobed lanes in place. A zero-strobe write
+                // commits the unchanged word exactly once, as before.
+                for(integer lane=0;lane<4;lane=lane+1)
+                    if(!written_lanes[lane]) word_data[lane*8+:8]<=selected_word[lane*8+:8];
+                if(latched_we) state<=DATA_SETTLE;
+                else begin read_pending<=0;state<=RESP;end
+            end
+            DATA_SETTLE:state<=COMMIT;
+            COMMIT:state<=POST_COMMIT;
+            POST_COMMIT:begin read_pending<=0;state<=RESP;end
+            RESP:state<=IDLE;
+            default:begin read_pending<=0;state<=IDLE;end
+        endcase
+    end
+`else
     // Address changes occur with reads/writes disabled. A complete read-settle
     // phase precedes sampling, and a post-commit phase holds the selected word
     // after the write pulse. Core clock routing/settling remains a physical
@@ -94,6 +168,7 @@ module shama_memory_adapter #(
             default:state<=IDLE;
         endcase
     end
+`endif
 endmodule
 
 module shama_cache_adapter(

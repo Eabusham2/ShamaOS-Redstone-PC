@@ -11,6 +11,7 @@ import pytest
 from shamaos import system_build as system
 from shamaos.input_schedule import InputSchedule, bind_panel_clocks, verify_panel_links
 from shamaos.stack_links import verify_stack_links
+from shamaos.memory_timing import verify_memory_links
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,11 +46,13 @@ def test_compact_source_wiring(tmp_path):
     module = json.loads(initial.read_bytes())["modules"]["shama_soc"]
     assert verify_stack_links(module, full=True)["private_signals"] == 516
     assert verify_panel_links(module) == InputSchedule(0, 1)
+    assert verify_memory_links(module) == 383
     selected = InputSchedule(8, 15)
     rebound = bind_panel_clocks(initial, tmp_path/"bound.json", selected)
     actual = json.loads(rebound.read_bytes())["modules"]["shama_soc"]
     assert verify_stack_links(actual, full=True)["private_signals"] == 516
     assert verify_panel_links(actual) == selected
+    assert verify_memory_links(actual) == 383
     changed = {(name, pin) for name, cell in actual["cells"].items()
                for pin, bits in cell["connections"].items() if bits != module["cells"][name]["connections"][pin]}
     assert changed == {("u_input_capture", "clk"), ("u_input_capture", "queue_clk"), ("u_input", "clk")}

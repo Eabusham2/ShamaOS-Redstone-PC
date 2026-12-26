@@ -143,7 +143,7 @@ def test_routing_failure_keeps_all_native_pins_under_ordinary_spacing(tmp_path, 
         assert p.input_clock_loads()[("clk", 0)][1] == 2
 
 
-@pytest.mark.parametrize("name", ["u_ram", "u_flash", "u_vram"])
+@pytest.mark.parametrize("name", ["u_cache", "u_ram", "u_flash", "u_vram"])
 def test_controller_keeps_the_smallest_valid_layout_and_reuses_it(name, tmp_path):
     selected = []
     for iteration in range(2):

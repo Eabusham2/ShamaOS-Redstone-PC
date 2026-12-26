@@ -198,7 +198,9 @@ def _strict_shell(path, top, partitions):
         verify_stack_links(module, full="u_gpu" in partitions or "u_asm" in partitions)
     if top == "shama_soc" and "u_input_capture" in partitions:
         from .input_schedule import verify_panel_links
+        from .memory_timing import verify_memory_links
         verify_panel_links(module)
+        verify_memory_links(module)
     if top == "shama_soc" and "u_clock_control" in partitions:
         cells = module.get("cells", {})
         control = cells.get("u_clock_control", {}).get("connections", {})
