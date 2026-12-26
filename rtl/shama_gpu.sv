@@ -179,8 +179,12 @@ module shama_gpu #(
     wire line_step_y = line_e2 <= ldx;
 
     // Rectangle.
-    integer rx,ry,rw,rh,rx_start,rx_last,ry_last;
-    logic rect_fill;
+    // Valid widths and heights are 1..4096. Work in inclusive offsets
+    // 0..4095, and get the original outline edges from the latched command.
+    logic [11:0] rx,ry,rx_start,rx_last,ry_last;
+    wire [11:0] rect_right = ca[2][11:0]-1'b1, rect_bottom = ca[3][11:0]-1'b1;
+    wire rect_horizontal = cur_op==GPU_FILL_RECT || ry==0 || ry==rect_bottom;
+    wire [12:0] run_last = {1'b0,rx}+13'd31;
 
     // Offsets in the visible bounding box are in [-512,512]. An initial
     // offset can be positive when the center is off the left/top edge.
@@ -628,7 +632,7 @@ module shama_gpu #(
 
             work_word<=0;copy_word<=0;clear_value<=0;
             lx<=0;ly<=0;ldx<=0;ldy<=0;line_left<=0;line_up<=0;lerr<=0;
-            rx<=0;ry<=0;rw<=0;rh<=0;rect_fill<=0;rx_start<=0;rx_last<=0;ry_last<=0;
+            rx<=0;ry<=0;rx_start<=0;rx_last<=0;ry_last<=0;
             cxo<=0;cyo<=0;cx_last<=0;cy_last<=0;
             circle_first<=0;row_margin<=0;pixel_margin<=0;
             bsrc<=0;bx<=0;by<=0;bw<=0;bh<=0;blit_transparent<=0;sprite_bit<=0;
@@ -741,7 +745,6 @@ module shama_gpu #(
                                 rx_start<=max_int(0,-$signed(ca[0]));
                                 rx_last<=min_int($signed(ca[2])-1,WIDTH-1-$signed(ca[0]));
                                 ry_last<=min_int($signed(ca[3])-1,HEIGHT-1-$signed(ca[1]));
-                                rw<=ca[2];rh<=ca[3];rect_fill<=(cur_op==GPU_FILL_RECT);
                                 state<=ST_RECT_PIXEL;
                             end
                         end
@@ -900,10 +903,19 @@ module shama_gpu #(
                 end
 
                 ST_RECT_PIXEL:begin
-                    if(rw<=0 || rh<=0) state<=ST_IDLE;
-                    else if(rect_fill || rx==0 || ry==0 || rx==rw-1 || ry==rh-1) begin
-                        if(raster_visible) start_pixel(PIX_VALUE,draw_color,ST_RECT_ADV);
-                        else state<=ST_RECT_ADV;
+                    if(raster_visible && (rect_horizontal || rx==0 || rx==rect_right)) begin
+                        // For a whole aligned word, the first pixel passed
+                        // the left clip. Check the last against both right
+                        // edges. The inclusive offset sum must keep its carry.
+                        if(SCAN_BITS==32 && rect_horizontal && raster_bit==0 &&
+                           run_last<={1'b0,rx_last} && (raster_x | 32'sd31)<=clip_x1) begin
+                            pix_y<=raster_y;
+                            pixel_word_addr<=raster_addr;
+                            pixel_word<={32{draw_color}};
+                            pixel_return<=ST_RECT_ADV;
+                            rx<=run_last[11:0];
+                            state<=ST_PIXEL_WRITE;
+                        end else start_pixel(PIX_VALUE,draw_color,ST_RECT_ADV);
                     end else state<=ST_RECT_ADV;
                 end
                 ST_RECT_ADV:begin
