@@ -342,6 +342,7 @@ def test_second_row_keeps_real_pin_vectors_and_reduces_wires(shell_case):
 def test_tight_row_compares_real_wires_and_positions_under_the_io_strip(shell_case, monkeypatch):
     from shamaos import compact_placement
     from shamaos.machine_build import connect_components
+    from shamaos.machine_timing import interconnect_timing, qualify_interconnect
     from shamaos.hardware.shell_clock import check_clock_arrivals
     mapped, parts, _, _ = shell_case
     def route():
@@ -374,6 +375,22 @@ def test_tight_row_compares_real_wires_and_positions_under_the_io_strip(shell_ca
     assert after["wire_placements"] < 0.6*before["wire_placements"]
     assert after["width"]*after["depth"] < before["width"]*before["depth"]
     assert after["maximum_wire_ticks"] <= before["maximum_wire_ticks"]
+    before_timing, _ = interconnect_timing(previous)
+    after_timing, _ = interconnect_timing(selected)
+    # This small test circuit is deliberately run through the too-fast
+    # direct clock check. No board divider is present on its fixture shell.
+    assert after_timing["static_violations"] == before_timing["static_violations"] == ["shell-bit-2"]
+    timing = after_timing["direct_register_handoffs"]["domains"][0]
+    assert timing["minimum_period_ticks"] < before_timing["direct_register_handoffs"]["domains"][0]["minimum_period_ticks"]
+    assert timing["minimum_hold_margin_ticks"] >= 0
+    with pytest.raises(ValueError, match="unsafe component handoffs"):
+        qualify_interconnect(selected)
+    pins = sorted(p for ports in (selected.input_ports, selected.output_ports)
+                  for vector in ports.values() for p in vector)
+    assert all(p.y == after["branch_y"]-6 for p in pins)
+    assert all(b.x-a.x == 4 for a,b in zip(pins,pins[1:]))
+    assert len({p.z for p in pins}) == 1
+    assert set(selected.shell.physical.north_constant_high) <= set(pins)
     def bindings(logic):
         return {n.bit: sorted((p.name,p.pin,p.is_source) for p in (n.source,*n.sinks))
                 for n in logic.shell.physical.nets}
@@ -394,3 +411,26 @@ def test_only_top_level_ties_follow_front_ports_when_old_coordinates_collide(she
         result = _front_ports(active, p.z+24)
         assert result.constant_high.count(p) == 1
         assert result.north_constant_high == (p.offset(dz=24),)*count
+
+
+def test_timed_selection_retries_only_after_a_real_rejection(shell_case):
+    from shamaos.hardware.partition_placement import PlacementError
+    mapped, parts, provisional, origin = shell_case
+    raised = layer_components(parts, shell_origin=origin, native_width=provisional.manifest()["max_x"],
+                              minimum_y=-60, roof=285)
+    def wire(group):
+        return prepare_bounded_logic(mapped, shell_top=TOP, partitions=group, shell_origin=origin,
+                                     branch_y=301, trunk_y=305, compact_routes=True,front_clearance=16)
+    larger, smaller = wire(parts), wire(raised)
+    assert compare_layouts(larger, smaller) is smaller
+    attempts = []
+    def check(choice):
+        attempts.append(choice)
+        if choice is smaller:
+            raise ValueError("insufficient hold margin")
+        return []
+    assert compare_layouts(larger, smaller, previous_count=1, qualify=check) is larger
+    assert attempts == [smaller,larger]
+    assert larger.shell.source["layout_comparison"]["trials"][1]["timing_rejection"] == "insufficient hold margin"
+    with pytest.raises(PlacementError, match="no connected layout meets"):
+        compare_layouts(smaller, qualify=check)

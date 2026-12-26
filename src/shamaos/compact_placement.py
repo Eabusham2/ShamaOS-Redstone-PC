@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from statistics import median_low
 
 from .fold_placement import _distance, _spans
 from .model import Vec3
@@ -11,6 +12,35 @@ from .model import Vec3
 # shell's own stair allocator still have to pass for every proposed move.
 SIDE_GAP = 4
 TIER_GAP = 2
+
+
+def packed_front(physical):
+    """Close the empty strip between the two port banks without reordering a bit.
+
+    A span between two pin sets is minimized on an interval of offsets.
+    The median of all interval ends minimizes their sum. Bound that optimum
+    to the original port rectangle to avoid extending either side.
+    """
+    pins = sorted(p for vectors in (physical.input_ports, physical.output_ports)
+                  for vector in vectors.values() for p in vector)
+    if not pins:
+        return {}
+    if any(b.x-a.x < 4 for a,b in zip(pins, pins[1:])):
+        raise ValueError("external pin strip does not have independent four-block contacts")
+    slots = {p:4*i for i,p in enumerate(pins)}
+    anchors = []
+    for net in physical.nets:
+        internal, external = [], []
+        for end in (net.source, *net.sinks):
+            if end.name.startswith("port:"):
+                external.append(slots[end.pos])
+            else:
+                internal.append(end.pos.x)
+        if internal and external:
+            anchors.extend((min(internal)-min(external), max(internal)-max(external)))
+    left, right = pins[0].x, pins[-1].x - slots[pins[-1]]
+    start = max(left, min(median_low(anchors), right)) if anchors else (left+right)//2
+    return {p:start+index for p,index in slots.items()}
 
 
 def native_interval(provisional, shell):

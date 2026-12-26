@@ -292,9 +292,10 @@ def _bits(bits, *, driving):
         raise ValueError("mapped shell has an unknown or constant-valued driving bit")
 
 
-def _front_ports(physical, front_z):
+def _front_ports(physical, front_z, *, front_y=None, columns=None):
     from collections import Counter
-    moved = {p: Vec3(p.x, p.y, front_z) for ports in (physical.input_ports, physical.output_ports)
+    moved = {p: Vec3(p.x if columns is None else columns[p], p.y if front_y is None else front_y, front_z)
+             for ports in (physical.input_ports, physical.output_ports)
              for pins in ports.values() for p in pins}
     endpoint = lambda end: replace(end, pos=moved[end.pos]) if end.name.startswith("port:") else end
     # A macro can occupy the provisional X/Z of an exterior port. Only
@@ -393,7 +394,8 @@ class BoundedSystemLogic:
 
 def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, BoundedPartition],
                           shell_origin: Vec3, branch_y=300, trunk_y=304,
-                          maximum_y=319, track_base_z=None, front_clearance=96, compact_routes=False):
+                          maximum_y=319, track_base_z=None, front_clearance=96, compact_routes=False,
+                          compact_links=False):
     """Return the same ports/manifest/emitter seam consumed by system_build.
 
     All child artifacts must already be fully placed. Their original mapped
@@ -441,9 +443,16 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     unbound = physical
     wiring = None
     gap = front_clearance
+    columns = None
+    if compact_links:
+        from .compact_placement import packed_front
+        columns = packed_front(unbound)
     while True:
         front = edge + gap
-        physical = _front_ports(unbound, front)
+        # A six-block drop gives the stair two rising steps before its
+        # four-block turn. Keep device signals aloft instead of descending
+        # to grass and immediately climbing to the next wiring layer.
+        physical = _front_ports(unbound, front, front_y=branch_y-6 if compact_links else None, columns=columns)
         local = tuple(physical._iter_local_placements("shell-native"))
         if any(_contains(box, block.pos) for box in boxes for block in local):
             raise ValueError("shell native placement intrudes into a complete bounded partition")
@@ -454,7 +463,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             break
         from .hardware.shell_clock import wire_shell
         try:
-            wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y)
+            wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y, compact_links=compact_links)
         except ValueError as exc:
             if "cannot isolate physical endpoint" not in str(exc) or gap >= 6 * len(routing.access) + 32:
                 raise
@@ -469,6 +478,9 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         gap = max(gap + 16, wiring.routes.bounds.max.z - edge + 4)
     if _sha(shell_mapped) != source["sha256"]:
         raise ValueError("mapped shell changed while binding complete partitions")
+    if compact_routes:
+        source["front_clearance_blocks"] = gap
+        source["raised_device_ports"] = compact_links
     return BoundedSystemLogic(BoundedShell(physical, routing, source, maximum_y, track_base_z, wiring),
                               tuple(partitions.items()))
 

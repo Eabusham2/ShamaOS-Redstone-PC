@@ -230,10 +230,10 @@ def _across_shell(wiring, reports, *, transfers=False):
     return direct, through, exterior
 
 
-def machine_timing(prepared, *, geometry=None):
-    """Summarize measured route delays and surface constraints without claiming a boot."""
+def interconnect_timing(logic):
+    """Time the connected components without requiring any external devices."""
     reports = {}
-    for name, part in prepared.logic.partitions:
+    for name, part in logic.partitions:
         if hasattr(part, "register_timing"):
             report = part.register_timing()
         elif hasattr(part, "placed"):
@@ -245,7 +245,7 @@ def machine_timing(prepared, *, geometry=None):
             report = dict(status="specialized", complete=False, runtime_verified=False,
                           reason="specialized controller with internal clock sources")
         reports[name] = report
-    wiring = prepared.logic.shell.wiring
+    wiring = logic.shell.wiring
     schedule = wiring.panel_schedule
     if schedule:
         _apply_input_periods(reports, schedule)
@@ -259,23 +259,9 @@ def machine_timing(prepared, *, geometry=None):
         from .system_build import PRIVATE_BANKS
         for owner, pins in PRIVATE_BANKS.items():
             if any(pin in reports for pin in pins):
-                stacks.update(stack_timing(prepared.logic, reports[owner], period=CORE_PERIOD, owner=owner))
+                stacks.update(stack_timing(logic, reports[owner], period=CORE_PERIOD, owner=owner))
     violations = [name for name, r in reports.items()
                   if any(r.get(k) is False for k in ("clock_period_ok", "setup_ok", "hold_ok"))]
-    adapters = {}
-    screen = None
-    if schedule:
-        from .memory_timing import memory_timing
-        from .display_timing import display_timing
-        if wiring.panel_report["feedback_setup_margin_ticks"] < 0:
-            violations.append("input-latch-feedback")
-        if geometry is None:
-            raise ValueError("the compact machine requires its physical memory geometry")
-        adapters = memory_timing(prepared, geometry, reports, period=CORE_PERIOD)
-        violations.extend(f"memory-{key}" for key,row in adapters.items() if not row["phase_ok"])
-        screen = display_timing(prepared, geometry, exterior, period=CORE_PERIOD)
-        if not screen["phase_ok"]:
-            violations.append("display-latches")
     for group in (*handoffs["domains"], *through["domains"]):
         source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
         period = {"clk": RAW_PERIOD, "core_clk": CORE_PERIOD}.get(source["pin"])
@@ -288,12 +274,42 @@ def machine_timing(prepared, *, geometry=None):
         if group["hold_ok"] is False or group["setup_ok"] is not True:
             violations.append(f"shell-bit-{group['clock_bit']}")
     return dict(components=reports, direct_register_handoffs=handoffs, private_memory=stacks,
-                combinational_handoffs=through,
-                memory_transactions=adapters, display_latches=screen,
+                combinational_handoffs=through, static_violations=violations), exterior
+
+
+def qualify_interconnect(logic):
+    """Check the real clock domains before accepting a placement on size."""
+    result, _ = interconnect_timing(logic)
+    if result["static_violations"]:
+        raise ValueError("unsafe component handoffs on " + ", ".join(result["static_violations"]))
+    return [domain for key in ("direct_register_handoffs", "combinational_handoffs")
+            for domain in result[key]["domains"]]
+
+
+def machine_timing(prepared, *, geometry=None):
+    """Recheck the winner at its final offset with the actual device routes."""
+    internal, exterior = interconnect_timing(prepared.logic)
+    wiring = prepared.logic.shell.wiring
+    violations = internal["static_violations"]
+    adapters = {}
+    screen = None
+    if wiring.panel_schedule:
+        from .memory_timing import memory_timing
+        from .display_timing import display_timing
+        if wiring.panel_report["feedback_setup_margin_ticks"] < 0:
+            violations.append("input-latch-feedback")
+        if geometry is None:
+            raise ValueError("the compact machine requires its physical memory geometry")
+        adapters = memory_timing(prepared, geometry, internal["components"], period=CORE_PERIOD)
+        violations.extend(f"memory-{key}" for key,row in adapters.items() if not row["phase_ok"])
+        screen = display_timing(prepared, geometry, exterior, period=CORE_PERIOD)
+        if not screen["phase_ok"]:
+            violations.append("display-latches")
+    return dict(**internal, memory_transactions=adapters, display_latches=screen,
                 shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
                 panel_transport=wiring.panel_report,
                 device_buses=prepared.fabric_routes.bus_timing,
                 nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=CORE_PERIOD,
-                static_violations=violations, complete_machine_timing_verified=False, runtime_verified=False,
+                complete_machine_timing_verified=False, runtime_verified=False,
                 scope="Register paths, synchronous handoffs through routed gates, memory sequencing and device skew. "
                       "Asynchronous crossings, pulse integrity and native transactions require runtime qualification.")

@@ -349,21 +349,36 @@ class ShellWiring:
             raise ValueError("missing shell repeater positions")
 
 
-def wire_shell(physical, routing, partitions, *, maximum_y):
+def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False):
     """Use one shared layout for timing, resource accounting and physical emission."""
     from .external_router import ExternalNet
-    from .fabric_routes import _bounds, plan_fabric_routes
+    from .fabric_routes import plan_fabric_routes
     nets = tuple(ExternalNet(f"shell-bit-{net.bit}", net.source.pos,
                              tuple(p.pos for p in net.sinks)) for net in physical.nets)
     routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
         trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,
         endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds)
+    if compact_links:
+        from .compact_links import shorter_links
+        candidate = shorter_links(routes, routing, maximum_y=maximum_y)
+        if candidate is not routes:
+            try:
+                return _program_shell(physical, partitions, candidate)
+            except ValueError:
+                # A shorter branch may lack room for the delay repeaters.
+                # Retry the original unprogrammed geometry on the same pins.
+                pass
+    return _program_shell(physical, partitions, routes)
+
+
+def _program_shell(physical, partitions, routes):
+    from .fabric_routes import _bounds
     base = min(routes.track_zs, default=0)
     if any((z - base) % 4 for z in routes.track_zs):
         raise ValueError("shell tracks cannot be represented on the four-block grid")
     indices = {n.bit: (z - base)//4 for n, z in zip(physical.nets, routes.track_zs, strict=True)}
-    if len(indices) != len(nets):
+    if len(indices) != len(routes.nets):
         raise ValueError("duplicate shell bit")
     original = LocalTile(physical, dict(routes.escapes), indices, base, routes.branch_y, routes.trunk_y)
     loads = clock_loads(physical, partitions)

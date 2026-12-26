@@ -278,6 +278,7 @@ def _plan_escapes(
     reservations: _PrefixReservations | None = None,
     branch_columns: Mapping[Vec3,int] | None = None,
     delivery_runs: Mapping[Vec3,int] | None = None,
+    compact_faces: bool = False,
 ) -> dict[Vec3,_Escape]:
     if isinstance(north_lane_limit,bool) or not isinstance(north_lane_limit,int) or north_lane_limit<1:
         raise ValueError("North escape search budget must be a positive integer")
@@ -302,7 +303,11 @@ def _plan_escapes(
     forced_levels: dict[tuple[int,str],set[int]]={}
     for point in points:
         modes=(access or {}).get(point,())
-        if len(modes)==1 and modes[0] in ("south","north"):
+        # Compact trials already know the branch columns. Let physically
+        # disjoint stairs try the same near lane, even at different heights.
+        # Each occupied step, approach and headroom still goes through all
+        # of the collision and isolation checks below.
+        if not compact_faces and len(modes)==1 and modes[0] in ("south","north"):
             forced_levels.setdefault((point.z,modes[0]),set()).add(point.y)
     level_runs={(z,mode,y):6*(index+1)
                 for (z,mode),ys in forced_levels.items()

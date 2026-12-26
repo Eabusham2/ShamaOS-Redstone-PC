@@ -183,6 +183,81 @@ def _paired_masks(original, shifted, delta):
     return before,after
 
 
+def _shorter_devices(prepared):
+    """Reprogram the complete device buses after shortening their routes."""
+    from .hardware.compact_links import shorter_links
+    from .hardware.bus_timing import match_bus_routes, shell_offsets
+    from .system_build import check_device_connections
+    from .worldio import WorldWriteError
+
+    if getattr(prepared, "device_geometry", None) is None:
+        return None
+    current = prepared.fabric_routes
+    if current.nets != prepared.nets:
+        raise ValueError("device route inventory changed before compaction")
+    logic = prepared.logic
+    routing = merge_interfaces(prepared.routing, logic_interfaces(logic, planned_bounds(logic)))
+    # A changed path must never inherit a repeater setting computed on
+    # another length. Only the original contact and track geometry survives.
+    raw = replace(current, extra_ticks={}, bus_timing={})
+    trial = shorter_links(raw, routing)
+    if trial is raw:
+        return None
+    offsets = shell_offsets(logic.shell.wiring.tile, dict(logic.partitions))
+    try:
+        trial = match_bus_routes(trial, offsets, obstacles=routing.obstacles,
+                                 obstacle_bounds=routing.obstacle_bounds)
+    except (ValueError, WorldWriteError):
+        return None
+    if trial.bus_timing.keys() != current.bus_timing.keys():
+        raise ValueError("device compaction changed the bus groups")
+    for name, before in current.bus_timing.items():
+        after = trial.bus_timing[name]
+        if any(before[k] != after[k] for k in ("paths", "direct_shell_paths")):
+            raise ValueError(f"device compaction changed contacts on {name}")
+        if after["matched_ticks"] > before["matched_ticks"]:
+            return None
+    summary = trial.report()
+    previous = prepared.metadata["external_wiring"]
+    if (summary["emitted_route_placements"] >= previous["emitted_route_placements"]
+            or summary["maximum_single_net_repeater_ticks"] > previous["maximum_single_net_repeater_ticks"]):
+        return None
+    candidate = replace(prepared, fabric_routes=trial,
+                        metadata={**prepared.metadata, "external_wiring": summary})
+    if check_device_connections(candidate) != prepared.metadata["device_connections"]:
+        raise ValueError("device compaction changed physical pins")
+    return candidate
+
+
+def _score(pair):
+    system, report = pair
+    totals = report["computer"]
+    return (totals["occupied_horizontal_chunks"], system.metadata["external_wiring"]["emitted_route_placements"],
+            totals["chunk_width"] * totals["chunk_depth"])
+
+
+def _device_options(prepared, geometry, masks=None):
+    from .placement_footprint import ChunkFootprint
+    compact = _shorter_devices(prepared)
+    if compact is None:
+        return ((prepared, machine_footprint(prepared, geometry, component_masks=masks)),)
+    if masks is None:
+        masks = {}
+        for name, part in prepared.logic.partitions:
+            mask = masks[name] = ChunkFootprint()
+            mask.add_component(part)
+    old = prepared, machine_footprint(prepared, geometry, component_masks=masks)
+    new = compact, machine_footprint(compact, geometry, component_masks=masks)
+    before, after = _score(old), _score(new)
+    comparison = dict(original_wires=before[1], trial_wires=after[1],
+                      original_occupied=before[0], trial_occupied=after[0])
+    old[1]["device_wire_comparison"] = dict(comparison, selected=False)
+    if after[0] > before[0] or after[2] > before[2]:
+        return (old,)
+    new[1]["device_wire_comparison"] = dict(comparison, selected=True)
+    return new, old
+
+
 def _chunk_alignments(prepared, geometry):
     """Return the smallest improvement first and keep the baseline projection."""
     from .size_floor import clock_shift
@@ -190,37 +265,36 @@ def _chunk_alignments(prepared, geometry):
     from .system_build import check_device_connections
     clock = dict(prepared.logic.partitions).get("u_clock_control")
     if clock is None:
-        return ((prepared, machine_footprint(prepared, geometry)),)
+        return _device_options(prepared, geometry)
     dx,dz = clock_shift(clock.translation)
     if not dx and not dz:
-        return ((prepared, machine_footprint(prepared, geometry)),)
+        return _device_options(prepared, geometry)
     delta = Vec3(dx,0,dz)
     try:
         candidate = align_devices(prepared,adjustment=delta)
     except (ValueError,WorldWriteError):
         # Keep the already connected placement on an obstructed stair,
         # inadequate timing capacity or an unavailable world-border margin.
-        return ((prepared, machine_footprint(prepared, geometry)),)
+        return _device_options(prepared, geometry)
     baseline_wires = prepared.metadata["external_wiring"]["emitted_route_placements"]
     candidate_wires = candidate.metadata["external_wiring"]["emitted_route_placements"]
     if candidate_wires>baseline_wires:
-        return ((prepared, machine_footprint(prepared, geometry)),)
+        return _device_options(prepared, geometry)
     if check_device_connections(candidate)!=prepared.metadata["device_connections"]:
         raise ValueError("alignment changed the external signal inventory")
     masks = _paired_masks(prepared.logic,candidate.logic,delta)
-    original = machine_footprint(prepared,geometry,component_masks=masks[0])
-    alternative = machine_footprint(candidate,geometry,component_masks=masks[1])
-    def score(report,wires):
-        totals = report["computer"]
-        return (totals["occupied_horizontal_chunks"],wires,totals["chunk_width"]*totals["chunk_depth"])
-    before,after = score(original,baseline_wires),score(alternative,candidate_wires)
-    comparison = dict(shift=[dx,dz],
-        original_occupied=before[0],trial_occupied=after[0],original_wires=before[1],trial_wires=after[1])
-    original["alignment_comparison"] = dict(comparison, selected=False)
-    if after >= before:
-        return ((prepared, original),)
-    alternative["alignment_comparison"] = dict(comparison, selected=True)
-    return (candidate, alternative), (prepared, original)
+    original = _device_options(prepared, geometry, masks[0])
+    alternative = _device_options(candidate, geometry, masks[1])
+    before, after = _score(original[0]), _score(alternative[0])
+    comparison = dict(shift=[dx,dz], original_occupied=before[0], trial_occupied=after[0],
+                      original_wires=before[1], trial_wires=after[1])
+    for _, report in original:
+        report["alignment_comparison"] = dict(comparison, selected=False)
+    for _, report in alternative:
+        report["alignment_comparison"] = dict(comparison, selected=True)
+    allowed = tuple(pair for pair in alternative if _score(pair) < before and _score(pair)[1] <= before[1]
+                    and _score(pair)[2] <= before[2])
+    return (*allowed, *original)
 
 
 def choose_chunk_alignment(prepared, geometry):
@@ -237,8 +311,10 @@ def choose_timed_alignment(prepared, geometry):
     failures = timing["static_violations"]
     # A rigid move only changes the wiring to fixed devices. It cannot
     # repair an internal register violation or a broken timing analysis.
-    if fallback and failures and all(f.startswith("memory-") or f == "display-latches" for f in failures):
-        selected, report = fallback[0]
-        report["alignment_comparison"]["trial_timing_violations"] = failures
+    while fallback and failures and all(f.startswith("memory-") or f == "display-latches" for f in failures):
+        selected, report = fallback.pop(0)
+        comparison = report.get("alignment_comparison", report.get("device_wire_comparison"))
+        comparison.setdefault("trial_timing_violations", []).extend(failures)
         timing = machine_timing(selected, geometry=geometry)
+        failures = timing["static_violations"]
     return selected, report, timing

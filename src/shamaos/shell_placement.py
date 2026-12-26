@@ -313,9 +313,9 @@ def layer_components(parts, *, shell_origin, native_width, minimum_y, roof, stag
     return result
 
 
-def compare_layouts(baseline, candidate, *alternatives, previous_count=None):
+def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None):
     """Compare actual occupied XZ columns and routed operations after clock matching."""
-    circuits = (baseline,candidate,*alternatives)
+    circuits = (baseline,*alternatives)
     projected = [ChunkFootprint() for _ in circuits]
     variants = [dict(logic.partitions) for logic in circuits]
     if any(parts.keys() != variants[0].keys() for parts in variants):
@@ -338,14 +338,32 @@ def compare_layouts(baseline, candidate, *alternatives, previous_count=None):
                 report["chunk_width"] * report["chunk_depth"])
     scores = [score(fp,logic) for fp,logic in zip(projected,circuits,strict=True)]
     limit = previous_count or len(circuits)
-    _, selected = min((value,i) for i,value in enumerate(scores[:limit]) if value[1] <= scores[0][1])
-    if previous_count:
-        # The new search may only improve on the best previously available
-        # placement, including its wiring cost and enclosing rectangle.
-        original = selected
-        allowed = [i for i in range(limit,len(scores))
-                   if all(x <= y for x,y in zip(scores[i], scores[original], strict=True))]
-        selected = min([original, *allowed], key=scores.__getitem__)
+    _, original = min((value,i) for i,value in enumerate(scores[:limit]) if value[1] <= scores[0][1])
+    # First try only improvements over the prior winner. Run the full
+    # signal timing pass in preference order and stop at the first pass.
+    allowed = [i for i in range(limit,len(scores))
+               if all(x <= y for x,y in zip(scores[i], scores[original], strict=True))]
+    priority = sorted([original, *allowed], key=scores.__getitem__)
+    # If even the previous winner fails timing, a larger working circuit
+    # is preferable to a small one that cannot transfer data.
+    priority.extend(sorted(set(range(len(scores))) - set(priority), key=scores.__getitem__))
+    for selected in priority:
+        if qualify is None:
+            break
+        try:
+            domains = qualify(circuits[selected])
+        except ValueError as exc:
+            measures[selected]["timing_rejection"] = str(exc)[:400]
+            continue
+        measures[selected]["checked_handoffs"] = [
+            {k:d[k] for k in ("clock_bit","period_ticks","minimum_period_ticks","minimum_hold_margin_ticks")}
+            for d in domains]
+        break
+    else:
+        from .hardware.partition_placement import PlacementError
+        reasons = [(m["layout"],m["timing_rejection"]) for m in measures]
+        raise PlacementError(f"no connected layout meets the interface timing: {reasons}")
+    if previous_count is not None:
         circuits[selected].shell.source["layout_comparison"] = dict(
             prior=measures[original]["layout"], selected=measures[selected]["layout"], trials=measures,
             scope="logic with routed shell before the final device alignment")

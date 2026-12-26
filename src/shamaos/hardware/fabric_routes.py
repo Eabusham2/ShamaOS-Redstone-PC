@@ -27,7 +27,7 @@ from ..placement_footprint import ChunkFootprint
 from ..worldio import WorldWriteError, validate_position
 
 
-def _assign(spans, pitch):
+def _assign(spans, pitch, *, phase=None):
     """Sweep X, releasing a row once the previous trunk is four blocks away.
 
     Active row numbers are stored as disjoint inclusive intervals. A blocked
@@ -35,7 +35,8 @@ def _assign(spans, pitch):
     """
     occupied, active = [], []
     result = [0] * len(spans)
-    phase = min(limit for _, _, limit, _ in spans) % pitch
+    if phase is None:
+        phase = min(limit for _, _, limit, _ in spans) % pitch
     for left, right, limit, net_index in sorted(spans):
         while active and active[0][0] + 4 <= left:
             _, row = heapq.heappop(active)
@@ -304,7 +305,8 @@ def _west_pins(points, access, owners, obstacles):
     return west
 
 
-def _split_escapes(points, west, branch_y, obstacles, boxes, access, owners, minimum_y, maximum_y):
+def _split_escapes(points, west, branch_y, obstacles, boxes, access, owners, minimum_y, maximum_y,
+                   *, branch_columns=None):
     """Search west in reflected coordinates so the east-only prefix test sees
     the *entire* horizontal wall leg. The emitter handles either X direction.
     """
@@ -336,7 +338,8 @@ def _split_escapes(points, west, branch_y, obstacles, boxes, access, owners, min
         escapes[p] = _Escape(p, e.escape_z, -e.branch_x, wall_lead_z=e.wall_lead_z)
     escapes.update(_plan_escapes((p for p in points if p not in west), branch_y,
         reservations=native, access=access, endpoint_bounds=owners, obstacle_bounds=boxes,
-        minimum_y=minimum_y, maximum_y=maximum_y, north_lane_limit=max(128, len(points))))
+        minimum_y=minimum_y, maximum_y=maximum_y, north_lane_limit=max(128, len(points)),
+        branch_columns=branch_columns))
     return escapes
 
 

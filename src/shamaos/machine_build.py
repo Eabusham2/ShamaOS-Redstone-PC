@@ -385,10 +385,10 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     offset = Vec3(origin.x - native_right//2 - ordered.shell_origin.x, 0, origin.z)
     positioned = {name: part.translated(offset) for name, part in ordered.partitions.items()}
     shell_origin = ordered.shell_origin.offset(offset.x, 0, offset.z)
-    def connect(group, level):
+    def connect(group, level, close):
         return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=group,
             shell_origin=shell_origin, branch_y=level, trunk_y=level+trunk_y-branch_y,
-            front_clearance=16, compact_routes=True)
+            front_clearance=16, compact_routes=True, compact_links=close)
     from .fold_placement import fold_components
     from .shell_placement import use_clock_front
     choices, failed = [], []
@@ -398,7 +398,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         level = (max(p.bounds.max.y for p in group.values()) + SHELL_BRANCH_CLEARANCE
                  if close else branch_y)
         try:
-            connected = connect(group, level)
+            connected = connect(group, level, close)
         except ValueError as error:
             failed.append((label,str(error)[:400]))
             return False
@@ -442,7 +442,11 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         offer(label, group, close=True)
     if not choices:
         raise PlacementError(f"no connected machine layout passed the shell checks: {failed}")
-    best = compare_layouts(*choices, previous_count=previous_count) if len(choices)>1 else choices[0]
+    from .machine_timing import qualify_interconnect
+    # Standalone mapped fixtures have no on-board divider. Production
+    # layouts always carry the clock-control island and its actual domains.
+    check = qualify_interconnect if "u_clock_control" in parts else None
+    best = compare_layouts(*choices, previous_count=previous_count, qualify=check)
     best.shell.source["layout_candidates"] = [c.shell.source["layout"] for c in choices]
     best.shell.source["rejected_layouts"] = failed
     return best
