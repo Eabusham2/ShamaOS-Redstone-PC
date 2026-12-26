@@ -90,6 +90,15 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _use_compact_geometry(config):
+    settings = config.setdefault("generator", {})
+    defaults = config.get("generate", {})
+    if (settings.get("logic_backend", defaults.get("logic_backend")) == "bounded"
+            and (settings.get("checkpoint_dir") or defaults.get("checkpoint_dir"))
+            and not settings.get("bounded_logic")):
+        settings["compact_regular_layout"] = True
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
 
@@ -103,8 +112,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "plan":
         config = load_config(args.config)
+        _use_compact_geometry(config)
         plan = build_plan(config)
-        write_manifest(args.manifest, manifest(config, plan))
+        summary = manifest(config, plan)
+        if config.get("generator", {}).get("compact_regular_layout"):
+            from .system_build import PARTITION_SPECS
+            summary["pending_logic"] = [name for name, _ in PARTITION_SPECS]
+            summary["logic_bounds_scope"] = "Exact component boxes are added during generation."
+        write_manifest(args.manifest, summary)
         return 0
 
     if args.command == "flash-image":
@@ -225,7 +240,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "generation-preflight":
-        report = generation_preflight(load_config(args.config), world_path=args.world, benchmark_path=args.benchmark)
+        config = load_config(args.config)
+        _use_compact_geometry(config)
+        report = generation_preflight(config, world_path=args.world, benchmark_path=args.benchmark)
         write_manifest(args.report, report)
         print(json.dumps(report, indent=2, sort_keys=True))
         return 0 if report["capacity_contract"]["status"] == "passed" and report["storage_minimum_fits_available_disk"] else 1

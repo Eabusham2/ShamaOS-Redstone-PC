@@ -375,26 +375,27 @@ def plan_machine(g: MachineGeometry, *, origins: PhysicalOrigins | None = None) 
 
     plan = BuildPlan()
 
-    # Logic zones intentionally have generous routing reservations. Exact
-    # synthesized bounds are recorded in the generated logic manifests.
-    plan.add(ComponentPlan(
-        "cpu",
-        _box_from_size(origins.cpu, 2_000_000, 16, 50_000),
-        "synthesized-logic",
-        metadata={"word_bits": 32, "native_sha": True},
-    ))
-    plan.add(ComponentPlan(
-        "gpu",
-        _box_from_size(origins.gpu, 2_000_000, 16, 50_000),
-        "synthesized-logic",
-        metadata={"command_processor": True},
-    ))
-    plan.add(ComponentPlan(
-        "control",
-        _box_from_size(origins.control, 1_000_000, 16, 50_000),
-        "synthesized-logic",
-        metadata={"input": True, "memory_controller": True, "display_bridge": True},
-    ))
+    # Compact logic acquires its exact boxes from the routed partitions.
+    # Keep legacy planning reservations only for callers using the flat model.
+    if not g.compact_regular_layout:
+        plan.add(ComponentPlan(
+            "cpu",
+            _box_from_size(origins.cpu, 2_000_000, 16, 50_000),
+            "synthesized-logic",
+            metadata={"word_bits": 32, "native_sha": True},
+        ))
+        plan.add(ComponentPlan(
+            "gpu",
+            _box_from_size(origins.gpu, 2_000_000, 16, 50_000),
+            "synthesized-logic",
+            metadata={"command_processor": True},
+        ))
+        plan.add(ComponentPlan(
+            "control",
+            _box_from_size(origins.control, 1_000_000, 16, 50_000),
+            "synthesized-logic",
+            metadata={"input": True, "memory_controller": True, "display_bridge": True},
+        ))
 
     plan.add(ComponentPlan(
         "cache",

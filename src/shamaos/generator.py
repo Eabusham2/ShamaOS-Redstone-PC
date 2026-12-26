@@ -27,7 +27,7 @@ from .layout import (
     plan_machine,
     shared_memory_tile,
 )
-from .model import BlockState, BuildPlan, Placement, Vec3
+from .model import BlockState, BuildPlan, ComponentPlan, Placement, Vec3
 from .machine_spec import RAM_BYTES, FLASH_BYTES, CACHE_BYTES, VRAM_BYTES
 from .os_image import build_default_os_image
 from .worldio import NativeWorldReader, NativeWorldWriter, WorldWriteError, resolve_world_surface
@@ -352,6 +352,16 @@ def geometry_from_config(config: dict) -> MachineGeometry:
 
 def build_plan(config: dict) -> BuildPlan:
     return plan_machine(geometry_from_config(config))
+
+
+def bind_component_bounds(plan, logic):
+    """Use real placed logic bounds in the manifest, preserving the physical fabric checks."""
+    resolved = BuildPlan([c for c in plan.components if c.kind != "synthesized-logic"])
+    for name, part in logic.partitions:
+        resolved.add(ComponentPlan(name, part.bounds, "synthesized-logic",
+            metadata={"mapped_top": part.top, "geometry_source": "routed-component",
+                      "native_cells": len(part.cell_types)}))
+    plan.components[:] = resolved.components
 
 
 def _bank_origin(
@@ -764,6 +774,7 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
     if getattr(prepared, "fabric_routes", None) is not None:
         from .system_compaction import machine_footprint
         from .machine_timing import machine_timing
+        bind_component_bounds(plan, prepared.logic)
         footprint = machine_footprint(prepared, geometry_from_config(config))
         write_manifest(build_dir / "wired-footprint.json", footprint)
         timing = machine_timing(prepared)

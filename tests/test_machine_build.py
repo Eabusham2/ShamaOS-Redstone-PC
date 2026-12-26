@@ -13,7 +13,7 @@ from shamaos.hardware.external_router import ExternalNet
 from shamaos.hardware.interfaces import RoutingInterfaces
 from shamaos.hardware.memory import DUST, SUPPORT
 from shamaos.hardware.partition_placement import _literal_states
-from shamaos.model import Placement, Vec3
+from shamaos.model import BuildPlan, Placement, Vec3
 from shamaos.system_compaction import align_devices
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +78,11 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
             assert after < before
             assert planned_bounds(aligned.logic).max.z < 200
             assert aligned.logic.shell.wiring.timing == logic.shell.wiring.timing
+            boxes = BuildPlan()
+            generator.bind_component_bounds(boxes, aligned.logic)
+            actual = dict(aligned.logic.partitions)["u_pipeline"]
+            assert boxes.components[0].box == actual.bounds
+            assert boxes.components[0].metadata["native_cells"] == 3
             from shamaos.machine_timing import machine_timing, CORE_PERIOD
             timing = machine_timing(aligned)
             assert timing["components"]["u_pipeline"]["registers"] == 2
@@ -184,6 +189,16 @@ def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, m
     assert report["physical_bytes"] == {"ram":98304, "vram":16384, "flash":204800, "cache":4096}
     assert not report["world_written"] and not report["geometry_generated"]
     assert not list(tmp_path.iterdir())
+
+
+def test_compact_plan_defers_unmeasured_logic_instead_of_claiming_empty_reservations(tmp_path):
+    destination = tmp_path / "plan.json"
+    assert cli.main(["plan", "--manifest", str(destination)]) == 0
+    report = json.loads(destination.read_text())
+    assert report["pending_logic"] == [name for name, _ in system.PARTITION_SPECS]
+    assert not any(row["kind"] == "synthesized-logic" for row in report["components"])
+    assert report["capacity_contract"]["status"] == "passed"
+    assert not list(tmp_path.rglob("level.dat"))
 
 
 def test_direct_venv_command_resolves_matching_local_tool(monkeypatch, tmp_path):
