@@ -72,12 +72,22 @@ module shama_services #(
     localparam [31:0] RUN_STAGING=`SHAMA_RUN_STAGING;
     localparam integer FAST_BYTES=(APP_SLOT_BYTES<`SHAMA_CACHE_BYTES)?APP_SLOT_BYTES:`SHAMA_CACHE_BYTES;
     localparam integer EXEC_BYTES=(APP_SLOT_BYTES<`SHAMA_APP_BACKING_BYTES)?APP_SLOT_BYTES:`SHAMA_APP_BACKING_BYTES;
+    // Size the internal registers for the generated memory map. Syscall
+    // addresses and counts remain 32 bits and are checked before narrowing.
+    localparam integer PAGE_SHIFT=$clog2(HEAP_PAGE_BYTES);
+    localparam integer PAGE_BITS=$clog2(HEAP_PAGES+1),SLOT_BITS=$clog2(MAX_ALLOCS);
+    localparam integer CLEAR_BITS=$clog2(((APP_SLOT_BYTES>`SHAMA_RAM_BYTES)?APP_SLOT_BYTES:`SHAMA_RAM_BYTES)+1);
+    localparam integer SOURCE_BITS=$clog2((`SHAMA_FLASH_BYTES>`SHAMA_RAM_BYTES)?`SHAMA_FLASH_BYTES:`SHAMA_RAM_BYTES);
+    localparam integer COPY_BITS=$clog2(((EXEC_BYTES>`SHAMA_KERNEL_SLOT_BYTES)?EXEC_BYTES:`SHAMA_KERNEL_SLOT_BYTES)+1);
     localparam [31:0] FLASH_BASE=32'h01000000;
     // Files is the single foreground owner. Its filesystem STAT validates the
     // selected extent, and the loader bounds the whole DMA before cleanup.
     wire run_flash=(foreground_app==2 && sys_args[31:24]==FLASH_BASE[31:24]);
     wire [31:0] run_offset=run_flash?{8'd0,sys_args[23:0]}:sys_args[31:0];
     wire [31:0] run_limit=run_flash?`SHAMA_FLASH_BYTES:`SHAMA_RAM_BYTES;
+    // Only consulted after the full length and starting offset pass their
+    // independent limits. Keep the carry so the final byte cannot wrap.
+    wire [SOURCE_BITS:0] run_end={1'b0,run_offset[SOURCE_BITS-1:0]}+sys_args[32+:COPY_BITS];
     typedef enum logic [5:0] {
         ST_IDLE,ST_SLOT_LENGTH,ST_COPY_READ,ST_COPY_RAM_WRITE,ST_COPY_CACHE_WRITE,
         ST_APP_CLEAR_RAM,ST_APP_CLEAR_CACHE,ST_EXT,ST_RESP,
@@ -90,30 +100,44 @@ module shama_services #(
     state_t state;
     logic [11:0] latched_id;
     logic [191:0] latched_args;
-    logic [31:0] copy_offset,copy_word,copy_source_base,copy_ram_base,copy_bytes;
-    logic copy_source_flash,copy_to_cache,copy_is_kernel,boot_after_kernel;
+    logic [CLEAR_BITS-1:0] copy_offset;
+    logic [31:0] copy_word;
+    logic [SOURCE_BITS-1:0] copy_source_base;
+    logic [COPY_BITS-1:0] copy_bytes;
+    logic copy_source_flash,copy_is_kernel;
+    wire [31:0] copy_ram_base=copy_is_kernel?`SHAMA_KERNEL_RAM_BASE:`SHAMA_APP_RAM_BASE;
+    wire [CLEAR_BITS:0] next_offset={1'b0,copy_offset}+4;
     logic [3:0] target_app;
     logic run_staged;
     logic staged_from_text;
-    logic [31:0] staged_source_ptr,staged_bytes;
+    logic staged_flash;
+    logic [SOURCE_BITS-1:0] staged_offset;
+    logic [COPY_BITS-1:0] staged_bytes;
+    wire [SOURCE_BITS:0] staged_end={1'b0,staged_offset}+staged_bytes;
     logic recovering_app,recovery_writer_stopped,flash_notice_latched,raw_flash_block_previous;
     logic [7:0] recovery_reason;
-    logic [31:0] kernel_loaded_bytes,app_loaded_bytes,heap_used_bytes;
-    logic heap_bitmap [0:HEAP_PAGES-1];
-    logic alloc_used [0:MAX_ALLOCS-1];
-    logic [31:0] alloc_ptr [0:MAX_ALLOCS-1];
-    logic [7:0] alloc_pages [0:MAX_ALLOCS-1];
+    logic [$clog2(`SHAMA_KERNEL_SLOT_BYTES+1)-1:0] kernel_loaded_bytes;
+    logic [COPY_BITS-1:0] app_loaded_bytes;
+    logic [PAGE_BITS-1:0] heap_used_pages;
+    wire [31:0] heap_used_bytes=heap_used_pages*HEAP_PAGE_BYTES;
+    logic [HEAP_PAGES-1:0] heap_bitmap;
+    // A zero length is the unused-slot marker. Store heap-relative indices,
+    // never user-provided byte pointers.
+    logic [PAGE_BITS-1:0] alloc_first [0:MAX_ALLOCS-1];
+    logic [PAGE_BITS-1:0] alloc_pages [0:MAX_ALLOCS-1];
     logic [63:0] response;
     logic response_jump;
     logic [31:0] response_pc;
     logic async_switch,force_jump_pulse,close_shutdown,force_discard;
     logic close_discard_confirmed;
     logic shutdown_pending,shutdown_prev;
-    logic [31:0] close_handle,close_length;
+    logic [31:0] close_handle;
+    logic [15:0] close_length;
+    logic close_too_long;
     logic [4:0] clear_slot;
     logic free_one;
     logic [3:0] workspace_index;
-    logic [31:0] clear_base,clear_bytes;
+    logic [CLEAR_BITS-1:0] clear_base,clear_bytes;
     logic [3:0] snapshot_delay;
     integer i;
 
@@ -169,24 +193,14 @@ module shama_services #(
         end
     endfunction
 
-    function automatic integer find_free_alloc_slot;
-        integer k;
-        begin
-            find_free_alloc_slot=-1;
-            for(k=0;k<MAX_ALLOCS;k=k+1)
-                if(!alloc_used[k] && find_free_alloc_slot<0)
-                    find_free_alloc_slot=k;
-        end
-    endfunction
-
     // Only the foreground app owns workspace pages. These reservations protect
     // future accesses as well as current data. Allocated pages have their own
     // bitmap. Files reads selected text and executables from flash.
-    function automatic logic heap_page_reserved(input integer page);
+    function automatic logic heap_page_reserved(input logic [3:0] app,input integer page);
         reg [31:0] addr;
         begin
             addr=HEAP_BASE+page*HEAP_PAGE_BYTES;
-            case(foreground_app)
+            case(app)
                 1:heap_page_reserved=addr>=EDIT_BUF && addr<EDIT_BUF+65536;
                 3:heap_page_reserved=addr==`SHAMA_MINER_BASE;
                 5:heap_page_reserved=addr==(`SHAMA_TERMINAL_BUF/HEAP_PAGE_BYTES)*HEAP_PAGE_BYTES;
@@ -197,31 +211,68 @@ module shama_services #(
         end
     endfunction
 
-    function automatic integer find_heap_run(input integer needed);
-        integer k,run,start;
+    // starts[k] means a run of the requested size can begin at page k.
+    // Start with one page, then prepend a free span of 1, 2, 4, ... pages
+    // for each set bit of the additional count. Each shift is constant.
+    function automatic [HEAP_PAGES-1:0] heap_runs(
+        input logic [HEAP_PAGES-1:0] available,input logic [PAGE_BITS-1:0] extra);
+        logic [HEAP_PAGES-1:0] span,starts;
         begin
-            run=0;start=0;find_heap_run=-1;
-            for(k=0;k<HEAP_PAGES;k=k+1) begin
-                if(!heap_bitmap[k] && !heap_page_reserved(k)) begin
-                    if(run==0) start=k;
-                    run=run+1;
-                    if(run>=needed && find_heap_run<0)
-                        find_heap_run=start;
-                end else run=0;
+            span=available;starts=available;
+            for(integer j=0;j<PAGE_BITS;j=j+1) begin
+                if(extra[j]) starts=span & (starts>>(1<<j));
+                span=span & (span>>(1<<j));
             end
+            heap_runs=starts;
         end
     endfunction
-
-    function automatic integer find_alloc_by_ptr(input logic [31:0] ptr);
-        integer k;
+    function automatic [PAGE_BITS-1:0] first_run(input logic [HEAP_PAGES-1:0] starts);
         begin
-            find_alloc_by_ptr=-1;
-            for(k=0;k<MAX_ALLOCS;k=k+1)
-                if(alloc_used[k] && alloc_ptr[k]==ptr && find_alloc_by_ptr<0)
-                    find_alloc_by_ptr=k;
+            first_run=0;
+            for(integer k=HEAP_PAGES-1;k>=0;k=k-1)
+                if(starts[k]) first_run=k;
+        end
+    endfunction
+    function automatic [SLOT_BITS-1:0] first_slot(input logic [MAX_ALLOCS-1:0] choices);
+        begin
+            first_slot=0;
+            for(integer k=MAX_ALLOCS-1;k>=0;k=k-1)
+                if(choices[k]) first_slot=k;
         end
     endfunction
 
+    wire [HEAP_PAGES-1:0] available;
+    for(genvar page=0;page<HEAP_PAGES;page=page+1)
+        assign available[page]=!heap_bitmap[page] && !heap_page_reserved(foreground_app,page);
+    wire [PAGE_BITS-1:0] extra_pages=(sys_args[31:0]-1'b1)>>PAGE_SHIFT;
+    wire [PAGE_BITS-1:0] needed_pages=extra_pages+1'b1;
+    wire [HEAP_PAGES-1:0] run_choices=heap_runs(available,extra_pages);
+    wire [PAGE_BITS-1:0] run_start=first_run(run_choices);
+    wire [31:0] run_base=HEAP_BASE+run_start*HEAP_PAGE_BYTES;
+
+    // Reject out-of-range pointers and interior bytes before comparing
+    // the smaller page indices, including aliases in the flash address space.
+    wire in_heap=sys_args[31:0]>=HEAP_BASE && sys_args[31:0]<HEAP_BASE+HEAP_PAGES*HEAP_PAGE_BYTES
+                 && sys_args[PAGE_SHIFT-1:0]==0;
+    wire [PAGE_BITS-1:0] requested_page=(sys_args[31:0]-HEAP_BASE)>>PAGE_SHIFT;
+    wire [MAX_ALLOCS-1:0] unused_slots,matching_slots;
+    for(genvar slot=0;slot<MAX_ALLOCS;slot=slot+1) begin : allocation_table
+        assign unused_slots[slot]=alloc_pages[slot]==0;
+        assign matching_slots[slot]=!unused_slots[slot] && alloc_first[slot]==requested_page;
+    end
+    wire [SLOT_BITS-1:0] new_slot=first_slot(unused_slots);
+    wire [SLOT_BITS-1:0] selected_slot=state==ST_IDLE?first_slot(matching_slots):clear_slot[SLOT_BITS-1:0];
+    wire [PAGE_BITS-1:0] selected_start=alloc_first[selected_slot];
+    wire [PAGE_BITS-1:0] selected_pages=alloc_pages[selected_slot];
+    wire [31:0] selected_base=HEAP_BASE+selected_start*HEAP_PAGE_BYTES;
+    wire [31:0] selected_bytes=selected_pages*HEAP_PAGE_BYTES;
+    // The same two boundaries set an extent on allocation and clear it on
+    // the final acknowledged zero write. The end can equal HEAP_PAGES.
+    wire [PAGE_BITS-1:0] extent_first=state==ST_HEAP_CLEAR?selected_start:run_start;
+    wire [PAGE_BITS-1:0] extent_pages=state==ST_HEAP_CLEAR?selected_pages:needed_pages;
+    wire [PAGE_BITS-1:0] extent_end=extent_first+extent_pages;
+    localparam [HEAP_PAGES-1:0] ALL_PAGES={HEAP_PAGES{1'b1}};
+    wire [HEAP_PAGES-1:0] extent_mask=(ALL_PAGES<<extent_first) & ~(ALL_PAGES<<extent_end);
 
     function automatic [31:0] workspace_bytes(input logic [3:0] app_id);
         case(app_id)
@@ -294,7 +345,7 @@ module shama_services #(
     endtask
     task automatic advance_app_copy;
         begin
-            if(copy_offset+4>=copy_bytes) begin
+            if(next_offset>=copy_bytes) begin
                 if(run_staged && !copy_source_flash) begin
                     // Keep the source live until every word is in RAM and
                     // the cached prefix is complete; only then release it.
@@ -302,7 +353,7 @@ module shama_services #(
                     clear_bytes<=staged_from_text?65536:APP_SLOT_BYTES;
                     copy_offset<=0;state<=ST_RUN_CLEAR;
                 end else finish_app_copy();
-            end else begin copy_offset<=copy_offset+4;state<=ST_COPY_READ;end
+            end else begin copy_offset<=next_offset;state<=ST_COPY_READ;end
         end
     endtask
     task automatic begin_recovery(input logic [7:0] reason,input logic writer_stopped);
@@ -310,7 +361,7 @@ module shama_services #(
             recovering_app<=1;recovery_reason<=reason;recovery_writer_stopped<=writer_stopped;
             async_switch<=1;target_app<=0;run_staged<=0;close_shutdown<=0;force_discard<=0;
             lifecycle_error<=32'hfffffff6;clear_gpu_capacity_fault<=gpu_capacity_fault;
-            state<=(foreground_app==1 || foreground_app==3)?ST_SNAPSHOT_READ:ST_CLOSE_BEGIN;
+            if(foreground_app==1 || foreground_app==3) state<=ST_SNAPSHOT_READ;else state<=ST_CLOSE_BEGIN;
         end
     endtask
     task automatic refuse_close(input logic [31:0] error_code);
@@ -332,13 +383,10 @@ module shama_services #(
         end
     endtask
     task automatic finish_heap_clear;
-        integer first_page;
         begin
-            first_page=(alloc_ptr[clear_slot]-HEAP_BASE)/HEAP_PAGE_BYTES;
-            for(integer k=0;k<HEAP_PAGES;k=k+1)
-                if(k>=first_page && k<first_page+alloc_pages[clear_slot]) heap_bitmap[k]<=0;
-            heap_used_bytes<=heap_used_bytes-alloc_pages[clear_slot]*HEAP_PAGE_BYTES;
-            alloc_used[clear_slot]<=0;alloc_ptr[clear_slot]<=0;alloc_pages[clear_slot]<=0;
+            heap_bitmap<=heap_bitmap & ~extent_mask;
+            heap_used_pages<=heap_used_pages-selected_pages;
+            alloc_first[selected_slot]<=0;alloc_pages[selected_slot]<=0;
             copy_offset<=0;
             if(free_one) begin free_one<=0;response<=0;state<=ST_RESP;end
             else begin clear_slot<=clear_slot+1'b1;state<=ST_HEAP_NEXT;end
@@ -376,7 +424,7 @@ module shama_services #(
                 // A non-Editor app may have allocated the otherwise free RUN
                 // pages. Retain only the launch source until both code copies
                 // finish; ST_RUN_CLEAR then erases those last words too.
-                dma_we=!(run_staged && dma_addr>=staged_source_ptr && dma_addr<staged_source_ptr+staged_bytes);
+                dma_we=!(run_staged && !staged_flash && dma_addr>=staged_offset && dma_addr<staged_end);
             end
             ST_HEAP_INIT,ST_WORK_CLEAR,ST_RUN_CLEAR:begin dma_valid=1;dma_we=1;dma_addr=clear_base+copy_offset;dma_wdata=0;end
             ST_FLUSH_READ:begin dma_valid=1;dma_cache=1;dma_addr=copy_offset;end
@@ -392,19 +440,18 @@ module shama_services #(
     always_ff @(posedge clk) begin
         if(rst) begin
             state<=ST_IDLE;latched_id<=0;latched_args<=0;
-            copy_offset<=0;copy_word<=0;copy_source_base<=0;copy_ram_base<=0;copy_bytes<=0;
-            copy_source_flash<=1;copy_to_cache<=0;copy_is_kernel<=0;boot_after_kernel<=0;
-            target_app<=0;run_staged<=0;staged_from_text<=0;staged_source_ptr<=0;staged_bytes<=0;
+            copy_offset<=0;copy_word<=0;copy_source_base<=0;copy_bytes<=0;
+            copy_source_flash<=1;copy_is_kernel<=0;
+            target_app<=0;run_staged<=0;staged_from_text<=0;staged_flash<=0;staged_offset<=0;staged_bytes<=0;
             recovering_app<=0;recovery_writer_stopped<=0;recovery_reason<=0;
             notice_code<=0;clear_gpu_capacity_fault<=0;flash_notice_latched<=0;raw_flash_block_previous<=0;
-            kernel_loaded_bytes<=0;app_loaded_bytes<=0;heap_used_bytes<=0;
-            for(i=0;i<HEAP_PAGES;i=i+1) heap_bitmap[i]<=0;
-            for(i=0;i<MAX_ALLOCS;i=i+1) begin alloc_used[i]<=0;alloc_ptr[i]<=0;alloc_pages[i]<=0;end
+            kernel_loaded_bytes<=0;app_loaded_bytes<=0;heap_used_pages<=0;heap_bitmap<=0;
+            for(i=0;i<MAX_ALLOCS;i=i+1) begin alloc_first[i]<=0;alloc_pages[i]<=0;end
             response<=0;response_jump<=0;response_pc<=0;async_switch<=0;force_jump_pulse<=0;
             event_ack<=0;event_ack_data<=0;os_loaded<=0;foreground_app<=0;
             close_shutdown<=0;force_discard<=0;shutdown_pending<=0;shutdown_prev<=0;shutdown_ready<=0;
             close_discard_confirmed<=0;
-            lifecycle_error<=0;close_handle<=0;close_length<=0;clear_slot<=0;free_one<=0;
+            lifecycle_error<=0;close_handle<=0;close_length<=0;close_too_long<=0;clear_slot<=0;free_one<=0;
             workspace_index<=0;clear_base<=0;clear_bytes<=0;snapshot_delay<=0;
         end else begin
             event_ack<=0;force_jump_pulse<=0;shutdown_prev<=shutdown_request;clear_gpu_capacity_fault<=0;
@@ -422,7 +469,10 @@ module shama_services #(
             end
             if(shutdown_request && !shutdown_prev && !shutdown_ready) shutdown_pending<=1;
             if(!shutdown_request && !close_shutdown) shutdown_ready<=0;
-            if(state==ST_RESP && !sys_valid) begin state<=async_switch?ST_SNAPSHOT_READ:ST_IDLE;response_jump<=0;end
+            if(state==ST_RESP && !sys_valid) begin
+                if(async_switch) state<=ST_SNAPSHOT_READ;else state<=ST_IDLE;
+                response_jump<=0;
+            end
             case(state)
                 ST_IDLE:begin
                     if(notice_code!=0 || notice_busy) begin end
@@ -432,13 +482,15 @@ module shama_services #(
                         notice_code<=1;flash_notice_latched<=1;
                     end else if(shutdown_pending) begin
                         async_switch<=1;close_shutdown<=1;force_discard<=0;run_staged<=0;target_app<=0;
-                        lifecycle_error<=0;state<=(foreground_app==1 || foreground_app==3)?ST_SNAPSHOT_READ:ST_CLOSE_BEGIN;
+                        lifecycle_error<=0;
+                        if(foreground_app==1 || foreground_app==3) state<=ST_SNAPSHOT_READ;else state<=ST_CLOSE_BEGIN;
                     end else if(event_valid && event_ack) begin
                         // Wait until the raw FIFO can distinguish another ACK.
                     end else if(event_valid && universal_event(event_code)) begin
                         event_ack<=1;event_ack_data<={controller_latched,key_code,event_code};
                         async_switch<=1;target_app<=universal_app(event_code);
-                        close_shutdown<=0;force_discard<=0;run_staged<=0;lifecycle_error<=0;state<=(foreground_app==1 || foreground_app==3)?ST_SNAPSHOT_READ:ST_CLOSE_BEGIN;
+                        close_shutdown<=0;force_discard<=0;run_staged<=0;lifecycle_error<=0;
+                        if(foreground_app==1 || foreground_app==3) state<=ST_SNAPSHOT_READ;else state<=ST_CLOSE_BEGIN;
                     end else if(sys_valid) begin
                         latched_id<=sys_id;latched_args<=sys_args;response<=0;response_jump<=0;response_pc<=0;
                         if(!is_local(sys_id)) state<=ST_EXT;
@@ -451,8 +503,8 @@ module shama_services #(
                             end
                             SYS_LIFECYCLE_STATUS:begin response<={27'd0,close_shutdown,target_app,lifecycle_error};state<=ST_RESP;end
                             SYS_BOOT_LOAD_OS:begin
-                                copy_source_base<=`SHAMA_KERNEL_FLASH;copy_ram_base<=`SHAMA_KERNEL_RAM_BASE;copy_offset<=0;
-                                copy_source_flash<=1;copy_to_cache<=0;copy_is_kernel<=1;boot_after_kernel<=1;
+                                copy_source_base<=`SHAMA_KERNEL_FLASH;copy_offset<=0;
+                                copy_source_flash<=1;copy_is_kernel<=1;
                                 close_shutdown<=0;state<=ST_SLOT_LENGTH;
                             end
                             SYS_APP_LAUNCH:begin
@@ -461,15 +513,15 @@ module shama_services #(
                             end
                             SYS_RUN_BUFFER:begin
                                 if(sys_args[63:32]>EXEC_BYTES) begin_recovery(8'd3,1);
-                                else if(run_offset>=run_limit || sys_args[63:32]>run_limit-run_offset) begin_recovery(8'd2,1);
+                                else if(run_offset>=run_limit || run_end>run_limit) begin_recovery(8'd2,1);
                                 else if(sys_args[63:32]==0 ||
-                                   !(run_flash || (sys_args[31:0]>=RUN_STAGING && sys_args[31:0]<=RUN_STAGING+APP_SLOT_BYTES-sys_args[63:32]) ||
-                                     ((foreground_app==1 || foreground_app==2) && sys_args[31:0]>=EDIT_BUF && sys_args[31:0]<=EDIT_BUF+65536-sys_args[63:32])) ||
+                                   !(run_flash || (sys_args[31:0]>=RUN_STAGING && run_end<=RUN_STAGING+APP_SLOT_BYTES) ||
+                                     ((foreground_app==1 || foreground_app==2) && sys_args[31:0]>=EDIT_BUF && run_end<=EDIT_BUF+65536)) ||
                                    sys_args[1:0]!=0 || sys_args[33:32]!=0) begin
                                     response<=64'hfffffffffffffffa;state<=ST_RESP;
                                 end else begin
                                     target_app<=15;async_switch<=0;run_staged<=1;close_shutdown<=0;force_discard<=0;
-                                    staged_source_ptr<=sys_args[31:0];staged_bytes<=sys_args[63:32];
+                                    staged_flash<=run_flash;staged_offset<=run_offset;staged_bytes<=sys_args[63:32];
                                     staged_from_text<=sys_args[31:0]>=EDIT_BUF && sys_args[31:0]<EDIT_BUF+65536;
                                     lifecycle_error<=0;state<=ST_CLOSE_BEGIN;
                                 end
@@ -491,27 +543,22 @@ module shama_services #(
                             SYS_GET_CONTROLLER:begin response<={54'd0,controller_latched};state<=ST_RESP;end
                             SYS_INPUT_STATUS:begin response<={54'd0,keyboard_shift,input_overflow,input_queued_count};state<=ST_RESP;end
                             SYS_GET_TIME,SYS_GET_COUNTER:begin response<=time_counter;state<=ST_RESP;end
-                            SYS_ALLOC:begin : allocate
-                                integer needed_pages,run_start,slot;
-                                needed_pages=(sys_args[31:0]+HEAP_PAGE_BYTES-1)/HEAP_PAGE_BYTES;
-                                run_start=find_heap_run(needed_pages);slot=find_free_alloc_slot();
+                            SYS_ALLOC:begin
                                 if(sys_args[31:0]==0) begin response<=64'hffffffffffffffff;state<=ST_RESP;end
-                                else if(sys_args[31:0]>HEAP_PAGES*HEAP_PAGE_BYTES || needed_pages<=0 || run_start<0 || slot<0)
+                                else if(sys_args[31:0]>HEAP_PAGES*HEAP_PAGE_BYTES || !(|run_choices) || !(|unused_slots))
                                     begin_recovery(8'd2,1);
                                 else begin
-                                    for(i=0;i<HEAP_PAGES;i=i+1) if(i>=run_start && i<run_start+needed_pages) heap_bitmap[i]<=1;
-                                    alloc_used[slot]<=1;alloc_ptr[slot]<=HEAP_BASE+run_start*HEAP_PAGE_BYTES;alloc_pages[slot]<=needed_pages;
-                                    heap_used_bytes<=heap_used_bytes+needed_pages*HEAP_PAGE_BYTES;response<=HEAP_BASE+run_start*HEAP_PAGE_BYTES;
-                                    clear_base<=HEAP_BASE+run_start*HEAP_PAGE_BYTES;clear_bytes<=needed_pages*HEAP_PAGE_BYTES;
+                                    heap_bitmap<=heap_bitmap | extent_mask;
+                                    alloc_first[new_slot]<=run_start;alloc_pages[new_slot]<=needed_pages;
+                                    heap_used_pages<=heap_used_pages+needed_pages;response<=run_base;
+                                    clear_base<=run_base;clear_bytes<=needed_pages*HEAP_PAGE_BYTES;
                                     copy_offset<=0;state<=ST_HEAP_INIT;
                                 end
                             end
-                            SYS_FREE:begin : release_allocation
-                                integer slot;
-                                slot=find_alloc_by_ptr(sys_args[31:0]);
-                                if(slot<0) begin response<=64'hffffffffffffffff;state<=ST_RESP;end
+                            SYS_FREE:begin
+                                if(!in_heap || !(|matching_slots)) begin response<=64'hffffffffffffffff;state<=ST_RESP;end
                                 else begin
-                                    clear_slot<=slot;free_one<=1;clear_base<=alloc_ptr[slot];clear_bytes<=alloc_pages[slot]*HEAP_PAGE_BYTES;
+                                    clear_slot<=selected_slot;free_one<=1;clear_base<=selected_base;clear_bytes<=selected_bytes;
                                     copy_offset<=0;state<=ST_HEAP_CLEAR;
                                 end
                             end
@@ -546,10 +593,13 @@ module shama_services #(
                     else state<=ST_CLOSE_HANDLES;
                 end
                 ST_CLOSE_EDITOR_HANDLE:if(dma_ready) begin close_handle<=dma_rdata;state<=ST_CLOSE_EDITOR_LENGTH;end
-                ST_CLOSE_EDITOR_LENGTH:if(dma_ready) begin close_length<=dma_rdata;state<=ST_CLOSE_EDITOR_DIRTY;end
+                ST_CLOSE_EDITOR_LENGTH:if(dma_ready) begin
+                    close_length<=dma_rdata[15:0];close_too_long<=|dma_rdata[31:16];
+                    state<=ST_CLOSE_EDITOR_DIRTY;
+                end
                 ST_CLOSE_EDITOR_DIRTY:if(dma_ready) begin
                     if(dma_rdata==0) state<=ST_CLOSE_HANDLES;
-                    else if(close_handle==0 || close_length>65535) refuse_close(32'hfffffffa);
+                    else if(close_handle==0 || close_too_long) refuse_close(32'hfffffffa);
                     else begin
                         latched_id<=12'h024;latched_args<=0;
                         latched_args[31:0]<=close_handle;latched_args[63:32]<=EDIT_BUF;latched_args[95:64]<=close_length;
@@ -588,17 +638,17 @@ module shama_services #(
                 ST_CLOSE_HANDLES:if(fs_cleanup_ready) begin clear_slot<=0;free_one<=0;state<=ST_HEAP_NEXT;end
                 ST_HEAP_NEXT:begin
                     if(clear_slot>=MAX_ALLOCS) begin workspace_index<=0;state<=ST_WORK_NEXT;end
-                    else if(alloc_used[clear_slot]) begin
-                        clear_base<=alloc_ptr[clear_slot];clear_bytes<=alloc_pages[clear_slot]*HEAP_PAGE_BYTES;copy_offset<=0;state<=ST_HEAP_CLEAR;
+                    else if(selected_pages!=0) begin
+                        clear_base<=selected_base;clear_bytes<=selected_bytes;copy_offset<=0;state<=ST_HEAP_CLEAR;
                     end else clear_slot<=clear_slot+1'b1;
                 end
                 ST_HEAP_INIT:if(dma_ready) begin
-                    if(copy_offset+4>=clear_bytes) begin copy_offset<=0;state<=ST_RESP;end
-                    else copy_offset<=copy_offset+4;
+                    if(next_offset>=clear_bytes) begin copy_offset<=0;state<=ST_RESP;end
+                    else copy_offset<=next_offset;
                 end
                 ST_HEAP_CLEAR:if(dma_ready) begin
-                    if(copy_offset+4>=clear_bytes) finish_heap_clear();
-                    else copy_offset<=copy_offset+4;
+                    if(next_offset>=clear_bytes) finish_heap_clear();
+                    else copy_offset<=next_offset;
                 end
                 ST_WORK_NEXT:begin
                     if(workspace_index>=8) begin copy_offset<=0;state<=ST_APP_CLEAR_RAM;end
@@ -607,35 +657,33 @@ module shama_services #(
                     end else workspace_index<=workspace_index+1'b1;
                 end
                 ST_WORK_CLEAR:if(dma_ready) begin
-                    if(copy_offset+4>=clear_bytes) begin workspace_index<=workspace_index+1'b1;copy_offset<=0;state<=ST_WORK_NEXT;end
-                    else copy_offset<=copy_offset+4;
+                    if(next_offset>=clear_bytes) begin workspace_index<=workspace_index+1'b1;copy_offset<=0;state<=ST_WORK_NEXT;end
+                    else copy_offset<=next_offset;
                 end
                 ST_APP_CLEAR_RAM:if(dma_ready) begin
                     // Backing includes the cached prefix and direct RAM tail.
                     // Clearing the assembly slot size here would erase
                     // the resident kernel and Editor name/context metadata.
-                    if(copy_offset+4>=EXEC_BYTES) begin copy_offset<=0;state<=ST_APP_CLEAR_CACHE;end
-                    else copy_offset<=copy_offset+4;
+                    if(next_offset>=EXEC_BYTES) begin copy_offset<=0;state<=ST_APP_CLEAR_CACHE;end
+                    else copy_offset<=next_offset;
                 end
                 ST_APP_CLEAR_CACHE:if(dma_ready) begin
-                    if(copy_offset+4>=FAST_BYTES) begin
+                    if(next_offset>=FAST_BYTES) begin
                         copy_offset<=0;app_loaded_bytes<=0;
                         if(close_shutdown) begin os_loaded<=0;state<=ST_SHUTDOWN_DONE;end
                         else if(run_staged) begin
-                            // Keep the mapped pointer through heap cleanup. Its tag
-                            // distinguishes flash from equal numerical RAM offsets.
-                            copy_source_base<={8'd0,staged_source_ptr[23:0]};
-                            copy_source_flash<=staged_source_ptr[31:24]==FLASH_BASE[31:24];
-                            copy_ram_base<=`SHAMA_APP_RAM_BASE;
-                            copy_bytes<=staged_bytes;copy_to_cache<=1;copy_is_kernel<=0;boot_after_kernel<=0;state<=ST_COPY_READ;
+                            // The saved memory-space bit distinguishes flash from
+                            // equal numerical RAM offsets during heap cleanup.
+                            copy_source_base<=staged_offset;copy_source_flash<=staged_flash;
+                            copy_bytes<=staged_bytes;copy_is_kernel<=0;state<=ST_COPY_READ;
                         end else begin
-                            copy_source_base<=app_flash(target_app);copy_source_flash<=1;copy_ram_base<=`SHAMA_APP_RAM_BASE;
-                            copy_to_cache<=1;copy_is_kernel<=0;boot_after_kernel<=0;state<=ST_SLOT_LENGTH;
+                            copy_source_base<=app_flash(target_app);copy_source_flash<=1;
+                            copy_is_kernel<=0;state<=ST_SLOT_LENGTH;
                         end
-                    end else copy_offset<=copy_offset+4;
+                    end else copy_offset<=next_offset;
                 end
                 ST_SLOT_LENGTH:if(dma_ready) begin
-                    if(dma_rdata==0 || dma_rdata>APP_SLOT_BYTES-4 || (copy_to_cache && dma_rdata>EXEC_BYTES) ||
+                    if(dma_rdata==0 || dma_rdata>APP_SLOT_BYTES-4 || (!copy_is_kernel && dma_rdata>EXEC_BYTES) ||
                        (copy_is_kernel && dma_rdata>`SHAMA_KERNEL_SLOT_BYTES) || dma_rdata[1:0]!=0 ||
                        dma_rdata>(copy_is_kernel?`SHAMA_KERNEL_BINARY_BYTES:app_binary_limit(target_app))) begin
                         response<=64'hfffffffffffffff9;lifecycle_error<=32'hfffffff9;
@@ -647,28 +695,26 @@ module shama_services #(
                 end
                 ST_COPY_READ:if(dma_ready) begin copy_word<=dma_rdata;state<=ST_COPY_RAM_WRITE;end
                 ST_COPY_RAM_WRITE:if(dma_ready) begin
-                    if(copy_to_cache) begin
+                    if(!copy_is_kernel) begin
                         if(copy_offset<FAST_BYTES) state<=ST_COPY_CACHE_WRITE;
                         else advance_app_copy();
                     end
-                    else if(copy_offset+4>=copy_bytes) begin
+                    else if(next_offset>=copy_bytes) begin
                         kernel_loaded_bytes<=copy_bytes;
-                        if(copy_is_kernel && boot_after_kernel) begin
-                            target_app<=0;run_staged<=0;copy_offset<=0;copy_is_kernel<=0;boot_after_kernel<=0;state<=ST_APP_CLEAR_RAM;
-                        end else state<=ST_RESP;
-                    end else begin copy_offset<=copy_offset+4;state<=ST_COPY_READ;end
+                        target_app<=0;run_staged<=0;copy_offset<=0;copy_is_kernel<=0;state<=ST_APP_CLEAR_RAM;
+                    end else begin copy_offset<=next_offset;state<=ST_COPY_READ;end
                 end
                 ST_COPY_CACHE_WRITE:if(dma_ready) begin
                     advance_app_copy();
                 end
                 ST_RUN_CLEAR:if(dma_ready) begin
-                    if(copy_offset+4>=clear_bytes) finish_app_copy();
-                    else copy_offset<=copy_offset+4;
+                    if(next_offset>=clear_bytes) finish_app_copy();
+                    else copy_offset<=next_offset;
                 end
                 ST_FLUSH_READ:if(dma_ready) begin copy_word<=dma_rdata;state<=ST_FLUSH_WRITE;end
                 ST_FLUSH_WRITE:if(dma_ready) begin
-                    if(copy_offset+4>=cache_used_bytes) begin response<=cache_used_bytes;state<=ST_RESP;end
-                    else begin copy_offset<=copy_offset+4;state<=ST_FLUSH_READ;end
+                    if(next_offset>=cache_used_bytes) begin response<=cache_used_bytes;state<=ST_RESP;end
+                    else begin copy_offset<=next_offset;state<=ST_FLUSH_READ;end
                 end
                 ST_EXT:if(ext_ready) begin
                     if(ext_ret==64'hfffffffffffffff8 && !recovering_app) begin notice_code<=1;flash_notice_latched<=1;end
