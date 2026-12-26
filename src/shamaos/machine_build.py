@@ -142,14 +142,33 @@ def check_inputs(config, world_path):
         geometry_generated=False, world_written=False, runtime_verified=False)
 
 
+def _compact_gates(top, mapped):
+    """Fold private inverters only in a temporary, never-published AIG map."""
+    from .compact_aig import compact_aig
+    if top not in system.AIG_PARTITION_MODULES:
+        raise ValueError("only the two direct AIG mappings use local inversion folding")
+    before = cp.sha(mapped)
+    data = json.loads(mapped.read_bytes())
+    module, counts = compact_aig(data["modules"][top])
+    if counts["removed_cells"]:
+        data["modules"][top] = module
+        with mapped.open("w", encoding="utf-8") as stream:
+            json.dump(data, stream, separators=(",",":"), allow_nan=False)
+    receipt = dict(top=top, original_sha256=before, compact_sha256=cp.sha(mapped), **counts)
+    restart._save_json(mapped.with_suffix(".folds.json"), receipt, 0)
+    return counts
+
+
 def map_machine(root, directory, yosys, *, reserve_bytes, progress):
     """Save each complete synthesis output, including every clock child and its shell."""
     tool = _tool(yosys)
     sources = _sources(root)
     stores = system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys()
     specs = (*system.PARTITION_SPECS, *system.INPUT_HELPERS) if stores else system.PARTITION_SPECS
-    identity = dict(schema=5, tool=tool, sources=sources, specs=specs, private_stores=stores,
+    identity = dict(schema=6, tool=tool, sources=sources, specs=specs, private_stores=stores,
                     mapping=cp.sha(cp.PACKAGE / "synthesis.py"),
+                    compactor=cp.sha(cp.PACKAGE / "compact_aig.py"),
+                    pipeline=cp.sha(cp.PACKAGE / "machine_build.py"),
                     driver=cp.sha(cp.PACKAGE / "system_build.py"))
     signature = _digest(identity)
     directory = directory / "maps" / signature
@@ -166,6 +185,8 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
         shell = name == "shell"
         path = directory / ("shama_soc-shell-mapped.json" if shell else f"partition-{name}-{top}.json")
         outputs = [path]
+        if top in system.AIG_PARTITION_MODULES:
+            outputs.append(path.with_suffix(".folds.json"))
         if top == "shama_clock_control":
             outputs.extend(system.clock_control_artifacts(path).values())
         if name in records:
@@ -188,6 +209,9 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
                     system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
+                if top in system.AIG_PARTITION_MODULES:
+                    counts = _compact_gates(top, temp)
+                    progress("gate-folds", name=name, **counts)
                 if any(not (temp.parent / p.name).is_file() for p in outputs):
                     raise ValueError(f"mapper omitted outputs for {name}")
                 if sources != _sources(root) or cp.sha(tool["path"]) != tool["sha256"]:
@@ -324,6 +348,8 @@ def _report(stage, *, name, **fields):
     detail = ""
     if stage == "checkpoint":
         detail = f" {fields['saved']}/{fields['total']} groups saved"
+    elif stage == "gate-folds":
+        detail = f" {fields['cells_before']:,} to {fields['cells_after']:,} gates and registers"
     elif stage == "plan":
         detail = f" {fields['summary']['native_cells']:,} cells"
     elif stage == "placed":
