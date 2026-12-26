@@ -611,8 +611,8 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                     "literal_unique_cell_blocks": sum(_cell_counts(kind)[1] * n for kind, n in kinds.items())}})
             if period_ticks is not None:
                 from .hardware.register_timing import analyze_register_timing
-                metadata["register_timing"] = analyze_register_timing(part.plan, part.placed,
-                                                                       period_ticks=period_ticks)
+                metadata["register_timing"] = analyze_register_timing(
+                    part.plan, part.placed, period_ticks=period_ticks, include_transfers=True)
                 if part.top == "shama_input":
                     from .hardware.input_timing import analyze_input_timing
                     metadata["register_timing"]["input_fifo"] = analyze_input_timing(part.plan, part.placed)

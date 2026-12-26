@@ -63,7 +63,7 @@ def _stage_bounds(row, clocks, owner):
     return clocks[label], row["min_ticks"], row["max_ticks"]
 
 
-def _across_shell(wiring, reports):
+def _across_shell(wiring, reports, *, transfers=False):
     clocks = {}
     for domain in wiring.timing["domains"]:
         for pin, ticks in domain["arrivals"].items():
@@ -116,7 +116,13 @@ def _across_shell(wiring, reports):
                 group.update(minimum_period_ticks=setup, critical_setup=witness)
             if group["minimum_hold_margin_ticks"] is None or hold < group["minimum_hold_margin_ticks"]:
                 group.update(minimum_hold_margin_ticks=hold, critical_hold=witness)
-    return {"domains": list(domains.values()), "other_sink_uses": dict(pending)}
+    direct = {"domains": list(domains.values()), "other_sink_uses": dict(pending)}
+    if not transfers:
+        return direct
+    from .through_timing import through_shell
+    through, exterior = through_shell(wiring, reports, launches, captures,
+                                      lambda end: _port(end) or (end.name,end.pin))
+    return direct, through, exterior
 
 
 def machine_timing(prepared, *, geometry=None):
@@ -126,7 +132,8 @@ def machine_timing(prepared, *, geometry=None):
         if hasattr(part, "register_timing"):
             report = part.register_timing()
         elif hasattr(part, "placed"):
-            report = analyze_register_timing(part.plan, part.placed, period_ticks=period_for(name))
+            report = analyze_register_timing(part.plan, part.placed, period_ticks=period_for(name),
+                                             include_transfers=True)
         else:
             report = None
         if report is None:
@@ -137,7 +144,9 @@ def machine_timing(prepared, *, geometry=None):
     schedule = wiring.panel_schedule
     if schedule:
         _apply_input_periods(reports, schedule)
-    handoffs = _across_shell(wiring, reports)
+    handoffs, through, exterior = _across_shell(wiring, reports, transfers=True)
+    for report in reports.values():
+        report.pop("transfer_graph", None)
     stacks = {}
     if "u_call_stack" in reports or "u_data_stack" in reports:
         from .stack_links import stack_timing
@@ -154,7 +163,7 @@ def machine_timing(prepared, *, geometry=None):
             raise ValueError("the compact machine requires its physical memory geometry")
         adapters = memory_timing(prepared, geometry, reports, period=CORE_PERIOD)
         violations.extend(f"memory-{key}" for key,row in adapters.items() if not row["phase_ok"])
-    for group in handoffs["domains"]:
+    for group in (*handoffs["domains"], *through["domains"]):
         source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
         period = {"clk": RAW_PERIOD, "core_clk": CORE_PERIOD}.get(source["pin"])
         if schedule and source["pin"] == "time_counter":
@@ -164,15 +173,15 @@ def machine_timing(prepared, *, geometry=None):
         group["period_ticks"] = period
         group["setup_ok"] = period >= group["minimum_period_ticks"] if period is not None else None
         group["hold_ok"] = group["minimum_hold_margin_ticks"] >= 0
-        if group["hold_ok"] is False or group["setup_ok"] is False:
+        if group["hold_ok"] is False or group["setup_ok"] is not True:
             violations.append(f"shell-bit-{group['clock_bit']}")
     return dict(components=reports, direct_register_handoffs=handoffs, private_memory=stacks,
+                combinational_handoffs=through,
                 memory_transactions=adapters,
                 shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
                 panel_transport=wiring.panel_report,
                 device_buses=prepared.fabric_routes.bus_timing,
                 nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=CORE_PERIOD,
                 static_violations=violations, complete_machine_timing_verified=False, runtime_verified=False,
-                scope="Internal register paths, direct synchronous shell crossings and device wire skew. "
-                      "Through-component paths, asynchronous handoffs, pulse integrity and memory transactions "
-                      "require independent qualification.")
+                scope="Register paths, synchronous handoffs through routed gates, memory sequencing and device skew. "
+                      "Asynchronous crossings, pulse integrity and native transactions require runtime qualification.")

@@ -192,6 +192,54 @@ class _DataGraph:
             rows.append(row)
         return rows
 
+    def transfer_graph(self, paths):
+        """Keep exact port-to-port reachability without a dense timing matrix.
+
+        Work backwards from reachable outputs. A chain with a single active
+        predecessor becomes one weighted edge. A two-input gate retains each
+        incoming edge, including the gate delay on that edge. A register or
+        tie terminates a path, so only the outside inputs appear as sources.
+        """
+        alive = bytearray(len(self.kinds))
+        outputs = [idx for idx in self.outputs if paths.high[idx] >= 0]
+        for idx in outputs:
+            alive[self.source[2*idx]] = 1
+        for idx in reversed(self.order):
+            if alive[idx]:
+                for slot in (2*idx, 2*idx+1):
+                    driver = self.source[slot]
+                    if driver >= 0 and paths.high[driver] >= 0:
+                        alive[driver] = 1
+        inputs, joins, sinks = [], [], []
+        def label(idx):
+            e = self.entities[idx]
+            return [e["port_name"], e["port_index"]]
+        refs = {}
+        for idx in self.inputs:
+            if alive[idx]:
+                refs[idx] = len(inputs), 0
+                inputs.append(label(idx))
+        for idx in self.order:
+            if not alive[idx]:
+                continue
+            edges = []
+            for slot in (2*idx, 2*idx+1):
+                parent = self.source[slot]
+                if parent >= 0 and paths.high[parent] >= 0:
+                    src, extra = refs[parent]
+                    edges.append((src, extra+self.ticks[slot]))
+            if len(edges) == 1:
+                refs[idx] = edges[0]
+            elif len(edges) == 2:
+                refs[idx] = len(inputs)+len(joins), 0
+                joins.append([*edges[0], *edges[1]])
+            else:
+                raise PlacementError("combinational transfer lost its original input")
+        for idx in outputs:
+            src, delay = refs[self.source[2*idx]]
+            sinks.append([*label(idx), src, delay+self.ticks[2*idx]])
+        return dict(inputs=inputs, joins=joins, outputs=sinks)
+
     def witness(self, launch, capture, relative):
         start, end = self.ticks[2 * launch + 1], self.ticks[2 * capture + 1]
         return {"launch": self.entities[launch]["name"], "capture": self.entities[capture]["name"],
@@ -254,7 +302,7 @@ class _DataGraph:
         return row
 
 
-def analyze_register_timing(plan, placed, *, period_ticks=None):
+def analyze_register_timing(plan, placed, *, period_ticks=None, include_transfers=False):
     """Analyze static paths in an already audited complete component.
 
     Register data ticks run from Q to D. Setup and hold include C-to-Q and
@@ -301,7 +349,11 @@ def analyze_register_timing(plan, placed, *, period_ticks=None):
     if not graph.order_gates():
         return dict(report, reason="combinational cycle")
     if graph.inputs and graph.outputs:
-        report["input_to_output"] = graph.projection(graph.forward(graph.inputs), graph.outputs, from_input=True)
+        arrivals = graph.forward(graph.inputs)
+        report["input_to_output"] = graph.projection(arrivals, graph.outputs, from_input=True)
+        if include_transfers:
+            report["transfer_graph"] = graph.transfer_graph(arrivals)
+        del arrivals
     if graph.registers:
         if graph.inputs:
             report["input_to_register"] = graph.projection(graph.backward(), graph.inputs)
