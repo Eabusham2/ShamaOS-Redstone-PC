@@ -873,9 +873,11 @@ BRS.NE .draw_not_cursor
 LDIS r12 CTX
 LEA r13 r0 6
 MUL r13 r4 r13
-LEA r13 r13 4
+; Put the cross in the gap beside and below the 5x7 glyphs.
+LEA r13 r13 3
 STW r12 r13 52
-STW r12 r2 56
+LEA r13 r2 7
+STW r12 r13 56
 .draw_not_cursor
 CMP r1 r7
 BRS.GE .draw_last
@@ -978,8 +980,6 @@ CMP r4 r0
 BRS.LE .span_return
 MOV r1 r0
 .span_copy
-CMP r1 r4
-BRS.GE .span_submit
 ADD r12 r3 r1
 LDB r13 r12 0
 LEA r14 r0 9
@@ -991,7 +991,8 @@ LDI r12 GPU_TEXT
 ADD r12 r12 r1
 STB r12 r13 0
 INC r1
-JMPS .span_copy
+CMP r1 r4
+BRS.LT .span_copy
 .span_submit
 MOV r12 r2
 MOV r2 r4

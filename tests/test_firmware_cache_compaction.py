@@ -175,7 +175,7 @@ def _shown(machine):
 def test_final_newline_preserves_the_program_and_advances_the_cursor():
     m = _visible_program("LDI R1 42\nHLT\n")
     assert _shown(m)==[(56,b"LDI R1 42"),(66,b"HLT")]
-    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(4,76)
+    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(3,83)
     assert m.word(EDIT_CTX+28)==0 and m.word(EDIT_CTX+24)==14
     m.event(A)
     assert m.fs.read_file("Z.ASM")==b"LDI R1 42\nHLT\n"
@@ -186,7 +186,7 @@ def test_exact_wrap_and_newline_share_one_row_boundary(count):
     m = _visible_program("K"*count+"\nB")
     rows = (count+47)//48
     assert _shown(m)==[(56+10*i,b"K"*min(48,count-i*48)) for i in range(rows)]+[(56+rows*10,b"B")]
-    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(10,56+rows*10)
+    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(9,63+rows*10)
 
 
 @pytest.mark.parametrize("keyboard",[False,True])
@@ -194,7 +194,7 @@ def test_top_and_bottom_scroll_limits_keep_all_eight_rows(keyboard):
     m = _visible_program("A\nB\nC\nD\nE\nF\nG\nH\nI")
     assert _shown(m)==[(56+10*i,bytes([66+i])) for i in range(8)]
     assert m.word(EDIT_CTX+28)==2
-    assert m.word(EDIT_CTX+56)==126
+    assert m.word(EDIT_CTX+56)==133
     def nav(direction):
         m.draws.clear()
         if keyboard: m.event(1,0x80+direction-UP)
@@ -203,10 +203,10 @@ def test_top_and_bottom_scroll_limits_keep_all_eight_rows(keyboard):
     assert m.word(EDIT_CTX+28)==0 and m.word(EDIT_CTX+24)==1
     assert _shown(m)[0]==(56,b"A")
     nav(LEFT)
-    assert m.word(EDIT_CTX+52)==4
+    assert m.word(EDIT_CTX+52)==3
     nav(RIGHT)
     for _ in range(8): nav(DOWN)
-    assert m.word(EDIT_CTX+24)==17 and m.word(EDIT_CTX+56)==126
+    assert m.word(EDIT_CTX+24)==17 and m.word(EDIT_CTX+56)==133
 
 
 def test_last_byte_of_full_source_keeps_a_complete_bounded_view():
@@ -220,4 +220,16 @@ def test_last_byte_of_full_source_keeps_a_complete_bounded_view():
     assert m.word(EDIT_CTX+24)==len(data)
     assert m.word(EDIT_CTX+28)==len(data)-8*48
     assert _shown(m)==[(56+y*10,b"K"*48) for y in range(8)]
-    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(292,126)
+    assert (m.word(EDIT_CTX+52),m.word(EDIT_CTX+56))==(291,133)
+
+
+def test_visible_caret_never_inverts_a_letter_in_either_neighboring_row():
+    m = _visible_program("ABC\nDEF")
+    glyphs = {(4+6*col+x,56+10*row+y) for row in range(8) for col in range(48)
+              for x in range(5) for y in range(7)}
+    for action in [LEFT]*7+[RIGHT]*7+[UP,DOWN]:
+        m.event(action)
+        x,y = m.word(EDIT_CTX+52),m.word(EDIT_CTX+56)
+        cursor = {(x+offset,y) for offset in range(-2,3)} | {(x,y+offset) for offset in range(-2,3)}
+        assert not cursor.intersection(glyphs)
+        assert all(0<=u<320 and 51<=v<140 for u,v in cursor)
