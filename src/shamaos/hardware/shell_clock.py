@@ -24,7 +24,13 @@ def clock_loads(physical, partitions):
     for name, child in partitions.items():
         if not hasattr(child, "input_clock_loads"):
             # The named clock island includes the raw counter and generates
-            # the core clock. Its internal generated clocks are independent.
+            # the core clock. Match its input contact without counting its
+            # internal generated domains as directly driven register loads.
+            if getattr(child, "top", None) == "shama_clock_control":
+                pin, = child.input_ports["clk"]
+                if pin in loads:
+                    raise ValueError("raw clock-control input overlaps another load")
+                loads[pin] = ClockLoad(0, 0, f"{name}.clk[0]")
             continue
         ports = child.input_ports
         for (pin, index), (ticks, count) in child.input_clock_loads().items():

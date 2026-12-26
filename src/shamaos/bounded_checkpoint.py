@@ -384,6 +384,10 @@ class FileBackedPartition:
         self.audit()
         return dict(self._proof.metadata["clock_loads"])
 
+    def register_timing(self):
+        self.audit()
+        return deepcopy(self._proof.metadata.get("register_timing"))
+
     def close(self):
         """Release this component's temporary read-only cell index."""
         index = self._proof.index
@@ -486,7 +490,8 @@ def seal_partition(artifact, *, expected_sha256, mapped, mapped_sha256,
 
 def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
                    graph_plan, graph_plan_sha256, top, surface_y, maximum_y,
-                   emitter_source_sha256, cache, producer_package=None, reuse_geometry=False):
+                   emitter_source_sha256, cache, producer_package=None, reuse_geometry=False,
+                   period_ticks=None):
     """Seal a pinned EgressCluster and separate pinned ``(Graph, plan)`` bundle.
 
     The bundle's cached Graph is discarded before rebuilding from the actual
@@ -537,12 +542,12 @@ def seal_placement(artifact, *, expected_sha256, mapped, mapped_sha256,
     return _seal_component(artifact, expected_sha256=expected_sha256, mapped=mapped,
         mapped_sha256=mapped_sha256, emitter_source_sha256=emitter_source_sha256,
         cache=cache, load_part=load_part, extra_pins={str(graph_plan): graph_plan_sha256},
-        producer_package=producer_package, reuse_geometry=reuse_geometry)
+        producer_package=producer_package, reuse_geometry=reuse_geometry, period_ticks=period_ticks)
 
 
 def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                     emitter_source_sha256, cache, load_part, extra_pins=None, producer_package=None,
-                    reuse_geometry=False):
+                    reuse_geometry=False, period_ticks=None):
     """Share the real whole-component audit and geometry-only projection."""
     producer_pins = verify_producer(emitter_source_sha256, producer_package)
     cache = Path(cache).resolve()
@@ -594,6 +599,10 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                 "counts": {"cells": count, "cell_types": dict(kinds),
                     "literal_cell_placements": sum(_cell_counts(kind)[0] * n for kind, n in kinds.items()),
                     "literal_unique_cell_blocks": sum(_cell_counts(kind)[1] * n for kind, n in kinds.items())}})
+            if period_ticks is not None:
+                from .hardware.register_timing import analyze_register_timing
+                metadata["register_timing"] = analyze_register_timing(part.plan, part.placed,
+                                                                       period_ticks=period_ticks)
             if reuse_geometry:
                 # A standalone geometry stream already passed the restricted
                 # reader. Keep its original pin, never a second whole copy.

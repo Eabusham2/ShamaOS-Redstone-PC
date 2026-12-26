@@ -765,9 +765,16 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
     prepared = prepare_system(config, build_dir=build_dir, **extra)
     if getattr(prepared, "fabric_routes", None) is not None:
         from .system_compaction import machine_footprint
+        from .machine_timing import machine_timing
         footprint = machine_footprint(prepared, geometry_from_config(config))
         write_manifest(build_dir / "wired-footprint.json", footprint)
-        prepared = replace(prepared, metadata={**prepared.metadata, "wired_footprint": footprint})
+        timing = machine_timing(prepared)
+        write_manifest(build_dir / "wired-timing.json", timing)
+        if timing["static_violations"]:
+            print("[timing] Unresolved register paths in " + ", ".join(timing["static_violations"])
+                  + ". See wired-timing.json before using the generated circuit.", flush=True)
+        prepared = replace(prepared, metadata={**prepared.metadata, "wired_footprint": footprint,
+                                              "wired_timing": timing})
         total = footprint["computer"]
         print(f"[footprint] {total['occupied_horizontal_chunks']:,} occupied chunks, "
               f"{total['chunk_width']:,} x {total['chunk_depth']:,} enclosing chunks", flush=True)

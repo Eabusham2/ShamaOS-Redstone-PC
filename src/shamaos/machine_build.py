@@ -134,7 +134,8 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
     pins = place_component(mapped, top, work / name, progress=event,
         reserve_bytes=reserve, port_budget=budget, stacked_logic=name in ("u_ram", "u_flash"),
         compact_wiring=True, compact_io=True, packed_geometry=True, **settings)
-    part = cp.seal_placement(**pins, cache=scratch / name, reuse_geometry=True)
+    from .machine_timing import period_for
+    part = cp.seal_placement(**pins, cache=scratch / name, reuse_geometry=True, period_ticks=period_for(name))
     stack.callback(part.close)
     return part
 

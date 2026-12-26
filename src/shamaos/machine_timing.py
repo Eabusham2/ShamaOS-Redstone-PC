@@ -1,0 +1,125 @@
+"""Static register and directed inter-component timing for a wired machine."""
+from __future__ import annotations
+
+from collections import Counter
+import re
+
+from .hardware.clock import CLOCK_HALF_PERIOD
+from .hardware.logic import template_for
+from .hardware.register_timing import analyze_register_timing
+from .hardware.route_timing import iter_net_delays
+
+
+RAW_PERIOD = 2 * CLOCK_HALF_PERIOD
+# The clock island verifies CORE_DIV_BIT=17 against both its layout and shell.
+CORE_PERIOD = RAW_PERIOD * (1 << 18)
+
+
+def period_for(name):
+    return RAW_PERIOD if name == "u_input" else CORE_PERIOD
+
+
+def _port(end):
+    macro = re.fullmatch(r"macro:\\?(.+)\[(\d+)\]", end.name)
+    if macro:
+        return macro[1], end.pin, int(macro[2])
+    return None
+
+
+def _stage_bounds(row, clocks, owner):
+    clock = row.get("clock")
+    if clock is None or row.get("mixed_clocks") or row.get("generated_clock"):
+        return None
+    label = f"{owner}.{clock['port']}[{clock['index']}]"
+    if label not in clocks:
+        return None
+    return clocks[label], row["min_ticks"], row["max_ticks"]
+
+
+def _across_shell(wiring, reports):
+    clocks = {}
+    for domain in wiring.timing["domains"]:
+        for pin, ticks in domain["arrivals"].items():
+            if pin in clocks:
+                raise ValueError("duplicate physical shell clock receiver")
+            clocks[pin] = domain["bit"], ticks
+    launches, captures = {}, {}
+    for owner, report in reports.items():
+        for label, collection in (("register_to_output", launches), ("input_to_register", captures)):
+            for row in report.get(label, ()):
+                key = owner, row["port"], row["index"]
+                if key in collection:
+                    raise ValueError("repeated register timing port")
+                collection[key] = _stage_bounds(row, clocks, owner)
+    tile = wiring.tile
+    for name in tile.physical.cell_types:
+        if name in clocks:
+            launches[name, "Q"] = (clocks[name], 7, 7)
+            captures[name, "D"] = (clocks[name], 0, 0)
+
+    domains = {}
+    pending = Counter()
+    dff = template_for("DFF")
+    for net in tile.physical.nets:
+        driver = _port(net.source) or (net.source.name, net.source.pin)
+        start = launches.get(driver)
+        if start is None:
+            pending["non_register_or_unresolved_launch"] += len(net.sinks)
+            continue
+        for wire in iter_net_delays(tile, net):
+            receiver = _port(wire.sink) or (wire.sink.name, wire.sink.pin)
+            end = captures.get(receiver)
+            if end is None:
+                pending["non_register_or_unresolved_capture"] += 1
+                continue
+            (bit, launch), first, last = start
+            (capture_bit, capture), earliest, latest = end
+            if capture_bit != bit:
+                pending["asynchronous_clock_crossing"] += 1
+                continue
+            setup = last + wire.ticks + latest + launch - capture + dff.setup_ticks
+            hold = first + wire.ticks + earliest + launch - capture - dff.hold_ticks
+            group = domains.setdefault(bit, dict(clock_bit=bit, direct_paths=0, minimum_period_ticks=0,
+                                                 minimum_hold_margin_ticks=None))
+            group["direct_paths"] += 1
+            witness = dict(launch=list(driver), capture=list(receiver), shell_ticks=wire.ticks)
+            if setup > group["minimum_period_ticks"]:
+                group.update(minimum_period_ticks=setup, critical_setup=witness)
+            if group["minimum_hold_margin_ticks"] is None or hold < group["minimum_hold_margin_ticks"]:
+                group.update(minimum_hold_margin_ticks=hold, critical_hold=witness)
+    return {"domains": list(domains.values()), "other_sink_uses": dict(pending)}
+
+
+def machine_timing(prepared):
+    """Summarize measured route delays and surface constraints without claiming a boot."""
+    reports = {}
+    for name, part in prepared.logic.partitions:
+        if hasattr(part, "register_timing"):
+            report = part.register_timing()
+        elif hasattr(part, "placed"):
+            report = analyze_register_timing(part.plan, part.placed, period_ticks=period_for(name))
+        else:
+            report = None
+        if report is None:
+            report = dict(status="specialized", complete=False, runtime_verified=False,
+                          reason="specialized controller with internal clock sources")
+        reports[name] = report
+    wiring = prepared.logic.shell.wiring
+    handoffs = _across_shell(wiring, reports)
+    violations = [name for name, r in reports.items()
+                  if any(r.get(k) is False for k in ("clock_period_ok", "setup_ok", "hold_ok"))]
+    for group in handoffs["domains"]:
+        source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
+        period = {"clk": RAW_PERIOD, "core_clk": CORE_PERIOD}.get(source["pin"])
+        group["period_ticks"] = period
+        group["setup_ok"] = period >= group["minimum_period_ticks"] if period is not None else None
+        group["hold_ok"] = group["minimum_hold_margin_ticks"] >= 0
+        if group["hold_ok"] is False or group["setup_ok"] is False:
+            violations.append(f"shell-bit-{group['clock_bit']}")
+    return dict(components=reports, direct_register_handoffs=handoffs,
+                shell_clocks=wiring.timing, device_buses=prepared.fabric_routes.bus_timing,
+                nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=CORE_PERIOD,
+                static_violations=violations, complete_machine_timing_verified=False, runtime_verified=False,
+                scope="Internal register paths, direct synchronous shell crossings and device wire skew. "
+                      "Through-component paths, asynchronous handoffs, pulse integrity and memory transactions "
+                      "require independent qualification.")

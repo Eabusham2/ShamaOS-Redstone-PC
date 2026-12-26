@@ -77,6 +77,14 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
             assert after < before
             assert planned_bounds(aligned.logic).max.z < 200
             assert aligned.logic.shell.wiring.timing == logic.shell.wiring.timing
+            from shamaos.machine_timing import machine_timing, CORE_PERIOD
+            timing = machine_timing(aligned)
+            assert timing["components"]["u_pipeline"]["registers"] == 2
+            assert timing["components"]["u_pipeline"]["period_ticks"] == CORE_PERIOD
+            assert timing["components"]["u_pipeline"]["minimum_clock_period_ticks"] >= 24
+            assert not timing["complete_machine_timing_verified"]
+            assert not timing["runtime_verified"]
+            assert json.loads(json.dumps(timing)) == timing
             for net in aligned.nets:
                 assert net.source == stations[net.name]
                 assert net.sinks == aligned.logic.input_ports[net.name]
