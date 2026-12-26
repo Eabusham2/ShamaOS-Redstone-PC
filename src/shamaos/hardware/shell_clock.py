@@ -208,9 +208,17 @@ def _ack_arrivals(tile, paths, period=None):
     for bit, low, high in paths:
         wire, = read(nets[bit])
         bounds.append((wire.ticks+low, wire.ticks+high))
-    # Let an entire raw sample and both D apertures pass between the last
-    # changing payload bit and the earliest acknowledgment edge.
-    guard = (period if period is not None else GATES["period_rt"]) + GATES["setup_rt"] + GATES["hold_rt"]
+    if period is not None:
+        # Same-clock ACK and payload have one complete register period.
+        # A whole-period skew on ACK would acknowledge the next payload.
+        first, last = min(lo for lo, _ in bounds), max(hi for _,hi in bounds)
+        setup, hold = period-last-GATES["setup_rt"], first-GATES["hold_rt"]
+        if min(setup, hold) < 0:
+            raise ValueError("synchronous input acknowledgment fails setup or hold")
+        return dict(payload_bits=len(bounds)-1, clock="core_clk", earliest_ticks=first,
+                    latest_ticks=last, setup_margin_ticks=setup, hold_margin_ticks=hold, runtime_verified=False)
+    # The legacy raw-clock capture requires a full epoch of advance notice.
+    guard = GATES["period_rt"] + GATES["setup_rt"] + GATES["hold_rt"]
     latest = max(high for _, high in bounds[1:])
     return dict(payload_bits=len(bounds)-1, latest_payload_ticks=latest,
                 earliest_ack_ticks=bounds[0][0], minimum_lead_ticks=guard,
@@ -224,6 +232,8 @@ def _match_ack(tile, paths, period=None):
     previous = None
     while True:
         report = _ack_arrivals(tile, paths, period)
+        if period is not None:
+            return report
         missing = report["minimum_lead_ticks"] - report["lead_ticks"]
         if missing <= 0:
             return report

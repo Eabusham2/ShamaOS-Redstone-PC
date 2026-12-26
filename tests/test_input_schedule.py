@@ -8,14 +8,15 @@ from shamaos.hardware.panel_timing import check_panel, match_panel
 from shamaos.hardware.partition_placement import _literal_states
 from shamaos.hardware.shell_clock import wire_shell
 from shamaos.input_schedule import InputSchedule, choose_schedule, delivery_period
-from shamaos.machine_timing import _apply_input_periods, _across_shell
+from shamaos.machine_timing import _apply_input_periods, _across_shell, CORE_PERIOD
 from shamaos.model import Vec3
 from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
 from test_fabric_routes import _literal_ticks
 
 
 def _reports():
-    fifo = dict(hold_ok=True, minimum_period_ticks=1121, minimum_hold_margin_ticks=12)
+    fifo = dict(hold_ok=True, minimum_period_ticks=1121, minimum_hold_margin_ticks=12,
+                acknowledgment_clock="core_clk")
     bridge = dict(hold_ok=True, controls_ok=True, minimum_period_ticks=dict(clk=280, queue_clk=500),
                   minimum_hold_margin_ticks=8, domains={name: dict(minimum_hold_margin_ticks=margin)
                                                      for name, margin in (("clk", 8), ("queue_clk",22))})
@@ -24,20 +25,21 @@ def _reports():
 
 def test_clock_taps_include_both_receivers_and_their_wire():
     bridge, fifo = _reports()
-    assert choose_schedule(bridge, fifo) == InputSchedule(1, 4)
-    assert choose_schedule(bridge, fifo, delivery=2240) == InputSchedule(1, 4)
-    assert choose_schedule(bridge, fifo, delivery=2241) == InputSchedule(1, 5)
-    assert choose_schedule(bridge, fifo, delivery=70<<16) == InputSchedule(1, 15)
+    assert choose_schedule(bridge, fifo) == InputSchedule(1)
+    assert choose_schedule(bridge, fifo, delivery=CORE_PERIOD) == InputSchedule(1)
+    assert choose_schedule(bridge, fifo).queue == CORE_PERIOD
     with pytest.raises(ValueError, match="no safe"):
-        choose_schedule(bridge, fifo, delivery=(70<<16)+1)
+        choose_schedule(bridge, fifo, delivery=CORE_PERIOD+1)
+    with pytest.raises(ValueError, match="ACK"):
+        choose_schedule(bridge, dict(fifo, acknowledgment_clock="raw"))
     for record, key in ((fifo, "hold_ok"), (bridge, "hold_ok"), (bridge, "controls_ok")):
         record[key] = False
         with pytest.raises(ValueError):
             choose_schedule(bridge, fifo)
         record[key] = True
-    for a, b in ((-1, 3), (0, 16), (2,2), (False, 1)):
+    for a in (-1, 16, 5.5, False):
         with pytest.raises(ValueError):
-            InputSchedule(a, b)
+            InputSchedule(a)
 
 
 def test_recheck_actual_clock_periods_preserves_unqualified_crossings():
@@ -48,19 +50,19 @@ def test_recheck_actual_clock_periods_preserves_unqualified_crossings():
                "u_input_capture":dict(complete=False, domains=[domain("clk"),domain("queue_clk")],
                                       mailboxes=bridge)}
     _apply_input_periods(reports, choose_schedule(bridge, fifo))
-    assert reports["u_input"]["period_ticks"] == 2240
+    assert reports["u_input"]["period_ticks"] == CORE_PERIOD
     assert reports["u_input"]["status"] == "analyzed"
     capture = reports["u_input_capture"]
-    assert capture["assigned_periods"] == {"clk":280, "queue_clk":2240}
+    assert capture["assigned_periods"] == {"clk":280, "queue_clk":CORE_PERIOD}
     assert [d["minimum_hold_margin_ticks"] for d in capture["domains"]] == [8,22]
     assert capture["clock_period_ok"] and capture["status"] == "incomplete"
     with pytest.raises(ValueError, match="setup"):
-        _apply_input_periods(reports, InputSchedule(0, 1))
+        _apply_input_periods(reports, InputSchedule(0))
 
 
 def _panel():
     parts, nets = {}, []
-    schedule = InputSchedule(1,2)
+    schedule = InputSchedule(1)
     for name in ("u_clock_control","u_panel_sample","u_panel_pulse","u_input_capture","u_input"):
         parts[name] = SimpleNamespace(input_ports={}, output_ports={}, timing={})
         parts[name].register_timing = lambda name=name: parts[name].timing
@@ -83,7 +85,7 @@ def _panel():
         parts[name].timing.setdefault(label, []).append(
             dict(port=port, index=index, min_ticks=ticks, max_ticks=ticks, clock={"port":clock,"index":0}))
     link("u_clock_control","time_counter",1,("u_input_capture","clk",0))
-    link("u_clock_control","time_counter",2,("u_input_capture","queue_clk",0),("u_input","clk",0))
+    link("u_clock_control","core_clk",0,("u_input_capture","queue_clk",0),("u_input","clk",0))
     parts["u_input_capture"].input_clock_loads = lambda: {("clk",0):(5,8), ("queue_clk",0):(40,12)}
     parts["u_input"].input_clock_loads = lambda: {("clk",0):(7,23)}
     pulse = parts["u_panel_pulse"]
@@ -112,7 +114,7 @@ def _panel():
 
 def test_every_button_arrives_together_across_both_legs_and_queue():
     wiring, parts = _panel()
-    assert wiring.panel_schedule == InputSchedule(1,2)
+    assert wiring.panel_schedule == InputSchedule(1)
     assert wiring.panel_report["overlap_margin_ticks"] == 10
     assert wiring.timing["registers"] == 43
     logic = SimpleNamespace(partitions=parts, shell=SimpleNamespace(wiring=wiring))

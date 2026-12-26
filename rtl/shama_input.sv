@@ -30,12 +30,21 @@ module shama_input #(
     // and admission. A kept press cannot update history before its event has
     // had a complete raw period to settle. ACK and all26 payload bits share
     // that epoch. Reset flushes the captured epoch as well as the queue.
+`ifdef SHAMA_CORE_ACK
+    // Services already registers the acknowledgment and its complete
+    // payload on this clock. Consume them on the very next edge, before
+    // a second request can see the same event.
+    logic [25:0] capture_epoch;
+    wire sampled_ack=event_ack;
+    wire [25:0] sampled_ack_data=event_ack_data;
+`else
     logic [52:0] capture_epoch;
+    wire sampled_ack=capture_epoch[26];
+    wire [25:0] sampled_ack_data=capture_epoch[52:27];
+`endif
     wire [7:0] sampled_rows=capture_epoch[7:0];
     wire [7:0] sampled_cols=capture_epoch[15:8];
     wire [9:0] sampled_controller=capture_epoch[25:16];
-    wire sampled_ack=capture_epoch[26];
-    wire [25:0] sampled_ack_data=capture_epoch[52:27];
 
     // Occupancy stays decoded on the raw recurrence. The public binary count
     // is an observation; it does not feed another arithmetic/decode chain.
@@ -430,7 +439,11 @@ module shama_input #(
     end
 
     always_ff @(posedge clk) begin : queue_update
+`ifdef SHAMA_CORE_ACK
+        capture_epoch<=rst ? 26'b0 : {controller,kb_cols,kb_rows};
+`else
         capture_epoch<=rst ? 53'b0 : {event_ack_data,event_ack,controller,kb_cols,kb_rows};
+`endif
         for(integer k=0;k<FIFO_DEPTH;k=k+1) fifo[k]<=reset_record[k];
         input_overflow<=next_overflow;
         if(rst) begin

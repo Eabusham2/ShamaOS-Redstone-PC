@@ -16,7 +16,7 @@ CORE_PERIOD = RAW_PERIOD * (1 << 18)
 
 
 def period_for(name):
-    return RAW_PERIOD if name in ("u_input", "u_input_capture", "u_panel_sample") else CORE_PERIOD
+    return RAW_PERIOD if name in ("u_input_capture", "u_panel_sample") else CORE_PERIOD
 
 
 def _apply_input_periods(reports, schedule):
@@ -167,8 +167,7 @@ def machine_timing(prepared, *, geometry=None):
         source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
         period = {"clk": RAW_PERIOD, "core_clk": CORE_PERIOD}.get(source["pin"])
         if schedule and source["pin"] == "time_counter":
-            period = {f"macro:u_clock_control[{schedule.capture_bit}]":schedule.capture,
-                      f"macro:u_clock_control[{schedule.queue_bit}]":schedule.queue}.get(
+            period = {f"macro:u_clock_control[{schedule.capture_bit}]":schedule.capture}.get(
                           source["source"].replace("\\", ""))
         group["period_ticks"] = period
         group["setup_ok"] = period >= group["minimum_period_ticks"] if period is not None else None

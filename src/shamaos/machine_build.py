@@ -100,7 +100,7 @@ def check_inputs(config, world_path):
     required = set(system.SOC_RTL_FILES)
     required.update(f"rtl/{top}.sv" for _, top in system.INPUT_HELPERS)
     required.update(("rtl/shama_private_stacks.svh", "rtl/shama_compact_machine.svh", "rtl/shama_compact_memory.svh",
-                     "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
+                     "rtl/shama_compact_input.svh", "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
     missing = required - inputs.keys()
     if missing:
         raise ValueError("incomplete source checkout, missing " + ", ".join(sorted(missing)))
@@ -176,7 +176,7 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
                     system.synthesize_soc_shell(root, temp, yosys=tool["path"],
                         clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json",
                         **({"private_stores": True} if stores else {}))
-                elif stores and (name in system.PRIVATE_BANKS or name in system.MEMORY_ADAPTERS):
+                elif stores and (name in system.PRIVATE_BANKS or name in system.MEMORY_ADAPTERS or name == "u_input"):
                     system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
@@ -385,18 +385,13 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
                 for key in ("u_panel_sample", "u_input_capture", "u_input"):
                     parts[key] = parts.pop(key)
                 parts["u_panel_pulse"] = pulse
-                while True:
-                    path = work / "shell" / f"input-{schedule.capture_bit}-{schedule.queue_bit}.json"
-                    bind_panel_clocks(shell, path, schedule)
-                    connected = connect_components(parts, path, origin=base_origin, minimum_y=minimum_build_y)
-                    minimum = delivery_period(connected)
-                    if minimum <= schedule.queue:
-                        break
-                    # Only lengthen the queue interval. No raw or capture wiring
-                    # changes, and the new counter tap is routed from scratch.
-                    schedule = choose_schedule(bridge, fifo, delivery=minimum)
+                path = work / "shell" / f"input-{schedule.capture_bit}-core.json"
+                bind_panel_clocks(shell, path, schedule)
+                connected = connect_components(parts, path, origin=base_origin, minimum_y=minimum_build_y)
+                minimum = delivery_period(connected)
+                choose_schedule(bridge, fifo, delivery=minimum)
                 connected.shell.source["input_schedule"] = dict(schedule.report(),
-                    delivery_minimum_ticks=minimum, raw_controls=26, directed_clock_sinks=3)
+                    delivery_minimum_ticks=minimum, raw_controls=26, directed_clock_sinks=1)
                 restart._save_json(work / "shell" / "input-timing.json",
                                    connected.shell.source["input_schedule"], reserve_bytes)
             else:

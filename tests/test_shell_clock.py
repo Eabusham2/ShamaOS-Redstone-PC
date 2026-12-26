@@ -119,6 +119,11 @@ def test_ack_waits_for_latest_physical_payload_and_register_paths():
     assert wiring.acknowledgment["payload_bits"] == 26
     assert wiring.acknowledgment["latest_payload_ticks"] == latest
     assert ticks[0] + 9 - latest == wiring.acknowledgment["lead_ticks"] >= 94
+    from shamaos.hardware.shell_clock import _ack_arrivals
+    synchronous = _ack_arrivals(wiring.tile,wiring.ack_paths,1000)
+    assert synchronous["clock"] == "core_clk" and synchronous["setup_margin_ticks"] > 0
+    with pytest.raises(ValueError,match="fails setup or hold"):
+        _ack_arrivals(wiring.tile,wiring.ack_paths,100)
     receives["event_ack_data"].reverse()
     with pytest.raises(ValueError, match="unrelated physical bit"):
         wire_shell(physical, routing, parts, maximum_y=319)

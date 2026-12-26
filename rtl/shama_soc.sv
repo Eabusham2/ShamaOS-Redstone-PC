@@ -152,8 +152,8 @@ module shama_soc #(
     logic keyboard_shift;
 
 `ifdef SHAMA_BUFFERED_INPUT
-    // The wiring pass chooses the lowest suitable counter taps after
-    // measuring the routed register paths. The core divider stays fixed.
+    // The wiring pass chooses the fastest safe producer tap. Everything
+    // downstream of the toggle synchronizers uses the same CPU clock.
     wire [25:0] panel_sample, held_panel;
     wire panel_reset, input_reset, capture_overflow, fifo_overflow;
     wire [7:0] rows_out, cols_out;
@@ -162,14 +162,19 @@ module shama_soc #(
     shama_input_pulse_bank u_panel_pulse(.sample(panel_sample), .rst, .held(held_panel),
                                          .held_reset(panel_reset));
     shama_input_capture u_input_capture(
-        .clk(time_counter[0]), .queue_clk(time_counter[1]), .rst(panel_reset),
+        .clk(time_counter[0]), .queue_clk(core_clk), .rst(panel_reset),
         .kb_rows(held_panel[7:0]), .kb_cols(held_panel[15:8]), .controller(held_panel[25:16]),
         .rows_out, .cols_out, .controller_out, .queue_reset(input_reset),
         .input_busy(input_capture_busy), .capture_overflow
     );
-    assign input_overflow = capture_overflow || fifo_overflow;
+    (* async_reg = "true", keep *) logic overflow_meta, overflow_seen;
+    always_ff @(posedge core_clk) begin
+        overflow_meta <= !rst && capture_overflow;
+        overflow_seen <= !rst && overflow_meta;
+    end
+    assign input_overflow = overflow_seen || fifo_overflow;
     shama_input u_input(
-        .clk(time_counter[1]), .rst(input_reset), .kb_rows(rows_out), .kb_cols(cols_out),
+        .clk(core_clk), .rst(input_reset), .kb_rows(rows_out), .kb_cols(cols_out),
         .controller(controller_out),
         .event_valid,.event_code,.key_code,.controller_latched,.event_ack,.event_ack_data,
         .input_overflow(fifo_overflow),.queued_count(input_queued_count),.keyboard_shift

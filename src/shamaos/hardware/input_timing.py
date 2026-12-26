@@ -1,4 +1,4 @@
-"""Structural path witnesses for the 70 RT input queue.
+"""Structural path witnesses for the raw or core-clock input queue.
 
 The input lifecycle requires a wider aperture than an isolated DFF. Use the
 actual routed graph, including the raw capture epoch. No native waveform,
@@ -18,10 +18,9 @@ from .partition_placement import PlacementError
 _RAW = tuple((name, bit) for name in ("kb_rows", "kb_cols", "controller", "event_ack", "event_ack_data")
              for bit in range(INPUT_WIDTHS[name]))
 _MIN = GATES["hold_rt"] - GATES["clock_to_Q_rt"]
-_MAX = GATES["period_rt"] - GATES["setup_rt"] - GATES["clock_to_Q_rt"]
 
 
-def _input_graph(plan, placed):
+def _input_graph(plan, placed, *, core_ack=False):
     kinds = bytearray()
     intrinsic = []
     for index, entity in enumerate(plan["entities"]):
@@ -45,7 +44,7 @@ def _input_graph(plan, placed):
         intrinsic.append(gate)
 
     graph = timing._DataGraph(plan, placed, kinds)
-    if len(graph.registers) != sum(STATE_WIDTHS.values()):
+    if len(graph.registers) != sum(STATE_WIDTHS.values()) - (27 if core_ack else 0):
         raise PlacementError("missing or extra input DFFs")
     if len(graph.groups) != 1 or graph.clock(next(iter(graph.groups))) != {"port": "clk", "index": 0}:
         raise PlacementError("input registers must use the same direct raw clock")
@@ -56,15 +55,20 @@ def _input_graph(plan, placed):
     return graph, intrinsic
 
 
-def _classify(graph):
+def _classify(graph, *, core_ack=False):
     """Propagate driver bit sets to each D. No traversal through storage."""
     ports = {(graph.entities[n]["port_name"], graph.entities[n]["port_index"]): n for n in graph.inputs}
     if any(pin not in ports for pin in _RAW):
         raise PlacementError("missing raw capture port")
     drivers = [0] * len(graph.entities)
-    width = len(_RAW)
-    for i, pin in enumerate(_RAW):
+    width = 26 if core_ack else len(_RAW)
+    for i, pin in enumerate(_RAW[:width]):
         drivers[ports[pin]] = 1 << i
+    if core_ack:
+        # ACK and its payload are registered externally on this same clock.
+        # They terminate feedback tracing and cannot count as raw controls.
+        for pin in _RAW[width:]:
+            drivers[ports[pin]] = 1 << (width + len(graph.registers))
     for i, reg in enumerate(graph.registers):
         drivers[reg] = 1 << (width + i)
 
@@ -91,7 +95,7 @@ def _classify(graph):
     if len(capture) != width:
         raise PlacementError("incomplete raw capture bank")
 
-    # Transitive closure on 515 bit sets identifies actual directed cycles.
+    # Transitive closure of the internal registers identifies directed cycles.
     # This excludes long feed-forward paths from the feedback witnesses.
     for i in range(len(predecessors)):
         flag = 1 << i
@@ -115,6 +119,8 @@ def _state_labels(graph, module, capture, nets):
         return {}
     names = {}
     for field, width in STATE_WIDTHS.items():
+        if field == "capture_epoch":
+            width = len(capture)
         bits = module["netnames"][field]["bits"]
         if len(bits) != width:
             raise PlacementError(f"input state width mismatch for {field}")
@@ -135,15 +141,19 @@ def _state_labels(graph, module, capture, nets):
     return labels
 
 
-def analyze_input_timing(plan, placed, *, module=None):
-    """Evaluate an audited shama_input placement at the native 35/35 RT clock.
+def analyze_input_timing(plan, placed, *, module=None, core_ack=False, period_ticks=None):
+    """Evaluate an audited shama_input placement at its connected clock.
 
     Optionally pass the mapped module dict for FIFO slot and bit labels.
     A path's wire budget is shared by all its hops. A negative budget even
     without wires cannot be corrected by shortening routes alone.
     """
-    graph, intrinsic = _input_graph(plan, placed)
-    capture, components = _classify(graph)
+    period = GATES["period_rt"] if period_ticks is None else period_ticks
+    if type(period) is not int or period < 1 or period % 2:
+        raise ValueError("input clock requires a positive whole number of ticks per phase")
+    maximum = period - GATES["setup_rt"] - GATES["clock_to_Q_rt"]
+    graph, intrinsic = _input_graph(plan, placed, core_ack=core_ack)
+    capture, components = _classify(graph, core_ack=core_ack)
     nets = {s["source"]["entity"]: s["bit"] for s in plan["signals"]}
     labels = _state_labels(graph, module, capture, nets)
     for i, reg in enumerate(capture):
@@ -173,7 +183,7 @@ def analyze_input_timing(plan, placed, *, module=None):
         return dict(launch=names[source], capture=names[reg],
                     launch_state=labels.get(source), capture_state=labels.get(reg),
                     data_ticks=wire+logic, wire_ticks=wire, gate_ticks=logic,
-                    max_wire_ticks=_MAX-logic, setup_margin_ticks=_MAX-wire-logic,
+                    max_wire_ticks=maximum-logic, setup_margin_ticks=maximum-wire-logic,
                     hold_margin_ticks=wire+logic-_MIN, hops=hops[::-1])
 
     def bounds(model, paths, sinks):
@@ -188,7 +198,7 @@ def analyze_input_timing(plan, placed, *, module=None):
         fastest = min(rows, key=lambda row: row[0])
         slowest = max(rows, key=lambda row: row[1])
         return dict(captures=len(rows),
-                    setup_violations=sum(hi > _MAX for _, hi, _ in rows),
+                    setup_violations=sum(hi > maximum for _, hi, _ in rows),
                     hold_violations=sum(lo < _MIN for lo, _, _ in rows),
                     critical_setup=witness(model, paths.high, slowest[2]),
                     critical_hold=witness(model, paths.low, fastest[2]))
@@ -199,6 +209,8 @@ def analyze_input_timing(plan, placed, *, module=None):
     floor = bounds(gates, gates.forward(graph.registers), graph.registers)["critical_setup"]
     paths = {}
     for label, sources in (("buttons", capture[:26]), ("ack", capture[26:]), ("history", history)):
+        if not sources:
+            continue
         times = graph.forward(sources)
         for target, sinks in (("history", history), ("admission", sorted(recurrent))):
             row = bounds(graph, times, sinks)
@@ -211,8 +223,10 @@ def analyze_input_timing(plan, placed, *, module=None):
         hold_violations=sum(row["hold_violations"] for row in feedback),
         critical_setup=max((row["critical_setup"] for row in feedback), key=lambda w: w["data_ticks"]),
         critical_hold=min((row["critical_hold"] for row in feedback), key=lambda w: w["data_ticks"]))
-    return dict(contract=dict(GATES), registers=len(graph.registers), capture_bits=len(capture),
-                min_allowed_data_ticks=_MIN, max_allowed_data_ticks=_MAX,
+    return dict(contract=dict(GATES,period_rt=period,half_period_rt=period//2),
+                registers=len(graph.registers), capture_bits=len(capture),
+                acknowledgment_clock="core_clk" if core_ack else "raw",
+                min_allowed_data_ticks=_MIN, max_allowed_data_ticks=maximum,
                 setup_ok=not all_paths["setup_violations"], hold_ok=not all_paths["hold_violations"],
                 minimum_period_ticks=all_paths["critical_setup"]["data_ticks"] + GATES["clock_to_Q_rt"] + GATES["setup_rt"],
                 minimum_hold_margin_ticks=all_paths["critical_hold"]["hold_margin_ticks"],

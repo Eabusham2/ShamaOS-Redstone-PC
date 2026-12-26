@@ -11,9 +11,10 @@ def _schedule(tile, parts):
     inputs = parts["u_input_capture"].input_ports
     drivers = {sink.pos: n.source.pos for n in tile.physical.nets for sink in n.sinks}
     a = taps.index(drivers[inputs["clk"][0]])
-    b = taps.index(drivers[inputs["queue_clk"][0]])
-    schedule = InputSchedule(a, b)
-    if (drivers[parts["u_input"].input_ports["clk"][0]] != taps[b]
+    core, = parts["u_clock_control"].output_ports["core_clk"]
+    schedule = InputSchedule(a)
+    if (drivers[parts["u_input"].input_ports["clk"][0]] != core
+            or drivers[inputs["queue_clk"][0]] != core
             or schedule.capture != parts["u_panel_pulse"].period_ticks):
         raise ValueError("physical input clocks differ from the pulse bank")
     return schedule

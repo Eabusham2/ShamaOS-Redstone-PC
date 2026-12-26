@@ -15,13 +15,11 @@ RAW = CLOCK_HALF_PERIOD * 2
 @dataclass(frozen=True)
 class InputSchedule:
     capture_bit: int
-    queue_bit: int
 
     def __post_init__(self):
-        # Reserve at least four queue samples per normal core cycle. The
+        # Reserve at least four producer samples per normal core cycle. The
         # 64-bit timer and the core admission midpoint at bit 17 stay intact.
-        if (type(self.capture_bit) is not int or type(self.queue_bit) is not int
-                or not 0 <= self.capture_bit < self.queue_bit <= 15):
+        if type(self.capture_bit) is not int or not 0 <= self.capture_bit <= 15:
             raise ValueError("unsafe input counter taps")
 
     @property
@@ -30,16 +28,19 @@ class InputSchedule:
 
     @property
     def queue(self):
-        return RAW << (self.queue_bit + 1)
+        from .machine_timing import CORE_PERIOD
+        return CORE_PERIOD
 
     def report(self):
         return {**asdict(self), "raw_period_ticks":RAW, "capture_period_ticks":self.capture,
-                "queue_period_ticks":self.queue, "transition_slots":32, "event_slots":16,
+                "queue_clock":"core_clk", "queue_period_ticks":self.queue, "transition_slots":32, "event_slots":16,
                 "electrical_timing_verified":False}
 
 
 def choose_schedule(capture, fifo, *, delivery=0):
-    """Take the first available clock at or above each measured period floor."""
+    """Choose the first registered producer tap that leaves both receivers safe."""
+    if fifo["acknowledgment_clock"] != "core_clk":
+        raise ValueError("input ACK must be registered by services on the consumer clock")
     if not capture["controls_ok"]:
         raise ValueError("invalid mailbox synchronizer or read/write authority")
     if not capture["hold_ok"] or not fifo["hold_ok"]:
@@ -48,14 +49,11 @@ def choose_schedule(capture, fifo, *, delivery=0):
     slow = max(capture["minimum_period_ticks"]["queue_clk"], fifo["minimum_period_ticks"], delivery)
     if min(fast, slow) < 1:
         raise ValueError("missing physical clock period bound")
-    for i in range(15):
-        if RAW << (i+1) < fast:
-            continue
-        for j in range(i+1, 16):
-            schedule = InputSchedule(i, j)
-            if schedule.queue >= slow:
-                return schedule
-    raise ValueError(f"no safe input tap pair for capture={fast}, queue={slow}")
+    for i in range(16):
+        schedule = InputSchedule(i)
+        if schedule.capture >= fast and schedule.queue >= slow:
+            return schedule
+    raise ValueError(f"no safe input schedule for capture={fast}, queue={slow}")
 
 
 def verify_panel_links(module):
@@ -99,11 +97,25 @@ def verify_panel_links(module):
         raise ValueError("input lanes are aliased or disconnected")
     if len(bridge["clk"]) != 1 or len(fifo["clk"]) != 1:
         raise ValueError("input clock pin must be scalar")
-    schedule = InputSchedule(timer.index(bridge["clk"][0]), timer.index(fifo["clk"][0]))
-    # Only the three clock pins can use the two selected low counter bits.
-    allowed = {("u_input_capture","clk"), ("u_input_capture","queue_clk"), ("u_input","clk"),
-               ("u_clock_control","time_counter")}
-    selected = {timer[schedule.capture_bit], timer[schedule.queue_bit]}
+    if (fifo["clk"] != controller["core_clk"] or any(
+            cells[k]["connections"]["clk"] != fifo["clk"] for k in ("u_cpu","u_services"))):
+        raise ValueError("event FIFO and consumers must share the core clock")
+    service = cells["u_services"]["connections"]
+    event_wires = set()
+    for field, width in (("event_ack",1), ("event_ack_data",26), ("event_valid",1),
+                         ("key_code",8), ("event_code",8), ("controller_latched",10),
+                         ("keyboard_shift",1), ("queued_count",8)):
+        peer = "input_queued_count" if field == "queued_count" else field
+        bits = fifo[field]
+        if (bits != service[peer] or len(bits) != width or len(set(bits)) != width
+                or any(type(i) is not int for i in bits) or event_wires.intersection(bits)):
+            raise ValueError(f"wrong event handoff at {field}")
+        event_wires.update(bits)
+    if service["input_overflow"] != public["input_overflow"]["bits"]:
+        raise ValueError("services cannot observe both input overflow sources")
+    schedule = InputSchedule(timer.index(bridge["clk"][0]))
+    allowed = {("u_input_capture","clk"), ("u_clock_control","time_counter")}
+    selected = {timer[schedule.capture_bit]}
     if (any(selected.intersection(port["bits"]) for port in public.values()) or
             any(selected.intersection(bits) for name, cell in cells.items()
                 for pin, bits in cell["connections"].items() if (name, pin) not in allowed)):
@@ -123,7 +135,7 @@ def verify_panel_links(module):
 
 
 def bind_panel_clocks(original, target, schedule):
-    """Only the sampler and queue clock sinks change in this physical pass."""
+    """Only the producer clock sink can change in this physical pass."""
     from .placement_restart import _save_json
     source = Path(original)
     target = Path(target)
@@ -131,13 +143,11 @@ def bind_panel_clocks(original, target, schedule):
         raise ValueError("keep the mapped reference shell separate")
     data = json.loads(source.read_bytes())
     module = data["modules"]["shama_soc"]
-    if verify_panel_links(module) != InputSchedule(0, 1):
+    if verify_panel_links(module) != InputSchedule(0):
         raise ValueError("unexpected initial input divider wiring")
     cells = {key.lstrip("\\"): cell["connections"] for key, cell in module["cells"].items()}
     timer = cells["u_clock_control"]["time_counter"]
     cells["u_input_capture"]["clk"] = [timer[schedule.capture_bit]]
-    for name, pin in (("u_input_capture","queue_clk"), ("u_input","clk")):
-        cells[name][pin] = [timer[schedule.queue_bit]]
     if verify_panel_links(module) != schedule:
         raise ValueError("input divider wiring disagrees with selected physical taps")
     target.parent.mkdir(parents=True, exist_ok=True)

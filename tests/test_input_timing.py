@@ -9,7 +9,7 @@ from shamaos.hardware.partition_planner import Endpoint
 from shamaos.hardware.route_timing import RouteDelay
 
 
-def _fixture(monkeypatch, *, button=3, feedback=49, hold=5, chain=0, skew=0, fault=None):
+def _fixture(monkeypatch, *, button=3, feedback=49, hold=5, chain=0, skew=0, fault=None, core_ack=False):
     # Keep every raw pin, but use two FIFO bits and a single history bit.
     monkeypatch.setattr(timing, "STATE_WIDTHS", {"capture_epoch": 53, "prev_rows": 1, "fifo[0]": 2})
     entities, ids, routes, signals, ties = [], {}, [], [], []
@@ -41,6 +41,8 @@ def _fixture(monkeypatch, *, button=3, feedback=49, hold=5, chain=0, skew=0, fau
     for i, (name, index) in enumerate(timing._RAW):
         pin = f"{name}[{index}]"
         add(pin, "input", index)
+        if core_ack and i >= 26:
+            continue
         register(f"e{i}", "capture_epoch")
         edge("kb_rows[0]" if fault == "duplicate" and i == 1 else pin, f"e{i}", "D", 8)
     if fault == "bypass":
@@ -56,7 +58,7 @@ def _fixture(monkeypatch, *, button=3, feedback=49, hold=5, chain=0, skew=0, fau
     edge("e0", "admit", "A", button)
     edge("b", "admit", "B", feedback)
     edge("admit", "a", "D", 0)
-    edge("e26", "ack", "A", 4)
+    edge("event_ack[0]" if core_ack else "e26", "ack", "A", 4)
     edge("a", "ack", "B", 5)
     edge("ack", "merge", "A", 4)
     prev = "history"
@@ -72,6 +74,16 @@ def _fixture(monkeypatch, *, button=3, feedback=49, hold=5, chain=0, skew=0, fau
     return (dict(entities=entities, signals=signals, constants=ties,
                  summary={"original_sink_uses": len(routes)}),
             dict(cells=cells, netnames=netnames))
+
+
+def test_core_queue_keeps_26_sample_bits_and_measures_the_actual_period(monkeypatch):
+    plan, module = _fixture(monkeypatch, core_ack=True, feedback=180)
+    report = timing.analyze_input_timing(plan, None, module=module, core_ack=True, period_ticks=1000)
+    assert report["capture_bits"] == 26 and report["registers"] == 29
+    assert report["setup_ok"] and report["hold_ok"] and report["max_allowed_data_ticks"] == 981
+    assert report["contract"]["period_rt"] == 1000 and report["acknowledgment_clock"] == "core_clk"
+    assert report["minimum_period_ticks"] > 70
+    assert "ack_to_admission" not in report["paths"]
 
 
 def test_input_aperture_is_inclusive_and_stricter_than_generic_dffs(monkeypatch):

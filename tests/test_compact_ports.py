@@ -45,9 +45,9 @@ def test_compact_source_wiring(tmp_path):
     initial = _ports(tmp_path)
     module = json.loads(initial.read_bytes())["modules"]["shama_soc"]
     assert verify_stack_links(module, full=True)["private_signals"] == 516
-    assert verify_panel_links(module) == InputSchedule(0, 1)
+    assert verify_panel_links(module) == InputSchedule(0)
     assert verify_memory_links(module) == 383
-    selected = InputSchedule(8, 15)
+    selected = InputSchedule(8)
     rebound = bind_panel_clocks(initial, tmp_path/"bound.json", selected)
     actual = json.loads(rebound.read_bytes())["modules"]["shama_soc"]
     assert verify_stack_links(actual, full=True)["private_signals"] == 516
@@ -55,17 +55,17 @@ def test_compact_source_wiring(tmp_path):
     assert verify_memory_links(actual) == 383
     changed = {(name, pin) for name, cell in actual["cells"].items()
                for pin, bits in cell["connections"].items() if bits != module["cells"][name]["connections"][pin]}
-    assert changed == {("u_input_capture", "clk"), ("u_input_capture", "queue_clk"), ("u_input", "clk")}
+    assert changed == {("u_input_capture", "clk")}
     # Faults are introduced one at a time into the original, elaborated pins.
     from copy import deepcopy
-    for fault in ("clock", "extra", "short", "swap", "reset", "detached", "alias", "public"):
+    for fault in ("clock", "extra", "short", "swap", "reset", "detached", "alias", "public", "ack", "event"):
         broken = deepcopy(actual)
         nets = {k: cell["connections"] for k, cell in broken["cells"].items()}
         bridge = nets["u_input_capture"]
         if fault == "clock":
             nets["u_input"]["clk"] = bridge["clk"]
         elif fault == "extra":
-            nets["u_cpu"]["stray"] = bridge["queue_clk"]
+            nets["u_cpu"]["stray"] = bridge["clk"]
         elif fault == "short":
             nets["u_panel_sample"]["sample"].pop()
         elif fault == "swap":
@@ -76,6 +76,10 @@ def test_compact_source_wiring(tmp_path):
             bridge["input_busy"] = ["0"]
         elif fault == "alias":
             nets["u_services"]["tap"] = bridge["controller_out"]
+        elif fault == "ack":
+            nets["u_input"]["event_ack_data"].reverse()
+        elif fault == "event":
+            nets["u_services"]["event_code"] = nets["u_input"]["key_code"]
         else:
             broken["ports"]["tap"] = dict(direction="output", bits=bridge["clk"])
         with pytest.raises(ValueError):

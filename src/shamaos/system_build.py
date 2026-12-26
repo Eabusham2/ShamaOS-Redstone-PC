@@ -129,6 +129,7 @@ def _private_stack_sources(sources, root):
 def _private_store_sources(sources, root):
     unit = root / "rtl/shama_compact_machine.svh"
     replace_unit = {root / "rtl/shama_cpu.sv": unit,
+                    root / "rtl/shama_input.sv": root / "rtl/shama_compact_input.svh",
                     root / "rtl/shama_memory_adapter.sv": root / "rtl/shama_compact_memory.svh"}
     return [replace_unit.get(source, source) for source in sources
             if source.name not in ("shama_gpu.sv", "shama_soc.sv", "shama_asm_accel.sv")]
@@ -137,6 +138,9 @@ def _private_store_sources(sources, root):
 def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys",
                          private_stacks=False, private_stores=False):
     blackboxes = ()
+    if private_stores and module_type == "shama_input":
+        return synthesize_json([root / "rtl/shama_compact_input.svh"], top=module_type,
+            output_json=output, yosys=yosys, repo_root=root)
     if private_stores and module_type in MEMORY_ADAPTERS.values():
         return synthesize_json([root / "rtl/shama_compact_memory.svh"], top=module_type,
             output_json=output, yosys=yosys, repo_root=root)

@@ -615,7 +615,10 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                     part.plan, part.placed, period_ticks=period_ticks, include_transfers=True)
                 if part.top == "shama_input":
                     from .hardware.input_timing import analyze_input_timing
-                    metadata["register_timing"]["input_fifo"] = analyze_input_timing(part.plan, part.placed)
+                    from .native_input_lifecycle import STATE_WIDTHS
+                    core_ack = metadata["register_timing"]["registers"] == sum(STATE_WIDTHS.values()) - 27
+                    metadata["register_timing"]["input_fifo"] = analyze_input_timing(
+                        part.plan, part.placed, core_ack=core_ack, period_ticks=period_ticks)
                 elif part.top == "shama_input_capture":
                     from .hardware.capture_timing import analyze_capture_timing
                     metadata["register_timing"]["mailboxes"] = analyze_capture_timing(part.plan, part.placed)

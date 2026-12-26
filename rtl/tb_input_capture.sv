@@ -63,6 +63,9 @@ module tb_input_capture;
                 $fatal(1,"expected %h/%h/%h got %h/%h/%h count=%d",controls,key,code,
                        controller_latched,key_code,event_code,count);
             event_ack_data={controls,key,code};event_ack=1;step_queue();
+`ifdef CHECK_CORE_ACK
+            if(queued_count!==count-1) $fatal(1,"core ack arrived a clock late");
+`endif
             event_ack=0;step_queue();
             if(queued_count!==count-1) $fatal(1,"incorrect ACK credit");
         end
