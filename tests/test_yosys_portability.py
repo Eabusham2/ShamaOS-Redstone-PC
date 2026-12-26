@@ -30,6 +30,24 @@ def test_mapping_uses_installed_abc_capabilities(tmp_path, monkeypatch, help_tex
     synthesis._abc_supports_fast.cache_clear()
 
 
+def test_real_binary_location_and_missing_techmap_are_checked(tmp_path):
+    from shamaos.machine_build import _tool
+    real = tmp_path / "real folder" / "yosys"
+    real.parent.mkdir()
+    real.write_text("""#!/bin/sh
+if [ "$1" = "-V" ]; then echo "Yosys 0.33 (fixture)"; exit 0; fi
+test -f "$(dirname "$0")/share/techmap.v" || exit 1
+""")
+    real.chmod(0o755)
+    link = tmp_path / "yosys"
+    link.symlink_to(real)
+    with pytest.raises(ValueError, match="cannot load"):
+        _tool(link)
+    (real.parent / "share").mkdir()
+    (real.parent / "share/techmap.v").touch()
+    assert _tool(link)["path"] == str(real.resolve())
+
+
 def test_legacy_fast_script_is_normalized_for_old_yosys():
     assert synthesis._portable_mapping("abc -fast -g NAND,NOR\n", fast=False) == "abc -g NAND,NOR\n"
 

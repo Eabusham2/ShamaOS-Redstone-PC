@@ -249,12 +249,15 @@ def synthesize_json(
 ) -> Path:
     if not rtl_files:
         raise ValueError("at least one RTL file is required")
-    if shutil.which(yosys) is None:
+    found = shutil.which(yosys)
+    if found is None:
         raise SynthesisError(
             "Yosys is required for RTL-to-redstone synthesis. Install yosys "
             "and make sure it is in PATH."
         )
-
+    # A source-tree Yosys locates its share/ and ABC binary relative to
+    # argv[0]. A symlink in a virtual environment has neither resource.
+    yosys = str(Path(found).resolve())
     root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[2]
     mapping_files = {
         "abc": root / "synth" / "redstone.ys",
@@ -269,7 +272,7 @@ def synthesize_json(
         ) from exc
     mapping = _portable_mapping(
         mapping_path.read_text(encoding="utf-8"),
-        fast=mapping_mode == "abc" and _abc_supports_fast(str(shutil.which(yosys))),
+        fast=mapping_mode == "abc" and _abc_supports_fast(yosys),
     )
     output = Path(output_json).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -45,12 +45,20 @@ def _tool(executable):
     path = shutil.which(str(executable))
     if not path:
         raise ValueError("Yosys is missing. Use --yosys with the path to Yosys 0.33.")
+    path = str(Path(path).resolve())
     result = subprocess.run([path, "-V"], text=True, capture_output=True, check=True, timeout=15)
     version = result.stdout.strip()
     # The startup and STEP layouts are tied to the actual mapped gates.
     if version.split()[:2] != ["Yosys", "0.33"]:
         raise ValueError(f"The clock island uses Yosys 0.33. Found {version!r}. Select it with --yosys.")
-    return dict(path=str(Path(path).resolve()), version=version, sha256=cp.sha(path))
+    try:
+        # Load only the installed library declarations. No project source
+        # is read or mapped by this capability check.
+        subprocess.run([path, "-Qq", "-p", "read_verilog -lib +/techmap.v"],
+                       text=True, capture_output=True, check=True, timeout=15)
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f"Yosys cannot load its share/techmap.v from {path}: {exc.stderr}") from exc
+    return dict(path=path, version=version, sha256=cp.sha(path))
 
 
 def _sources(root):
