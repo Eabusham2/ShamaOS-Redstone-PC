@@ -103,10 +103,33 @@ def align_devices(prepared):
                   "device_clearance_blocks": gap, "external_wiring": routes.report()})
 
 
+def _devices(geometry):
+    from .physical_resources import regular_fabric_resources
+    from .placement_footprint import ChunkFootprint
+    devices = {}
+    regular_fabric_resources(geometry, footprints=devices)
+    for name, chunks in devices.items():
+        local = ChunkFootprint()
+        for x, z in chunks:
+            local.point(16*x, 16*z)
+        yield name, local
+
+
+def device_footprint(geometry):
+    """Fixed hardware can be counted before there is any logic placement."""
+    from .placement_footprint import ChunkFootprint
+    fixed = ChunkFootprint()
+    components = {}
+    for name, local in _devices(geometry):
+        fixed.merge_x(local)
+        components[name] = local.report()
+    return dict(components=components, devices=fixed.report(), computer=None,
+                scope="Fixed devices only. Logic, internal storage and connecting wires await routing.")
+
+
 def machine_footprint(prepared, geometry):
     """Project the connected PC at its final offsets before creating the save."""
     from .hardware.interfaces import iter_constant_high
-    from .physical_resources import regular_fabric_resources
     from .placement_footprint import ChunkFootprint
     if prepared.fabric_routes is None or prepared.logic.shell.wiring is None:
         raise ValueError("machine projection requires complete routed logic and device links")
@@ -125,12 +148,7 @@ def machine_footprint(prepared, geometry):
     shell.add_tile(prepared.logic.shell.wiring.tile)
     add("shell", shell)
     logic = total.report()
-    devices = {}
-    regular_fabric_resources(geometry, footprints=devices)
-    for name, chunks in devices.items():
-        local = ChunkFootprint()
-        for x, z in chunks:
-            local.point(16*x, 16*z)
+    for name, local in _devices(geometry):
         add(name, local)
     links = ChunkFootprint()
     prepared.fabric_routes.add_footprint(links)

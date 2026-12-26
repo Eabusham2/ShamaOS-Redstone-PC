@@ -151,9 +151,18 @@ def _small_profile(placements, *, activation_points: list[Vec3] | None = None) -
     return count, frozenset(chunks), Box(Vec3(*minimum), Vec3(*maximum))
 
 
-@lru_cache(maxsize=16)
 def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins | None = None, *,
                              footprints=None) -> dict[str, object]:
+    """Keep caller-owned output containers out of the immutable cache key."""
+    from copy import deepcopy
+    report, chunks = _regular_fabric_resources(geometry, origins)
+    if footprints is not None:
+        footprints.update(chunks)
+    return deepcopy(report)
+
+
+@lru_cache(maxsize=8)
+def _regular_fabric_resources(geometry, origins):
     # Import lazily because generator calls this after its footprint helper
     # and geometry have been initialized.
     from .generator import _bank_chunk_footprint
@@ -171,8 +180,7 @@ def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins
         "clock": _small_profile(iter_clock(system_clock_origin(origins.input))),
     }
     regular_chunks = set().union(*(footprint for _, footprint, _ in regular.values()))
-    if footprints is not None:
-        footprints.update({name: chunks for name, (_, chunks, _) in regular.items()})
+    footprints = {name: chunks for name, (_, chunks, _) in regular.items()}
     boxes = [box for _, _, box in regular.values()]
     memory_chunks: set[tuple[int, int]] = set()
     local_placements = 0
@@ -203,8 +211,7 @@ def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins
         local_placements += controls
         binary_placements += decoders
         memory_chunks.update(fabric_chunks)
-        if footprints is not None:
-            footprints[name] = fabric_chunks
+        footprints[name] = frozenset(fabric_chunks)
     union = regular_chunks | memory_chunks
     regions = {(x // 32, z // 32) for x, z in union}
     minimum = Vec3(min(box.min.x for box in boxes), min(box.min.y for box in boxes), min(box.min.z for box in boxes))
@@ -218,7 +225,7 @@ def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins
     interaction = control_interaction_descriptor(origins.input)
     assert interaction["activation_count"] == len(activation_points)
     assert interaction["activation_bounds"] == {"min": vars(control_min), "max": vars(control_max)}
-    return {
+    report = {
         "method": "exact-regular-geometry-footprints-and-periodic-row-counts",
         "screen_controls_debug_clock": {name: {"emitted_placements": count, "horizontal_chunks": len(chunks),
                                                "bounds": {"min": vars(box.min), "max": vars(box.max)}}
@@ -252,3 +259,4 @@ def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins
         },
         "scope": "storage, local bank decoders and shared returns, screen, controls, debug and clock; synthesized logic and external routes are separate",
     }
+    return report, footprints

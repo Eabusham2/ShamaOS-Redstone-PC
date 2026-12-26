@@ -29,6 +29,8 @@ def _parser() -> argparse.ArgumentParser:
     plan = sub.add_parser("plan", help="create deterministic machine layout manifest")
     plan.add_argument("--config", default="configs/default.toml")
     plan.add_argument("--manifest", default="build/plan.json")
+    plan.add_argument("--chunks", action="store_true",
+                      help="show fixed device chunk spans and occupancy without mapping logic or writing a save")
 
     fs = sub.add_parser("flash-image", help="build preloaded ShamaOS flash image")
     fs.add_argument("-o", "--output", default="build/shamaos-flash.img")
@@ -116,9 +118,22 @@ def main(argv: list[str] | None = None) -> int:
         plan = build_plan(config)
         summary = manifest(config, plan)
         if config.get("generator", {}).get("compact_regular_layout"):
-            from .system_build import PARTITION_SPECS
+            from .system_build import PARTITION_SPECS, PRIVATE_BANKS, INPUT_HELPERS
             summary["pending_logic"] = [name for name, _ in PARTITION_SPECS]
+            summary["pending_internal_hardware"] = [
+                *(name for group in PRIVATE_BANKS.values() for name in group),
+                *(name for name, _ in INPUT_HELPERS), "u_panel_pulse"]
             summary["logic_bounds_scope"] = "Exact component boxes are added during generation."
+        if args.chunks:
+            from .generator import geometry_from_config
+            from .system_compaction import device_footprint
+            report = device_footprint(geometry_from_config(config))
+            summary["fixed_footprint"] = report
+            print(f"{'Device':<16} {'X':>7} {'Z':>7} {'Occupied chunks':>17}")
+            for name, item in (*report["components"].items(), ("Device union",report["devices"])):
+                print(f"{name:<16} {item['chunk_width']:>7,} {item['chunk_depth']:>7,} "
+                      f"{item['occupied_horizontal_chunks']:>17,}")
+            print(report["scope"])
         write_manifest(args.manifest, summary)
         return 0
 

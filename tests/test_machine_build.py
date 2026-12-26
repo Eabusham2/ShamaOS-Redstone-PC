@@ -232,3 +232,48 @@ def test_direct_venv_command_resolves_matching_local_tool(monkeypatch, tmp_path)
     assert requested[0] == ("yosys", str(bin_dir))
     with pytest.raises(ValueError, match="Yosys is missing"):
         machine._tool("explicitly-missing")
+
+
+def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, monkeypatch, capsys):
+    from shamaos import physical_resources
+    from shamaos.system_compaction import machine_footprint
+    from shamaos.hardware.local_router import LocalTile
+    from shamaos.synthesis import PhysicalNetlist
+
+    def forbidden(*args,**kwargs):
+        pytest.fail("chunk summary ran synthesis, placement or a world writer")
+    monkeypatch.setattr(system, "synthesize_partition", forbidden)
+    monkeypatch.setattr(cli, "write_available_placements", forbidden)
+    target = tmp_path / "summary.json"
+    assert cli.main(["plan","--chunks","--manifest",str(target)]) == 0
+    printed = capsys.readouterr().out
+    assert "Device union" in printed and "Fixed devices only" in printed
+    result = json.loads(target.read_bytes())
+    assert len(result["pending_internal_hardware"]) == 11
+    report = result["fixed_footprint"]
+    assert report["computer"] is None and len(report["components"]) == 8
+    cfg = generator.load_config("configs/default.toml")
+    cli._use_compact_geometry(cfg)
+    geometry = generator.geometry_from_config(cfg)
+    original = {}
+    resources = physical_resources.regular_fabric_resources(geometry, footprints=original)
+    union = set().union(*original.values())
+    assert report["devices"]["occupied_horizontal_chunks"] == len(union) == resources["regular_fabric_union_chunks"]
+    assert len(union) < sum(map(len,original.values()))
+    for name, points in original.items():
+        xs,zs = zip(*points)
+        assert report["components"][name]["chunk_width"] == max(xs)-min(xs)+1
+        assert report["components"][name]["chunk_depth"] == max(zs)-min(zs)+1
+    # A cache hit must still populate a new caller's own dictionary.
+    original.clear()
+    resources["memory_local_controls"].clear()
+    physical = PhysicalNetlist("empty",Vec3(0,-60,0),{},{},{},{},(),())
+    shell = SimpleNamespace(wiring=SimpleNamespace(tile=LocalTile(physical,{},{},0,301,305)))
+    logic = SimpleNamespace(shell=shell, partitions=())
+    noop = SimpleNamespace(add_footprint=lambda fp:None)
+    outside = Vec3(-5000,-59,-5000)
+    final = machine_footprint(SimpleNamespace(logic=logic,fabric_routes=noop,constant_high=outside),geometry)
+    assert final["computer"]["occupied_horizontal_chunks"] == len(union)+1
+    assert all(final["components"][k] == v for k,v in report["components"].items())
+    assert len(physical_resources.regular_fabric_resources(geometry)["memory_local_controls"]) == 4
+    assert not list(tmp_path.rglob("level.dat"))
