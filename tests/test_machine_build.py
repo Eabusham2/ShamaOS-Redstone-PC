@@ -45,6 +45,17 @@ def _logic(factory, tmp_path):
                    minimum_build_y=-60, logic_backend="bounded", bounded_options=None)
 
 
+def _tiny_devices(logic):
+    stations = {name: Vec3(2400 + i*24, -59, 200) for i, name in enumerate(logic.input_ports)}
+    nets = tuple(ExternalNet(name, stations[name], pins) for name, pins in logic.input_ports.items())
+    keepouts = tuple(p for point in stations.values() for p in (
+        Placement(point, DUST, "panel"), Placement(point.offset(dy=-1), SUPPORT, "panel")))
+    access = dict.fromkeys(stations.values(), ("south",))
+    prepared = system.PreparedSystem(logic, nets, Vec3(0, -60, 0), Vec3(4, -59, 5), {},
+                                     RoutingInterfaces(access, keepouts, {}, (), -60))
+    return prepared, stations, keepouts
+
+
 def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
     calls = _tiny(tmp_path, monkeypatch)
     directory = tmp_path / "parts"
@@ -65,13 +76,7 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
                 assert events.count("mapped-reuse") == 2
                 assert events.count("plan") == 1
                 continue
-            stations = {name: Vec3(2400 + i*24, -59, 200) for i, name in enumerate(logic.input_ports)}
-            nets = tuple(ExternalNet(name, stations[name], pins) for name, pins in logic.input_ports.items())
-            keepouts = tuple(p for point in stations.values() for p in (
-                Placement(point, DUST, "panel"), Placement(point.offset(dy=-1), SUPPORT, "panel")))
-            access = dict.fromkeys(stations.values(), ("south",))
-            prepared = system.PreparedSystem(logic, nets, Vec3(0, -60, 0), Vec3(4, -59, 5), {},
-                                             RoutingInterfaces(access, keepouts, {}, (), -60))
+            prepared, stations, keepouts = _tiny_devices(logic)
             aligned = align_devices(prepared)
             before = sum(abs(n.source.x - n.sinks[0].x) for n in nets)
             after = sum(abs(n.source.x - n.sinks[0].x) for n in aligned.nets)
@@ -145,6 +150,68 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
             assert not list(tmp_path.rglob("level.dat"))
         assert not list(directory.glob(".indexes-*"))
     assert not list(directory.glob(".indexes-*"))
+
+
+def test_compact_generator_stops_unsafe_runs_before_streaming_the_checked_wires(tmp_path, monkeypatch):
+    """Exercise the generation orchestration with a tiny circuit and an in-memory sink."""
+    from shamaos import machine_timing, physical_resources
+    from shamaos.hardware.interfaces import iter_constant_high
+    from shamaos.worldio import WorldWriteError
+
+    _tiny(tmp_path, monkeypatch)
+    config = generator.load_config(ROOT / "configs/default.toml")
+    cli._use_compact_geometry(config)
+    build, target = tmp_path / "reports", tmp_path / "no-world"
+    config["generator"]["build_dir"] = str(build)
+    received = []
+    with machine.machine_factory(tmp_path / "parts", reserve_bytes=0) as factory:
+        initial, _, panel = _tiny_devices(_logic(factory, tmp_path))
+        connected = align_devices(initial)
+        regular = {(p.pos.x // 16, p.pos.z // 16) for p in panel}
+        monkeypatch.setattr(physical_resources, "regular_fabric_resources",
+                            lambda geometry, *, footprints: footprints.update(panel=regular))
+        monkeypatch.setattr(generator, "generation_preflight", lambda *a, **k: dict(
+            capacity_contract={"status": "passed"}, storage_minimum_fits_available_disk=True,
+            available_disk_bytes=10**10, storage_chunks=len(regular), minimum_storage_region_bytes=4096))
+        monkeypatch.setattr(system, "prepare_system", lambda *a, **k: connected)
+        monkeypatch.setattr(generator, "physical_sections", lambda c: (
+            SimpleNamespace(name="panel", factory=lambda: iter(panel)),))
+        monkeypatch.setattr(system, "iter_system_infrastructure",
+                            lambda c, p: iter_constant_high(p.constant_high))
+
+        def consume(path, stages, **kwargs):
+            assert path == target and not target.exists()
+            streams = {name: list(items) for name, items in stages}
+            assert list(streams) == ["panel", "system-infrastructure", "synthesized-soc", "system-interconnect"]
+            assert all(streams.values())
+            counts = {name: len(items) for name, items in streams.items()}
+            states = _literal_states(p for items in streams.values() for p in items)
+            assert min(p.y for p in states) == -60 and max(p.y for p in states) == 319
+            received.append({(p.x // 16, p.z // 16) for p in states})
+            return sum(counts.values()), counts, {"status": "not-run"}
+
+        monkeypatch.setattr(generator, "write_placement_stages", consume)
+        with monkeypatch.context() as patch:
+            timing = machine_timing.machine_timing
+            patch.setattr(machine_timing, "machine_timing", lambda *a, **k:
+                          dict(timing(*a, **k), static_violations=["u_pipeline"]))
+            with pytest.raises(WorldWriteError, match="unsafe routed timing in u_pipeline"):
+                generator._generate_machine(target, config, BuildPlan())
+            assert not received
+        with monkeypatch.context() as patch:
+            patch.setattr(generator.shutil, "disk_usage", lambda path: SimpleNamespace(free=1))
+            with pytest.raises(WorldWriteError, match="insufficient disk"):
+                generator._generate_machine(target, config, BuildPlan())
+            assert not received
+        result = generator._generate_machine(target, config, BuildPlan())
+        assert len(received) == 1
+        data = result.system_metadata
+        assert data["wired_footprint"]["computer"]["occupied_horizontal_chunks"] == len(received[0])
+        assert data["mapped_resource_preflight"]["bounded_logic_measurement_status"] == "exact-union-measured"
+        assert data["runtime_validation"] == {"status": "not-run"}
+        assert data["written_blocks"] == sum(data["stage_counts"].values())
+        json.dumps(data, sort_keys=True, allow_nan=False)
+        assert not target.exists()
 
 
 def test_compact_generation_refuses_changed_cached_rtl_map(tmp_path, monkeypatch):
