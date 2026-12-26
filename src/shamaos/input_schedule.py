@@ -37,7 +37,7 @@ class InputSchedule:
                 "electrical_timing_verified":False}
 
 
-def choose_schedule(capture, fifo, *, delivery=0):
+def choose_schedule(capture, fifo, *, delivery=0, feedback=0):
     """Choose the first registered producer tap that leaves both receivers safe."""
     if fifo["acknowledgment_clock"] != "core_clk":
         raise ValueError("input ACK must be registered by services on the consumer clock")
@@ -45,7 +45,7 @@ def choose_schedule(capture, fifo, *, delivery=0):
         raise ValueError("invalid mailbox synchronizer or read/write authority")
     if not capture["hold_ok"] or not fifo["hold_ok"]:
         raise ValueError("negative input hold margin cannot be repaired by a slower clock")
-    fast = capture["minimum_period_ticks"]["clk"]
+    fast = max(capture["minimum_period_ticks"]["clk"],feedback)
     slow = max(capture["minimum_period_ticks"]["queue_clk"], fifo["minimum_period_ticks"], delivery)
     if min(fast, slow) < 1:
         raise ValueError("missing physical clock period bound")
@@ -61,7 +61,7 @@ def verify_panel_links(module):
     cells = {key.lstrip("\\"): value for key, value in module["cells"].items()}
     if len(cells) != len(module["cells"]):
         raise ValueError("ambiguous input component identity")
-    required = {"u_panel_sample":"shama_panel_sample", "u_panel_pulse":"shama_input_pulse_bank",
+    required = {"u_panel_sample":"shama_panel_sample", "u_panel_pulse":"shama_input_latch_bank",
                 "u_input_capture":"shama_input_capture", "u_input":"shama_input",
                 "u_clock_control":"shama_clock_control"}
     for name, kind in required.items():
@@ -80,6 +80,10 @@ def verify_panel_links(module):
     vectors = [raw["sample"], bank["held"], bank["held_reset"], bridge["queue_reset"]]
     if (list(map(len, vectors)) != [26,26,1,1] or bank["sample"] != raw["sample"]):
         raise ValueError("incomplete 26-bit raw sample")
+    for key,width in (("feedback",26),("feedback_reset",1)):
+        if len(bank[key]) != width or bank[key] != bridge[key]:
+            raise ValueError(f"incorrect latch release bus at {key}")
+        vectors.append(bank[key])
     for pin, out, start, end in (("kb_rows","rows_out",0,8), ("kb_cols","cols_out",8,16),
                                  ("controller","controller_out",16,26)):
         if (raw[pin] != public[pin]["bits"] or len(raw[pin]) != end - start
@@ -122,7 +126,7 @@ def verify_panel_links(module):
         raise ValueError("selected input clocks have undeclared sinks")
     # These internal signals are point-to-point. A hidden extra driver,
     # swapped pair or live debug tap changes the actual transport.
-    private = {bit for pin in ("sample", "held", "held_reset") for bit in bank[pin]}
+    private = {bit for pin in ("sample", "held", "held_reset","feedback","feedback_reset") for bit in bank[pin]}
     private.update(bit for pin in ("rows_out", "cols_out", "controller_out", "queue_reset")
                    for bit in bridge[pin])
     from collections import Counter

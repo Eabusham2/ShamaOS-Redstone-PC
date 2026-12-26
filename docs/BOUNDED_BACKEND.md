@@ -1,7 +1,7 @@
 # Compact bounded physical backend
 
 The compact generator connects 13 principal modules, two input modules,
-one physical pulse bank and eight dedicated storage banks to the SoC shell.
+one physical latch bank and eight dedicated storage banks to the SoC shell.
 An additional internal group carries the shell's combinational logic.
 Each child exposes physical contacts in its original bus order. The four
 specialized clock circuits remain inside the clock-control module.
@@ -79,9 +79,12 @@ constant-high terminal. The earlier domain-6 clock reservation belongs
 to the previous cache mapping.
 
 All 26 keyboard and controller lines are sampled at the original 70-tick
-raw period. Physical delay lines hold a press for the faster side of a
-32-entry transition buffer. The planner selects its producer clock from
-the measured data paths, including the acknowledgment and reuse paths.
+raw period. A 13 × 106 × 10 block bank holds each press until the receiving
+register returns a receipt. Each of its 27 channels has its own feedback
+loop. The reset channel waits three acquisition edges and the other 26
+wait two. The planner selects a counter tap for the 32-entry transition
+buffer and checks the outward and returning wires. If the return needs
+more time, it selects a slower producer tap and routes those connections again.
 The consumer, the 16-event FIFO and Services use the same core clock.
 Services registers the acknowledgement with the entire event value.
 The receiver checks a 12-tick setup and 12-tick hold aperture on all 27

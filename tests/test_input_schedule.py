@@ -60,9 +60,9 @@ def test_recheck_actual_clock_periods_preserves_unqualified_crossings():
         _apply_input_periods(reports, InputSchedule(0))
 
 
-def _panel():
+def _panel(*, latched=False, tap=1):
     parts, nets = {}, []
-    schedule = InputSchedule(1)
+    schedule = InputSchedule(tap)
     for name in ("u_clock_control","u_panel_sample","u_panel_pulse","u_input_capture","u_input"):
         parts[name] = SimpleNamespace(input_ports={}, output_ports={}, timing={})
         parts[name].register_timing = lambda name=name: parts[name].timing
@@ -84,19 +84,27 @@ def _panel():
     def stage(name, label, port, index, ticks, clock="clk"):
         parts[name].timing.setdefault(label, []).append(
             dict(port=port, index=index, min_ticks=ticks, max_ticks=ticks, clock={"port":clock,"index":0}))
-    link("u_clock_control","time_counter",1,("u_input_capture","clk",0))
+    link("u_clock_control","time_counter",tap,("u_input_capture","clk",0))
     link("u_clock_control","core_clk",0,("u_input_capture","queue_clk",0),("u_input","clk",0))
     parts["u_input_capture"].input_clock_loads = lambda: {("clk",0):(5,8), ("queue_clk",0):(40,12)}
     parts["u_input"].input_clock_loads = lambda: {("clk",0):(7,23)}
     pulse = parts["u_panel_pulse"]
     pulse.period_ticks = schedule.capture
     pulse.leading_ticks, pulse.hold_ticks = {}, {}
+    if latched:
+        link("u_input_capture","feedback_reset",0,("u_panel_pulse","feedback_reset",0))
+        link("u_panel_pulse","held_reset",0,("u_input_capture","rst",0))
+        stage("u_input_capture","register_to_output","feedback_reset",0,11)
+        stage("u_input_capture","input_to_register","rst",0,150)
     for pin, out, first, width in (("kb_rows","rows_out",0,8), ("kb_cols","cols_out",8,8),
                                     ("controller","controller_out",16,10)):
         for i in range(width):
             bit = first+i
             link("u_panel_sample","sample",bit,("u_panel_pulse","sample",bit))
             link("u_panel_pulse","held",bit,("u_input_capture",pin,i))
+            if latched:
+                link("u_input_capture","feedback",bit,("u_panel_pulse","feedback",bit))
+                stage("u_input_capture","register_to_output","feedback",bit,13+bit*24)
             link("u_input_capture",out,i,("u_input",pin,i))
             stage("u_panel_sample","register_to_output","sample",bit,7+bit*16)
             stage("u_input_capture","input_to_register",pin,i,5)
@@ -138,3 +146,24 @@ def test_every_button_arrives_together_across_both_legs_and_queue():
     parts["u_input"].input_ports["kb_cols"].reverse()
     with pytest.raises(ValueError,match="ordering"):
         delivery_period(logic)
+
+
+def test_real_latch_return_wires_choose_a_safe_tap_and_check_again_at_emission():
+    slow, _ = _panel(latched=True)
+    assert slow.panel_report["feedback_setup_margin_ticks"] < 0
+    bridge, fifo = _reports()
+    schedule = choose_schedule(bridge,fifo,feedback=slow.panel_report["feedback_minimum_ticks"])
+    wiring, parts = _panel(latched=True,tap=schedule.capture_bit)
+    assert wiring.panel_report["feedback_lines"] == 27
+    assert wiring.panel_report["feedback_setup_margin_ticks"] >= 0
+    assert wiring.panel_report["feedback_hold_margin_ticks"] >= 0
+    states = _literal_states(wiring.iter_placements("feedback"))
+    wires = {n.bit:n for n in wiring.tile.physical.nets}
+    bounds = []
+    for bit,ack,lo,hi in wiring.panel_lanes.receipts:
+        elapsed = sum(_literal_ticks(states,wires[key].source.pos,wires[key].sinks[0].pos) for key in (bit,ack))
+        bounds.append(elapsed+hi+12)
+    assert max(bounds) == wiring.panel_report["feedback_minimum_ticks"]
+    parts["u_panel_pulse"].input_ports["feedback"].reverse()
+    with pytest.raises(ValueError,match="latch receipt"):
+        match_panel(wiring.tile,parts)

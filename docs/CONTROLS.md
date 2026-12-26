@@ -94,8 +94,8 @@ Tab `09`, Escape `1B` and Delete `7F`.
 ## Event buffering and overflow
 
 The compact build keeps a **16-event queue**. A separate bank samples all
-26 input lines every 70 redstone ticks. A physical pulse extension carries
-the sample to a 32-slot buffer of changed levels. A normal tap occupies
+26 input lines every 70 redstone ticks. A set of latches keeps the sample
+until a 32-slot buffer of changed levels confirms receipt. A normal tap occupies
 two slots, one for the press and one for the release. A held key does
 not consume further slots. The buffer can retain 16 complete taps during
 a pause if it starts empty and each press and release is distinguishable.
@@ -105,7 +105,7 @@ while it is still held can merge into the first. After a tap, allow the
 input busy lamp to turn on and go out. It is in the flags row of the debug
 panel at column 17, counting from zero. During a pause the lamp may stay
 on until the core resumes. The generator records the selected buffer period
-and pulse extension in `wired-timing.json`.
+and the receipt timing margins under `panel_transport` in `wired-timing.json`.
 
 The reader, event queue and Services run on the same core clock. The
 queue captures the 26 delivered levels and processes them on the following

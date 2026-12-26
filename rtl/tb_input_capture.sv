@@ -7,6 +7,8 @@ module tb_input_capture;
     wire [7:0] rows_out, cols_out;
     wire [9:0] controller_out;
     wire queue_reset, input_busy, capture_overflow;
+    wire [25:0] feedback;
+    wire feedback_reset;
     reg event_ack=0;
     reg [25:0] event_ack_data=0;
     wire event_valid, input_overflow, keyboard_shift;

@@ -38,6 +38,16 @@ flash image. This test ends before loading Desktop. In the native world,
 clock delivery, actual transactions, save and reopen still need end-to-end
 qualification.
 
+The compact event FIFO retains 488 flip-flops. Its isolated mapped size
+fell from 15,305 to 10,882 cells with the ordered admission circuit. The
+logic-only minimum period rose from 112 to 147 redstone ticks. Services
+and the FIFO share the much slower core clock. The three-stage input path
+passed a source test covering 70 raw-clock phases with 101 ticks of row and
+column overlap, 16 complete taps with the reader stopped, and clearing an
+unread key on reset. The physical holding bank has 2,322 blocks before
+shell routing. The directed feedback test models local dust, repeater and
+comparator behavior. A game-engine test is still required.
+
 ### Saved-world and release tooling
 
 The December 5 continuation adds bounded-memory native tick traces, the complete

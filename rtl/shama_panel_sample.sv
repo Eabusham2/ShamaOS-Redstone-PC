@@ -10,22 +10,29 @@ module shama_panel_sample(
     always @(posedge clk) sample <= {controller, kb_cols, kb_rows};
 endmodule
 
-// The physical binding uses tapped pulse lines. The isolated functional
-// model uses one testbench time unit per redstone tick.
+// Each channel is a set-dominant comparator loop in the physical bank.
+// This pin model uses one nanosecond per redstone tick.
 `ifdef SYNTHESIS
 (* blackbox *)
 `endif
-module shama_input_pulse_bank(
+module shama_input_latch_bank(
     input wire [25:0] sample,
     input wire rst,
+    input wire [25:0] feedback,
+    input wire feedback_reset,
     output wire [25:0] held,
     output wire held_reset
 );
 `ifndef SYNTHESIS
-    parameter integer SAMPLE_PERIOD = 140;
-    for (genvar i=0; i<26; i=i+1) begin: pulse
-        assign #(2,SAMPLE_PERIOD+96) held[i] = sample[i];
+    reg [26:0] value=0;
+    wire [26:0] incoming={rst,sample}, received={feedback_reset,feedback};
+    for (genvar i=0; i<27; i=i+1) begin: latch
+        always @* begin
+            if (incoming[i]) value[i] <= 1;
+            else if (received[i]) value[i] <= 0;
+        end
     end
-    assign #(2,2*SAMPLE_PERIOD+96) held_reset = rst;
+    assign #(2,6) held_reset=value[26];
+    for (genvar j=0; j<26; j=j+1) assign #(2,6) held[j]=value[j];
 `endif
 endmodule

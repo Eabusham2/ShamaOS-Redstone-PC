@@ -28,7 +28,7 @@ def _ports(tmp_path):
     text = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
     declarations = {name: rest for name, rest in re.findall(r"\bmodule\s+(\w+)\b(.*?)\bendmodule\b", text, re.S)}
     names = [top for _, top in (*system.PARTITION_SPECS, *system.INPUT_HELPERS)]
-    names.extend(("shama_stack_bank", "shama_input_pulse_bank", "DFF_CLOCK_RECEIPT"))
+    names.extend(("shama_stack_bank", "shama_input_latch_bank", "DFF_CLOCK_RECEIPT"))
     source = tmp_path / "ports.sv"
     with source.open("w") as stream:
         for name in names:
@@ -60,7 +60,7 @@ def test_compact_source_wiring(tmp_path):
     assert changed == {("u_input_capture", "clk")}
     # Faults are introduced one at a time into the original, elaborated pins.
     from copy import deepcopy
-    for fault in ("clock", "extra", "short", "swap", "reset", "detached", "alias", "public", "ack", "event"):
+    for fault in ("clock", "extra", "short", "swap", "reset", "detached", "alias", "public", "ack", "event","release"):
         broken = deepcopy(actual)
         nets = {k: cell["connections"] for k, cell in broken["cells"].items()}
         bridge = nets["u_input_capture"]
@@ -82,6 +82,8 @@ def test_compact_source_wiring(tmp_path):
             nets["u_input"]["event_ack_data"].reverse()
         elif fault == "event":
             nets["u_services"]["event_code"] = nets["u_input"]["key_code"]
+        elif fault == "release":
+            nets["u_panel_pulse"]["feedback"].reverse()
         else:
             broken["ports"]["tap"] = dict(direction="output", bits=bridge["clk"])
         with pytest.raises(ValueError):

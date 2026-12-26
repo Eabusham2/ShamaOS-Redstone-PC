@@ -161,6 +161,8 @@ def machine_timing(prepared, *, geometry=None):
     if schedule:
         from .memory_timing import memory_timing
         from .display_timing import display_timing
+        if wiring.panel_report["feedback_setup_margin_ticks"] < 0:
+            violations.append("input-latch-feedback")
         if geometry is None:
             raise ValueError("the compact machine requires its physical memory geometry")
         adapters = memory_timing(prepared, geometry, reports, period=CORE_PERIOD)

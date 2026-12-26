@@ -154,17 +154,18 @@ module shama_soc #(
 `ifdef SHAMA_BUFFERED_INPUT
     // The wiring pass chooses the fastest safe producer tap. Everything
     // downstream of the toggle synchronizers uses the same CPU clock.
-    wire [25:0] panel_sample, held_panel;
-    wire panel_reset, input_reset, capture_overflow, fifo_overflow;
+    wire [25:0] panel_sample, held_panel, panel_feedback;
+    wire panel_reset, input_reset, capture_overflow, fifo_overflow, panel_feedback_reset;
     wire [7:0] rows_out, cols_out;
     wire [9:0] controller_out;
     shama_panel_sample u_panel_sample(.clk, .kb_rows, .kb_cols, .controller, .sample(panel_sample));
-    shama_input_pulse_bank u_panel_pulse(.sample(panel_sample), .rst, .held(held_panel),
-                                         .held_reset(panel_reset));
+    shama_input_latch_bank u_panel_pulse(.sample(panel_sample), .rst, .held(held_panel),
+        .feedback(panel_feedback),.feedback_reset(panel_feedback_reset),.held_reset(panel_reset));
     shama_input_capture u_input_capture(
         .clk(time_counter[0]), .queue_clk(core_clk), .rst(panel_reset),
         .kb_rows(held_panel[7:0]), .kb_cols(held_panel[15:8]), .controller(held_panel[25:16]),
         .rows_out, .cols_out, .controller_out, .queue_reset(input_reset),
+        .feedback(panel_feedback),.feedback_reset(panel_feedback_reset),
         .input_busy(input_capture_busy), .capture_overflow
     );
     (* async_reg = "true", keep *) logic overflow_meta, overflow_seen;

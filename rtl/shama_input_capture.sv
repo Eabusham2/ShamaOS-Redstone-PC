@@ -9,6 +9,8 @@ module shama_input_capture(
     output wire [7:0] rows_out, cols_out,
     output wire [9:0] controller_out,
     output wire queue_reset, input_busy,
+    output wire [25:0] feedback,
+    output wire feedback_reset,
     output reg capture_overflow
 );
     // The divider can stop during reset. Hold the request until it has passed
@@ -35,12 +37,19 @@ module shama_input_capture(
 
     // Always sample every raw pin. Keep the reduction off the storage and
     // pointer feedback paths and align its decision with the entire sample.
-    reg [25:0] sampled, prior, delta, write_data;
+    reg [25:0] sampled, delta, write_data;
+    (* keep *) reg [25:0] prior;
+    // The physical input latches are released only after two acquisition
+    // edges. A reset clears their data before releasing its own latch.
+    (* keep *) reg [2:0] reset_history = 0;
+    assign feedback = prior;
+    assign feedback_reset = reset_history[2];
     reg valid, changed;
     always @(posedge clk) begin
         sampled <= {controller, kb_cols, kb_rows};
         valid <= !rst;
-        prior <= valid ? sampled : 26'b0;
+        reset_history <= {reset_history[1:0],rst};
+        prior <= rst ? {26{1'b1}} : valid ? sampled : 26'b0;
         delta <= (!rst && valid) ? sampled ^ prior : 26'b0;
         write_data <= prior;
         changed <= !rst && (|delta);

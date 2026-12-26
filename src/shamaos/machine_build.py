@@ -432,23 +432,29 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
             # using the completed shell's real ports and device contacts.
             if buffered:
                 from .input_schedule import bind_panel_clocks, choose_schedule, delivery_period
-                from .hardware.input_pulse_bank import place_input_pulse_bank
+                from .hardware.input_latch_bank import place_input_latch_bank
                 bridge = parts["u_input_capture"].register_timing()["mailboxes"]
                 fifo = parts["u_input"].register_timing()["input_fifo"]
                 schedule = choose_schedule(bridge, fifo)
-                pulse = place_input_pulse_bank(period_ticks=schedule.capture, surface_y=surface,
-                                               maximum_y=PARTITION_ROOF)
                 # Keep all new connections internal to the input cluster.
                 for key in ("u_panel_sample", "u_input_capture", "u_input"):
                     parts[key] = parts.pop(key)
-                parts["u_panel_pulse"] = pulse
-                path = work / "shell" / f"input-{schedule.capture_bit}-core.json"
-                bind_panel_clocks(shell, path, schedule)
-                connected = connect_components(parts, path, origin=base_origin, minimum_y=minimum_build_y)
-                minimum = delivery_period(connected)
-                choose_schedule(bridge, fifo, delivery=minimum)
+                while True:
+                    parts["u_panel_pulse"] = place_input_latch_bank(period_ticks=schedule.capture,
+                        surface_y=surface,maximum_y=PARTITION_ROOF)
+                    path = work / "shell" / f"input-{schedule.capture_bit}-core.json"
+                    bind_panel_clocks(shell, path, schedule)
+                    connected = connect_components(parts, path, origin=base_origin, minimum_y=minimum_build_y)
+                    minimum = delivery_period(connected)
+                    bound = connected.shell.wiring.panel_report["feedback_minimum_ticks"]
+                    if bound <= schedule.capture and minimum <= schedule.queue:
+                        break
+                    # Retap only the producer and recompute its actual route.
+                    schedule = choose_schedule(bridge, fifo, delivery=minimum, feedback=bound)
+                    del connected
                 connected.shell.source["input_schedule"] = dict(schedule.report(),
-                    delivery_minimum_ticks=minimum, raw_controls=26, directed_clock_sinks=1)
+                    delivery_minimum_ticks=minimum,feedback_minimum_ticks=bound, raw_controls=26,
+                    directed_clock_sinks=1)
                 restart._save_json(work / "shell" / "input-timing.json",
                                    connected.shell.source["input_schedule"], reserve_bytes)
             else:
