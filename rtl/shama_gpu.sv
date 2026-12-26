@@ -159,23 +159,63 @@ module shama_gpu #(
     logic [31:0] copy_word;
     logic clear_value;
 
-    // Line.
-    integer lx,ly,lx1,ly1,ldx,ldy,lsx,lsy,lerr,line_e2;
+    // Full-width validity checks precede dispatch. Valid shape coordinates
+    // fit signed 14 bits, including +4096. The command stays latched until
+    // completion, so endpoints and the circle's first column need no copies.
+    wire signed [13:0] shape_x = ca[0][13:0], shape_y = ca[1][13:0];
+    wire signed [13:0] line_x1 = ca[2][13:0], line_y1 = ca[3][13:0];
+    wire signed [14:0] delta_x = line_x1 - shape_x;
+    wire signed [14:0] delta_y = line_y1 - shape_y;
+    wire signed [14:0] dx = delta_x < 0 ? -delta_x : delta_x;
+    wire signed [14:0] neg_dy = delta_y > 0 ? -delta_y : delta_y;
+    // Each magnitude is at most 8192. A two-axis step starts with error
+    // in [-abs(dy)/2,dx/2], so the new error is bounded by +/-12288.
+    // A one-axis step only moves the error toward the opposite threshold.
+    logic signed [13:0] lx,ly;
+    logic signed [14:0] ldx,ldy,lerr;
+    logic line_left,line_up;
+    wire signed [15:0] line_e2 = {lerr,1'b0};
+    wire line_step_x = line_e2 >= ldy;
+    wire line_step_y = line_e2 <= ldx;
 
     // Rectangle.
     integer rx,ry,rw,rh,rx_start,rx_last,ry_last;
     logic rect_fill;
 
-    // Offsets are bounded by +/-512 after clipping. Two squared offsets
-    // sum to at most 524288. The full arguments are checked before use.
-    logic signed [10:0] cxo,cyo,cx_start,cx_last,cy_last;
-    wire [19:0] circle_dist = cxo*cxo+cyo*cyo;
-    wire [18:0] radius_squared = ca[2][9:0]*ca[2][9:0];
-    logic [18:0] r2,inner2;
+    // Offsets in the visible bounding box are in [-512,512]. An initial
+    // offset can be positive when the center is off the left/top edge.
+    wire signed [13:0] radius = {4'd0,ca[2][9:0]};
+    wire signed [10:0] cx_start = shape_x>=radius ? -radius : -shape_x;
+    wire signed [10:0] cy_start = shape_y>=radius ? -radius : -shape_y;
+    logic signed [10:0] cxo,cyo,cx_last,cy_last;
+    wire signed [13:0] circle_x = shape_x+cxo, circle_y = shape_y+cyo;
+    logic circle_first;
+
+    // Share the BLIT span multiplier. Dispatch computes r²-x0² as
+    // (r-x0)(r+x0). The first pixel cycle then subtracts y0². Each factor
+    // is at most 1024 and all later pixels use only a signed difference.
+    wire [10:0] abs_y = cyo<0 ? -cyo : cyo;
+    wire [10:0] product_a = circle_first ? abs_y :
+                            cur_op==GPU_CIRCLE ? radius-cx_start : ca[3][10:0];
+    wire [10:0] product_b = circle_first ? abs_y :
+                            cur_op==GPU_CIRCLE ? radius+cx_start : ca[4][10:0];
+    wire [20:0] raster_product = product_a * product_b;
+    // Margin = r²-x²-y² lies in [-262144,262144]. Crossing a row advances
+    // its saved first-column margin. Otherwise advance x. For either axis
+    // (n+1)²-n² = 2n+1, including negative n.
+    logic signed [19:0] row_margin, pixel_margin;
+    wire last_column = cxo==cx_last;
+    wire signed [11:0] circle_step = {last_column ? cyo : cxo,1'b1};
+    wire signed [19:0] next_margin =
+        (circle_first || last_column ? row_margin : pixel_margin) -
+        (circle_first ? $signed(raster_product[19:0]) : circle_step);
+    wire signed [19:0] margin = circle_first ? next_margin : pixel_margin;
+    // Unsigned comparison excludes negative margins. Radius zero includes
+    // only the center. Otherwise the inclusive inner edge is (r-1)².
+    wire [10:0] ring_width = radius==0 ? 11'd1 : {radius[9:0],1'b0};
 
     // The 1024-byte staging span is validated before starting any DMA.
     // bsrc advances once per pixel, even when clipped or transparent.
-    wire [20:0] blit_area = ca[3][10:0]*ca[4][10:0];
     logic [10:0] bsrc,bw,bh;
     logic [9:0] bx,by;
     logic blit_transparent;
@@ -283,43 +323,26 @@ module shama_gpu #(
         in_clip=in_screen(x,y) && x>=clip_x0 && x<=clip_x1 && y>=clip_y0 && y<=clip_y1;
     endfunction
 
-    function automatic integer linear_index(input integer x,input integer y);
-        linear_index=y*WIDTH+x;
+    // Only in-screen coordinates reach a VRAM transaction. Keep full signed
+    // coordinates for clipping, and use just the physical address bits here.
+    localparam integer X_BITS = WIDTH>1 ? $clog2(WIDTH) : 1;
+    localparam integer Y_BITS = HEIGHT>1 ? $clog2(HEIGHT) : 1;
+    function automatic [17:0] linear_index(input integer x,input integer y);
+        linear_index=y[Y_BITS-1:0]*WIDTH+x[X_BITS-1:0];
     endfunction
-
-    function automatic [14:0] packed_word_addr(
-        input [14:0] base,
-        input integer x,
-        input integer y
-    );
-        integer idx;
-        begin
-            idx=linear_index(x,y);
-            packed_word_addr=base+((idx>>5)<<2);
-        end
-    endfunction
-
-    function automatic [4:0] packed_bit_index(input integer x,input integer y);
-        integer idx;
-        begin
-            idx=linear_index(x,y);
-            packed_bit_index=idx & 31;
-        end
-    endfunction
+    wire [17:0] scroll_source_index = linear_index(scroll_sx,scroll_sy);
 
     // Only one primitive can issue a pixel in any cycle. Select coordinates
     // before clipping and computing the packed address, sharing both paths.
     logic raster_visible;
+    logic [17:0] raster_index;
     logic [14:0] raster_addr;
     logic [4:0] raster_bit;
     always_comb begin
         case(state)
             ST_LINE_PIXEL:begin raster_x=lx;raster_y=ly;end
             ST_RECT_PIXEL:begin raster_x=ca[0]+rx;raster_y=ca[1]+ry;end
-            ST_CIRCLE_PIXEL:begin
-                raster_x=$signed(ca[0])+cxo;
-                raster_y=$signed(ca[1])+cyo;
-            end
+            ST_CIRCLE_PIXEL:begin raster_x=circle_x;raster_y=circle_y;end
             ST_BLIT_PIXEL:begin raster_x=ca[1]+bx;raster_y=ca[2]+by;end
             ST_TEXT_PIXEL:begin raster_x=text_x+text_col;raster_y=text_y+text_row;end
             ST_SCROLL_ADV,ST_SCROLL_DST_PIXEL:begin
@@ -328,8 +351,9 @@ module shama_gpu #(
             default:begin raster_x=ca[0];raster_y=ca[1];end
         endcase
         raster_visible=in_clip(raster_x,raster_y);
-        raster_addr=packed_word_addr(back_base(),raster_x,raster_y);
-        raster_bit=packed_bit_index(raster_x,raster_y);
+        raster_index=linear_index(raster_x,raster_y);
+        raster_addr=back_base()+{raster_index[17:5],2'b00};
+        raster_bit=raster_index[4:0];
     end
 
     assign busy = (state != ST_IDLE) || (q_count != 0);
@@ -525,7 +549,7 @@ module shama_gpu #(
                 end
                 ST_SCROLL_SRC_READ: begin
                     vram_valid=1;vram_we=0;
-                    vram_addr=packed_word_addr(back_base(),scroll_sx,scroll_sy);
+                    vram_addr=back_base()+{scroll_source_index[17:5],2'b00};
                 end
 
                 ST_PUSH_READ: begin
@@ -603,10 +627,10 @@ module shama_gpu #(
             pixel_return<=ST_IDLE;
 
             work_word<=0;copy_word<=0;clear_value<=0;
-            lx<=0;ly<=0;lx1<=0;ly1<=0;ldx<=0;ldy<=0;lsx<=0;lsy<=0;lerr<=0;line_e2<=0;
+            lx<=0;ly<=0;ldx<=0;ldy<=0;line_left<=0;line_up<=0;lerr<=0;
             rx<=0;ry<=0;rw<=0;rh<=0;rect_fill<=0;rx_start<=0;rx_last<=0;ry_last<=0;
-            cxo<=0;cyo<=0;r2<=0;inner2<=0;
-            cx_start<=0;cx_last<=0;cy_last<=0;
+            cxo<=0;cyo<=0;cx_last<=0;cy_last<=0;
+            circle_first<=0;row_margin<=0;pixel_margin<=0;
             bsrc<=0;bx<=0;by<=0;bw<=0;bh<=0;blit_transparent<=0;sprite_bit<=0;
             text_start<=0;text_len<=0;text_index<=0;text_x<=0;text_y<=0;text_row<=0;text_col<=0;text_char<=0;
             scroll_dx<=0;scroll_dy<=0;scroll_sx<=0;scroll_sy<=0;scroll_source_bit<=0;
@@ -696,13 +720,9 @@ module shama_gpu #(
                                !valid_coord(ca[2]) || !valid_coord(ca[3])) begin
                                 queue_error<=1;state<=ST_IDLE;
                             end else begin
-                                lx<=ca[0];ly<=ca[1];lx1<=ca[2];ly1<=ca[3];
-                                ldx<=($signed(ca[2])>=$signed(ca[0]))?(ca[2]-ca[0]):(ca[0]-ca[2]);
-                                ldy<=-(($signed(ca[3])>=$signed(ca[1]))?(ca[3]-ca[1]):(ca[1]-ca[3]));
-                                lsx<=($signed(ca[0])<$signed(ca[2]))?1:-1;
-                                lsy<=($signed(ca[1])<$signed(ca[3]))?1:-1;
-                                lerr<=(($signed(ca[2])>=$signed(ca[0]))?(ca[2]-ca[0]):(ca[0]-ca[2]))
-                                      -(($signed(ca[3])>=$signed(ca[1]))?(ca[3]-ca[1]):(ca[1]-ca[3]));
+                                lx<=shape_x;ly<=shape_y;
+                                ldx<=dx;ldy<=neg_dy;lerr<=dx+neg_dy;
+                                line_left<=delta_x[14];line_up<=delta_y[14];
                                 state<=ST_LINE_PIXEL;
                             end
                         end
@@ -733,20 +753,17 @@ module shama_gpu #(
                                         $signed(ca[0])+$signed(ca[2])<0 || $signed(ca[1])+$signed(ca[2])<0) begin
                                 state<=ST_IDLE;
                             end else begin
-                                cxo<=max_int(-$signed(ca[2]),-$signed(ca[0]));
-                                cyo<=max_int(-$signed(ca[2]),-$signed(ca[1]));
-                                cx_start<=max_int(-$signed(ca[2]),-$signed(ca[0]));
+                                cxo<=cx_start;cyo<=cy_start;
                                 cx_last<=min_int($signed(ca[2]),WIDTH-1-$signed(ca[0]));
                                 cy_last<=min_int($signed(ca[2]),HEIGHT-1-$signed(ca[1]));
-                                r2<=radius_squared;
-                                inner2<=(ca[2]>0)?(radius_squared+1'b1-{ca[2][9:0],1'b0}):0;
+                                row_margin<=raster_product[19:0];circle_first<=1;
                                 state<=ST_CIRCLE_PIXEL;
                             end
                         end
 
                         GPU_BLIT,GPU_SPRITE:begin
                             if(ca[0]>1024 || ca[3]>1024 || ca[4]>1024 ||
-                               blit_area>1024-ca[0]) begin
+                               raster_product>1024-ca[0]) begin
                                 reject_capacity();
                             end else if(!valid_coord(ca[1]) || !valid_coord(ca[2])) begin
                                 queue_error<=1;state<=ST_IDLE;
@@ -873,15 +890,11 @@ module shama_gpu #(
                     else state<=ST_LINE_ADV;
                 end
                 ST_LINE_ADV:begin
-                    if(lx==lx1 && ly==ly1) state<=ST_IDLE;
+                    if(lx==line_x1 && ly==line_y1) state<=ST_IDLE;
                     else begin
-                        line_e2=2*lerr;
-                        if(line_e2>=ldy) begin lerr<=lerr+ldy;lx<=lx+lsx;end
-                        if(line_e2<=ldx) begin
-                            if(line_e2>=ldy) lerr<=lerr+ldy+ldx;
-                            else lerr<=lerr+ldx;
-                            ly<=ly+lsy;
-                        end
+                        if(line_step_x) lx<=line_left ? lx-1'b1 : lx+1'b1;
+                        if(line_step_y) ly<=line_up ? ly-1'b1 : ly+1'b1;
+                        lerr<=lerr+(line_step_x ? ldy : 15'sd0)+(line_step_y ? ldx : 15'sd0);
                         state<=ST_LINE_PIXEL;
                     end
                 end
@@ -902,15 +915,19 @@ module shama_gpu #(
                 end
 
                 ST_CIRCLE_PIXEL:begin
-                    if(circle_dist<=r2 && circle_dist>=inner2 && raster_visible)
+                    if(circle_first) begin
+                        circle_first<=0;row_margin<=next_margin;pixel_margin<=next_margin;
+                    end
+                    if($unsigned(margin)<ring_width && raster_visible)
                         start_pixel(PIX_VALUE,draw_color,ST_CIRCLE_ADV);
                     else state<=ST_CIRCLE_ADV;
                 end
                 ST_CIRCLE_ADV:begin
-                    if(cxo==cx_last) begin
+                    pixel_margin<=next_margin;
+                    if(last_column) begin
                         cxo<=cx_start;
                         if(cyo==cy_last) state<=ST_IDLE;
-                        else begin cyo<=cyo+1;state<=ST_CIRCLE_PIXEL;end
+                        else begin row_margin<=next_margin;cyo<=cyo+1;state<=ST_CIRCLE_PIXEL;end
                     end else begin cxo<=cxo+1;state<=ST_CIRCLE_PIXEL;end
                 end
 
@@ -1020,7 +1037,7 @@ module shama_gpu #(
                     end
                 end
                 ST_SCROLL_SRC_READ:if(vram_ready) begin
-                    scroll_source_bit<=vram_rdata[packed_bit_index(scroll_sx,scroll_sy)];
+                    scroll_source_bit<=vram_rdata[scroll_source_index[4:0]];
                     state<=ST_SCROLL_DST_PIXEL;
                 end
                 ST_SCROLL_DST_PIXEL:begin
