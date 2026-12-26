@@ -108,7 +108,8 @@ def check_inputs(config, world_path):
     required = set(system.SOC_RTL_FILES)
     required.update(f"rtl/{top}.sv" for _, top in system.INPUT_HELPERS)
     required.update(("rtl/shama_private_stacks.svh", "rtl/shama_compact_machine.svh", "rtl/shama_compact_memory.svh",
-                     "rtl/shama_compact_input.svh", "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
+                     "rtl/shama_compact_input.svh", "rtl/shama_compact_display.svh",
+                     "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
     missing = required - inputs.keys()
     if missing:
         raise ValueError("incomplete source checkout, missing " + ", ".join(sorted(missing)))
@@ -205,7 +206,8 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
                     system.synthesize_soc_shell(root, temp, yosys=tool["path"],
                         clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json",
                         **({"private_stores": True} if stores else {}))
-                elif stores and (name in system.PRIVATE_BANKS or name in system.MEMORY_ADAPTERS or name == "u_input"):
+                elif stores and (name in system.PRIVATE_BANKS or name in system.MEMORY_ADAPTERS
+                                 or name in ("u_input", "u_display_bridge")):
                     system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
@@ -230,10 +232,12 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
         from .stack_links import verify_stack_links
         from .input_schedule import verify_panel_links
         from .memory_timing import verify_memory_links
+        from .display_timing import verify_display_links
         module = json.loads(path.read_bytes())["modules"]["shama_soc"]
         verify_stack_links(module, full=True)
         verify_panel_links(module)
         verify_memory_links(module)
+        verify_display_links(module)
     return artifacts, path
 
 

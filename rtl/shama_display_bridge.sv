@@ -16,6 +16,9 @@ module shama_display_bridge #(
     output logic [((HEIGHT>1)?$clog2(HEIGHT):1)-1:0] row_index,
     output logic                  row_commit,
     input  logic                  row_ready
+`ifdef SHAMA_GUARDED_PANEL
+    ,output wire [HEIGHT-1:0]     row_select
+`endif
 );
     logic waiting_commit,pixels_pending;
     // The upright column torch tower alternates polarity with physical Y.
@@ -63,7 +66,22 @@ module shama_display_bridge #(
         assign completed_row[i*SCAN_BITS +: SCAN_BITS] = ~stored_n;
     end
 
+`ifdef SHAMA_GUARDED_PANEL
+    // E0 captures the word and row number. Acknowledgment opens that
+    // row on E1 and closes it on E2. Do not replace the output on the
+    // closing edge, even for consecutive single-beat or partial rows.
+    assign pixel_ready = !waiting_commit && !row_commit;
+    for (genvar row=0; row<HEIGHT; row++) begin : row_driver
+        // Each final diode starts unpowered, even while the address
+        // decoder is settling. No other output can bypass the strobe.
+        wire mismatch=(row_index!=row);
+        wire selected;
+        WRITE_GUARD qualify(.A(row_commit), .B(mismatch), .Y(selected));
+        assign row_select[row]=selected;
+    end
+`else
     assign pixel_ready = !waiting_commit;
+`endif
     // A ready input can accept more data while an earlier row commit is
     // visible. Drained means every accepted pixel has reached that commit,
     // including any partial row still being assembled.

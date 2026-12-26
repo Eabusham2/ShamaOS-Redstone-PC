@@ -246,15 +246,19 @@ module shama_soc #(
         .row_data(display_row_data),
         .row_index(display_row_index),
         .row_commit(display_row_commit),
+`ifdef SHAMA_GUARDED_PANEL
+        .row_select(display_row_select),
+`endif
         .row_ready(display_row_ready)
     );
 
-
+`ifndef SHAMA_GUARDED_PANEL
     always_comb begin
         display_row_select = '0;
         if(display_row_commit && display_row_index < 8'd180)
             display_row_select[display_row_index] = 1'b1;
     end
+`endif
 
     // ---------------- Dedicated physical 16 KiB VRAM ----------------
     shama_vram_adapter u_vram(

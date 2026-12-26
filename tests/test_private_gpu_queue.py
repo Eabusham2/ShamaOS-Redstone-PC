@@ -42,7 +42,7 @@ def private_gpu(tmp_path_factory):
         result = subprocess.run([
             'iverilog', '-g2012', '-I', RTL, '-DSHAMA_PRIVATE_GPU_QUEUE',
             '-s', top, *params, '-o', path, RTL / 'shama_private_stacks.svh',
-            RTL / 'shama_font5x7.sv', RTL / 'shama_gpu.sv', RTL / 'shama_display_bridge.sv',
+            RTL / 'shama_font5x7.sv', RTL / 'shama_gpu.sv', RTL / 'shama_compact_display.svh',
             RTL / 'tb_private_gpu_queue.sv', bench,
         ], capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stdout + result.stderr

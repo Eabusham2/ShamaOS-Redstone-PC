@@ -157,12 +157,17 @@ def machine_timing(prepared, *, geometry=None):
     violations = [name for name, r in reports.items()
                   if any(r.get(k) is False for k in ("clock_period_ok", "setup_ok", "hold_ok"))]
     adapters = {}
+    screen = None
     if schedule:
         from .memory_timing import memory_timing
+        from .display_timing import display_timing
         if geometry is None:
             raise ValueError("the compact machine requires its physical memory geometry")
         adapters = memory_timing(prepared, geometry, reports, period=CORE_PERIOD)
         violations.extend(f"memory-{key}" for key,row in adapters.items() if not row["phase_ok"])
+        screen = display_timing(prepared, geometry, exterior, period=CORE_PERIOD)
+        if not screen["phase_ok"]:
+            violations.append("display-latches")
     for group in (*handoffs["domains"], *through["domains"]):
         source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
         period = {"clk": RAW_PERIOD, "core_clk": CORE_PERIOD}.get(source["pin"])
@@ -176,7 +181,7 @@ def machine_timing(prepared, *, geometry=None):
             violations.append(f"shell-bit-{group['clock_bit']}")
     return dict(components=reports, direct_register_handoffs=handoffs, private_memory=stacks,
                 combinational_handoffs=through,
-                memory_transactions=adapters,
+                memory_transactions=adapters, display_latches=screen,
                 shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
                 panel_transport=wiring.panel_report,
                 device_buses=prepared.fabric_routes.bus_timing,

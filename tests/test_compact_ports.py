@@ -12,6 +12,7 @@ from shamaos import system_build as system
 from shamaos.input_schedule import InputSchedule, bind_panel_clocks, verify_panel_links
 from shamaos.stack_links import verify_stack_links
 from shamaos.memory_timing import verify_memory_links
+from shamaos.display_timing import verify_display_links
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,6 +54,7 @@ def test_compact_source_wiring(tmp_path):
     assert verify_stack_links(actual, full=True)["private_signals"] == 516
     assert verify_panel_links(actual) == selected
     assert verify_memory_links(actual) == 383
+    assert verify_display_links(actual) == 510
     changed = {(name, pin) for name, cell in actual["cells"].items()
                for pin, bits in cell["connections"].items() if bits != module["cells"][name]["connections"][pin]}
     assert changed == {("u_input_capture", "clk")}
