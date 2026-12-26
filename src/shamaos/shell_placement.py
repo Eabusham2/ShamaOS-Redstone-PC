@@ -250,12 +250,7 @@ def compare_layouts(baseline, candidate):
         if moved.bounds.min.z != part.bounds.min.z or moved.bounds.size != part.bounds.size:
             raise ValueError("component projection needs the same original Z footprint")
         local = ChunkFootprint()
-        if hasattr(part, "add_footprint"):
-            part.add_footprint(local)
-        else:
-            for block in part.iter_placements():
-                if block.block.name != "minecraft:air":
-                    local.point(block.pos.x, block.pos.z)
+        local.add_component(part)
         original.merge_x(local)
         compact.merge_x(local, moved.bounds.min.x - part.bounds.min.x)
     def score(footprint, logic):

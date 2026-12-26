@@ -98,3 +98,42 @@ def align_devices(prepared):
         nets=nets, fabric_routes=routes,
         metadata={**prepared.metadata, "logic": moved.manifest(),
                   "device_clearance_blocks": gap, "external_wiring": routes.report()})
+
+
+def machine_footprint(prepared, geometry):
+    """Project the connected PC at its final offsets before creating the save."""
+    from .hardware.interfaces import iter_constant_high
+    from .physical_resources import regular_fabric_resources
+    from .placement_footprint import ChunkFootprint
+    if prepared.fabric_routes is None or prepared.logic.shell.wiring is None:
+        raise ValueError("machine projection requires complete routed logic and device links")
+    total = ChunkFootprint()
+    components = {}
+    def add(name, local):
+        if name in components:
+            raise ValueError(f"duplicate component in machine projection: {name}")
+        components[name] = local.report()
+        total.merge_x(local)
+    for name, part in prepared.logic.partitions:
+        local = ChunkFootprint()
+        local.add_component(part)
+        add(name, local)
+    shell = ChunkFootprint()
+    shell.add_tile(prepared.logic.shell.wiring.tile)
+    add("shell", shell)
+    logic = total.report()
+    devices = {}
+    regular_fabric_resources(geometry, footprints=devices)
+    for name, chunks in devices.items():
+        local = ChunkFootprint()
+        for x, z in chunks:
+            local.point(16*x, 16*z)
+        add(name, local)
+    links = ChunkFootprint()
+    prepared.fabric_routes.add_footprint(links)
+    for p in iter_constant_high(prepared.constant_high):
+        links.point(p.pos.x, p.pos.z)
+    add("system_interconnect", links)
+    return dict(components=components, logic=logic, computer=total.report(),
+                scope="Connected circuit X/Z columns. Excludes terrain, spawn platform and save metadata.",
+                runtime_verified=False)

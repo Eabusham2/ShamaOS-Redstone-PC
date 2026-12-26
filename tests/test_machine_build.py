@@ -84,6 +84,18 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
                                             *aligned.fabric_routes.iter_placements()]))
             assert min(p.y for p in literal) == -60
             assert max(p.y for p in literal) == 319
+            from shamaos import physical_resources
+            from shamaos.system_compaction import machine_footprint
+            from shamaos.hardware.interfaces import iter_constant_high
+            regular = {(p.pos.x // 16, p.pos.z // 16) for p in keepouts}
+            def small_devices(geometry, *, footprints):
+                footprints.update(controls=regular, panel=regular)
+            monkeypatch.setattr(physical_resources, "regular_fabric_resources", small_devices)
+            report = machine_footprint(aligned, object())
+            chunks = {(p.x // 16, p.z // 16) for p in literal}
+            chunks.update((p.pos.x // 16, p.pos.z // 16) for p in iter_constant_high(aligned.constant_high))
+            assert report["computer"]["occupied_horizontal_chunks"] == len(chunks)
+            assert sum(v["occupied_horizontal_chunks"] for v in report["components"].values()) > len(chunks)
             assert not list(tmp_path.rglob("level.dat"))
         assert not list(directory.glob(".indexes-*"))
     assert not list(directory.glob(".indexes-*"))

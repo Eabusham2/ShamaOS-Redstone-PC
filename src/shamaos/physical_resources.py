@@ -152,7 +152,8 @@ def _small_profile(placements, *, activation_points: list[Vec3] | None = None) -
 
 
 @lru_cache(maxsize=16)
-def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins | None = None) -> dict[str, object]:
+def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins | None = None, *,
+                             footprints=None) -> dict[str, object]:
     # Import lazily because generator calls this after its footprint helper
     # and geometry have been initialized.
     from .generator import _bank_chunk_footprint
@@ -168,6 +169,8 @@ def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins
         "clock": _small_profile(iter_clock(system_clock_origin(origins.input))),
     }
     regular_chunks = set().union(*(footprint for _, footprint, _ in regular.values()))
+    if footprints is not None:
+        footprints.update({name: chunks for name, (_, chunks, _) in regular.items()})
     boxes = [box for _, _, box in regular.values()]
     memory_chunks: set[tuple[int, int]] = set()
     local_placements = 0
@@ -198,6 +201,8 @@ def regular_fabric_resources(geometry: MachineGeometry, origins: PhysicalOrigins
         local_placements += controls
         binary_placements += decoders
         memory_chunks.update(fabric_chunks)
+        if footprints is not None:
+            footprints[name] = fabric_chunks
     union = regular_chunks | memory_chunks
     regions = {(x // 32, z // 32) for x, z in union}
     minimum = Vec3(min(box.min.x for box in boxes), min(box.min.y for box in boxes), min(box.min.z for box in boxes))

@@ -301,6 +301,12 @@ def _bounded_system_resource_preflight(prepared, storage_report):
     route_reports = (shell_routes, global_routes)
     minimum_chunks = max(regular_chunks, logic_chunks, *(int(r["minimum_route_chunks"]) for r in route_reports))
     minimum_bytes = max(regular_bytes, logic_bytes, *(int(r["minimum_route_region_bytes"]) for r in route_reports))
+    projected = getattr(prepared, "metadata", {}).get("wired_footprint")
+    if projected is not None:
+        if measured and projected["logic"]["occupied_horizontal_chunks"] != logic_chunks:
+            raise ValueError("projected component and shell chunks differ from the complete literal union")
+        minimum_chunks = max(minimum_chunks, projected["computer"]["occupied_horizontal_chunks"])
+        minimum_bytes = max(minimum_bytes, projected["computer"]["minimum_anvil_bytes"])
     available = int(storage_report["available_disk_bytes"])
     fits = minimum_bytes < available
     gate = ("blocked-by-proven-disk-lower-bound" if not fits else

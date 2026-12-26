@@ -99,6 +99,14 @@ class ChunkFootprint:
         for tile in cluster.facade_modules.values():
             self.add_tile(tile, offset)
 
+    def add_component(self, component):
+        if hasattr(component, "add_footprint"):
+            component.add_footprint(self)
+        else:
+            for p in component.iter_placements():
+                if p.block.name != "minecraft:air":
+                    self.point(p.pos.x, p.pos.z)
+
     def report(self):
         chunks = sum(mask.bit_count() for mask in self.regions.values())
         result = {"occupied_horizontal_chunks": chunks, "occupied_regions": len(self.regions),

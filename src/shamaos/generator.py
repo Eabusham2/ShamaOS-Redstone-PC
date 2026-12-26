@@ -763,6 +763,18 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
     if options.get("yosys"):
         extra["yosys"] = options["yosys"]
     prepared = prepare_system(config, build_dir=build_dir, **extra)
+    if getattr(prepared, "fabric_routes", None) is not None:
+        from .system_compaction import machine_footprint
+        footprint = machine_footprint(prepared, geometry_from_config(config))
+        write_manifest(build_dir / "wired-footprint.json", footprint)
+        prepared = replace(prepared, metadata={**prepared.metadata, "wired_footprint": footprint})
+        total = footprint["computer"]
+        print(f"[footprint] {total['occupied_horizontal_chunks']:,} occupied chunks, "
+              f"{total['chunk_width']:,} x {total['chunk_depth']:,} enclosing chunks", flush=True)
+        disk = Path(world_path).resolve()
+        while not disk.exists():
+            disk = disk.parent
+        preflight = dict(preflight, available_disk_bytes=shutil.disk_usage(disk).free)
     prepared, mapped_preflight = finalize_prepared_system(prepared, preflight, temporary_parent=build_dir)
     write_manifest(build_dir / "mapped-resource-preflight.json", mapped_preflight)
     if not mapped_preflight["disk_lower_bound_fits"]:
