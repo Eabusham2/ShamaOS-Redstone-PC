@@ -34,6 +34,14 @@ The simulation uses the real memory controllers and passive storage models. It s
 
 ## Reproduce
 
+To check the hardware source at the physical divider setting, run this from the checkout with Yosys 0.33 and the project dependencies installed.
+
+```sh
+python tools/check_compact_rtl.py
+```
+
+This checks the full source hierarchy for conflicting drivers, undriven signals and logic loops. It verifies the 15 RTL instances and the interfaces to eight private storage banks and one input latch bank. It also checks the control, display and memory connections. The command uses temporary files and stops before technology mapping or physical placement. A passing result leaves physical timing and Minecraft behavior unverified.
+
 Use Python with the project dependencies and Icarus Verilog from the source checkout. The extended test is separate from routine CI.
 
 ```sh

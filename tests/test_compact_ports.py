@@ -43,6 +43,19 @@ def _ports(tmp_path):
     return tmp_path / "ports.json"
 
 
+def test_hierarchy_check_refuses_an_interface_only_circuit_and_simulation_divider(tmp_path):
+    from tools.check_compact_rtl import verify_hierarchy
+
+    modules = json.loads(_ports(tmp_path).read_bytes())["modules"]
+    # These declarations are sufficient for port-order tests. None of
+    # them can stand in for the actual CPU in the full hierarchy check.
+    with pytest.raises(ValueError, match="missing implementation for u_cpu"):
+        verify_hierarchy(modules)
+    modules["shama_soc"]["parameter_default_values"]["CORE_DIV_BIT"] = "0" * 32
+    with pytest.raises(ValueError, match="physical divider"):
+        verify_hierarchy(modules)
+
+
 def test_compact_source_wiring(tmp_path):
     initial = _ports(tmp_path)
     module = json.loads(initial.read_bytes())["modules"]["shama_soc"]
