@@ -86,10 +86,11 @@ _REVIEWED_PRODUCERS = {
     "fd2ab5a275785e57af75197cc5173233072e2a8a347c0e6cf8323c9bf2ae362b",  # 5d0eab8
     "a7df13fc591d7a3e1d49129019df0329dab0e7208b512aa49b85aeed1f47e474",  # d409ad2
     "d0636191c5dd109caa0dc12e1409471670c24a4e3b4e12c7b2aba9ea62c2fec8",  # 3805719
+    "99099b416d1ef6cf1c8012e4ce825de6d446bf1aa3e9ab35c7cdc2ae8fddc1d3",  # 41c7ec3
 }
-# The new constant-high support is outside every partition. The external
+# The constant-high support and display probes are outside every partition. The external
 # connections are always routed afresh after the component checks.
-_REVIEWED_READER = "99099b416d1ef6cf1c8012e4ce825de6d446bf1aa3e9ab35c7cdc2ae8fddc1d3"
+_REVIEWED_READER = "939680ef6b67c7bc94e0b2fb7f3f188ea727be0c487e29122c9cfa79df34a0ef"
 
 
 def _emitter_digest(pins):

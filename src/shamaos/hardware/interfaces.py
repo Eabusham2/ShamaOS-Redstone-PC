@@ -53,13 +53,13 @@ def system_routing_interfaces(
     clock=clock_ports(clock_origin)
     for pin in (clock.enable,clock.hold,clock.clock):
         access[pin]=("south",)
-    diagnostics=debug_ports(origins.input.offset(0,0,-224))
+    diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=geometry.compact_regular_layout)
     for pins in diagnostics.values():
         for pin in pins:
             access[pin]=("wall-south",)
     access[constant_high]=("south",)
     obstacles=[*iter_controls(origins.input),*iter_clock(clock_origin),
-               *iter_debug_panel(origins.input.offset(0,0,-224)),
+               *iter_debug_panel(origins.input.offset(0,0,-224), display_signals=geometry.compact_regular_layout),
                *iter_constant_high(constant_high)]
     control_envelope=control_bounds(origins.input)
     endpoint_bounds=dict.fromkeys(control_access,control_envelope)

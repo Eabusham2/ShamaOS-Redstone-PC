@@ -257,6 +257,31 @@ def test_prepare_system_default_still_synthesizes_the_complete_flat_interface(co
     assert prepared.metadata["display"] == {"width": 320, "height": 180}
 
 
+def test_every_external_bus_bit_has_a_real_device_contact(complete_interface_shell, tmp_path):
+    from types import SimpleNamespace
+    config, shell = complete_interface_shell
+    config = deepcopy(config)
+    config["generator"]["compact_regular_layout"] = True
+    ports = json.loads(shell.read_bytes())["modules"]["shama_soc"]["ports"]
+    # Remove the extra fixture-only pipeline ports. Keep the actual clock.
+    fixture_ports = set(json.loads(SHELL.read_bytes())["modules"]["pipeline_system"]["ports"]) - {"clk"}
+    positions = iter(range(-40000, -10000, 4))
+    def vector(direction):
+        return {k: tuple(Vec3(next(positions), -59, -30000) for _ in p["bits"])
+                for k, p in ports.items() if k not in fixture_ports and p["direction"] == direction}
+    model = SimpleNamespace(input_ports=vector("input"), output_ports=vector("output"),
+                            manifest=lambda: {}, shell=None)
+    p = system_build.prepare_system(config, build_dir=tmp_path, logic_factory=lambda **kw: model)
+    assert system_build.check_device_connections(p) == dict(shell_bits=1918, device_contacts=1995,
+                                                           external_nets=1918, unwired_shell_bits=0)
+    with pytest.raises(ValueError, match="unwired shell bit"):
+        system_build.check_device_connections(replace(p, nets=p.nets[:-1]))
+    i = next(i for i, net in enumerate(p.nets) if net.wired_or)
+    reversed_net = replace(p.nets[i], wired_or=False)
+    with pytest.raises(ValueError, match="reversed external"):
+        system_build.check_device_connections(replace(p, nets=(*p.nets[:i], reversed_net, *p.nets[i+1:])))
+
+
 def test_prepare_system_factory_failure_stops_without_synthesis(complete_interface_shell, tmp_path, monkeypatch):
     config, _ = complete_interface_shell
     def forbidden(**kwargs):

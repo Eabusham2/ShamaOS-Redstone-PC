@@ -90,10 +90,9 @@ def test_real_escapes_for_all_five_small_tiles_console_screen_clock_and_constant
                                         constant_high=constant)
     assert all(block.pos.y > level for block in routing.obstacles)
     assert set(iter_constant_high(constant)).issubset(routing.obstacles)
-    # Retain the actual debug wall as an obstacle. Its 993 outlet routes are
-    # exercised separately in test_interface_routing.
-    debug = {p for pins in debug_ports(origins.input.offset(dz=-224)).values() for p in pins}
-    assert len(debug) == 993 and all(routing.access[p] == ("wall-south",) for p in debug)
+    # Include the nine display outputs in otherwise empty debug flag slots.
+    debug = {p for pins in debug_ports(origins.input.offset(dz=-224), display_signals=True).values() for p in pins}
+    assert len(debug) == 1002 and all(routing.access[p] == ("wall-south",) for p in debug)
     access = {p: modes for p, modes in routing.access.items() if p not in debug}
     escapes = _plan_escapes(access, 314, routing.obstacles, access=access, minimum_y=routing.minimum_y,
                             endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds)

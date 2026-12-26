@@ -17,17 +17,25 @@ DEBUG_ROWS = sum((width+DEBUG_COLUMNS-1)//DEBUG_COLUMNS for _,width in DEBUG_FIE
 DEBUG_BOUNDS = ((0,0,-3),((DEBUG_COLUMNS-1)*4,(DEBUG_ROWS-1)*4+1,0))
 
 
-def debug_ports(origin: Vec3, *, fields=DEBUG_FIELDS, columns: int = DEBUG_COLUMNS) -> dict[str,tuple[Vec3,...]]:
+def debug_ports(origin: Vec3, *, fields=DEBUG_FIELDS, columns: int = DEBUG_COLUMNS,
+                display_signals: bool = False) -> dict[str,tuple[Vec3,...]]:
     if columns < 1:
         raise ValueError("debug panel needs at least one column")
     ports={};row=0
     for name,width in fields:
         ports[name]=tuple(origin.offset((bit%columns)*4,1+(row+bit//columns)*4,0) for bit in range(width))
         row+=(width+columns-1)//columns
+    if display_signals:
+        if fields != DEBUG_FIELDS or columns != DEBUG_COLUMNS:
+            raise ValueError("the display monitors use the spare positions on the standard flag row")
+        flag = ports["debug_flags"][0]
+        ports["display_row_index"] = tuple(flag.offset(4*i) for i in range(8, 16))
+        ports["display_row_commit"] = (flag.offset(4*16),)
     return ports
 
 
-def iter_debug_panel(origin: Vec3,component: str='debug-panel', *, fields=DEBUG_FIELDS, columns: int = DEBUG_COLUMNS) -> Iterator[Placement]:
+def iter_debug_panel(origin: Vec3,component: str='debug-panel', *, fields=DEBUG_FIELDS, columns: int = DEBUG_COLUMNS,
+                     display_signals: bool = False) -> Iterator[Placement]:
     """Lamps face north; all input pins escape south into empty space.
 
     Four-block X/Y pitch isolates each strong lamp driver. Putting rows above
@@ -35,7 +43,7 @@ def iter_debug_panel(origin: Vec3,component: str='debug-panel', *, fields=DEBUG_
     pitch made every input route cross the next lamp's wiring.
     """
     lamp=BlockState.of('minecraft:redstone_lamp',lit='false')
-    for name,pins in debug_ports(origin,fields=fields,columns=columns).items():
+    for name,pins in debug_ports(origin,fields=fields,columns=columns,display_signals=display_signals).items():
         for pin in pins:
             yield Placement(pin.offset(dy=-1),SUPPORT,f'{component}:{name}')
             yield Placement(pin,DUST,f'{component}:{name}')

@@ -27,15 +27,16 @@ def operator_obstacles(geometry: MachineGeometry, *, routed: bool = True) -> lis
     origins = default_origins(geometry)
     controls = list(iter_controls(origins.input))
     obstacles = controls + list(iter_clock(system_clock_origin(origins.input)))
-    obstacles += list(iter_debug_panel(origins.input.offset(dz=-224)))
+    obstacles += list(iter_debug_panel(origins.input.offset(dz=-224), display_signals=geometry.compact_regular_layout))
     if routed:
+        branch_y = 315 if geometry.compact_regular_layout else 314
         access = control_route_access(origins.input)
         bounds = control_bounds(origins.input)
-        escapes = _plan_escapes(access, 314, obstacles, access=access,
+        escapes = _plan_escapes(access, branch_y, obstacles, access=access,
                     minimum_y=geometry.minimum_build_y, endpoint_bounds=dict.fromkeys(access, bounds),
                     obstacle_bounds=(bounds,))
         for pin, escape in escapes.items():
-            obstacles.extend(_endpoint_path(pin, escape.escape_z, escape.branch_x, 314, origins.input.z-2000,
+            obstacles.extend(_endpoint_path(pin, escape.escape_z, escape.branch_x, branch_y, origins.input.z-2000,
                 source=True, component="console-export", escape_x=escape.escape_x,
                 wall_lead_z=escape.wall_lead_z, branch_direction=escape.branch_direction))
     return obstacles

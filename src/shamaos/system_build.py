@@ -528,7 +528,7 @@ def prepare_system(
     nets.append(ExternalNet("clock_hold", _require_port(outputs,"clock_hold",1)[0],(clock.hold,)))
     nets.append(ExternalNet("pause",controls.pause,(_require_port(inputs,"pause_switch",1)[0],)))
     nets.append(ExternalNet("manual_step",controls.step,(_require_port(inputs,"step_button",1)[0],)))
-    diagnostics=debug_ports(origins.input.offset(0,0,-224))
+    diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout)
     for name,pins in diagnostics.items():
         nets.extend(_vector_nets(name,_require_port(outputs,name,len(pins)),pins))
 
@@ -639,8 +639,44 @@ def prepare_system(
     )
     if getattr(getattr(logic, "shell", None), "wiring", None) is not None:
         from .system_compaction import align_devices
-        return align_devices(prepared)
+        moved = align_devices(prepared)
+        if g.compact_regular_layout:
+            connections = check_device_connections(moved)
+            moved = replace(moved, metadata={**moved.metadata, "device_connections": connections})
+        return moved
     return prepared
+
+
+def check_device_connections(prepared):
+    """Check external direction, fanout, real device terminals and every original port bit."""
+    ports = {}
+    for output, vectors in ((False, prepared.logic.input_ports), (True, prepared.logic.output_ports)):
+        for name, vector in vectors.items():
+            for index, point in enumerate(vector):
+                if point in ports:
+                    raise ValueError("two external shell bits share one pin")
+                ports[point] = output, name, index
+    connected = set()
+    names = set()
+    for net in prepared.nets:
+        if net.name in names or not net.sinks:
+            raise ValueError("duplicate or empty external device net")
+        names.add(net.name)
+        for i, point in enumerate((net.source, *net.sinks)):
+            if point in connected:
+                raise ValueError(f"device pin {point} is connected twice")
+            connected.add(point)
+            if point in ports:
+                output, pin, bit = ports[point]
+                if output != ((i == 0) != net.wired_or):
+                    raise ValueError(f"reversed external shell bit {pin}[{bit}]")
+    for missing in ports.keys() - connected:
+        _, pin, bit = ports[missing]
+        raise ValueError(f"unwired shell bit {pin}[{bit}]")
+    if prepared.routing.access.keys() != connected:
+        raise ValueError("device terminal inventory differs from the connected wires")
+    return {"shell_bits": len(ports), "device_contacts": len(connected) - len(ports),
+            "external_nets": len(names), "unwired_shell_bits": 0}
 
 
 def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None):
@@ -695,7 +731,7 @@ def iter_system_infrastructure(
     vram_fabric = vram_spec(g)
 
     yield from iter_clock(prepared.clock_origin)
-    yield from iter_debug_panel(origins.input.offset(0,0,-224))
+    yield from iter_debug_panel(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout)
 
     from .hardware.interfaces import iter_constant_high
     yield from iter_constant_high(prepared.constant_high)
