@@ -69,7 +69,7 @@ def _positions(rows, sizes, row_gap, capacity):
     return origins
 
 
-def _score(origins, sizes, nets):
+def _score(origins, sizes, nets, *, rise_offset=10):
     """Estimate stair runs and connected X spans, solely to rank routing trials."""
     width = max(p.x + sizes[key].x for key, p in origins.items())
     height = max(p.y + sizes[key].y for key, p in origins.items())
@@ -79,7 +79,7 @@ def _score(origins, sizes, nets):
         xs = []
         for key, dx, dy in pins:
             p = origins[key]
-            rise = height - 1 + 10 - (p.y + dy)
+            rise = height - 1 + rise_offset - (p.y + dy)
             run = rise + 2 * ((rise - 1) // 10)
             wire += run
             xs.append(p.x + dx + run)
@@ -118,7 +118,7 @@ def _shortlist(context, cid, children, baseline, maximum_y, nets):
         origins = _positions(rows, sizes, gap, capacity)
         if origins is None or all(p.offset(dy=context.minimum_y) == previous[k] for k, p in origins.items()):
             continue
-        score = _score(origins, sizes, nets)
+        score = _score(origins, sizes, nets, rise_offset=4 if getattr(context, "low_profile", False) else 10)
         shape = len(rows), len(rows[0])
         if shape not in best or (score, rows) < best[shape][:2]:
             best[shape] = score, rows, origins

@@ -258,7 +258,8 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
                      checkpoint_leaves=128, reserve_bytes=8 << 30, progress=None,
                      resume_sha256=None, seeds=None, shorter_row=False, stacked_logic=False,
                      clock_only_padding=False, group_port_nets=False, compact_wiring=False,
-                     compact_io=False, surface_y=-61, maximum_y=285, packed_geometry=False):
+                     compact_io=False, surface_y=-61, maximum_y=285, packed_geometry=False,
+                     low_profile=False):
     """Place one full trusted map. Retain siblings on disk until their parent needs them.
 
     A caller importing prior producer data must authenticate its source,
@@ -271,20 +272,20 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
             or not -64 <= surface_y < maximum_y <= 319
             or any(type(flag) is not bool for flag in (shorter_row, stacked_logic, clock_only_padding,
                                                         group_port_nets, compact_wiring, compact_io,
-                                                        packed_geometry))):
+                                                        packed_geometry, low_profile))):
         raise ValueError("invalid checkpoint policy")
     directory = Path(directory).resolve()
     with checkpoint.serial_lease(), _writer_lock(directory):
         return _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                       checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
                       stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
-                      surface_y, maximum_y, packed_geometry)
+                      surface_y, maximum_y, packed_geometry, low_profile)
 
 
 def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
            checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
            stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
-           surface_y, maximum_y, packed_geometry):
+           surface_y, maximum_y, packed_geometry, low_profile):
     index = directory / "frontier.json"
     if (directory / "complete.json").exists():
         raise FileExistsError("complete result already exists")
@@ -304,6 +305,8 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
         identity["compact_io"] = True
     if packed_geometry:
         identity["packed_geometry"] = True
+    if low_profile:
+        identity["low_profile"] = True
     _check_space(directory, reserve_bytes)
     if resume_sha256 is not None:
         if seeds is not None:
@@ -334,6 +337,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
     graph, plan = load_plan(mapped, mapped_sha256, top, bundle, bundle_sha256)
     context = facade._Context(plan, surface_y, maximum_y)
     context.compact_routes = True
+    context.low_profile = low_profile
     context.compact_io = compact_io
     context.compact_wiring = compact_wiring
     context.clock_only_padding = clock_only_padding
@@ -457,10 +461,12 @@ def main(argv=None):
     parser.add_argument("--group-port-nets", action="store_true", help="Place related I/O-only contacts together")
     parser.add_argument("--compact-wiring", action="store_true", help="Reuse data tracks without moving clocks")
     parser.add_argument("--compact-io", action="store_true", help="Compare pin-aligned I/O and ordinary layouts")
+    parser.add_argument("--low-profile", action="store_true", help="Use raised contacts and twelve-block routing levels")
     args = parser.parse_args(argv)
     if args.operation == "plan":
         if (args.plan_sha256 or args.resume_sha256 or args.shorter_row or args.stacked_logic
-                or args.clock_only_padding or args.group_port_nets or args.compact_wiring or args.compact_io):
+                or args.clock_only_padding or args.group_port_nets or args.compact_wiring or args.compact_io
+                or args.low_profile):
             parser.error("plan does not take placement options")
         report = prepare_plan(args.mapped, args.map_sha256, args.top, args.directory, port_budget=args.port_budget)
     else:
@@ -479,7 +485,7 @@ def main(argv=None):
             resume_sha256=args.resume_sha256, shorter_row=args.shorter_row,
             stacked_logic=args.stacked_logic, clock_only_padding=args.clock_only_padding,
             group_port_nets=args.group_port_nets, compact_io=args.compact_io,
-            compact_wiring=args.compact_wiring)
+            compact_wiring=args.compact_wiring, low_profile=args.low_profile)
     print(json.dumps(report, sort_keys=True))
 
 

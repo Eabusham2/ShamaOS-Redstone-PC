@@ -371,7 +371,7 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
 
 
 def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False,
-                 group_port_nets: bool = False) -> LocalTile:
+                 group_port_nets: bool = False, low_profile: bool = False) -> LocalTile:
     """Plan a bounded native row. With per-cell spacing, cell_stride is its maximum pitch."""
     if max_cells<1:
         raise ValueError("tile cell budget must be positive")
@@ -382,12 +382,16 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         raise ValueError("compact_tile accepts native cells; use stack_tiles for boundary routing")
     order=connected_order(physical)
     origin = physical.origin
-    pitches = {name: template_for(kind).width + 8 for name, kind in physical.cell_types.items()}
+    # All cell templates fit within their declared width. Even at the
+    # tight pitch, facing pins of neighboring cells stay four blocks apart.
+    gap = 3 if low_profile else 8
+    front = 20 if low_profile else 48
+    pitches = {name: template_for(kind).width + gap for name, kind in physical.cell_types.items()}
     stride = max(pitches.values(), default=32)
     if not compact_cell_pitch:
         stride = max(32, stride)
     new_origins = {}
-    x = 32
+    x = 8 if low_profile else 32
     for name in order:
         new_origins[name] = origin.offset(x)
         x += pitches[name] if compact_cell_pitch else stride
@@ -421,7 +425,7 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         pins = dict.fromkeys(chain(connected, all_ports))
         if pins.keys() != set(all_ports):
             raise ValueError("I/O-only leaf contains an undeclared contact")
-        positions.update({p: origin.offset(4*i, 1, 48) for i, p in enumerate(pins)})
+        positions.update({p: origin.offset(4*i, 1, front) for i, p in enumerate(pins)})
         all_ports = []
     for pin in dict.fromkeys(all_ports):
         xs=sorted(pin_cells[pin]);target=xs[len(xs)//2] if xs else origin.x
@@ -429,7 +433,7 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         candidates=(target+4*offset for distance in range(len(all_ports)+1)
                     for offset in ([0] if not distance else [-distance,distance]))
         x=next(x for x in candidates if x>=origin.x and x not in used)
-        used.add(x);positions[pin]=Vec3(x,origin.y+1,origin.z+48)
+        used.add(x);positions[pin]=Vec3(x,origin.y+1,origin.z+front)
     move=lambda endpoint:replace(endpoint,pos=positions[endpoint.pos])
     updated=replace(physical,cell_origins=new_origins,cell_stride=stride,
         input_ports={name:tuple(positions[p] for p in pins) for name,pins in physical.input_ports.items()},
@@ -439,12 +443,12 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         north_constant_high=tuple(positions.get(p,p) for p in physical.north_constant_high))
     native=list(updated._iter_local_placements("local-tile"))
     roof=max((p.pos.y for p in native),default=origin.y+1)
-    branch_y=roof+14;trunk_y=branch_y+4
+    branch_y=roof+(8 if low_profile else 14);trunk_y=branch_y+4
     if trunk_y>319:
         raise ValueError("tile-local planes exceed world build height")
     if compact_cell_pitch and not updated.nets:
         return LocalTile(updated, {}, {}, 0, branch_y, trunk_y)
-    access={p:("north",) for p in positions.values() if p.z==origin.z+48}
+    access={p:("north",) for p in positions.values() if p.z==origin.z+front}
     return plan_existing_layout(updated,branch_y=branch_y,trunk_y=trunk_y,
                                 obstacles=native,access=access)
 
@@ -493,11 +497,19 @@ def _tile_from_escapes(physical: PhysicalNetlist, escapes: Mapping[Vec3,_Escape]
 DEFAULT_SHARED_TERMINALS = 4096
 
 
-def _local_prefix_columns(points, access, branch_y):
+def _local_prefix_columns(points, access, branch_y, *, tiered=False):
     """Choose separate nearby columns and reuse approach lanes for disjoint stairs."""
     columns, runs = {}, {}
     last = None
-    for point in sorted(points):
+    def nominal(point):
+        rise = abs(branch_y - 4 - point.y)
+        return point.x + rise + 2 * max(0, (rise + 9) // 10 - 1)
+
+    # On staggered tiers the shortest landing of a low pin can be far
+    # beyond its upper neighbors. Sort by landing to avoid dragging the
+    # whole column bank along with that pin.
+    ordered = sorted(points, key=lambda p: (nominal(p), p)) if tiered else sorted(points)
+    for point in ordered:
         rise = abs(branch_y - 4 - point.y)
         stair_run = rise + 2 * max(0, (rise + 9) // 10 - 1)
         column = ((point.x + stair_run + 3) // 4) * 4
@@ -505,6 +517,10 @@ def _local_prefix_columns(points, access, branch_y):
             column = max(column, last + 4)
         columns[point] = column
         last = column
+    if tiered:
+        # Rising stairs can cross in projection while remaining isolated
+        # in Y. Let the exact wire and headroom checks allocate their lanes.
+        return columns, runs
     rows = defaultdict(list)
     for point in points:
         rows[access[point], point.z].append(point)
@@ -522,7 +538,7 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
                          max_shared_terminals: int = DEFAULT_SHARED_TERMINALS,
                          north_lane_limit: int | None = None,
                          prefix_banks: int = 1, planned_bank_allocation=None,
-                         compact_prefixes: bool = False) -> tuple[LocalTile,...]:
+                         compact_prefixes: bool = False, tiered_prefixes: bool = False) -> tuple[LocalTile,...]:
     """Allocate parent escape prefixes in height order, then route bounded domains.
 
     Prefix scheduling must respect *all* higher terminals before any lower one:
@@ -569,7 +585,9 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
         len({p.z for p in points if access[p] == (face,)}) <= 1 for face in ("north", "south"))
     # Local stair lanes are colored per physical row. One shared reservation
     # below still checks every row against every other row and child envelope.
-    local_columns = compact_prefixes and horizontal_contacts
+    tiered = tiered_prefixes and access is not None and all(
+        access.get(p) in (("north",), ("south",)) and p.y <= branch_y - 4 for p in points)
+    local_columns = compact_prefixes and (horizontal_contacts or tiered)
     if len(bank_loads) > 1 and not (common_rows or local_columns):
         raise ValueError("horizontal prefix banks need explicit common-height North/South contact rows")
     if len(bank_loads) > 1 or local_columns:
@@ -577,7 +595,7 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
         boxes = tuple(obstacle_bounds)
         reservations = _PrefixReservations(points, obstacles)
         if local_columns:
-            columns, delivery_runs = _local_prefix_columns(points, access, branch_y)
+            columns, delivery_runs = _local_prefix_columns(points, access, branch_y, tiered=tiered)
         else:
             vertical = abs(branch_y - 4 - points[0].y)
             stair_run = vertical + 2 * max(0, (vertical + 9) // 10 - 1)

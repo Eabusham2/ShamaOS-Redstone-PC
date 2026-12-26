@@ -60,6 +60,7 @@ class _Context(base._Context):
         self.front_io_row = False
         self.compact_routes = False
         self.clock_only_padding = False
+        self.low_profile = False
         self.finalize_tracks = None
         self.clock_sinks_by_leaf = defaultdict(lambda: defaultdict(list))
         self.clock_signals = {}
@@ -93,7 +94,9 @@ class _Context(base._Context):
                 ancestor = self.clusters[ancestor]["parent"]
 
     def route_height(self, cluster_id):
-        return 18 if self.domains[cluster_id] or cluster_id in self.port_ancestors else 0
+        if not self.domains[cluster_id] and cluster_id not in self.port_ancestors:
+            return 0
+        return 12 if self.low_profile else 18
 
 def _front_io_row(context, children):
     """Arrange port-only leaves along the south face of the one logic child."""
@@ -272,6 +275,10 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_
         front = max(child.bounds.max.z for child in children)
         common_row = all(child.bounds.min.y == context.minimum_y and child.bounds.max.z == front for child in children)
         required = max(32, 2 * height + 32) if common_row else max(192, height + 64)
+        if getattr(context, "low_profile", False):
+            # Exterior contacts now stay up next to the routing planes.
+            # Let the actual stair reservations dictate additional width.
+            required = 24 if common_row else 48
         apron = min(apron, required)
     attempts = []
     remaining = 8
@@ -296,7 +303,11 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_
         if any(point.z != front for point in own):
             raise base.PlacementError("original-I/O and graph exports lost their common South face")
         attempts.append({"apron": apron, "export_z": front, "actual_maximum_z": placed.bounds.max.z})
-        if apron < conservative_apron:
+        if getattr(context, "low_profile", False) and apron < conservative_apron:
+            apron = min(conservative_apron, max(apron + 8, placed.bounds.max.z - max(
+                child.bounds.max.z for child in children) + 8))
+            remaining = 8
+        elif apron < conservative_apron:
             apron, remaining = conservative_apron, 8
         else:
             apron += placed.bounds.max.z - front + 4
@@ -338,6 +349,12 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
     child_by_id = {child.cluster_id: child for child in children}
     boxes = [child.bounds for child in children]
     roof = max(box.max.y for box in boxes)
+    raised = getattr(context, "low_profile", False)
+    branch_y = roof + (8 if raised else 14)
+    terminal_y = roof + 2 if raised else context.minimum_y + 1
+    pitch = 4 if raised else 8
+    if raised:
+        packing.update(raised_contact_y=terminal_y, route_height=12)
     front_z = max(box.max.z for box in boxes) + apron
     links = context.links_by_cluster[cluster_id]
     external = []
@@ -366,15 +383,16 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
         requests.extend((point.x, entity) for entity, (_, point) in child_ports.items())
         occupied = set()
         for target, identity in sorted(requests, key=lambda request: (request[0], str(request[1]))):
-            candidate = ((target + 4) // 8) * 8
+            origin = ((target + pitch//2) // pitch) * pitch
+            candidate = origin
             distance = 0
             while candidate in occupied:
                 distance += 1
-                candidate = ((target + 4) // 8) * 8 + 8 * ((distance + 1)//2) * (1 if distance % 2 else -1)
+                candidate = origin + pitch * ((distance + 1)//2) * (1 if distance % 2 else -1)
             occupied.add(candidate)
             export_x[identity] = candidate
     external_points = {link[end]["terminal_id"]: Vec3(export_x.get(link[end]["terminal_id"], 8 * index),
-        context.minimum_y + 1, front_z) for index, (link, end) in enumerate(external)}
+        terminal_y, front_z) for index, (link, end) in enumerate(external)}
     access, endpoint_bounds, physicals, keys = {}, {}, [], []
     own_terminals, shared = {}, {}
 
@@ -415,7 +433,7 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             {}, {}, inputs, outputs, tuple(nets), (), minimum_build_y=context.minimum_y))
         keys.append(("domain", domain["id"]))
 
-    exposed = {entity: Vec3(export_x.get(entity, 8 * (len(external) + index)), context.minimum_y + 1, front_z)
+    exposed = {entity: Vec3(export_x.get(entity, 8 * (len(external) + index)), terminal_y, front_z)
                for index, entity in enumerate(sorted(child_ports))}
     port_limit = context.plan["budgets"]["routing_terminals_per_domain"] // 2
     if child_ports and port_limit < 1:
@@ -444,11 +462,11 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
         keys.append(("egress", cluster_id, group))
 
     try:
-        tiles = base.plan_bounded_domains(physicals, branch_y=roof + 14, trunk_y=roof + 18,
+        tiles = base.plan_bounded_domains(physicals, branch_y=branch_y, trunk_y=branch_y + 4,
             obstacles=(block for physical in physicals for block in physical._iter_local_placements("domain-native")),
             access=access, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
             max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"],
-            compact_prefixes=context.compact_routes, **context.prefix_options(cluster_id))
+            compact_prefixes=context.compact_routes, tiered_prefixes=raised, **context.prefix_options(cluster_id))
     except ValueError as error:
         raise base.PlacementError(f"cluster {cluster_id}, shared graph/facade escape prefixes: {error}") from error
     if context.finalize_tracks is not None:
