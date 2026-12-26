@@ -1,4 +1,4 @@
-# Opt-in bounded physical backend
+# Compact bounded physical backend
 
 The complete-machine generator now has an explicit bounded logic backend. It
 uses the same thirteen direct synthesized modules, mapping choices, and mapped top shell
@@ -6,7 +6,9 @@ as the existing backend. Each complete child graph is partitioned and placed
 with real exterior contacts, and its original bus vectors are connected through
 the existing shell and global routers.
 
-The default remains `flat`. To select the development backend explicitly:
+The shipped `configs/default.toml` selects this path for `shamaos generate`.
+The Python API retains its earlier defaults for callers without that command
+configuration. Use `--logic-backend flat` for the earlier single-plane method.
 
 ```sh
 python -m shamaos generate --world build/bounded-world \
@@ -19,6 +21,56 @@ matching, routing, height, resources, or native-world validation. It does not
 publish a release, assert a playable machine, or bypass an acceptance gate.
 The full set of thirteen bounded partitions has not yet been generated and run
 as one saved Minecraft computer.
+
+## What the compact command does
+
+The input-only check is `shamaos generate --world build/ShamaOS --check-only`.
+It reads the version of Yosys, validates the firmware against the compiled-in
+boot parameters, checks the memory and screen contract and reports free space.
+The ordinary command runs these stages when invoked.
+
+1. Map the thirteen original children and the shell, preserving the four
+   named children of clock control. For a large shell, place its ordinary
+   combinational gates as an internal group. Flattening that group must
+   reproduce every original bit, cell and connection. The sequential cells,
+   owner clock receipt, STEP ticket and clock island stay in the shell.
+2. Place complete groups from grass + 1 through Y287. Try stacked logic,
+   adjacent I/O pairs, short data tracks and clock-only padding. Compare
+   RAM, flash and VRAM controller layouts against their ordinary layouts.
+   The cache keeps its dedicated write guard and clock reservations.
+3. Arrange the components by the spans of actual connected terminals.
+   Compare legal stacks after routing the connections and matching clocks.
+   The clock island retains its own clear column. Only a layout that keeps
+   or lowers both the occupied chunk count and shell wiring count can win.
+4. Use Y301 and Y305 for shell wiring. Count the complete path from each
+   exterior clock contact through its internal route to its registers.
+   Match receiver delays with actual repeater settings. The STEP comparison
+   uses the phase offsets of the checked clock island and the one-tick
+   owner C-to-Y tap. It still needs electrical waveform verification.
+5. Move the assembled logic toward the devices using their actual pin
+   positions. Use Y315 and Y319 for the final crossings. Match parallel
+   keyboard, display and memory wires within their signal groups, respecting
+   the reversed drivers on shared read-return buses. A complete shell exposes
+   1,918 bits. The additional row-index and commit lamps fit in the existing
+   flag row on the diagnostic panel.
+
+The machine command uses `build/physical` by default. Its component archive
+stores each cluster's local geometry with a separate compressed record.
+Repeated descendant contacts are inherited only after an exact comparison.
+Replay checks the original inputs and the assembled hierarchy. Source,
+geometry or policy changes may require a new layout. The compiler does not
+automatically import unrelated experimental checkpoints.
+
+* `wired-footprint.json` includes each actual component, the combined logic
+  and the projected whole PC. The total uses the X/Z union. The bounding
+  rectangle includes gaps. Terrain and the spawn platform are excluded.
+* `wired-timing.json` includes measured repeater sums, gate-delay estimates,
+  setup and hold bounds for direct synchronous register paths, separate
+  clock domains and device-bus timing. Check `static_violations` and the
+  component coverage before drawing conclusions. Unresolved generated
+  clocks, through-component paths, asynchronous handoffs and pulse behavior
+  require further qualification. The regular readback gate checks blocks.
+  Runtime acceptance remains separate.
 
 ## Restarting one large placement
 
@@ -309,8 +361,10 @@ runtime requirements, and release acceptance remain in the existing pipeline.
 
 ## Configuration
 
-The CLI flag overrides an explicit configuration choice. Without either, the
-existing flat backend remains selected. The optional settings are:
+The CLI flag overrides an explicit configuration choice. The `[generate]`
+table chooses the shipped compact command. A custom `[generator.bounded_logic]`
+table selects the earlier configurable bounded path without automatic
+component checkpoints. For example, this keeps the earlier layout options.
 
 ```toml
 [generator]
@@ -349,7 +403,7 @@ clock-bearing groups in the guarded controller. The earlier unguarded policy
 reserved 128 blocks by default and 160 for domain 6 and its siblings. Domain
 IDs depend on the mapped graph. Each placement records its effective
 reservations and must pass the physical clock matcher. Experimental wrappers are not imported by production.
-Other partitions and the default flat backend retain their existing paths.
+Other partitions and the optional flat backend retain their existing paths.
 This policy does not assert native timing or whole-machine acceptance.
 
 ## Tested scope

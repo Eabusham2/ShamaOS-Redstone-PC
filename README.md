@@ -11,6 +11,34 @@ boot are separate checks. A verified complete ShamaOS Minecraft world has not ye
 been released. See [implementation status](docs/IMPLEMENTATION_STATUS.md) and the
 [requirements and release gates](docs/REQUIREMENTS.md).
 
+## Generate the computer
+
+From a source checkout with the [project dependencies and Yosys 0.33](docs/TUTORIAL.md)
+installed, check the configuration with the first command. Run the second
+when you want to generate a new Java 1.20.4 superflat save.
+
+```sh
+shamaos generate --world build/ShamaOS --check-only
+shamaos generate --world build/ShamaOS
+```
+
+The first command reads the configuration, firmware, toolchain and destination.
+It does not run synthesis, place hardware or create a world. A successful
+check leaves full disk fit, timing and boot unverified.
+
+The second command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
+It places the complete logic components, matches clock arrivals, tries shorter
+wires and vertical stacks, and connects the screen, controls and physical banks.
+Keep `build/physical/checkpoints` to resume completed work with the same
+command. Use `--build-dir` for a larger working drive and `--world` for a
+separate, empty save directory. The full build can be very large and slow.
+
+Before emitting the world, the generator writes `wired-footprint.json`
+and `wired-timing.json` in the build directory. The first counts occupied
+chunks once across overlapping layers. The second reports register constraints,
+clock paths, bus alignment and unresolved timing. Inspect `static_violations`
+before using the circuit. Electrical operation still requires live verification.
+
 The `99ee940` checkpoint passed
 [all 20 CI jobs](https://github.com/Eabusham2/ShamaOS-Redstone-PC/actions/runs/45340047612),
 including the behavioral/redstone job, all twelve physical synthesis partitions
@@ -65,8 +93,8 @@ retains the exact scope and measurements.
 Complete physical routing, timing, saved-world execution and the final release
 remain unfinished. The [bounded generation backend](docs/BOUNDED_BACKEND.md)
 connects mapped partitions, exterior contacts and global routing to the world
-writer; its complete small test system passes saved-world execution. The default
-backend remains `flat`. The earlier full 8 KiB cache geometry and controller
+writer. Its earlier small test system passed saved-world execution. The
+command uses the compact configuration by default. The earlier full 8 KiB cache geometry and controller
 clock proofs remain historical fixtures; the new one-bank cache needs its own
 connected saved-world execution proof.
 
@@ -142,12 +170,15 @@ Full byte counts, per-app flash attribution and address maps are in
 [MEMORY.md](docs/MEMORY.md); `shamaos software-usage` regenerates the figures from
 the actual image.
 
-### Current measured footprint
+### Component footprints
 
 The default superflat layout starts one block above grass. A shared column
 stacks cache's 1 bank, VRAM's 4 and RAM's 24; flash uses two more columns.
 The top regular-component geometry reaches Y=304 in the grass-at-Y=-61 world.
 All local bank selectors, binary row decoders and read-return wiring are counted.
+The compact regular layout spans **2,483 × 6,404 blocks** in the geometry
+model, before adding the logic and connecting wires. The following older
+measurements describe the previous spacing and diagnostic panel.
 
 | Component | Physical capacity | Bank modules | Occupied X/Z chunks |
 |---|---:|---:|---:|
@@ -162,11 +193,11 @@ All local bank selectors, binary row decoders and read-return wiring are counted
 
 The [separate component measurements](docs/IMPLEMENTATION_STATUS.md#latest-component-checkpoint)
 give the occupied chunks and enclosing dimensions for nine logic partitions.
-OS services alone currently touches 2,952,380 chunks. Its logic cells touch
+The earlier OS services placement touched 2,952,380 chunks. Its logic cells touched
 93,070 of those chunks, which makes shortening the wiring a priority. The
 21,397 subtotal above excludes all of these logic partitions.
 
-The default regular components occupy an envelope of **3,331×6,388×365 blocks**
+Those earlier regular components occupied an envelope of **3,331×6,388×365 blocks**
 (width × depth × height),
 or **209×400 = 83,600 chunks** including gaps. Four-block bit columns and
 isolated write-data towers remove 10,031,104 placement operations and 1,931

@@ -137,12 +137,37 @@ Its report names its limited scope. Copy that world folder into Minecraft's
 
 ## 5. Full generation
 
-Create a new grass superflat world directly, without installing Amulet or
-manually launching Minecraft:
+Use a complete checkout. Keep Minecraft closed. Start by checking the
+source, firmware, toolchain and destination. This check creates no world.
 
 ```bash
-shamaos create-world --world build/ShamaOS --name ShamaOS
+shamaos generate --world build/ShamaOS --check-only
+```
+
+Run the following command only when ready to generate the entire PC. Choose
+an empty destination or a closed disposable save created by this generator.
+The command creates a new superflat save itself when needed.
+
+```bash
 shamaos generate --world build/ShamaOS --config configs/default.toml --manifest build/generated-manifest.json
+```
+
+Use `--yosys` to select a specific 0.33 executable. A virtual environment's
+own Yosys takes precedence over the system installation when present.
+Use `--build-dir` to put the expensive working data on another drive.
+The configuration reserves 8 GiB of free space for checkpoint operations.
+Additional space is needed for the circuit, placement checks and save.
+The initial input check cannot predict the final disk requirement.
+
+Rerunning the same command with the same inputs resumes completed component
+work. It checks every recovered root again. Keep the trusted local checkpoint
+directory private. A partial world is unverified and may need a new empty
+destination. You can reuse the component checkpoints with that destination.
+
+Once the command finishes, inspect the two wiring reports described in the
+[bounded backend guide](BOUNDED_BACKEND.md) and verify the saved files.
+
+```bash
 shamaos validate-world --world build/ShamaOS
 shamaos validate-manifest --manifest build/generated-manifest.json
 ```
@@ -155,7 +180,7 @@ world verification. The spawn platform is also above the grass.
 
 Memory stacking is automatic. The default surface allows 30 layers at a
 12-block pitch while reserving the upper routing canopy. A grass surface at
-Y=63 allows 20 memory layers in memory-only profiles. All 80 physical banks remain present; the generator
+Y=63 allows 20 memory layers in memory-only profiles. All 79 physical banks remain present. The generator
 uses more horizontal groups when fewer layers fit. The final group contains
 only its actual banks and retains their original address order. The full upright
 screen is a separate constraint: its top is 365 blocks above grass, so the

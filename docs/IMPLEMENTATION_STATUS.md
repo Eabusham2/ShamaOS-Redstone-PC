@@ -7,6 +7,22 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
+### Generator wiring and compaction
+
+The command now maps the real component interfaces, connects physical
+clock and data routes, compares alternative layouts and writes footprint
+and timing reports before world emission. The new command path has been
+checked on small mapped circuits in memory. A four-component case dropped
+from 1,009 to 489 occupied chunks with full clock matching and reconnected
+wires. This is a fixture result. The complete PC has no measured final
+size, timing closure or boot result yet.
+
+A connection check against the retained mapped shell's port shapes accounts
+for 1,918 top-level bits and 1,995 physical device contacts. It uses distinct
+terminal labels to check device binding before physical placement. The
+result establishes direction and coverage only. The older component counts
+below remain useful for measuring changes against the previous layouts.
+
 ### Saved-world and release tooling
 
 The December 5 continuation adds bounded-memory native tick traces, the complete
@@ -538,7 +554,8 @@ These are remaining engineering tasks, not merely pending test executions:
    Its small complete test top passes native save/reopen and actual global-input
    execution. All thirteen direct production partitions still need accepted
    complete placement, interconnection and runtime. The clock-control partition
-   contains four nested children; the default backend remains `flat`.
+   contains four nested children. The current command uses the compact bounded
+   path and the library preserves its flat fallback.
 2. The rebuilt 4 KiB cache controller has a registered write commit and a
    physical gate that starts unpowered. A saved two-row fixture retained its
    preloaded bits during delayed reset, accepted a deliberate write, and
