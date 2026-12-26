@@ -99,6 +99,7 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
     layer_pitch: int = 12
     binary_rows: bool = False
     decoder_x_offset: int = BINARY_ROW_X_OFFSET
+    column_stagger_z: int = 0
 
     def __post_init__(self) -> None:
         StackedMemoryTileSpec(self.bank, self.layers, self.layer_pitch)
@@ -108,6 +109,10 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
             raise ValueError("stacked tile gaps must reserve local decoder and return routing")
         if self.binary_rows and self.bank_gap_x < 160:
             raise ValueError("binary row decoding needs at least 160 blocks of bank X spacing")
+        if (type(self.column_stagger_z) is not int or self.column_stagger_z < 0
+                or self.column_stagger_z % 16
+                or self.column_stagger_z and (not self.binary_rows or self.group_count > self.banks_per_row)):
+            raise ValueError("decoder staggering needs a single row and whole chunks")
         _ = self.bank_count
 
     @property
@@ -135,8 +140,8 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
 
     def group_origin(self, origin: Vec3, group: int) -> Vec3:
         self.tile_spec(group)
-        return origin.offset((group % self.banks_per_row) * self.group_stride_x,
-                             0, (group // self.banks_per_row) * self.group_stride_z)
+        row, col = divmod(group, self.banks_per_row)
+        return origin.offset(col*self.group_stride_x, 0, row*self.group_stride_z + col*self.column_stagger_z)
 
     def bank_origin(self, origin: Vec3, bank: int) -> Vec3:
         if not 0 <= bank < self.bank_count:

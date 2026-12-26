@@ -47,7 +47,13 @@ def test_opt_in_reduces_regular_bounds_without_losing_hardware_or_the_operator_v
         for index in range(before.bank_count):
             a = before.bank_origin(getattr(original, name), index)
             b = after.bank_origin(getattr(origins, name), index)
-            assert a.y == b.y and (a.x - b.x) % 16 == (a.z - b.z) % 16 == 0
+            assert a.y == b.y
+            group, layer = divmod(index, after.layers)
+            tile_origin = after.group_origin(getattr(origins,name), group)
+            assert b == tile_origin.offset(dy=layer*after.layer_pitch)
+            assert tile_origin.x % 16 == 14 and tile_origin.z % 16 == 4
+    assert fabrics[2].group_stride_x == 304
+    assert fabrics[2].group_origin(origins.flash,1).z == origins.flash.z + 16
 
     def regular(g, positions):
         return {c.name: c.box for c in plan_machine(g, origins=positions).components

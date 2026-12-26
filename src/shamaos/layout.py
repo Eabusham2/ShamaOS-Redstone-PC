@@ -273,11 +273,17 @@ def _compact_regular(g, original, fabrics, shared):
         left = min(box.min.x for box in boxes)
         # One empty chunk allows two six-block escape lanes plus the electrical
         # halo at either side. Decoder columns count as occupied geometry.
-        shift = _first_aligned(left, right + 17) - left
+        # Align the outer decoder and the north control edge with actual
+        # chunk boundaries. The bank and every local route move together.
+        align = common_faces and g.memory_binary_rows and g.bank_words == 1024 and g.bank_word_bits == 32
+        shift = _first_aligned(0 if align else left, right + 17) - left
+        dz = 16*index if common_faces else 0
+        if align:
+            dz += (-min(box.min.z for box in boxes)) % 16
         # West-facing read enables turn north, climb, then turn east at
         # Y310. Stagger their landings to keep those east runs independent.
         for name in group:
-            moved[name] = getattr(original, name).offset(dx=shift, dz=16 * index if common_faces else 0)
+            moved[name] = getattr(original, name).offset(dx=shift, dz=dz)
         right = max(box.max.x for box in boxes) + shift
         if not common_faces:
             right += _stair_run(min(box.min.y for box in boxes))
@@ -339,6 +345,12 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
                                   layers=layers, layer_pitch=g.memory_layer_pitch, binary_rows=g.memory_binary_rows,
                                   decoder_x_offset=decoder_x_offset)
     if g.compact_regular_layout and fabric.banks_per_row > 1:
+        if (fabric.group_count == fabric.banks_per_row == 2 and fabric.binary_rows
+                and fabric.tile_spec(1).words == bank.words and decoder_x_offset == BINARY_ROW_X_OFFSET):
+            # A one-chunk Z offset separates the two same-height read
+            # enable turns. Each tile retains identical local geometry.
+            pitch = _first_aligned(0, bank.width+160)
+            return replace(fabric, bank_gap_x=pitch-bank.width, column_stagger_z=16)
         # Within one fabric all tiles on a row have identical read-enable Y/Z.
         # Their west turns extend 18 blocks (10 inside the box, three clear,
         # rounded to a six-block lane). Leave an extra lane and the wire halo.
