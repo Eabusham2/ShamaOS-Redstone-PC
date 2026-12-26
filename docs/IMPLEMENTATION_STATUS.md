@@ -17,13 +17,22 @@ from 1,009 to 489 occupied chunks with full clock matching and reconnected
 wires. This is a fixture result. The complete PC has no measured final
 size, timing closure or boot result yet.
 
-The compact generator now binds 24 modules to the outer shell. A source
-check elaborates the actual modules together. A separate test maps the
+The compact generator binds 24 modules to the outer shell. The
+[source check](COMPACT_RTL.md#reproduce) elaborates 15 RTL implementations
+and checks the interfaces of eight physical storage banks and the input latch
+bank. A separate test maps the
 outer logic with only their port declarations, partitions the connecting
 gates and checks the complete wiring again after setting the input clock.
 That test covers 1,919 top-level bits and 1,996 physical device contacts,
 including the new input busy indicator. Checkpoints below with 1,918 bits
 predate that lamp.
+
+The generator checks individual bit assignments against physical contacts
+after moving the logic. It rejects a swapped display column, reversed memory
+return, crossed control pins or a stale route plan. It also checks register
+counts and delays against the routed clock inputs. A small in-memory circuit
+exercises both pre-emission rejection and the final placement streams. The
+real PC still needs these checks on its own placement.
 
 At the standard grass height, the fixed devices occupy 20,627 horizontal
 chunks inside a 147 × 402 rectangle. This includes all 79 memory banks

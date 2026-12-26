@@ -16,6 +16,22 @@ ROOT = Path(__file__).resolve().parents[1]
 RTL = ROOT/"rtl"
 
 
+def test_production_divider_pause_step_receipt_shutdown_and_reset(tmp_path):
+    if not shutil.which("iverilog") or not shutil.which("vvp"):
+        pytest.skip("Icarus required")
+    binary = tmp_path / "clock.vvp"
+    sources = [RTL / (name + ".sv") for name in (
+        "shama_raw_counter", "shama_startup_control", "shama_counter_release",
+        "shama_clock_control", "shama_soc")]
+    built = subprocess.run(["iverilog", "-g2012", "-I", RTL, "-s", "compact_clock", "-o", binary,
+                            *sources, ROOT/"tests/rtl/compact_clock.sv"],
+                           text=True, capture_output=True, timeout=20)
+    assert built.returncode == 0, built.stderr[-1500:]
+    run = subprocess.run(["vvp", binary], text=True, capture_output=True, timeout=180)
+    assert run.returncode == 0, run.stdout[-1500:] + run.stderr[-1500:]
+    assert "CLOCK PASS divider=17 half=131072 admitted=6" in run.stdout
+
+
 @pytest.fixture(scope="module")
 def compact_handoff(tmp_path_factory):
     if not shutil.which("iverilog") or not shutil.which("vvp"):

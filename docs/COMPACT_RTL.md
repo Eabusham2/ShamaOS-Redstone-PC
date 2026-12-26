@@ -42,6 +42,12 @@ python tools/check_compact_rtl.py
 
 This checks the full source hierarchy for conflicting drivers, undriven signals and logic loops. It verifies the 15 RTL instances and the interfaces to eight private storage banks and one input latch bank. It also checks the control, display and memory connections. The command uses temporary files and stops before technology mapping or physical placement. A passing result leaves physical timing and Minecraft behavior unverified.
 
+The [standalone clock test](../tests/rtl/compact_clock.sv) runs the production 64-bit counter, startup, reset, STEP logic and bus-owner receipt at divider bit 17. It checks both halves of a normal 262,144-pulse period, pauses mid-pulse, holds Step across two periods, powers off while paused, restarts with an old shutdown acknowledgment and asserts reset. The run admitted six operating edges in 1,835,040 raw pulses including the paused and reset intervals. It uses ideal signal connections.
+
+```sh
+python -m pytest -q tests/test_compact_handoff.py::test_production_divider_pause_step_receipt_shutdown_and_reset
+```
+
 Use Python with the project dependencies and Icarus Verilog from the source checkout. The extended test is separate from routine CI.
 
 ```sh
