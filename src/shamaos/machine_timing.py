@@ -19,6 +19,39 @@ def period_for(name):
     return RAW_PERIOD if name in ("u_input_capture", "u_panel_sample") else CORE_PERIOD
 
 
+def component_timing_problem(name, report):
+    """Reject unsafe local layouts before scoring their footprint.
+
+    Capture has two clocks. Its initial raw-period report is provisional
+    until the producer tap is chosen. Check the actual admissible range
+    and the crossing analysis here, then recheck the chosen tap after routing.
+    """
+    if not report or report.get("unsupported_cells") or report.get("generated_clock_domains"):
+        return "missing or unsupported register timing"
+    if name == "u_input_capture":
+        from .input_schedule import InputSchedule
+        detail = report.get("mailboxes")
+        if not detail or not detail["controls_ok"] or not detail["hold_ok"]:
+            return "unsafe mailbox crossing"
+        maximum = InputSchedule(15)
+        required = detail["minimum_period_ticks"]
+        if required["clk"] > maximum.capture or required["queue_clk"] > maximum.queue:
+            return "no available input clock meets the mailbox period"
+        return None
+    if report.get("complete") is not True:
+        return report.get("reason", "incomplete register timing")
+    if report["registers"] and report["clock_period_ok"] is not True:
+        return "unsafe or unresolved clock period"
+    for key in ("setup_ok", "hold_ok"):
+        if report[key] is False or any(d["synchronous_captures"] and d[key] is not True for d in report["domains"]):
+            return f"unsafe or unresolved {key.removesuffix('_ok')} timing"
+    if name == "u_input" and "input_fifo" in report:
+        fifo = report["input_fifo"]
+        if not fifo["hold_ok"] or fifo["minimum_period_ticks"] > CORE_PERIOD:
+            return "unsafe input queue timing"
+    return None
+
+
 def _apply_input_periods(reports, schedule):
     """Apply the strict input apertures to the clocks actually wired in the shell."""
     fifo, bridge = reports["u_input"], reports["u_input_capture"]

@@ -242,6 +242,47 @@ def test_routing_failure_keeps_all_native_pins_under_ordinary_spacing(tmp_path, 
         assert p.input_clock_loads()[("clk", 0)][1] == 2
 
 
+@pytest.mark.parametrize("name,fault", [("u_cpu", "hold"), ("u_ram", "missing"), ("u_ram", "all")])
+def test_unsafe_component_timing_cannot_win_compaction(name, fault, tmp_path, monkeypatch):
+    seal = machine.cp.seal_placement
+    trials = []
+
+    def with_fault(**kwargs):
+        candidate = seal(**kwargs)
+        trials.append(candidate)
+        if fault == "all" or len(trials) == 1:
+            report = candidate.register_timing()
+            if fault == "missing":
+                report.update(complete=False, reason="untimed operator", setup_ok=None, hold_ok=None)
+            else:
+                report.update(hold_ok=False, status="violation")
+            return SimpleNamespace(register_timing=lambda: report, close=candidate.close,
+                                   add_footprint=candidate.add_footprint,
+                                   circuit_blocks=candidate.circuit_blocks)
+        return candidate
+
+    monkeypatch.setattr(machine.cp, "seal_placement", with_fault)
+    rejected = []
+    def record(stage, **fields):
+        if stage == "layout-rejected":
+            rejected.append(fields["layout"])
+    with ExitStack() as stack:
+        def place():
+            return machine._place_one(name, "pipeline", CHILD, tmp_path / "work", tmp_path / "scratch",
+                                      stack, surface=-61, roof=287, reserve=0, progress=record)
+        if fault == "all":
+            with pytest.raises(machine.PlacementError, match="u_ram"):
+                place()
+            assert rejected == ["original", "stack", "compact"]
+        else:
+            result = place()
+            assert rejected == ["compact" if name == "u_cpu" else "original"]
+            assert any(result is candidate for candidate in trials[1:])
+            assert all(c._proof.index.connection is None for c in trials if c is not result)
+            assert result.input_clock_loads()[("clk", 0)][1] == 2
+        assert trials[0]._proof.index.connection is None
+
+
 @pytest.mark.parametrize("name", ["u_cache", "u_ram", "u_flash", "u_vram"])
 def test_controller_keeps_the_smallest_valid_layout_and_reuses_it(name, tmp_path):
     selected = []
@@ -259,6 +300,23 @@ def test_controller_keeps_the_smallest_valid_layout_and_reuses_it(name, tmp_path
                 row["occupied_horizontal_chunks"] for row in record["candidates"].values())
             assert part.input_clock_loads()[("clk", 0)][1] == 2
     assert len(selected) == 2 and selected[0] == selected[1]
+
+
+def test_input_layout_allows_only_mailboxes_with_a_reachable_divider():
+    from shamaos.input_schedule import InputSchedule
+    from shamaos.machine_timing import component_timing_problem
+    slowest = InputSchedule(15)
+    required = {"clk": slowest.capture, "queue_clk": slowest.queue}
+    detail = dict(controls_ok=True, hold_ok=True, minimum_period_ticks=required)
+    provisional = dict(complete=False, setup_ok=False, clock_period_ok=False, mailboxes=detail)
+    assert component_timing_problem("u_input_capture", provisional) is None
+    for key in required:
+        required[key] += 1
+        assert component_timing_problem("u_input_capture", provisional)
+        required[key] -= 1
+    detail["controls_ok"] = False
+    assert component_timing_problem("u_input_capture", provisional)
+    assert component_timing_problem("u_gpu", provisional)
 
 
 def test_generate_defaults_to_compact_command_and_keeps_flat_override(monkeypatch, tmp_path):

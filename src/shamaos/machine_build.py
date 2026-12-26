@@ -299,7 +299,7 @@ def _variants(name):
     yield "compact", dict(port_budget=_CONTROLLER_GROUPS.get(name, 120), stacked_logic=False, low_profile=True)
     if name not in _CONTROLLER_GROUPS:
         # Local compaction can leave insufficient space at a later parent.
-        # Only retry the large hierarchy after a real routing rejection.
+        # Retry only after a real routing or timing rejection.
         yield "original", original
 
 
@@ -317,10 +317,12 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
     def event(stage, **fields):
         if stage in ("checkpoint", "plan", "restored"):
             progress(stage, name=name, **fields)
-    from .machine_timing import period_for
-    variants = list(_variants(name))
-    choices, details = [], {}
-    for label, options in variants:
+    from .machine_timing import component_timing_problem, period_for
+    # The selected index lives until the machine finishes streaming.
+    # Release every rejected or superseded candidate while comparing.
+    retained = stack.enter_context(ExitStack())
+    best, details = None, {}
+    for label, options in _variants(name):
         try:
             pins = place_component(mapped, top, work / name / label, progress=event,
                 reserve_bytes=reserve, packed_geometry=True, **settings, **options)
@@ -330,21 +332,30 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
             continue
         part = cp.seal_placement(**pins, cache=scratch / (name + "-" + label),
                                  reuse_geometry=True, period_ticks=period_for(name))
-        stack.callback(part.close)
-        if name not in _CONTROLLER_GROUPS:
-            return part
-        footprint = ChunkFootprint()
-        part.add_footprint(footprint)
-        summary = footprint.report()
-        timing = part.register_timing()
-        violation = any(timing[k] is False for k in ("clock_period_ok", "hold_ok", "setup_ok"))
-        details[label] = dict(**summary, circuit_blocks=part.circuit_blocks,
-                              static_violation=violation, geometry_sha256=pins["expected_sha256"])
-        choices.append(((violation, summary["occupied_horizontal_chunks"], part.circuit_blocks,
-                         summary["chunk_width"] * summary["chunk_depth"]), label, part))
-    if not choices:
-        raise PlacementError(f"no routable controller layout for {name}: {details}")
-    _, selected, part = min(choices, key=lambda c: c[0])
+        with ExitStack() as trial:
+            trial.callback(part.close)
+            problem = component_timing_problem(name, part.register_timing())
+            if problem:
+                details[label] = dict(rejected=problem, static_violation=True)
+                progress("layout-rejected", name=name, layout=label, reason=problem)
+                continue
+            if name not in _CONTROLLER_GROUPS:
+                retained.enter_context(trial.pop_all())
+                return part
+            footprint = ChunkFootprint()
+            part.add_footprint(footprint)
+            summary = footprint.report()
+            details[label] = dict(**summary, circuit_blocks=part.circuit_blocks,
+                                  static_violation=False, geometry_sha256=pins["expected_sha256"])
+            cost = (summary["occupied_horizontal_chunks"], part.circuit_blocks,
+                    summary["chunk_width"] * summary["chunk_depth"])
+            if best is None or cost < best[0]:
+                retained.close()
+                retained.enter_context(trial.pop_all())
+                best = cost, label, part
+    if best is None:
+        raise PlacementError(f"no routable layout meeting timing for {name}: {details}")
+    _, selected, part = best
     restart._save_json(work / name / "selection.json", dict(selected=selected, candidates=details), reserve)
     progress("selected", name=name, layout=selected, **details[selected])
     return part
