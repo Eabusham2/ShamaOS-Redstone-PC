@@ -8,7 +8,7 @@ from shamaos.hardware.panel_timing import check_panel, match_panel
 from shamaos.hardware.partition_placement import _literal_states
 from shamaos.hardware.shell_clock import wire_shell
 from shamaos.input_schedule import InputSchedule, choose_schedule, delivery_period
-from shamaos.machine_timing import _apply_input_periods, _across_shell, CORE_PERIOD
+from shamaos.machine_timing import _apply_input_periods, _across_shell, _check_clock_coverage, CORE_PERIOD
 from shamaos.model import Vec3
 from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
 from test_fabric_routes import _literal_ticks
@@ -118,6 +118,34 @@ def _panel(*, latched=False, tap=1):
     routing = RoutingInterfaces(access, (), {}, (), -60)
     wiring = wire_shell(physical, routing, parts, maximum_y=319)
     return wiring, parts
+
+
+def test_clock_coverage_follows_the_actual_producer_tap_and_receiver():
+    from copy import deepcopy
+    from dataclasses import replace
+    wiring, parts = _panel()
+    bridge, fifo = _reports()
+    reports = {}
+    for name in ("u_input_capture", "u_input"):
+        domains = [dict(clock=dict(port=pin, index=index), registers=count, generated_clock=False,
+                        min_clock_ticks=ticks, max_clock_ticks=ticks, synchronous_captures=1)
+                   for (pin, index), (ticks, count) in parts[name].input_clock_loads().items()]
+        reports[name] = dict(domains=domains, registers=sum(row["registers"] for row in domains),
+                             complete=name == "u_input")
+    reports["u_input_capture"]["mailboxes"] = bridge
+    reports["u_input"]["input_fifo"] = fifo
+    _apply_input_periods(reports, wiring.panel_schedule)
+    _check_clock_coverage(wiring, reports)
+    for source, bad in (("time_counter", "macro:u_clock_control[7]"), ("core_clk", "port:clk[0]")):
+        timing = deepcopy(wiring.timing)
+        next(row for row in timing["domains"] if row["pin"] == source)["source"] = bad
+        with pytest.raises(ValueError, match="wrong physical clock source"):
+            _check_clock_coverage(replace(wiring, timing=timing), reports)
+    with pytest.raises(ValueError, match="receiver without register timing"):
+        _check_clock_coverage(wiring, {"u_input_capture": reports["u_input_capture"]})
+    bridge["controls_ok"] = False
+    with pytest.raises(ValueError, match="unqualified crossing"):
+        _check_clock_coverage(wiring, reports)
 
 
 def test_every_button_arrives_together_across_both_legs_and_queue():

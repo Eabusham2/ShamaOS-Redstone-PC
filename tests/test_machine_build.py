@@ -91,6 +91,27 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
             assert not timing["complete_machine_timing_verified"]
             assert not timing["runtime_verified"]
             assert json.loads(json.dumps(timing)) == timing
+            # A missing timing analysis previously fell through because
+            # setup_ok and hold_ok were both None instead of False.
+            from copy import deepcopy
+            original = actual.register_timing()
+            for fault in ("missing", "cycle", "wrong-port", "dropped-register", "unresolved"):
+                report = deepcopy(original)
+                if fault == "missing":
+                    report = None
+                elif fault == "cycle":
+                    report.update(complete=False, reason="combinational cycle",
+                                  setup_ok=None, hold_ok=None, clock_period_ok=None)
+                elif fault == "wrong-port":
+                    report["domains"][0]["clock"]["port"] = "data_in"
+                elif fault == "dropped-register":
+                    report["domains"][0]["registers"] -= 1
+                else:
+                    report["clock_period_ok"] = None
+                with monkeypatch.context() as patch:
+                    patch.setattr(type(actual), "register_timing", lambda self: report)
+                    with pytest.raises(ValueError, match="u_pipeline"):
+                        machine_timing(aligned)
             for net in aligned.nets:
                 assert net.source == stations[net.name]
                 assert net.sinks == aligned.logic.input_ports[net.name]

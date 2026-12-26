@@ -63,6 +63,78 @@ def _stage_bounds(row, clocks, owner):
     return clocks[label], row["min_ticks"], row["max_ticks"]
 
 
+def _check_clock_coverage(wiring, reports):
+    """Require a routed clock for every reported domain and vice versa.
+
+    The clock island, pulse latches and private banks have separate timing
+    models. Only the audited mailbox is allowed two asynchronous input clocks.
+    """
+    from .system_build import PRIVATE_BANKS
+    from .shell_partition import SHELL_LOGIC_INSTANCE
+
+    special = {"u_clock_control", "u_panel_pulse"}
+    special.update(bank for group in PRIVATE_BANKS.values() for bank in group)
+    schedule = wiring.panel_schedule
+    loads = {load.owner: load for load in wiring.loads.values()}
+    arrivals = {}
+    for net in wiring.timing["domains"]:
+        for label, ticks in net["arrivals"].items():
+            if label in arrivals or label not in loads or ticks != net["ticks"]:
+                raise ValueError(f"inconsistent routed clock arrival for {label}")
+            arrivals[label] = net["source"].replace("\\", ""), net["pin"]
+    if loads.keys() != arrivals.keys() or len(loads) != len(wiring.loads):
+        raise ValueError("shell clock load inventory differs from the routed arrivals")
+
+    matched = set()
+    for name, report in reports.items():
+        if name in special:
+            continue
+        bridge = schedule is not None and name == "u_input_capture"
+        if (report.get("unsupported_cells") or report.get("generated_clock_domains")
+                or (not bridge and report.get("complete") is not True)):
+            reason = report.get("reason", "missing register analysis")
+            raise ValueError(f"incomplete timing for {name}: {reason}")
+        if bridge:
+            detail = report["mailboxes"]
+            if detail["controls_ok"] is not True or detail["hold_ok"] is not True:
+                raise ValueError(f"unqualified crossing in {name}")
+        domains = report["domains"]
+        if sum(d["registers"] for d in domains) != report["registers"]:
+            raise ValueError(f"timing omitted registers in {name}")
+        if domains and type(report.get("clock_period_ok")) is not bool:
+            raise ValueError(f"missing clock period verdict for {name}")
+        if schedule and name != SHELL_LOGIC_INSTANCE and not domains:
+            raise ValueError(f"missing clock domain for {name}")
+        for domain in domains:
+            clock = domain["clock"]
+            if not clock or domain["generated_clock"]:
+                raise ValueError(f"unresolved clock for {name}")
+            pin = clock["port"]
+            label = f"{name}.{pin}[{clock['index']}]"
+            load = loads.get(label)
+            if (not load or label in matched or load.registers != domain["registers"]
+                    or load.ticks != domain["min_clock_ticks"] or load.ticks != domain["max_clock_ticks"]):
+                raise ValueError(f"unmatched clock receivers on {label}")
+            if domain["synchronous_captures"] and any(
+                    type(domain.get(key)) is not bool for key in ("setup_ok", "hold_ok")):
+                raise ValueError(f"unresolved synchronous timing on {label}")
+            if schedule:
+                expected = ("macro:u_clock_control[0]", "core_clk")
+                if name == "u_panel_sample":
+                    expected = ("port:clk[0]", "clk")
+                elif bridge and pin == "clk":
+                    expected = (f"macro:u_clock_control[{schedule.capture_bit}]", "time_counter")
+                if arrivals[label] != expected:
+                    raise ValueError(f"wrong physical clock source on {label}")
+            matched.add(label)
+
+    # The outer flip-flops and the controller's raw input are timed by
+    # check_clock_arrivals, outside the mapped partition reports.
+    extra = loads.keys() - matched - wiring.tile.physical.cell_types.keys() - {"u_clock_control.clk[0]"}
+    if extra:
+        raise ValueError(f"clock receiver without register timing: {min(extra)}")
+
+
 def _across_shell(wiring, reports, *, transfers=False):
     clocks = {}
     for domain in wiring.timing["domains"]:
@@ -144,6 +216,7 @@ def machine_timing(prepared, *, geometry=None):
     schedule = wiring.panel_schedule
     if schedule:
         _apply_input_periods(reports, schedule)
+    _check_clock_coverage(wiring, reports)
     handoffs, through, exterior = _across_shell(wiring, reports, transfers=True)
     for report in reports.values():
         report.pop("transfer_graph", None)
