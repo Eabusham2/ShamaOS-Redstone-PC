@@ -13,7 +13,7 @@ import tempfile
 from typing import Iterator, Sequence
 
 from .hardware.external_router import ExternalNet, iter_external_router
-from .hardware.logic import REDSTONE_BLOCK, SUPPORT, DUST, template_for
+from .hardware.logic import REDSTONE_BLOCK, SUPPORT, DUST, normalize_cell_type, template_for
 from .hardware.memory import repeater
 from .model import Placement, Vec3
 
@@ -63,9 +63,15 @@ class PhysicalNetlist:
     minimum_build_y: int = -64
     north_constant_high: tuple[Vec3, ...] = ()
     narrow_gates: bool = False
+    narrow_registers: bool = False
+
+    def uses_narrow_cell(self, name):
+        if normalize_cell_type(self.cell_types[name]) == "DFF":
+            return self.narrow_registers
+        return self.narrow_gates
 
     def cell_template(self, name):
-        return template_for(self.cell_types[name], narrow=self.narrow_gates)
+        return template_for(self.cell_types[name], narrow=self.uses_narrow_cell(name))
 
     @property
     def track_count(self) -> int:

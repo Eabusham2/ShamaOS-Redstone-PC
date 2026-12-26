@@ -20,6 +20,7 @@ def test_old_archives_cannot_switch_to_the_new_cell_pins():
     origin = Vec3(0,0,0)
     physical = PhysicalNetlist("legacy",origin,{"gate":origin},{"gate":"AND"},{},{},(),())
     del physical.narrow_gates  # No field in historical archived instances.
+    del physical.narrow_registers
     checked_dataclass(physical,PhysicalNetlist)
     assert physical.cell_template("gate").pins["Y"].x == 21
     assert list(physical._iter_local_placements("test")) == list(logic.emit_and(origin,"test:gate"))
@@ -94,6 +95,7 @@ def test_complete_timed_chain_uses_smaller_real_cell_geometry(tmp_path, monkeypa
     assert leaf.physical.narrow_gates
     counts = part.native_cell_counts()
     assert counts["narrow_binary_gates"] == 18
+    assert counts["narrow_registers"] == 2
     physical = leaf.physical
     cells = [p for k,v in physical.cell_origins.items() for p in physical.cell_template(k).emitter(v,k)]
     assert counts["literal_cell_placements"] == len(cells)
@@ -101,3 +103,33 @@ def test_complete_timed_chain_uses_smaller_real_cell_geometry(tmp_path, monkeypa
     leaf.physical.narrow_gates = False
     with pytest.raises((PlacementError,ValueError)):
         part.audit()
+
+
+def test_register_storage_and_delay_on_both_edges_with_live_neighbors():
+    wide = logic.template_for("DFF")
+    tight = logic.template_for("$_DFF_P_",narrow=True)
+    assert tight.width==9 and tight.depth==9 and tight.edge_triggered
+    assert (tight.setup_ticks,tight.hold_ticks,tight.minimum_clock_half_period)==(8,2,12)
+    offsets = (0,12,24)
+    compact = BoundedRedstone(p for x in offsets for p in tight.emitter(Vec3(x,0,0),"tight"))
+    standard = BoundedRedstone(wide.emitter(Vec3(0,0,0),"standard"))
+    d,c,q = (tight.pins[pin] for pin in ("D","C","Q"))
+    expected = 0
+    def step(data,clock,ticks,neighbors):
+        for dx,adjacent in zip(offsets,(neighbors,data,1-neighbors),strict=True):
+            compact.set_pin(d.offset(dx=dx),adjacent)
+            compact.set_pin(c.offset(dx=dx),clock if dx==12 else 1-clock)
+        standard.set_pin(wide.pins["D"],data)
+        standard.set_pin(wide.pins["C"],clock)
+        def wave(model,p):
+            return [int(bool(row[p.x,p.y,p.z])) for row in model.advance(ticks)]
+        narrow_trace = wave(compact,q.offset(dx=12))
+        assert narrow_trace==wave(standard,wide.pins["Q"])
+        return narrow_trace
+    step(0,0,24,0)
+    for i,data in enumerate((1,0,0,1,1,0,1,0)):
+        assert step(data,0,8,i%2) == [expected]*8
+        edge = step(data,1,2,i%2) + step(1-data,1,10,1-i%2)
+        assert edge == [expected]*6+[data]*6
+        expected = data
+        assert step(data,0,12,1-i%2) == [data]*12

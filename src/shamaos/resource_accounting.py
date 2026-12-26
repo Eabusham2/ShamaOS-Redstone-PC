@@ -171,15 +171,19 @@ def _cell_counts(cell_type: str, narrow=False) -> tuple[int, int]:
 def native_cell_inventory(variants):
     """Count actual leaf choices, including mixed compact and fallback rows."""
     kinds = Counter()
-    literal = unique = compact = 0
+    literal = unique = compact = registers = 0
     for (kind, narrow), count in variants.items():
         total, distinct = _cell_counts(kind, narrow)
         if narrow and template_for(kind,narrow=True) is not template_for(kind):
-            compact += count
+            if template_for(kind).edge_triggered:
+                registers += count
+            else:
+                compact += count
         kinds[kind] += count
         literal += total*count
         unique += distinct*count
     return dict(cells=sum(kinds.values()), cell_types=dict(kinds), narrow_binary_gates=compact,
+                narrow_registers=registers,
                 literal_cell_placements=literal,literal_unique_cell_blocks=unique)
 
 
@@ -206,9 +210,10 @@ def physical_netlist_resource_lower_bound(physical) -> dict[str, object]:
     shell = physical if isinstance(physical, BoundedShell) else None
     physical = shell.physical if shell else physical
     cell_types = Counter(physical.cell_types.values())
-    narrow = getattr(physical, "narrow_gates", False)
-    emitted_cells = sum(_cell_counts(kind,narrow)[0] * count for kind, count in cell_types.items())
-    unique_cell_blocks = sum(_cell_counts(kind,narrow)[1] * count for kind, count in cell_types.items())
+    variants = Counter((kind,physical.uses_narrow_cell(name)) for name,kind in physical.cell_types.items())
+    counts = native_cell_inventory(variants)
+    emitted_cells = counts["literal_cell_placements"]
+    unique_cell_blocks = counts["literal_unique_cell_blocks"]
     access = {endpoint.pos: (("south",) if endpoint.name.startswith("macro:") else ("north",))
               for net in physical.nets for endpoint in (net.source, *net.sinks)
               if endpoint.name.startswith(("port:", "macro:"))}

@@ -310,7 +310,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                 north_constants.append(endpoint.pos)
     physical = PhysicalNetlist(f"leaf-{cluster_id}", origin, origins, kinds, inputs, outputs,
         tuple(nets), tuple(constants), minimum_build_y=context.minimum_y,
-        north_constant_high=tuple(north_constants), narrow_gates=low_profile)
+        north_constant_high=tuple(north_constants), narrow_gates=low_profile, narrow_registers=low_profile)
     if nets or compact_cell_pitch:
         tile = compact_tile(physical, max_cells=context.plan["budgets"]["native_cells_per_leaf"],
                             compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,

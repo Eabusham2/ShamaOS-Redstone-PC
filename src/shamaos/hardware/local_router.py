@@ -386,7 +386,8 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     # tight pitch, facing pins of neighboring cells stay four blocks apart.
     gap = 3 if low_profile else 8
     dense = low_profile and any(physical.cell_template(name).width == 9 for name in order)
-    front = front_clearance or (24 if dense else 20 if low_profile else 48)
+    all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
+    front = front_clearance or (28 if all_storage else 20 if low_profile else 48)
     pitches = {name: physical.cell_template(name).width + gap for name in physical.cell_types}
     stride = max(pitches.values(), default=32)
     if not compact_cell_pitch:
@@ -454,12 +455,13 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         return plan_existing_layout(updated,branch_y=branch_y,trunk_y=trunk_y,
                                     obstacles=native,access=access, dense_columns=dense)
     except ValueError as error:
-        # Allow another pair of opposing stair lanes before reverting
-        # to a wider gate implementation. All wiring is checked again.
+        # Shift the two opposing faces out of phase with the six-block
+        # stair lanes before adding a whole pair of access corridors.
         if not dense or front >= 48 or "cannot isolate physical endpoint" not in str(error):
             raise
+        new_front = 28 if front == 20 else front+12
         return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=compact_cell_pitch,
-                            group_port_nets=group_port_nets, low_profile=low_profile, front_clearance=front+12)
+                            group_port_nets=group_port_nets, low_profile=low_profile, front_clearance=new_front)
 
 
 def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: int,

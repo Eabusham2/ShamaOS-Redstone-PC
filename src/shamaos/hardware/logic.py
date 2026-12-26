@@ -218,7 +218,7 @@ def emit_clock_guard_ack(origin: Vec3, component: str) -> Iterator[Placement]:
         yield from _dust(origin, 11, z, component)
 
 
-def emit_dff(origin: Vec3, component: str) -> Iterator[Placement]:
+def _register(origin: Vec3, component: str, *, clock: int, output: int, back: int) -> Iterator[Placement]:
     """Positive-edge master/slave storage with isolated, refreshed Q.
 
     The direct clock locks the master after one redstone tick. Its buffered
@@ -227,11 +227,11 @@ def emit_dff(origin: Vec3, component: str) -> Iterator[Placement]:
     slave before its lock engages. Respect the template's setup/hold and clock
     high/low requirements, in addition to any external route delays.
 
-    Q returns at z=-10, four blocks away from the slave-lock wiring. Both long
-    legs have repeaters; Q never shares dust with either clock net.
+    Q returns beyond the slave lock, with the same three buffer stages
+    on either footprint. Its dust never meets the two clock paths.
     """
     yield from _dust(origin, 0, 0, component)  # D
-    yield from _dust(origin, 6, 0, component)  # C
+    yield from _dust(origin, clock, 0, component)  # C
     yield from _dust(origin, 0, -1, component)
     yield from _repeater(origin, 0, -2, "north", component, locked=True)
     yield from _dust(origin, 0, -3, component)
@@ -239,31 +239,39 @@ def emit_dff(origin: Vec3, component: str) -> Iterator[Placement]:
     yield from _dust(origin, 0, -5, component)
     yield from _repeater(origin, 0, -6, "north", component, locked=True)
 
-    for x in range(2, 7):
+    for x in range(2, clock+1):
         yield from _dust(origin, x, -1, component)
     yield from _dust(origin, 2, -2, component)
     yield from _repeater(origin, 1, -2, "west", component)
 
-    yield from _repeater(origin, 6, -2, "north", component)
-    yield _place(origin, 6, 1, -3, SUPPORT, component)
-    yield _place(origin, 6, 1, -4, WALL_TORCH_N, component)
-    for x in range(2, 7):
+    yield from _repeater(origin, clock, -2, "north", component)
+    yield _place(origin, clock, 1, -3, SUPPORT, component)
+    yield _place(origin, clock, 1, -4, WALL_TORCH_N, component)
+    for x in range(2, clock+1):
         yield from _dust(origin, x, -5, component)
     yield from _dust(origin, 2, -6, component)
     yield from _repeater(origin, 1, -6, "west", component)
 
-    for z in range(-7, -11, -1):
+    for z in range(-7, -back-1, -1):
         yield from _dust(origin, 0, z, component)
-    for x in range(1, 17):
-        if x == 8:
-            yield from _repeater(origin, x, -10, "east", component)
+    for x in range(1, output+1):
+        if x == output//2:
+            yield from _repeater(origin, x, -back, "east", component)
         else:
-            yield from _dust(origin, x, -10, component)
-    for z in range(-9, 1):
-        if z in (-5, -1):
-            yield from _repeater(origin, 16, z, "south", component)
+            yield from _dust(origin, x, -back, component)
+    for z in range(1-back, 1):
+        if z in (-back//2, -1):
+            yield from _repeater(origin, output, z, "south", component)
         else:
-            yield from _dust(origin, 16, z, component)
+            yield from _dust(origin, output, z, component)
+
+
+def emit_dff(origin: Vec3, component: str) -> Iterator[Placement]:
+    yield from _register(origin,component,clock=6,output=16,back=10)
+
+
+def emit_narrow_dff(origin: Vec3, component: str) -> Iterator[Placement]:
+    yield from _register(origin,component,clock=4,output=8,back=8)
 
 
 def emit_dff_clock_receipt(origin: Vec3, component: str) -> Iterator[Placement]:
@@ -316,6 +324,10 @@ NARROW_TEMPLATES = {
                   emitter=emit)
     for kind, emit in (("NOR", emit_narrow_nor), ("NAND", emit_narrow_nand), ("AND", emit_narrow_and))
 }
+NARROW_TEMPLATES["DFF"] = replace(
+    TEMPLATES["DFF"], width=9, depth=9, emitter=emit_narrow_dff,
+    pins={"D":Vec3(0,1,0),"C":Vec3(4,1,0),"Q":Vec3(8,1,0)},
+)
 
 
 def template_for(cell_type: str, *, narrow: bool = False) -> LogicTemplate:

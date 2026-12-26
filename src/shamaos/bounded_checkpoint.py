@@ -82,6 +82,7 @@ def emitter_source_pins(package=None):
 # False. Their original cells, pin coordinates and route emitters are unchanged.
 # An unreviewed revision on either side cannot use this import path.
 _REVIEWED_PRODUCERS = {
+    "04ea6e164c49ac776f44200c8d372d2b331e4388e045df4d63ec60b2f943de53",  # 503db14
     "35c7d1495bf3e32a4680ae900d90380d4e578b14da7505f7ceebebd5ed3e8126",  # 503db14
     "7638e249c88a16a3ffbbd0c3b1c48b4f49ba766402a0852f36297b39b2a12563",  # 9a18239
     "cdb8da0ff1515773661fce70a3d053314f86646ea67a7924672941c6a7010669",  # 661c6df
@@ -95,7 +96,7 @@ _REVIEWED_PRODUCERS = {
 }
 # The constant-high support and display probes are outside every partition. The external
 # connections are always routed afresh after the component checks.
-_REVIEWED_READER = "04ea6e164c49ac776f44200c8d372d2b331e4388e045df4d63ec60b2f943de53"
+_REVIEWED_READER = "0f4bace507f651fcc9a7993229af60ca3ac800b4715185db0023ef9459374947"
 
 
 def _emitter_digest(pins):
@@ -215,10 +216,11 @@ def checked_dataclass(value, exact):
     if exact is PhysicalNetlist:
         # Older archives had only the original gate shapes. An absent
         # selector means precisely that shape, never the current default.
-        if "narrow_gates" not in vars(value):
-            value.narrow_gates = False
-        if type(value.narrow_gates) is not bool:
-            raise ValueError("invalid physical gate layout selection")
+        for field in ("narrow_gates","narrow_registers"):
+            if field not in vars(value):
+                setattr(value,field,False)
+            if type(getattr(value,field)) is not bool:
+                raise ValueError("invalid physical gate layout selection")
     if set(vars(value)) != keys:
         raise ValueError(f"only ordinary {exact.__name__} data is supported")
 
@@ -626,7 +628,7 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                     for name, point in tile.physical.cell_origins.items():
                         kind = tile.physical.cell_types[name]
                         database.execute("INSERT INTO cells VALUES (?,?,?,?,?,?)", (count, name, kind, point.x, point.y, point.z))
-                        kinds[kind,tile.physical.narrow_gates] += 1
+                        kinds[kind,tile.physical.uses_narrow_cell(name)] += 1
                         count += 1
             database.close()
             if count != part.graph.cell_count:
