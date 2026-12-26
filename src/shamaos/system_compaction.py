@@ -55,6 +55,11 @@ def _alignment(nets, pins):
     return median_low(boundaries) if boundaries else 0
 
 
+def _minimum_gap(north):
+    """Four empty blocks and a distinct chunk row on the logic side."""
+    return max(5, north % 16 + 1)
+
+
 def align_devices(prepared, *, adjustment=None):
     """Choose the nearest routable south-facing corridor after binding every pin."""
     logic = prepared.logic
@@ -69,9 +74,10 @@ def align_devices(prepared, *, adjustment=None):
     dx = _alignment(prepared.nets, pins) if adjustment is None else adjustment.x
     # Reserve enough room to run the real stair search, including the
     # backwards-facing pins on the display. Short clearances are tried first.
+    minimum = _minimum_gap(zmin)
     gap = 16 if adjustment is None else zmin-bounds.max.z-adjustment.z
-    if gap < 16 or (adjustment is not None and adjustment.y):
-        raise ValueError("a chunk alignment may not reduce device clearance or move above grass")
+    if gap < minimum or (adjustment is not None and adjustment.y):
+        raise ValueError("a chunk alignment must retain device clearance and the protected grass plane")
     while True:
         offset = Vec3(dx, 0, zmin - gap - bounds.max.z)
         shifted = move_contract(contract, offset)
@@ -90,6 +96,7 @@ def align_devices(prepared, *, adjustment=None):
             if (adjustment is not None or "cannot isolate physical endpoint" not in str(exc)
                     or gap >= 6*len(merged.access) + 512):
                 raise
+            minimum = gap + 1
             gap *= 2
             continue
         break
@@ -103,7 +110,8 @@ def align_devices(prepared, *, adjustment=None):
     return replace(prepared, logic=moved, routing=replace(regular, access=access),
         nets=nets, fabric_routes=routes,
         metadata={**prepared.metadata, "logic": moved.manifest(),
-                  "device_clearance_blocks": gap, "external_wiring": routes.report()})
+                  "device_clearance_blocks": gap, "device_approach_slack": gap-minimum,
+                  "external_wiring": routes.report()})
 
 
 def _devices(geometry):
@@ -161,26 +169,38 @@ def machine_footprint(prepared, geometry, *, component_masks=None):
     for p in iter_constant_high(prepared.constant_high):
         links.point(p.pos.x, p.pos.z)
     add("system_interconnect", links)
-    return dict(components=components, logic=logic, computer=total.report(),
+    report = dict(components=components, logic=logic, computer=total.report(),
                 scope="Connected circuit X/Z columns. Excludes terrain, spawn platform and save metadata.",
                 runtime_verified=False)
+    if "device_clearance_blocks" in getattr(prepared, "metadata", {}):
+        report["device_clearance_blocks"] = prepared.metadata["device_clearance_blocks"]
+    if comparison := getattr(prepared.logic.shell, "source", {}).get("layout_comparison"):
+        report["layout_comparison"] = comparison
+    return report
 
 
 def _paired_masks(original, shifted, delta):
     """Project both placements in one pass through each large gate archive."""
+    return _alignment_masks(original, [(shifted, delta)])
+
+
+def _alignment_masks(original, trials):
     from .placement_footprint import ChunkFootprint, component_projections
 
-    before,after = {},{}
-    for (name,a),(other,b) in zip(original.partitions,shifted.partitions,strict=True):
-        if name!=other or a.top!=b.top or move_box(a.bounds,delta)!=b.bounds:
-            raise ValueError("alignment changed an internal circuit")
-        for target, (mask, dx, dz) in zip((before, after), component_projections((a, b)), strict=True):
+    results = tuple({} for _ in range(1+len(trials)))
+    groups = [p.partitions for p,_ in trials]
+    for (name,a), *others in zip(original.partitions,*groups,strict=True):
+        for (other,b), (_,delta) in zip(others,trials,strict=True):
+            if name!=other or a.top!=b.top or move_box(a.bounds,delta)!=b.bounds:
+                raise ValueError("alignment changed an internal circuit")
+        projections = component_projections([a, *(b for _,b in others)])
+        for target, (mask, dx, dz) in zip(results, projections, strict=True):
             if dx or dz:
                 target[name] = ChunkFootprint()
                 target[name].merge(mask, dx=dx, dz=dz)
             else:
                 target[name] = mask
-    return before,after
+    return results
 
 
 def _shorter_devices(prepared):
@@ -267,34 +287,49 @@ def _chunk_alignments(prepared, geometry):
     if clock is None:
         return _device_options(prepared, geometry)
     dx,dz = clock_shift(clock.translation)
-    if not dx and not dz:
-        return _device_options(prepared, geometry)
-    delta = Vec3(dx,0,dz)
-    try:
-        candidate = align_devices(prepared,adjustment=delta)
-    except (ValueError,WorldWriteError):
-        # Keep the already connected placement on an obstructed stair,
-        # inadequate timing capacity or an unavailable world-border margin.
-        return _device_options(prepared, geometry)
+    slack = prepared.metadata.get("device_approach_slack", 0)
+    # A move of 16 blocks preserves the clock's chunk coverage. Prefer
+    # its nearest copy toward the devices, and also try closing the full
+    # unused gap without changing the median X alignment.
+    near = dz + 16*((slack-dz)//16)
+    shifts = dict.fromkeys((Vec3(dx,0,near), Vec3(0,0,slack), Vec3(dx,0,dz)))
+    shifted = []
     baseline_wires = prepared.metadata["external_wiring"]["emitted_route_placements"]
-    candidate_wires = candidate.metadata["external_wiring"]["emitted_route_placements"]
-    if candidate_wires>baseline_wires:
+    for delta in shifts:
+        if delta == Vec3(0,0,0) or (delta.z == dz and near != dz and any(d.z == near for _,d in shifted)):
+            continue
+        try:
+            candidate = align_devices(prepared,adjustment=delta)
+        except (ValueError,WorldWriteError):
+            # An obstructed stair or a branch without delay capacity can
+            # invalidate this offset. The connected baseline stays available.
+            continue
+        if candidate.metadata["external_wiring"]["emitted_route_placements"] > baseline_wires:
+            continue
+        if check_device_connections(candidate)!=prepared.metadata["device_connections"]:
+            raise ValueError("alignment changed the external signal inventory")
+        shifted.append((candidate,delta))
+    if not shifted:
         return _device_options(prepared, geometry)
-    if check_device_connections(candidate)!=prepared.metadata["device_connections"]:
-        raise ValueError("alignment changed the external signal inventory")
-    masks = _paired_masks(prepared.logic,candidate.logic,delta)
+    if len(shifted) == 1:
+        masks = _paired_masks(prepared.logic, shifted[0][0].logic, shifted[0][1])
+    else:
+        masks = _alignment_masks(prepared.logic, [(p.logic,d) for p,d in shifted])
     original = _device_options(prepared, geometry, masks[0])
-    alternative = _device_options(candidate, geometry, masks[1])
-    before, after = _score(original[0]), _score(alternative[0])
-    comparison = dict(shift=[dx,dz], original_occupied=before[0], trial_occupied=after[0],
-                      original_wires=before[1], trial_wires=after[1])
+    before = _score(original[0])
+    allowed, comparisons = [], []
+    for (candidate,delta), projection in zip(shifted, masks[1:], strict=True):
+        for pair in _device_options(candidate, geometry, projection):
+            after = _score(pair)
+            comparison = dict(shift=[delta.x,delta.z], original_occupied=before[0], trial_occupied=after[0],
+                              original_wires=before[1], trial_wires=after[1])
+            comparisons.append(comparison)
+            if after < before and after[1] <= before[1] and after[2] <= before[2]:
+                pair[1]["alignment_comparison"] = dict(comparison, selected=True)
+                allowed.append(pair)
     for _, report in original:
-        report["alignment_comparison"] = dict(comparison, selected=False)
-    for _, report in alternative:
-        report["alignment_comparison"] = dict(comparison, selected=True)
-    allowed = tuple(pair for pair in alternative if _score(pair) < before and _score(pair)[1] <= before[1]
-                    and _score(pair)[2] <= before[2])
-    return (*allowed, *original)
+        report["alignment_comparison"] = dict(comparisons[0], selected=False, trials=comparisons)
+    return (*sorted(allowed, key=_score), *original)
 
 
 def choose_chunk_alignment(prepared, geometry):

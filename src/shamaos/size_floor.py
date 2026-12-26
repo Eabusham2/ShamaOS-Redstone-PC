@@ -95,8 +95,8 @@ def minimum_machine_size(devices):
     from .hardware import clock_control,raw_counter
     clock = dict(_stored_clock(clock_control.TEMPLATE.read_bytes(), raw_counter.TEMPLATE.read_bytes()))
     clock.pop("counts")
-    # align_devices keeps the entire logic envelope at least 16 blocks
-    # north of the fixed devices. Hence no clock column can count twice.
+    # The device clearance preserves a chunk boundary between the logic
+    # envelope and fixed devices. No clock column can count twice.
     return dict(
         clock_control=clock,
         minimum_occupied_chunks=devices["occupied_horizontal_chunks"]+clock["least_stored_chunks"],

@@ -198,3 +198,37 @@ def test_device_timing_can_veto_a_smaller_alignment(monkeypatch, failures, basel
     assert report["alignment_comparison"]["selected"] == (not retry)
     if retry:
         assert report["alignment_comparison"]["trial_timing_violations"] == failures
+
+
+def test_clearance_leaves_one_distinct_row_even_at_negative_chunk_origins():
+    from shamaos.system_compaction import _minimum_gap
+    for front in range(-50,51):
+        gap = _minimum_gap(front)
+        assert 5 <= gap <= 16
+        assert (front-gap)//16 < front//16
+        assert gap == 5 or (front-gap+1)//16 == front//16
+
+
+def test_clock_phase_can_move_toward_the_devices_and_recover_on_blockage(monkeypatch):
+    from shamaos import system_compaction as opt, size_floor, system_build
+
+    def stub(count, chunks):
+        return NS(logic=NS(partitions=[("u_clock_control",NS(translation=Vec3(0,0,0)))]),
+                  metadata=dict(device_approach_slack=10, device_connections=17,
+                                external_wiring={"emitted_route_placements":count}),chunks=chunks)
+    original = stub(30,20)
+    attempts = []
+    def align(p, *, adjustment):
+        attempts.append(adjustment)
+        if adjustment.z == 10:
+            raise ValueError("cannot isolate endpoint on a closer approach")
+        return stub(20,19)
+    monkeypatch.setattr(size_floor,"clock_shift",lambda p:(3,-9))
+    monkeypatch.setattr(opt,"align_devices",align)
+    monkeypatch.setattr(system_build,"check_device_connections",lambda p:17)
+    monkeypatch.setattr(opt,"_paired_masks",lambda *a:({},{}))
+    monkeypatch.setattr(opt,"machine_footprint",lambda p,g,**kw:dict(computer=dict(
+        occupied_horizontal_chunks=p.chunks,chunk_width=5,chunk_depth=8)))
+    selected,report = opt.choose_chunk_alignment(original,None)
+    assert attempts == [Vec3(3,0,7), Vec3(0,0,10)]
+    assert selected.chunks == 19 and report["alignment_comparison"]["shift"] == [3,7]

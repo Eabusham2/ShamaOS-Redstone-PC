@@ -347,17 +347,41 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None):
     # If even the previous winner fails timing, a larger working circuit
     # is preferable to a small one that cannot transfer data.
     priority.extend(sorted(set(range(len(scores))) - set(priority), key=scores.__getitem__))
+    def periods(i):
+        row = measures[i]
+        if "timing_rejection" in row:
+            return None
+        if "checked_handoffs" not in row:
+            try:
+                domains = qualify(circuits[i])
+            except ValueError as exc:
+                row["timing_rejection"] = str(exc)[:400]
+                return None
+            row["checked_handoffs"] = [
+                {k:d[k] for k in ("clock_bit","period_ticks","setup_ok","minimum_period_ticks","minimum_hold_margin_ticks")}
+                for d in domains]
+        required = {}
+        for d in row["checked_handoffs"]:
+            bit = d["clock_bit"]
+            if d["minimum_hold_margin_ticks"] < 0:
+                row["timing_rejection"] = f"insufficient hold margin on clock {bit}"
+                return None
+            required[bit] = max(d["minimum_period_ticks"], required.get(bit,0))
+        return required
+
     for selected in priority:
         if qualify is None:
             break
-        try:
-            domains = qualify(circuits[selected])
-        except ValueError as exc:
-            measures[selected]["timing_rejection"] = str(exc)[:400]
+        trial = periods(selected)
+        if trial is None:
             continue
-        measures[selected]["checked_handoffs"] = [
-            {k:d[k] for k in ("clock_bit","period_ticks","minimum_period_ticks","minimum_hold_margin_ticks")}
-            for d in domains]
+        # A shorter total wire length can still lengthen the critical
+        # path. Preserve the fastest sustainable rate of every clock.
+        reference = periods(original)
+        if reference is not None and selected != original:
+            if trial.keys() != reference.keys() or any(trial[b] > reference[b] for b in trial):
+                measures[selected]["timing_rejection"] = "changed domain or longer critical register path"
+                continue
         break
     else:
         from .hardware.partition_placement import PlacementError

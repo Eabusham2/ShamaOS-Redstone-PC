@@ -149,6 +149,24 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
             other_chunks = {(p.x//16,p.z//16) for p in other_states}
             other_chunks.update((p.pos.x//16,p.pos.z//16) for p in iter_constant_high(other.constant_high))
             assert machine_footprint(other,object())["computer"]["occupied_horizontal_chunks"]==len(other_chunks)
+            # A 16-block interval happens to straddle a chunk boundary.
+            # Seven blocks can be reclaimed here without sharing a chunk.
+            from shamaos.system_compaction import _alignment_masks
+            closer = Vec3(0,0,aligned.metadata["device_approach_slack"])
+            near = align_devices(aligned,adjustment=closer)
+            assert near.metadata["device_clearance_blocks"] == 9
+            assert planned_bounds(near.logic).max.z // 16 < 200 // 16
+            assert near.metadata["external_wiring"]["emitted_route_placements"] < (
+                aligned.metadata["external_wiring"]["emitted_route_placements"])
+            with pytest.raises(ValueError, match="clearance"):
+                align_devices(aligned,adjustment=closer.offset(dz=1))
+            positions = [(other.logic,adjustment), (near.logic,closer)]
+            projected = _alignment_masks(aligned.logic,positions)
+            for moved, masks in zip((aligned,other,near),projected,strict=True):
+                assert machine_footprint(moved,object(),component_masks=masks) == machine_footprint(moved,object())
+            states = _literal_states(iter([*near.logic.iter_placements(),*keepouts,
+                                           *near.fabric_routes.iter_placements()]))
+            assert all(p.y > -61 for p in states)
             assert not list(tmp_path.rglob("level.dat"))
         assert not list(directory.glob(".indexes-*"))
     assert not list(directory.glob(".indexes-*"))

@@ -277,13 +277,23 @@ def interconnect_timing(logic):
                 combinational_handoffs=through, static_violations=violations), exterior
 
 
+def _handoffs(result):
+    return [domain for key in ("direct_register_handoffs", "combinational_handoffs")
+            for domain in result[key]["domains"]]
+
+
+def external_clock_requirements(logic):
+    """Compare minimum intervals on fixtures driven by an external clock."""
+    result, _ = interconnect_timing(logic)
+    return _handoffs(result)
+
+
 def qualify_interconnect(logic):
     """Check the real clock domains before accepting a placement on size."""
     result, _ = interconnect_timing(logic)
     if result["static_violations"]:
         raise ValueError("unsafe component handoffs on " + ", ".join(result["static_violations"]))
-    return [domain for key in ("direct_register_handoffs", "combinational_handoffs")
-            for domain in result[key]["domains"]]
+    return _handoffs(result)
 
 
 def machine_timing(prepared, *, geometry=None):

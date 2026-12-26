@@ -72,25 +72,39 @@ def _ceil_chunk(offset):
     return ((offset+15)//16)*16
 
 
-def fold_components(parts, *, provisional, shell_origin, native_width, clearance=48):
+def fold_components(parts, *, provisional, shell_origin, native_width, clearance=48, gate_edge=None):
     """Rank clockwise and counterclockwise folds using a compact contact graph."""
-    stacks = _groups(parts,shell_origin,native_width)
+    # The outer strip is on its own front face. In a tight row the local
+    # gates alone obstruct space behind it. Actual terminal coordinates for
+    # ranking still use the original netlist origin.
+    gate_x, gate_z = (shell_origin.x,shell_origin.z-32) if gate_edge is None else gate_edge
+    gate = Vec3(gate_x, shell_origin.y, shell_origin.z)
+    stacks = _groups(parts,gate,native_width)
     n = len(stacks)
     if n < 2:
         return None
-    split = sum(right < shell_origin.x for _,right,_ in stacks)
+    split = sum(right < gate.x for _,right,_ in stacks)
     owner = {name:i for i,(_,_,names) in enumerate(stacks) for name in names}
     spans = tuple(_spans(provisional,parts,owner,shell_origin))
     # The last slot, indexed by -1, is the stationary shell.
     best = (_distance(spans,[(0,0)]*(n+1)), 10**30)
     winner = None
     north = [min(parts[key].bounds.min.z for key in group) for _,_,group in stacks]
-    original = max(stacks[-1][1],shell_origin.x+native_width)-min(stacks[0][0],shell_origin.x)+1
+    original = max(stacks[-1][1],gate.x+native_width)-min(stacks[0][0],gate.x)+1
+    clearances = [clearance]*n
+    if gate_edge is not None:
+        # South-facing contacts on each distinct tier can require a
+        # six-block escape lane. Leave three more blocks for isolation.
+        # The real stair allocator can reject this estimate before use.
+        for i, (_, _, group) in enumerate(stacks):
+            levels = {p.y for name in group for bank in (parts[name].input_ports,parts[name].output_ports)
+                      for pins in bank.values() for p in pins if p.z == shell_origin.z}
+            clearances[i] = max(12,6*len(levels)+3)
     for west in range(split+1):
         for east in range(split,n+1):
             if not west and east==n:
                 continue
-            front = [(shell_origin.x,shell_origin.x+native_width,shell_origin.z-32)]
+            front = [(gate.x,gate.x+native_width,gate_z)]
             front.extend((stacks[i][0],stacks[i][1],north[i]) for i in range(west,east))
             left = min(a for a,_,_ in front)
             right = max(b for _,b,_ in front)
@@ -105,13 +119,14 @@ def fold_components(parts, *, provisional, shell_origin, native_width, clearance
                 max_depth = shell_origin.z-min(c for _,_,c in front)+1
                 for i in order:
                     a,b,_ = stacks[i]
-                    dx = _ceil_chunk(cursor-a)
+                    dx = _ceil_chunk(cursor-a) if gate_edge is None else cursor-a
                     cursor = b+dx+5
                     # A rear stack descends only as far as its own footprint
                     # needs. The shared escape allocator checks actual stairs.
                     border = min((z for lo,hi,z in front if a+dx<=hi+4 and b+dx>=lo-4),
                                  default=shell_origin.z)
-                    dz = -_ceil_chunk(shell_origin.z-border+clearance)
+                    required = shell_origin.z-border+clearances[i]
+                    dz = -_ceil_chunk(required) if gate_edge is None else -required
                     offsets[i] = dx,dz
                     max_depth = max(max_depth,shell_origin.z-(north[i]+dz)+1)
                 width = max(right,cursor-5)-min(left,start)+1

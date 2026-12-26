@@ -442,10 +442,11 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         offer(label, group, close=True)
     if not choices:
         raise PlacementError(f"no connected machine layout passed the shell checks: {failed}")
-    from .machine_timing import qualify_interconnect
+    from .machine_timing import external_clock_requirements, qualify_interconnect
     # Standalone mapped fixtures have no on-board divider. Production
     # layouts always carry the clock-control island and its actual domains.
-    check = qualify_interconnect if "u_clock_control" in parts else None
+    check = (qualify_interconnect if shell_top == "shama_soc" or "u_clock_control" in parts
+             else external_clock_requirements)
     best = compare_layouts(*choices, previous_count=previous_count, qualify=check)
     best.shell.source["layout_candidates"] = [c.shell.source["layout"] for c in choices]
     best.shell.source["rejected_layouts"] = failed

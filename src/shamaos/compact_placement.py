@@ -43,21 +43,23 @@ def packed_front(physical):
     return {p:start+index for p,index in slots.items()}
 
 
-def native_interval(provisional, shell):
+def native_extent(provisional, shell):
     """Only the gates occupy this row. The exterior pins move forward before routing."""
     dx = shell.x - provisional.origin.x
     left = right = None
+    north = shell.z
     for name, origin in provisional.cell_origins.items():
         for block in provisional.cell_template(name).emitter(origin, "shell-cell"):
             x = block.pos.x + dx
             left = x if left is None else min(left, x)
             right = x if right is None else max(right, x)
+            north = min(north, shell.z + block.pos.z - provisional.origin.z)
     if left is None:
         # A pass-through shell has only external pins and no local cells.
         pins = [p.x + dx for bank in (provisional.input_ports, provisional.output_ports)
                 for vector in bank.values() for p in vector]
         left = right = (min(pins) + max(pins)) // 2 if pins else shell.x
-    return left, right
+    return left, right, north
 
 
 @dataclass(frozen=True)
@@ -68,11 +70,11 @@ class _Stack:
 
 def _stacks(names, parts, minimum_y, roof):
     """Shortest row of ordered stacks, allowing a tier to span the old shell break."""
-    best = [(0, ())] + [None] * len(names)
+    best = [((0, minimum_y-1), ())] + [None] * len(names)
     for start in range(len(names)):
         width = 0
         floor = minimum_y
-        length, prefix = best[start]
+        (length, highest), prefix = best[start]
         for end in range(start, len(names)):
             part = parts[names[end]]
             if end != start and part.top == "shama_clock_control":
@@ -81,7 +83,9 @@ def _stacks(names, parts, minimum_y, roof):
             if top > min(roof, part.maximum_y):
                 break
             width = max(width, part.bounds.size.x)
-            cost = length + width + SIDE_GAP
+            # Among equally narrow columns prefer the lowest common
+            # wiring plane. This shortens stairs on the entire machine.
+            cost = length + width + SIDE_GAP, max(highest,top)
             if best[end+1] is None or cost < best[end+1][0]:
                 best[end+1] = cost, (*prefix, _Stack(names[start:end+1], width))
             if part.top == "shama_clock_control":
@@ -127,6 +131,35 @@ def _stack_offsets(stacks, parts, split, left, right, minimum_y, alignment):
     return shifts
 
 
+def _adjust_tiers(stacks, names, parts, nets, shifts):
+    """Slide narrower tiers to minimize incident bus spans within their column."""
+    index = {name:i for i,name in enumerate(names)}
+    incident = [[] for name in names]
+    for net in nets:
+        for i, lo, hi, *_ in net:
+            if i != -1:
+                incident[i].append((net,lo,hi))
+    limits = {}
+    for stack in stacks:
+        left = min(parts[n].bounds.min.x + shifts[n].x for n in stack.members)
+        for n in stack.members:
+            b = parts[n].bounds
+            if b.size.x < stack.width:
+                limits[n] = left-b.min.x, left+stack.width-1-b.max.x
+    offsets = [shifts[name].x for name in names] + [0]
+    for sweep in (tuple(limits), tuple(reversed(limits))):
+        for name in sweep:
+            i = index[name]
+            anchors = []
+            for net,lo,hi in incident[i]:
+                anchors.append(min(a+offsets[j] for j,a,*_ in net if j!=i)-lo)
+                anchors.append(max(b+offsets[j] for j,_,b,*_ in net if j!=i)-hi)
+            if anchors:
+                low, high = limits[name]
+                offsets[i] = min(high,max(low,median_low(anchors)))
+    return {name: Vec3(offsets[i],shifts[name].y,0) for i,name in enumerate(names)}
+
+
 def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
     """Choose a few high-value trials before running the physical router.
 
@@ -138,7 +171,7 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
     if any(p.bounds.min.y != minimum_y or p.bounds.max.z != shell_origin.z
            or p.bounds.max.y > min(roof, p.maximum_y) for p in parts.values()):
         raise ValueError("tight placement needs a complete grounded row")
-    left, right = native_interval(provisional, shell_origin)
+    left, right, north = native_extent(provisional, shell_origin)
     stacks = _stacks(names, parts, minimum_y, roof)
     indices = {name: i for i, name in enumerate(names)}
     nets = tuple(_spans(provisional, parts, indices, shell_origin))
@@ -156,5 +189,27 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
             ranks.append((distance, split, alignment, shifts))
     # A second inset can let a stair start much closer to the front.
     # Keep evaluations bounded even when the complete system has many buses.
-    for _, split, alignment, shifts in sorted(ranks, key=lambda r: r[0])[:3]:
-        yield f"tight-{split}-{('left','center','right')[alignment]}", _translate(parts, shifts)
+    trials = sorted(ranks, key=lambda r: r[0])[:3]
+    nearest = None
+    for _, split, alignment, shifts in trials:
+        group = _translate(parts, shifts)
+        if nearest is None:
+            nearest = group
+        yield f"tight-{split}-{('left','center','right')[alignment]}", group
+    # Each narrow tier may use a different inset. Rebind only when its
+    # net span is better than all the rigid alignments above.
+    adjusted = _adjust_tiers(stacks, names, parts, nets, trials[0][3])
+    if _distance(nets, [(adjusted[n].x,0) for n in names]+[(0,0)]) < trials[0][0]:
+        nearest = _translate(parts, adjusted)
+        yield "tight-pin-aligned", nearest
+    if len(stacks) > 1:
+        from .fold_placement import fold_components
+        from .shell_placement import use_clock_front
+        gate = Vec3(left, shell_origin.y, shell_origin.z)
+        corner = use_clock_front(nearest, shell_origin=gate, native_width=right-left)
+        if corner is not None:
+            yield "tight-clock-front", corner
+        folded = fold_components(nearest, provisional=provisional, shell_origin=shell_origin,
+                                 native_width=right-left, gate_edge=(left,north))
+        if folded is not None:
+            yield "tight-folded", folded

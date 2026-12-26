@@ -413,6 +413,52 @@ def test_only_top_level_ties_follow_front_ports_when_old_coordinates_collide(she
         assert result.north_constant_high == (p.offset(dz=24),)*count
 
 
+@pytest.mark.parametrize("branch_y", [202,34])
+def test_larger_routed_stack_balances_height_and_trials_a_closer_fold(shell_case, tmp_path, branch_y):
+    from copy import deepcopy
+    from shamaos.machine_build import connect_components
+    from shamaos.hardware.shell_clock import check_clock_arrivals
+    path, parts, _, _ = shell_case
+    mapped = json.loads(path.read_text())
+    module = mapped["modules"][TOP]
+    previous = module["cells"]["u_tail"]["connections"]["q"][0]
+    modules = dict(parts)
+    for i in range(4):
+        name = f"u_extra_{i}"
+        cell = deepcopy(module["cells"]["u_tail"])
+        bit = 100+4*i
+        cell["connections"].update(d=[previous], q=[bit,bit+1], one=[bit+2], zero=[bit+3])
+        module["cells"][name] = cell
+        module["ports"]["probe"]["bits"].extend((bit,bit+1))
+        modules[name] = parts["u_mid_b" if i%2 == 0 else "u_mid_a"]
+        previous = bit
+    source = tmp_path / "chain.json"
+    source.write_text(json.dumps(mapped))
+    logic = connect_components(modules, source, shell_top=TOP, origin=Vec3(0,-56,0),
+                               minimum_y=-60, branch_y=branch_y, trunk_y=branch_y+4)
+    metrics = logic.shell.source["layout_comparison"]
+    trials = {item["layout"]:item for item in metrics["trials"]}
+    before, after = trials[metrics["prior"]], trials[metrics["selected"]]
+    if branch_y == 202:
+        assert max(p.bounds.max.y for _,p in logic.partitions) == 133
+        assert "tight-pin-aligned" in trials
+        assert (before["chunks"],before["wire_placements"]) == (882,50890)
+        assert after["chunks"] < 780 and after["wire_placements"] < 29000
+        assert "longer critical" in trials["tight-1-right"]["timing_rejection"]
+    else:
+        assert trials["tight-folded"]["width"] < trials["folded"]["width"]
+        assert trials["tight-folded"]["wire_placements"] < trials["folded"]["wire_placements"]
+    assert after["chunks"] < before["chunks"]
+    assert after["wire_placements"] < before["wire_placements"]
+    assert max(d["minimum_period_ticks"] for d in after["checked_handoffs"]) <= max(
+        d["minimum_period_ticks"] for d in before["checked_handoffs"])
+    wired = logic.shell.wiring
+    assert check_clock_arrivals(wired.tile,wired.loads)["registers"] == 16
+    states = _literal_states(logic.iter_placements())
+    assert len({(p.x//16,p.z//16) for p in states}) == after["chunks"]
+    assert min(p.y for p in states) == -60 and max(p.y for p in states) <= branch_y+4
+
+
 def test_timed_selection_retries_only_after_a_real_rejection(shell_case):
     from shamaos.hardware.partition_placement import PlacementError
     mapped, parts, provisional, origin = shell_case
