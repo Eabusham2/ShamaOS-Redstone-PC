@@ -110,6 +110,40 @@ class ChunkFootprint:
         for tile in cluster.facade_modules.values():
             self.add_tile(tile, offset)
 
+    def add_packed(self, layout, metadata, translation, record):
+        """Project the checked clock layouts directly from their packed records.
+
+        The normal emitter still performs the complete 3-D checks. Comparing
+        floorplans needs only coordinates and palette IDs, so skip constructing
+        millions of intermediate Placement, Vec3 and BlockState objects here.
+        """
+        import json
+        import lzma
+        from io import BytesIO
+        low_x,low_y,low_z = metadata["min"]
+        high_x,high_y,high_z = metadata["max"]
+        valid = [entry["name"] != "minecraft:air" for entry in metadata["palette"]]
+        last = None
+        count = 0
+        with lzma.open(BytesIO(layout),"rb") as data:
+            if json.loads(data.readline()) != metadata:
+                raise ValueError("mismatched clock template metadata")
+            while group := data.read(record.size*8192):
+                if len(group) % record.size:
+                    raise ValueError("truncated packed clock record")
+                count += len(group)//record.size
+                for x,y,z,pid in record.iter_unpack(group):
+                    if (pid >= len(valid) or not low_x <= x <= high_x or
+                            not low_z <= z <= high_z or not low_y <= y <= high_y):
+                        raise ValueError("invalid packed clock position or palette entry")
+                    if valid[pid]:
+                        key = ((translation.x+x)//16,(translation.z+z)//16)
+                        if key != last:
+                            self.point(key[0]*16,key[1]*16)
+                            last = key
+        if count != metadata["assigned"]:
+            raise ValueError("packed clock record count changed")
+
     def add_component(self, component):
         if hasattr(component, "add_footprint"):
             component.add_footprint(self)

@@ -339,6 +339,12 @@ class RawCounterPartition:
         return RoutingInterfaces(dict.fromkeys(points,("south",)),blocks,
                                  dict.fromkeys(points,self.bounds),(self.bounds,),self.surface_y+1)
 
+    def add_footprint(self, footprint):
+        self.audit()
+        footprint.add_packed(self.layout,self.metadata,self.translation,RECORD)
+        for p in _receipt_states():
+            footprint.point(p.x+self.translation.x,p.z+self.translation.z)
+
     def iter_placements(self, *, component="raw-counter"):
         self.audit()
         palette = [BlockState.of(entry["name"],**entry["properties"]) for entry in self.metadata["palette"]]

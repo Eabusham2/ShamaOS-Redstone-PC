@@ -260,6 +260,12 @@ class ClockControlPartition:
                                  {p: box for p, box in nested.endpoint_bounds.items() if p in access},
                                  nested.obstacle_bounds, self.surface_y+1)
 
+    def add_footprint(self, footprint):
+        self.audit()
+        for _,child in self.children:
+            footprint.add_component(child)
+        footprint.add_packed(self.layout,self.metadata,self.translation,RECORD)
+
     def iter_placements(self, *, component="clock-control"):
         self.audit()
         for name, child in self.children:
