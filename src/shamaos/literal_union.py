@@ -13,14 +13,19 @@ from __future__ import annotations
 from contextlib import ExitStack
 import hashlib
 import heapq
+from itertools import islice
 from pathlib import Path
+import shutil
 import struct
 import tempfile
+import zlib
 
 from shamaos.model import Vec3
 
 RECORD = struct.Struct(">QI")
 CHUNK_BIAS = 1 << 21
+_BATCH = 4096
+_HEADER = struct.Struct(">II")
 
 
 def coordinate_key(point: Vec3) -> int:
@@ -51,13 +56,63 @@ def _records(file):
         yield record
 
 
-def _merged(paths):
+def _packed_records(file):
+    """Undo byte shuffling before comparing keys or checking a block state."""
+    while header := file.read(_HEADER.size):
+        if len(header) != _HEADER.size:
+            raise ValueError("truncated literal-union page header")
+        count, size = _HEADER.unpack(header)
+        if not 0 < count <= _BATCH or not 0 < size <= _BATCH * RECORD.size + 1024:
+            raise ValueError("invalid literal-union page size")
+        encoded = file.read(size)
+        if len(encoded) != size:
+            raise ValueError("truncated literal-union page")
+        decoder = zlib.decompressobj()
+        total = count * RECORD.size
+        try:
+            raw = decoder.decompress(encoded, total+1)
+        except zlib.error as error:
+            raise ValueError("damaged literal-union page") from error
+        if len(raw) != total or not decoder.eof or decoder.unused_data:
+            raise ValueError("invalid compressed literal-union page")
+        restored = bytearray(total)
+        for i in range(RECORD.size):
+            restored[i::RECORD.size] = raw[i*count:(i+1)*count]
+        block = bytes(restored)
+        for start in range(0, total, RECORD.size):
+            yield block[start:start+RECORD.size]
+
+
+def _write_run(path, records, packed):
+    with path.open("wb") as output:
+        if not packed:
+            output.writelines(records)
+            return
+        stream = iter(records)
+        # Adjacent sorted coordinates share most high bits. Put like byte
+        # positions together for compression without losing duplicate states.
+        written = 0
+        while batch := b"".join(islice(stream, _BATCH)):
+            shuffled = b"".join(batch[i::RECORD.size] for i in range(RECORD.size))
+            encoded = zlib.compress(shuffled, level=1)
+            if written == 0 or written >= 8 << 20:
+                if shutil.disk_usage(path.parent).free < 80 << 20:
+                    raise OSError("insufficient temporary disk space for exact wire checks")
+                written = 0
+            output.write(_HEADER.pack(len(batch)//RECORD.size, len(encoded)))
+            output.write(encoded)
+            written += _HEADER.size + len(encoded)
+
+
+def _merged(paths, *, packed=False):
     with ExitStack() as opened:
-        streams = [_records(opened.enter_context(path.open("rb"))) for path in paths]
+        reader = _packed_records if packed else _records
+        streams = [reader(opened.enter_context(path.open("rb"))) for path in paths]
         yield from heapq.merge(*streams)
 
 
-def literal_union(placements, *, run_records=65536, merge_fan_in=64, temporary_parent=None):
+def literal_union(placements, *, run_records=65536, merge_fan_in=64, temporary_parent=None,
+                  packed=False):
     if type(run_records) is not int or run_records < 1:
         raise ValueError("run_records must be a positive integer")
     if type(merge_fan_in) is not int or merge_fan_in < 2:
@@ -73,8 +128,7 @@ def literal_union(placements, *, run_records=65536, merge_fan_in=64, temporary_p
                 return
             batch.sort()
             path = directory / f"run-{len(runs):08d}.bin"
-            with path.open("wb") as output:
-                output.writelines(batch)
+            _write_run(path, batch, packed)
             runs.append(path)
             batch.clear()
 
@@ -106,8 +160,7 @@ def literal_union(placements, *, run_records=65536, merge_fan_in=64, temporary_p
             for offset in range(0, len(runs), merge_fan_in):
                 group = runs[offset:offset + merge_fan_in]
                 path = directory / f"merge-{passes:03d}-{len(following):08d}.bin"
-                with path.open("wb") as output:
-                    output.writelines(_merged(group))
+                _write_run(path, _merged(group, packed=packed), packed)
                 for consumed in group:
                     consumed.unlink()
                 following.append(path)
@@ -116,7 +169,7 @@ def literal_union(placements, *, run_records=65536, merge_fan_in=64, temporary_p
         unique, chunks, merged_records = 0, 0, 0
         previous_key = previous_index = previous_chunk = None
         digest = hashlib.sha256()
-        for record in _merged(runs):
+        for record in _merged(runs, packed=packed):
             merged_records += 1
             key, index = RECORD.unpack(record)
             if key == previous_key:

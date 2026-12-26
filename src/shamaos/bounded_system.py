@@ -463,7 +463,8 @@ def measure_logic(logic: BoundedSystemLogic, *, temporary_parent=None) -> Measur
     This is the exact geometry input needed by global interfaces/resource
     accounting. It does not certify route isolation, clock/data timing or boot.
     """
-    geometry = literal_union(logic.iter_placements(), temporary_parent=temporary_parent)
+    geometry = literal_union(logic.iter_placements(), temporary_parent=temporary_parent,
+                             packed=logic.shell.wiring is not None)
     bounds = Box(Vec3(**geometry["bounds"]["min"]), Vec3(**geometry["bounds"]["max"]))
     routing = logic_interfaces(logic, bounds)
     geometry.update(complete_machine_runtime_verified=False, electrical_route_isolation_verified=False,
