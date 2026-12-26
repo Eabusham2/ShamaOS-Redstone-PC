@@ -203,8 +203,9 @@ module shama_kernel_accel(
 
     state_t state;
     logic [11:0] latched_id;
+    // No new request is accepted while the GPU is using these fields.
+    // Status-only refresh reads live counters and never redraws title/help.
     logic [191:0] latched_args;
-    logic [191:0] view_args;
     logic [63:0] response;
     logic response_jump;
     logic [31:0] response_pc;
@@ -212,12 +213,10 @@ module shama_kernel_accel(
     logic [3:0] response_app_id;
 
     logic [3:0] current_view;
-    logic [7:0] text_index;
+    logic [4:0] text_index;
     logic [1:0] status_line;
     logic status_only;
 
-    logic [7:0] gfx_opcode;
-    logic [31:0] gfx_a0,gfx_a1,gfx_a2,gfx_a3,gfx_a4;
     logic [31:0] gfx_fence_target;
     logic gfx_wait_fence;
     logic popup_render,popup_visible,popup_restoring;
@@ -227,7 +226,7 @@ module shama_kernel_accel(
         begin
             case(view)
                 VIEW_DESKTOP: begin
-                    case(view_args[3:0])
+                    case(latched_args[3:0])
                         4'd1:title_for=DESK_EDITOR;
                         4'd2:title_for=DESK_FILES;
                         4'd3:title_for=DESK_MINER;
@@ -240,8 +239,8 @@ module shama_kernel_accel(
                     endcase
                 end
                 VIEW_FILES: begin
-                    case(view_args[35:32])
-                        4'd1:title_for=view_args[64] ? "DELETE > CONFIRM   B CANCEL     " : "DELETE > CANCEL   A SELECT      ";
+                    case(latched_args[35:32])
+                        4'd1:title_for=latched_args[64] ? "DELETE > CONFIRM   B CANCEL     " : "DELETE > CANCEL   A SELECT      ";
                         4'd2:title_for=FILES_TEXT;
                         4'd3:title_for=FILES_RENAME;
                         4'd4:title_for="ERROR - A/B BACK; FILE PRESERVED";
@@ -250,8 +249,8 @@ module shama_kernel_accel(
                     endcase
                 end
                 VIEW_EDITOR: begin
-                    case(view_args[3:0])
-                        4'd0:case(view_args[35:32])
+                    case(latched_args[3:0])
+                        4'd0:case(latched_args[35:32])
                             0:title_for="EDITOR > NEW TEXT               ";
                             1:title_for="EDITOR > NEW PROGRAM            ";
                             default:title_for="EDITOR > OPEN FILE              ";
@@ -259,7 +258,7 @@ module shama_kernel_accel(
                         4'd1:title_for=EDIT_NEW_TXT;
                         4'd2:title_for=EDIT_NEW_ASM;
                         4'd3:title_for=EDIT_EDIT;
-                        4'd4:case(view_args[35:32])
+                        4'd4:case(latched_args[35:32])
                             0:title_for="ACTION > SAVE                   ";
                             1:title_for="ACTION > SAVE AS                ";
                             2:title_for="ACTION > RENAME                 ";
@@ -270,7 +269,7 @@ module shama_kernel_accel(
                             7:title_for="ACTION > NEW PROGRAM            ";
                             default:title_for="ACTION > EXIT                   ";
                         endcase
-                        4'd5:title_for=view_args[32] ? "DELETE > CONFIRM   B CANCEL     " : "DELETE > CANCEL   A SELECT      ";
+                        4'd5:title_for=latched_args[32] ? "DELETE > CONFIRM   B CANCEL     " : "DELETE > CANCEL   A SELECT      ";
                         4'd6:title_for=EDIT_RENAME;
                         4'd7:title_for=EDIT_SAVE_AS;
                         4'd8:title_for="ERROR - A/B BACK; FILE PRESERVED";
@@ -281,7 +280,7 @@ module shama_kernel_accel(
                 VIEW_MONITOR:title_for=TITLE_MONITOR;
                 VIEW_TERMINAL:title_for=TITLE_TERMINAL;
                 VIEW_PAINT:title_for=TITLE_PAINT;
-                VIEW_SETTINGS:case(view_args[3:0])
+                VIEW_SETTINGS:case(latched_args[3:0])
                     0:title_for="SETTINGS > CURSOR VISIBILITY    ";
                     1:title_for="SETTINGS > CURSOR SHAPE         ";
                     2:title_for="SETTINGS > SAVE                 ";
@@ -289,8 +288,8 @@ module shama_kernel_accel(
                     default:title_for="SETTINGS > EXIT                 ";
                 endcase
                 VIEW_CALCULATOR:begin
-                    if(view_args[95:64]!=0) title_for="CALCULATOR > ERROR              ";
-                    else case(view_args[1:0])
+                    if(latched_args[95:64]!=0) title_for="CALCULATOR > ERROR              ";
+                    else case(latched_args[1:0])
                         1:title_for="CALCULATOR > SECOND OPERAND     ";
                         2:title_for="CALCULATOR > RESULT             ";
                         default:title_for="CALCULATOR > FIRST OPERAND      ";
@@ -306,14 +305,14 @@ module shama_kernel_accel(
             case(view)
                 VIEW_DESKTOP:help_for=HELP_DESKTOP;
                 VIEW_FILES:begin
-                    if(view_args[35:32]==4)
-                        help_for=view_args[103:96]==9 ? "FILE TOO LARGE - NOT MODIFIED   " : "FILE OPERATION FAILED           ";
-                    else if(view_args[35:32]==0) help_for="A OPEN LEFT EDIT RIGHT DELETE  ";
+                    if(latched_args[35:32]==4)
+                        help_for=latched_args[103:96]==9 ? "FILE TOO LARGE - NOT MODIFIED   " : "FILE OPERATION FAILED           ";
+                    else if(latched_args[35:32]==0) help_for="A OPEN LEFT EDIT RIGHT DELETE  ";
                     else help_for=HELP_FILES;
                 end
                 VIEW_EDITOR:begin
-                    if(view_args[3:0]==8) begin
-                        case(view_args[71:64])
+                    if(latched_args[3:0]==8) begin
+                        case(latched_args[71:64])
                             1:help_for="SOURCE OR OUTPUT RANGE INVALID  ";
                             2:help_for="INVALID TOKEN OR NUMBER         ";
                             3:help_for="DUPLICATE LABEL OR SYMBOL LIMIT ";
@@ -330,11 +329,11 @@ module shama_kernel_accel(
                 end
                 VIEW_MINER:help_for=HELP_MINER;
                 VIEW_MONITOR:help_for=HELP_MONITOR;
-                VIEW_TERMINAL:help_for=view_args[0]?"UNKNOWN COMMAND - LS EDIT MEM   ":HELP_TERMINAL;
+                VIEW_TERMINAL:help_for=latched_args[0]?"UNKNOWN COMMAND - LS EDIT MEM   ":HELP_TERMINAL;
                 VIEW_PAINT:help_for=HELP_PAINT;
                 VIEW_SETTINGS:begin
-                    if(view_args[64]) help_for="SAVE FAILED - SELECT SAVE RETRY ";
-                    else case(view_args[33:32])
+                    if(latched_args[64]) help_for="SAVE FAILED - SELECT SAVE RETRY ";
+                    else case(latched_args[33:32])
                         0:help_for="CURSOR OFF CROSS  A TOGGLE      ";
                         1:help_for="CURSOR ON CROSS   A TOGGLE      ";
                         2:help_for="CURSOR OFF POINT  A TOGGLE      ";
@@ -342,7 +341,7 @@ module shama_kernel_accel(
                     endcase
                 end
                 VIEW_CALCULATOR:begin
-                    case(view_args[95:64])
+                    case(latched_args[95:64])
                         1:help_for="ZERO DIVISOR - BACKSPACE/B CLEAR";
                         2:help_for="OVERFLOW - BACKSPACE OR B CLEAR ";
                         default:help_for=HELP_CALCULATOR;
@@ -353,59 +352,121 @@ module shama_kernel_accel(
         end
     endfunction
 
-    function automatic [7:0] packed_char(
-        input [255:0] text_pack,
-        input integer index
-    );
-        packed_char = text_pack >> ((31-index)*8);
+    // All fixed strings use ASCII space through '?' and uppercase letters.
+    // Their low six bits identify every character, including the zero padding
+    // of a short packed string. Expand after the single column selector.
+    function automatic [7:0] packed_char(input [255:0] line, input [4:0] column);
+        logic [5:0] code;
+        begin
+            code=line[{~column,3'b000} +: 6];
+            packed_char={1'b0,!code[5] && (|code[4:0]),code};
+        end
     endfunction
 
     function automatic [7:0] hex_char(input logic [3:0] nib);
-        hex_char = (nib < 10) ? ("0"+nib) : ("A"+(nib-10));
+        hex_char=(nib < 10) ? {4'h3,nib} : (8'h37+nib);
     endfunction
 
-    function automatic [7:0] monitor_char(input integer index);
-        integer digit;
-        begin
-            case(index)
-                0:monitor_char="C";1:monitor_char="Y";2:monitor_char="C";3:monitor_char=" ";
-                12:monitor_char=" ";13:monitor_char="I";14:monitor_char="N";15:monitor_char="S";
-                16:monitor_char="T";17:monitor_char=" ";
-                26:monitor_char=" ";27:monitor_char="C";28:monitor_char=cpu_halted?    "H":"R";
-                29:monitor_char=sha_busy?"B":"I";30:monitor_char="G";31:monitor_char=gpu_busy?      "B":"I";
-                default:begin
-                    if(index>=4 && index<12) begin
-                        digit=11-index;
-                        monitor_char=hex_char(view_args[digit*4 +: 4]);
-                    end else if(index>=18 && index<26) begin
-                        digit=25-index;
-                        monitor_char=hex_char(view_args[32+digit*4 +: 4]);
-                    end else monitor_char=" ";
-                end
-            endcase
-        end
-    endfunction
+    // The five 32-byte lines occupy consecutive, naturally aligned slots.
+    // Only one byte and at most one hexadecimal digit are needed in a cycle.
+    wire [2:0] status_row={1'b0,status_line}+3'd1;
+    wire [2:0] text_row=state==ST_UI_STATUS_TEXT ? status_row :
+                        state==ST_UI_HELP_TEXT ? 3'd4 : 3'd0;
+    logic [255:0] fixed_text;
+    logic [31:0] digit_source;
+    logic [2:0] last_digit;
+    logic show_digit;
+    wire [2:0] digit_index=last_digit-text_index[2:0];
+    wire [3:0] nibble=digit_source[{digit_index,2'b00} +: 4];
+    logic [7:0] text_byte;
 
-    function automatic [7:0] status_char(input integer index);
-        logic [31:0] used,total;
-        logic [63:0] label;
-        begin
-            case(status_line)
-                0:begin used=ram_used_bytes;total=`SHAMA_RAM_BYTES;label="RAM     ";end
-                1:begin used=cache_used_bytes;total=`SHAMA_CACHE_BYTES;label="FAST    ";end
-                default:begin used=flash_used_bytes;total=`SHAMA_FLASH_BYTES;label="FLASH   ";end
+    always_comb begin
+        fixed_text=0;
+        digit_source=0;
+        last_digit=0;
+        show_digit=0;
+        case(state)
+            ST_UI_TITLE_TEXT:fixed_text=title_for(current_view);
+            ST_UI_STATUS_TEXT:begin
+                // Used occupies characters 8..15, total occupies 17..24.
+                // Only the last three bits of each field's end are needed.
+                show_digit=(text_index>=8 && text_index<16) ||
+                           (text_index>=17 && text_index<25);
+                last_digit=text_index[4] ? 3'd0 : 3'd7;
+                case(status_line)
+                    0:begin
+                        fixed_text="RAM     00000000/00000000 B HEX ";
+                        digit_source=text_index[4] ? `SHAMA_RAM_BYTES : ram_used_bytes;
+                    end
+                    1:begin
+                        fixed_text="FAST    00000000/00000000 B HEX ";
+                        digit_source=text_index[4] ? `SHAMA_CACHE_BYTES : cache_used_bytes;
+                    end
+                    default:begin
+                        fixed_text="FLASH   00000000/00000000 B HEX ";
+                        digit_source=text_index[4] ? `SHAMA_FLASH_BYTES : flash_used_bytes;
+                    end
+                endcase
+            end
+            ST_UI_HELP_TEXT:begin
+                if(current_view==VIEW_MONITOR) begin
+                    fixed_text="CYC 00000000 INST 00000000 CRIGI";
+                    show_digit=(text_index>=4 && text_index<12) ||
+                               (text_index>=18 && text_index<26);
+                    last_digit=text_index[4] ? 3'd1 : 3'd3;
+                    digit_source=text_index[4] ? latched_args[63:32] : latched_args[31:0];
+                end else fixed_text=help_for(current_view);
+            end
+            default:begin end
+        endcase
+    end
+
+    always_comb begin
+        text_byte=show_digit ? hex_char(nibble) : packed_char(fixed_text,text_index);
+        if(state==ST_UI_HELP_TEXT && current_view==VIEW_MONITOR) begin
+            case(text_index)
+                28:text_byte=cpu_halted ? "H" : "R";
+                29:text_byte=sha_busy ? "B" : "I";
+                31:text_byte=gpu_busy ? "B" : "I";
+                default:begin end
             endcase
-            if(index<8) status_char=label >> ((7-index)*8);
-            else if(index<16) status_char=hex_char(used[(15-index)*4 +: 4]);
-            else if(index==16) status_char="/";
-            else if(index<25) status_char=hex_char(total[(24-index)*4 +: 4]);
-            else if(index==26) status_char="B";
-            else if(index==28) status_char="H";
-            else if(index==29) status_char="E";
-            else if(index==30) status_char="X";
-            else status_char=" ";
         end
-    endfunction
+    end
+
+    // Raw submit reserves the first argument for the opcode. Convenience
+    // commands use the first four words and always clear the fifth GPU word.
+    // A notice uses the choice re-sampled after draining the previous queue.
+    wire overlay_command=popup_render || popup_restoring;
+    wire raw_submit=latched_id==SYS_GPU_SUBMIT;
+    logic [2:0] argument_index;
+    logic [31:0] gfx_argument;
+    logic [7:0] gfx_opcode;
+    always_comb begin
+        case(state)
+            ST_GFX_A0:argument_index=raw_submit ? 3'd1 : 3'd0;
+            ST_GFX_A1:argument_index=raw_submit ? 3'd2 : 3'd1;
+            ST_GFX_A2:argument_index=raw_submit ? 3'd3 : 3'd2;
+            ST_GFX_A3:argument_index=raw_submit ? 3'd4 : 3'd3;
+            default:argument_index=raw_submit ? 3'd5 : 3'd6;
+        endcase
+        case(argument_index)
+            0:gfx_argument=latched_args[31:0];
+            1:gfx_argument=latched_args[63:32];
+            2:gfx_argument=latched_args[95:64];
+            3:gfx_argument=latched_args[127:96];
+            4:gfx_argument=latched_args[159:128];
+            5:gfx_argument=latched_args[191:160];
+            default:gfx_argument=0;
+        endcase
+        if(overlay_command)
+            gfx_argument=state==ST_GFX_A0 ? {24'd0,popup_code} : 32'd0;
+
+        if(gfx_wait_fence) gfx_opcode=8'h16;
+        else if(overlay_command) gfx_opcode=8'h18;
+        else if(raw_submit) gfx_opcode=latched_args[7:0];
+        else if(latched_id==SYS_DRAW_RECT) gfx_opcode=latched_args[128] ? 8'h08 : 8'h07;
+        else gfx_opcode=8'h0c;
+    end
 
     function automatic logic is_file_sys(input logic [11:0] id);
         is_file_sys =
@@ -466,11 +527,17 @@ module shama_kernel_accel(
         gpu_wstrb=4'b1111;
 
         case(state)
-            ST_GFX_A0: begin gpu_valid=1;gpu_addr=12'h008;gpu_wdata=gfx_a0;end
-            ST_GFX_A1: begin gpu_valid=1;gpu_addr=12'h00c;gpu_wdata=gfx_a1;end
-            ST_GFX_A2: begin gpu_valid=1;gpu_addr=12'h010;gpu_wdata=gfx_a2;end
-            ST_GFX_A3: begin gpu_valid=1;gpu_addr=12'h014;gpu_wdata=gfx_a3;end
-            ST_GFX_A4: begin gpu_valid=1;gpu_addr=12'h018;gpu_wdata=gfx_a4;end
+            ST_GFX_A0,ST_GFX_A1,ST_GFX_A2,ST_GFX_A3,ST_GFX_A4:begin
+                gpu_valid=1;
+                gpu_wdata=gfx_argument;
+                case(state)
+                    ST_GFX_A0:gpu_addr=12'h008;
+                    ST_GFX_A1:gpu_addr=12'h00c;
+                    ST_GFX_A2:gpu_addr=12'h010;
+                    ST_GFX_A3:gpu_addr=12'h014;
+                    default:gpu_addr=12'h018;
+                endcase
+            end
             ST_GFX_CMD: begin gpu_valid=1;gpu_addr=12'h004;gpu_wdata={24'd0,gfx_opcode};end
             ST_GFX_SUBMIT: begin gpu_valid=1;gpu_addr=12'h028;gpu_wdata=1;end
             ST_GFX_FENCE_READ,ST_GFX_FENCE_WAIT: begin
@@ -497,48 +564,29 @@ module shama_kernel_accel(
             ST_UI_ERASE_CMD: begin gpu_valid=1;gpu_addr=12'h004;gpu_wdata=8'h08;end
             ST_UI_ERASE_SUBMIT: begin gpu_valid=1;gpu_addr=12'h028;gpu_wdata=1;end
 
-            ST_UI_TITLE_TEXT: begin
-                gpu_valid=1;gpu_addr=(12'h400+text_index)&12'hffc;
+            ST_UI_TITLE_TEXT,ST_UI_STATUS_TEXT,ST_UI_HELP_TEXT:begin
+                gpu_valid=1;
+                gpu_addr={4'h4,text_row,text_index[4:2],2'b00};
                 gpu_wstrb=4'b0001 << text_index[1:0];
-                gpu_wdata={24'd0,packed_char(title_for(current_view),text_index)}
-                          << (text_index[1:0]*8);
+                gpu_wdata={24'd0,text_byte} << {text_index[1:0],3'b000};
             end
-            ST_UI_TITLE_A0: begin gpu_valid=1;gpu_addr=12'h008;gpu_wdata=0;end
-            ST_UI_TITLE_A1: begin gpu_valid=1;gpu_addr=12'h00c;gpu_wdata=32;end
-            ST_UI_TITLE_A2: begin gpu_valid=1;gpu_addr=12'h010;gpu_wdata=4;end
-            ST_UI_TITLE_A3: begin gpu_valid=1;gpu_addr=12'h014;gpu_wdata=4;end
-            ST_UI_TITLE_CMD: begin gpu_valid=1;gpu_addr=12'h004;gpu_wdata=32'h0c;end
-            ST_UI_TITLE_SUBMIT: begin gpu_valid=1;gpu_addr=12'h028;gpu_wdata=1;end
-
-            ST_UI_STATUS_TEXT: begin
-                gpu_valid=1;gpu_addr=(12'h420+{status_line,5'b0}+text_index)&12'hffc;
-                gpu_wstrb=4'b0001 << text_index[1:0];
-                gpu_wdata={24'd0,status_char(text_index)}
-                          << (text_index[1:0]*8);
+            ST_UI_TITLE_A0:begin gpu_valid=1;gpu_addr=12'h008;gpu_wdata=0;end
+            ST_UI_STATUS_A0:begin gpu_valid=1;gpu_addr=12'h008;gpu_wdata={24'd0,status_row,5'b0};end
+            ST_UI_HELP_A0:begin gpu_valid=1;gpu_addr=12'h008;gpu_wdata=128;end
+            ST_UI_TITLE_A1,ST_UI_STATUS_A1,ST_UI_HELP_A1:begin gpu_valid=1;gpu_addr=12'h00c;gpu_wdata=32;end
+            ST_UI_TITLE_A2,ST_UI_STATUS_A2,ST_UI_HELP_A2:begin gpu_valid=1;gpu_addr=12'h010;gpu_wdata=4;end
+            ST_UI_TITLE_A3:begin gpu_valid=1;gpu_addr=12'h014;gpu_wdata=4;end
+            ST_UI_STATUS_A3:begin
+                gpu_valid=1;gpu_addr=12'h014;
+                case(status_line)
+                    0:gpu_wdata=144;
+                    1:gpu_wdata=156;
+                    default:gpu_wdata=168;
+                endcase
             end
-            ST_UI_STATUS_A0: begin gpu_valid=1;gpu_addr=12'h008;gpu_wdata=32+{status_line,5'b0};end
-            ST_UI_STATUS_A1: begin gpu_valid=1;gpu_addr=12'h00c;gpu_wdata=32;end
-            ST_UI_STATUS_A2: begin gpu_valid=1;gpu_addr=12'h010;gpu_wdata=4;end
-            ST_UI_STATUS_A3: begin gpu_valid=1;gpu_addr=12'h014;gpu_wdata=144+status_line*12;end
-            ST_UI_STATUS_CMD: begin gpu_valid=1;gpu_addr=12'h004;gpu_wdata=32'h0c;end
-            ST_UI_STATUS_SUBMIT: begin gpu_valid=1;gpu_addr=12'h028;gpu_wdata=1;end
-
-            ST_UI_HELP_TEXT: begin
-                gpu_valid=1;gpu_addr=(12'h480+text_index)&12'hffc;
-                gpu_wstrb=4'b0001 << text_index[1:0];
-                if(current_view==VIEW_MONITOR)
-                    gpu_wdata={24'd0,monitor_char(text_index)}
-                              << (text_index[1:0]*8);
-                else
-                    gpu_wdata={24'd0,packed_char(help_for(current_view),text_index)}
-                              << (text_index[1:0]*8);
-            end
-            ST_UI_HELP_A0: begin gpu_valid=1;gpu_addr=12'h008;gpu_wdata=128;end
-            ST_UI_HELP_A1: begin gpu_valid=1;gpu_addr=12'h00c;gpu_wdata=32;end
-            ST_UI_HELP_A2: begin gpu_valid=1;gpu_addr=12'h010;gpu_wdata=4;end
-            ST_UI_HELP_A3: begin gpu_valid=1;gpu_addr=12'h014;gpu_wdata=28;end
-            ST_UI_HELP_CMD: begin gpu_valid=1;gpu_addr=12'h004;gpu_wdata=32'h0c;end
-            ST_UI_HELP_SUBMIT: begin gpu_valid=1;gpu_addr=12'h028;gpu_wdata=1;end
+            ST_UI_HELP_A3:begin gpu_valid=1;gpu_addr=12'h014;gpu_wdata=28;end
+            ST_UI_TITLE_CMD,ST_UI_STATUS_CMD,ST_UI_HELP_CMD:begin gpu_valid=1;gpu_addr=12'h004;gpu_wdata=32'h0c;end
+            ST_UI_TITLE_SUBMIT,ST_UI_STATUS_SUBMIT,ST_UI_HELP_SUBMIT:begin gpu_valid=1;gpu_addr=12'h028;gpu_wdata=1;end
 
             ST_UI_SWAP_CMD: begin gpu_valid=1;gpu_addr=12'h004;gpu_wdata=32'h14;end
             ST_UI_SWAP_SUBMIT: begin gpu_valid=1;gpu_addr=12'h028;gpu_wdata=1;end
@@ -553,12 +601,11 @@ module shama_kernel_accel(
     always_ff @(posedge clk) begin
         if(rst) begin
             state<=ST_IDLE;
-            latched_id<=0;latched_args<=0;view_args<=0;
+            latched_id<=0;latched_args<=0;
             response<=0;response_jump<=0;response_pc<=0;
             response_load_app<=0;response_app_id<=0;
             current_view<=VIEW_DESKTOP;
             text_index<=0;status_line<=0;status_only<=0;
-            gfx_opcode<=0;gfx_a0<=0;gfx_a1<=0;gfx_a2<=0;gfx_a3<=0;gfx_a4<=0;
             gfx_fence_target<=0;gfx_wait_fence<=0;
             popup_render<=0;popup_visible<=0;popup_restoring<=0;
             popup_code<=0;
@@ -576,21 +623,17 @@ module shama_kernel_accel(
                 response<=64'hfffffffffffffff6;gfx_wait_fence<=0;state<=ST_RESP;
             end else case(state)
                 ST_IDLE: if(popup_visible && notice_code==0) begin
-                    popup_restoring<=1;gfx_opcode<=8'h18;gfx_a0<=0;
-                    gfx_a1<=0;gfx_a2<=0;gfx_a3<=0;gfx_a4<=0;
+                    popup_restoring<=1;
                     gfx_wait_fence<=0;state<=ST_NOTICE_DRAIN;
                 end else if(notice_code!=0 && (!popup_visible || popup_code!=notice_code)) begin
                     // The notice is a scanout-only overlay. Both app frames,
                     // drawing resources, clip/color/font and cursor remain
                     // untouched, including a not-yet-presented back frame.
-                    popup_render<=1;popup_code<=notice_code;gfx_opcode<=8'h18;gfx_a0<={24'd0,notice_code};
-                    gfx_a1<=0;gfx_a2<=0;gfx_a3<=0;gfx_a4<=0;
+                    popup_render<=1;popup_code<=notice_code;
                     gfx_wait_fence<=0;state<=ST_NOTICE_DRAIN;
                 end else if(req_valid) begin
                     latched_id<=req_id;
                     latched_args<=req_args;
-                    if(is_ui_sys(req_id) && req_id!=SYS_UI_STATUSBAR)
-                        view_args<=req_args;
                     response<=0;response_jump<=0;response_pc<=0;
                     response_load_app<=0;response_app_id<=0;
 
@@ -618,33 +661,9 @@ module shama_kernel_accel(
                         state<=ST_RESP;
                     end else if(is_gpu_sys(req_id)) begin
                         gfx_wait_fence<=0;
-                        gfx_a0<=0;gfx_a1<=0;gfx_a2<=0;gfx_a3<=0;gfx_a4<=0;
-
-                        if(req_id==SYS_GPU_SUBMIT) begin
-                            gfx_opcode<=req_args[7:0];
-                            gfx_a0<=req_args[63:32];
-                            gfx_a1<=req_args[95:64];
-                            gfx_a2<=req_args[127:96];
-                            gfx_a3<=req_args[159:128];
-                            gfx_a4<=req_args[191:160];
-                            state<=ST_GFX_A0;
-                        end else if(req_id==SYS_DRAW_TEXT || req_id==SYS_MESSAGE_BOX) begin
-                            gfx_opcode<=8'h0c;
-                            gfx_a0<=req_args[31:0];
-                            gfx_a1<=req_args[63:32];
-                            gfx_a2<=req_args[95:64];
-                            gfx_a3<=req_args[127:96];
-                            state<=ST_GFX_A0;
-                        end else if(req_id==SYS_DRAW_RECT) begin
-                            gfx_opcode<=req_args[128] ? 8'h08 : 8'h07;
-                            gfx_a0<=req_args[31:0];
-                            gfx_a1<=req_args[63:32];
-                            gfx_a2<=req_args[95:64];
-                            gfx_a3<=req_args[127:96];
-                            state<=ST_GFX_A0;
-                        end else begin
-                            state<=ST_GFX_FENCE_READ;
-                        end                    end else if(is_file_sys(req_id)) begin
+                        if(req_id==SYS_GPU_FENCE) state<=ST_GFX_FENCE_READ;
+                        else state<=ST_GFX_A0;
+                    end else if(is_file_sys(req_id)) begin
                         state<=ST_FS;
                     end else if(req_id==SYS_ASSEMBLE) begin
                         state<=ST_ASM;
@@ -652,7 +671,8 @@ module shama_kernel_accel(
                         current_view<=view_for_sys(req_id,current_view);
                         status_only<=(req_id==SYS_UI_STATUSBAR);status_line<=0;
                         text_index<=0;
-                        state<=(req_id==SYS_UI_STATUSBAR)?ST_UI_CLEAR_VALUE:ST_UI_CURSOR_ARG;
+                        if(req_id==SYS_UI_STATUSBAR) state<=ST_UI_CLEAR_VALUE;
+                        else state<=ST_UI_CURSOR_ARG;
                     end else begin
                         // Low-level GPU convenience calls are intentionally
                         // available, but normal ShamaOS apps use UI views.
@@ -668,7 +688,7 @@ module shama_kernel_accel(
                     // then fence the notice itself before declaring it ready.
                     // Re-read the requested choice: it may have changed or
                     // been cancelled while the app's GPU work was draining.
-                    popup_code<=notice_code;gfx_a0<={24'd0,notice_code};
+                    popup_code<=notice_code;
                     if(notice_code==0 && !popup_visible) begin
                         popup_render<=0;popup_restoring<=0;state<=ST_IDLE;
                     end else begin
@@ -703,7 +723,6 @@ module shama_kernel_accel(
                     // existing queue before selecting our completion number.
                     if(gpu_ready && !gpu_busy) begin
                         gfx_fence_target<=gpu_rdata+1'b1;
-                        gfx_opcode<=8'h16;
                         gfx_wait_fence<=1'b1;
                         state<=ST_GFX_CMD;
                     end
@@ -739,7 +758,8 @@ module shama_kernel_accel(
                 ST_UI_CLEAR_SUBMIT: begin
                     if(gpu_ready) begin
                         text_index<=0;
-                        state<=status_only?ST_UI_ERASE_X:ST_UI_ONE_VALUE;
+                        if(status_only) state<=ST_UI_ERASE_X;
+                        else state<=ST_UI_ONE_VALUE;
                     end
                 end
                 ST_UI_ERASE_X:advance_gpu(ST_UI_ZERO_CMD);
@@ -753,7 +773,10 @@ module shama_kernel_accel(
                 ST_UI_ERASE_SUBMIT:advance_gpu(ST_UI_ONE_VALUE);
                 ST_UI_ONE_VALUE:advance_gpu(ST_UI_ONE_CMD);
                 ST_UI_ONE_CMD:advance_gpu(ST_UI_ONE_SUBMIT);
-                ST_UI_ONE_SUBMIT:if(gpu_ready) state<=status_only?ST_UI_STATUS_TEXT:ST_UI_TITLE_TEXT;
+                ST_UI_ONE_SUBMIT:if(gpu_ready) begin
+                    if(status_only) state<=ST_UI_STATUS_TEXT;
+                    else state<=ST_UI_TITLE_TEXT;
+                end
 
                 ST_UI_TITLE_TEXT: if(gpu_ready) begin
                     if(text_index==31) begin text_index<=0;state<=ST_UI_TITLE_A0;end
@@ -778,7 +801,8 @@ module shama_kernel_accel(
                 ST_UI_STATUS_SUBMIT: if(gpu_ready) begin
                     text_index<=0;
                     if(status_line<2) begin status_line<=status_line+1'b1;state<=ST_UI_STATUS_TEXT;end
-                    else state<=status_only?ST_UI_SWAP_CMD:ST_UI_HELP_TEXT;
+                    else if(status_only) state<=ST_UI_SWAP_CMD;
+                    else state<=ST_UI_HELP_TEXT;
                 end
 
                 ST_UI_HELP_TEXT: if(gpu_ready) begin
