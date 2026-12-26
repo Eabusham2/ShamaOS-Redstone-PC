@@ -375,12 +375,13 @@ def wire_shell(physical, routing, partitions, *, maximum_y):
     routes = replace(routes, track_zs=tracks, bounds=_bounds(routes.escapes, tracks,
                                                             routes.branch_y, routes.trunk_y))
     report = routes.report()
+    read = delay_reader(tile)
     # The geometric route count is unchanged by a repeater overlay. Report
     # the actual slowest wire including any extra programmed delay.
     for net in physical.nets:
         if not tile._balanced_positions.get(net.bit):
             continue
-        for row in iter_net_delays(tile, net):
+        for row in read(net):
             if row.ticks > report["maximum_single_net_repeater_ticks"]:
                 report["maximum_single_net_repeater_ticks"] = row.ticks
                 report["maximum_single_net_delay_lower_bound_redstone_ticks"] = row.ticks

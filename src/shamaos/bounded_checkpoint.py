@@ -82,6 +82,7 @@ def emitter_source_pins(package=None):
 # LocalTile.iter_routes and iter_placements implementations are unchanged.
 # An unreviewed revision on either side cannot use this import path.
 _REVIEWED_PRODUCERS = {
+    "cdb8da0ff1515773661fce70a3d053314f86646ea67a7924672941c6a7010669",  # 661c6df
     "ade7dcbf57ce37aaaeb728bb095857392c4dca591d594674f7295c2c739a3bb7",  # 904c929
     "fd2ab5a275785e57af75197cc5173233072e2a8a347c0e6cf8323c9bf2ae362b",  # 5d0eab8
     "a7df13fc591d7a3e1d49129019df0329dab0e7208b512aa49b85aeed1f47e474",  # d409ad2
@@ -92,7 +93,7 @@ _REVIEWED_PRODUCERS = {
 }
 # The constant-high support and display probes are outside every partition. The external
 # connections are always routed afresh after the component checks.
-_REVIEWED_READER = "cdb8da0ff1515773661fce70a3d053314f86646ea67a7924672941c6a7010669"
+_REVIEWED_READER = "7638e249c88a16a3ffbbd0c3b1c48b4f49ba766402a0852f36297b39b2a12563"
 
 
 def _emitter_digest(pins):

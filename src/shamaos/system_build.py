@@ -569,8 +569,9 @@ def prepare_system(
     nets.append(ExternalNet("clock_hold", _require_port(outputs,"clock_hold",1)[0],(clock.hold,)))
     nets.append(ExternalNet("pause",controls.pause,(_require_port(inputs,"pause_switch",1)[0],)))
     nets.append(ExternalNet("manual_step",controls.step,(_require_port(inputs,"step_button",1)[0],)))
-    diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout,
-                            capture_signal="input_capture_busy" in outputs)
+    buffered = "input_capture_busy" in outputs
+    diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout or buffered,
+                            capture_signal=buffered)
     for name,pins in diagnostics.items():
         nets.extend(_vector_nets(name,_require_port(outputs,name,len(pins)),pins))
 
@@ -682,7 +683,7 @@ def prepare_system(
     if getattr(getattr(logic, "shell", None), "wiring", None) is not None:
         from .system_compaction import align_devices
         moved = align_devices(prepared)
-        if g.compact_regular_layout:
+        if g.compact_regular_layout or buffered:
             connections = check_device_connections(moved)
             moved = replace(moved, metadata={**moved.metadata, "device_connections": connections})
         return moved
@@ -773,8 +774,9 @@ def iter_system_infrastructure(
     vram_fabric = vram_spec(g)
 
     yield from iter_clock(prepared.clock_origin)
-    yield from iter_debug_panel(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout,
-                                capture_signal="input_capture_busy" in prepared.logic.output_ports)
+    buffered = "input_capture_busy" in prepared.logic.output_ports
+    yield from iter_debug_panel(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout or buffered,
+                                capture_signal=buffered)
 
     from .hardware.interfaces import iter_constant_high
     yield from iter_constant_high(prepared.constant_high)

@@ -77,3 +77,31 @@ def test_compact_source_wiring(tmp_path):
             broken["ports"]["tap"] = dict(direction="output", bits=bridge["clk"])
         with pytest.raises(ValueError):
             verify_panel_links(broken)
+
+
+@pytest.mark.parametrize("command_defaults", (True, False))
+def test_every_declared_compact_pin_has_a_device(tmp_path, command_defaults):
+    from shamaos.cli import _use_compact_geometry
+    from types import SimpleNamespace
+    from shamaos.generator import load_config
+    from shamaos.model import Vec3
+    ports = json.loads(_ports(tmp_path).read_bytes())["modules"]["shama_soc"]["ports"]
+    positions = iter(range(-40000, -10000, 4))
+
+    def vector(direction):
+        return {key: tuple(Vec3(next(positions), -59, -30000) for _ in pin["bits"])
+                for key, pin in ports.items() if pin["direction"] == direction}
+
+    labels = SimpleNamespace(input_ports=vector("input"), output_ports=vector("output"),
+                             manifest=lambda: {}, shell=None)
+    config = load_config(ROOT/"configs/default.toml")
+    if command_defaults:
+        _use_compact_geometry(config)
+    assert bool(config["generator"].get("compact_regular_layout")) == command_defaults
+    prepared = system.prepare_system(config, build_dir=tmp_path, logic_factory=lambda **kw: labels)
+    assert system.check_device_connections(prepared) == dict(shell_bits=1919, device_contacts=1996,
+                                                            external_nets=1919, unwired_shell_bits=0)
+    flags = prepared.metadata["debug_panel"]
+    busy, = flags["input_capture_busy"]
+    assert busy["x"] == flags["debug_flags"][0]["x"] + 4*17
+    assert sum(map(len, flags.values())) == 1003
