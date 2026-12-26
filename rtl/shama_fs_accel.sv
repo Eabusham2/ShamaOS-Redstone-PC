@@ -247,6 +247,18 @@ module shama_fs_accel #(
     end
     wire names_equal=entry_used && entry_name_len==query_len && !query_mismatch;
     wire is_parent=entry_used && entry_type==7 && entry_name_len==parent_len && !parent_mismatch;
+    // A full rebuild validates the live extents and the used flag of every
+    // slot. The following namespace pass needs just the header and name.
+    // Searches reset first_free_index, so its storage is free during mount.
+    wire [6:0] namespace_last=first_free_index;
+    wire empty_header=entry_word==0 && !dma_rdata[0];
+    wire [7:0] name_length_in=entry_word==5 ? dma_rdata[7:0] : entry_name_len;
+    // Name byte zero is record byte 21. A validated 43-byte name ends at
+    // byte 63. Use the incoming length when the name fits in word five.
+    wire [5:0] name_last_byte=6'd20+name_length_in[5:0];
+    wire end_of_name=entry_word==15 || (entry_word>=5 && entry_word[3:0]==name_last_byte[5:2]);
+    wire wrong_length=entry_word==5 && name_length_in!=query_len &&
+                      (entry_type!=7 || name_length_in!=parent_len);
     wire is_child=entry_used && entry_name_len>query_len && query_len<NAME_BYTES &&
                   !query_mismatch && child_slash;
 
@@ -636,14 +648,17 @@ module shama_fs_accel #(
                     end else begin entry_index<=entry_index+1'b1;entry_word<=0;state<=ST_HJ_OWNER_LOAD;end
                 end
                 ST_REBUILD_CLEAR:if(dma_ready) begin
-                    if(bitmap_index==BITMAP_WORDS-1) begin entry_index<=0;entry_word<=0;state<=ST_REBUILD_LOAD;end
+                    if(bitmap_index==BITMAP_WORDS-1) begin
+                        entry_index<=0;entry_word<=0;first_free_index<=0;state<=ST_REBUILD_LOAD;
+                    end
                     else bitmap_index<=bitmap_index+1'b1;
                 end
                 ST_REBUILD_LOAD:if(dma_ready) begin
-                    if(entry_word==15) state<=ST_REBUILD_CHECK;
+                    if(entry_word==15 || empty_header) state<=ST_REBUILD_CHECK;
                     else entry_word<=entry_word+1'b1;
                 end
                 ST_REBUILD_CHECK:begin
+                    if(entry_used) first_free_index<=entry_index;
                     if(!valid_entry(1'b1)) begin response<=E_IO;state<=ST_ERROR;end
                     else if(REQUIRE_BOOT_BUNDLE && is_boot_bundle(1'b1) &&
                             (entry_type!=4 || entry_start*BLOCK_SIZE!=`SHAMA_BUNDLE_FLASH_OFFSET ||
@@ -662,12 +677,13 @@ module shama_fs_accel #(
                     else begin bitmap_offset<=bitmap_offset+1'b1;state<=ST_REBUILD_MARK_READ;end
                 end
                 ST_NS_LOAD:if(dma_ready) begin
-                    if(entry_word==15) state<=ST_NS_PREP;
+                    if(end_of_name || empty_header) state<=ST_NS_PREP;
+                    else if(entry_word==0) entry_word<=5;
                     else entry_word<=entry_word+1'b1;
                 end
                 ST_NS_PREP:begin
                     if(!entry_used) begin
-                        if(original_index==MAX_FILES-1) state<=ST_MOUNT_DONE;
+                        if(original_index==namespace_last) state<=ST_MOUNT_DONE;
                         else begin original_index<=original_index+1'b1;entry_index<=original_index+1'b1;entry_word<=0;state<=ST_NS_LOAD;end
                     end else begin
                         query_len<=entry_name_len;
@@ -680,16 +696,17 @@ module shama_fs_accel #(
                     else begin parent_found<=parent_len==0;entry_index<=0;entry_word<=0;state<=ST_NS_SCAN;end
                 end
                 ST_NS_SCAN:if(dma_ready) begin
-                    if(entry_word==15) state<=ST_NS_CHECK;
+                    if(end_of_name || empty_header || wrong_length) state<=ST_NS_CHECK;
+                    else if(entry_word==0) entry_word<=5;
                     else entry_word<=entry_word+1'b1;
                 end
                 ST_NS_CHECK:begin
                     if(names_equal && entry_index!=original_index) begin response<=E_EXISTS;state<=ST_ERROR;end
                     else begin
                         if(is_parent) parent_found<=1;
-                        if(entry_index==MAX_FILES-1) begin
+                        if(entry_index==namespace_last) begin
                             if(!(parent_found || is_parent)) begin response<=E_PATH;state<=ST_ERROR;end
-                            else if(original_index==MAX_FILES-1) state<=ST_MOUNT_DONE;
+                            else if(original_index==namespace_last) state<=ST_MOUNT_DONE;
                             else begin original_index<=original_index+1'b1;entry_index<=original_index+1'b1;entry_word<=0;state<=ST_NS_LOAD;end
                         end else begin entry_index<=entry_index+1'b1;entry_word<=0;state<=ST_NS_SCAN;end
                     end
@@ -714,7 +731,7 @@ module shama_fs_accel #(
                     end
                 end
                 ST_SEARCH_LOAD:if(dma_ready) begin
-                    if(entry_word==15) begin entry_word<=0;state<=ST_SEARCH_CHECK;end
+                    if(entry_word==15 || empty_header) begin entry_word<=0;state<=ST_SEARCH_CHECK;end
                     else entry_word<=entry_word+1'b1;
                 end
                 ST_SEARCH_CHECK:begin
@@ -751,7 +768,7 @@ module shama_fs_accel #(
                     end
                 end
                 ST_ENTRY_LOAD:if(dma_ready) begin
-                    if(entry_word==15) begin entry_word<=0;state<=ST_ENTRY_DISPATCH;end
+                    if(entry_word==15 || empty_header) begin entry_word<=0;state<=ST_ENTRY_DISPATCH;end
                     else entry_word<=entry_word+1'b1;
                 end
                 ST_ENTRY_DISPATCH:begin
