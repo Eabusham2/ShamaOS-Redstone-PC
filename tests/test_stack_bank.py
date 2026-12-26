@@ -144,3 +144,62 @@ def test_grass_roof_and_border_remain_protected_after_translation():
             part.translated(Vec3(0, dy, 0))
     with pytest.raises(WorldWriteError, match="border"):
         part.translated(Vec3(29_999_983, 0, 0))
+
+
+def _stack_group(words,side):
+    from shamaos.shell_placement import layer_components
+    proto = place_stack_bank(words=words)
+    row = {f"bank{i}": proto.translated(Vec3(side*(340+289*i),0,-proto.bounds.max.z)) for i in range(4)}
+    limits = dict(shell_origin=Vec3(0,-60,0), native_width=44, minimum_y=-60, roof=287)
+    return row, layer_components(row,**limits), layer_components(row,stagger_banks=True,**limits)
+
+
+@pytest.mark.parametrize("side",[-1,1])
+def test_four_actual_256_by_32_planes_and_their_decoders_stagger(side):
+    from itertools import combinations
+    from shamaos.model import BuildPlan
+    from shamaos.generator import bind_component_bounds
+    from types import SimpleNamespace
+    row,regular,staggered = _stack_group(256,side)
+
+    def count(placements):
+        mask = ChunkFootprint()
+        for bank in placements.values():
+            mask.add_component(bank)
+        return mask.report()
+
+    a,b = count(regular),count(staggered)
+    assert b["occupied_horizontal_chunks"] < a["occupied_horizontal_chunks"]*0.65
+    assert b["chunk_width"] < a["chunk_width"] and b["chunk_depth"] == a["chunk_depth"]
+    assert sum(bank.fabric.total_bytes for bank in staggered.values()) == 4096
+    assert sorted(p.bounds.min.y for p in staggered.values()) == [-60,-44,-28,-12]
+    assert all(a.bounds.intersects(b.bounds) and a.isolated_from(b)
+               for a,b in combinations(staggered.values(),2))
+    plan = BuildPlan()
+    bind_component_bounds(plan,SimpleNamespace(partitions=tuple(staggered.items())))
+    assert len(plan.components)==4
+    assert all(len(c.collision_boxes)==3 for c in plan.components)
+    for name,bank in staggered.items():
+        assert bank.bounds.size == row[name].bounds.size
+        assert len(bank.routing_interfaces().access)==73
+        assert (bank.base.x-row[name].base.x)%16 == 0
+    first, second, *_ = sorted(staggered.values(),key=lambda part:part.base.y)
+    assert not first.isolated_from(second.translated(Vec3(first.base.x-second.base.x,0,0)))
+
+
+def test_staggered_private_memory_isolated_blocks_and_access():
+    from itertools import combinations
+    _,_,stacked = _stack_group(8,1)
+    owners = {}
+    for name,bank in stacked.items():
+        for point in states_of(bank.iter_placements()):
+            assert point not in owners
+            owners[point] = name
+            assert any(all(getattr(box.min,c)<=getattr(point,c)<=getattr(box.max,c) for c in "xyz")
+                       for box in bank.collision_boxes)
+    assert all(p.isolated_from(q) for p,q in combinations(stacked.values(),2))
+    contract = merge_interfaces(*(part.routing_interfaces() for part in stacked.values()))
+    paths = _plan_escapes(contract.access,51,contract.obstacles,access=contract.access,
+        minimum_y=contract.minimum_y,endpoint_bounds=contract.endpoint_bounds,
+        obstacle_bounds=contract.obstacle_bounds,north_lane_limit=len(contract.access))
+    assert len(set(e.branch_x for e in paths.values()))==len(paths)==272

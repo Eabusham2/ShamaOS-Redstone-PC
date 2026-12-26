@@ -406,8 +406,15 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     if shell_origin.y < minimum or not required_branch_y <= branch_y < trunk_y <= maximum_y:
         raise ValueError("shell routing planes do not clear every bounded partition above grass")
     boxes = [part.bounds for part in partitions.values()]
-    if any(first.intersects(second) for i, first in enumerate(boxes) for second in boxes[i+1:]):
-        raise ValueError("complete bounded partition envelopes overlap")
+    from .hardware.stack_bank import StackBank
+    members = tuple(partitions.values())
+    for i,first in enumerate(members):
+        for second in members[i+1:]:
+            if type(first) is StackBank and type(second) is StackBank:
+                if not first.isolated_from(second):
+                    raise ValueError("private bank decoder or storage isolation lost")
+            elif first.bounds.intersects(second.bounds):
+                raise ValueError("complete bounded partition envelopes overlap")
     source = {"path": str(Path(shell_mapped).resolve()), "sha256": _sha(shell_mapped), "top": shell_top}
     _strict_shell(shell_mapped, shell_top, partitions)
     macros = {name: MacroInstance(name, part.top, part) for name, part in partitions.items()}

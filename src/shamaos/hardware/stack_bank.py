@@ -70,6 +70,22 @@ class StackBank:
     def origin(self):
         return self.bounds.min
 
+    @cached_property
+    def collision_boxes(self):
+        # The decoder's tall address columns and its low row bridges have
+        # different clearances. The storage tile includes both constant feeds.
+        return self.fabric.collision_bounds(self.base)
+
+    def isolated_from(self, other):
+        """Leave two empty blocks between the actual circuits of private banks."""
+        if type(other) is not StackBank:
+            return not self.bounds.intersects(other.bounds)
+        for box in self.collision_boxes:
+            margin = Box(box.min.offset(-2,-2,-2), box.max.offset(2,2,2))
+            if any(margin.intersects(volume) for volume in other.collision_boxes):
+                return False
+        return True
+
     @property
     def input_ports(self):
         p = self._pins

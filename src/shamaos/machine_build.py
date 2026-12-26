@@ -346,18 +346,27 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         choices.append(connected)
         return True
     offer("ordered", positioned)
-    stacked = layer_components(positioned, shell_origin=shell_origin, native_width=native_right,
-                               minimum_y=minimum_y, roof=branch_y-14)
+    limits = dict(shell_origin=shell_origin,native_width=native_right,minimum_y=minimum_y,roof=branch_y-14)
+    stacked = layer_components(positioned,**limits)
     if stacked is not None:
         offer("stacked",stacked)
+    staggered = None
+    if any(part.top == "shama_stack_bank" for part in positioned.values()):
+        staggered = layer_components(positioned,stagger_banks=True,**limits)
+        if staggered is not None:
+            if stacked is not None and all(p.bounds==stacked[k].bounds for k,p in staggered.items()):
+                staggered = None
+            else:
+                offer("staggered-banks",staggered)
     # Score only rigid moves. Reconnect the most promising rear row
     # and compare actual routed costs with the single-row alternatives.
-    for group in (stacked, positioned):
+    for group in (staggered, stacked, positioned):
         if group is None:
             continue
         folded = fold_components(group,provisional=provisional,shell_origin=shell_origin,
                                  native_width=native_right)
-        if folded is not None and offer("folded",folded):
+        label = "folded-staggered" if group is staggered else "folded"
+        if folded is not None and offer(label,folded):
             break
     if not choices:
         raise PlacementError(f"no connected machine layout passed the shell checks: {failed}")

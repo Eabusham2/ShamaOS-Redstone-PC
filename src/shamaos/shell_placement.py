@@ -218,16 +218,19 @@ def plan_shell_placement(partitions: Mapping, *, provisional: PhysicalNetlist,
                           tuple(names[i] for i in order), original, score)
 
 
-def _tiers(names, parts, edge, direction, minimum_y, roof):
+def _tiers(names, parts, edge, direction, minimum_y, roof, *, stagger_banks=False):
     """Minimize the row length over legal adjacent stacks on one side of the shell."""
     # Each solution includes the current occupied edge. Rounding to an existing
     # X chunk phase is monotone, so a shorter prefix always dominates.
     best = [(direction * edge, [])] + [None] * len(names)
+    from .hardware.stack_bank import StackBank
     for start, _ in enumerate(names):
         used, prefix = best[start]
         height = minimum_y
         group = []
         end = used
+        first_bank = None
+        last_position = None
         for i in range(start, len(names)):
             name = names[i]
             part = parts[name]
@@ -236,15 +239,38 @@ def _tiers(names, parts, edge, direction, minimum_y, roof):
             if group and part.top == "shama_clock_control":
                 break
             box = part.bounds
-            if height + box.size.y - 1 > min(roof, part.maximum_y):
-                break
             near = box.min.x if direction > 0 else -box.max.x
             # Leave four clear blocks. Preserve each component's chunk phase
             # so both layout projections can use its one exact inventory.
-            dx = ((used + 5 - near + 15) // 16) * 16
+            required = used+5
+            floor = height
+            if stagger_banks and type(part) is StackBank:
+                if first_bank is None:
+                    first_bank = len(group)
+                    bank_floor = height
+                else:
+                    # Each plane needs 12 blocks for the storage and four
+                    # for separation. Step the next decoder east so the
+                    # lower one can pass its neighbor's storage on the west.
+                    required = last_position+16
+                    if direction>0:
+                        floor = bank_floor + 16*(len(group)-first_bank)
+                    else:
+                        floor = bank_floor
+                        for j in range(first_bank,len(group)):
+                            item,offset = group[j]
+                            group[j] = item,offset.offset(dy=16)
+                high = bank_floor + 16*(len(group)-first_bank) + box.size.y
+            else:
+                first_bank = None
+                high = height + box.size.y
+            if high-1 > min(roof,part.maximum_y):
+                break
+            dx = ((required - near + 15) // 16) * 16
+            last_position = near+dx
             end = max(end, near + dx + box.size.x - 1)
-            group.append((name, Vec3(direction * dx, height - box.min.y, 0)))
-            height += box.size.y + 2
+            group.append((name, Vec3(direction * dx, floor - box.min.y, 0)))
+            height = high+2
             if best[i+1] is None or end < best[i+1][0]:
                 best[i+1] = end, prefix + group
             if part.top == "shama_clock_control":
@@ -252,7 +278,7 @@ def _tiers(names, parts, edge, direction, minimum_y, roof):
     return best[-1][1]
 
 
-def layer_components(parts, *, shell_origin, native_width, minimum_y, roof):
+def layer_components(parts, *, shell_origin, native_width, minimum_y, roof, stagger_banks=False):
     """Stack complete components while keeping their south faces accessible."""
     left, right = shell_origin.x, shell_origin.x + native_width
     west, east = [], []
@@ -268,8 +294,8 @@ def layer_components(parts, *, shell_origin, native_width, minimum_y, roof):
             raise ValueError("component overlaps native shell")
     west.sort(key=lambda n: -parts[n].bounds.max.x)
     east.sort(key=lambda n: parts[n].bounds.min.x)
-    shifts = dict(_tiers(west, parts, left, -1, minimum_y, roof) +
-                  _tiers(east, parts, right, 1, minimum_y, roof))
+    shifts = dict(_tiers(west, parts, left, -1, minimum_y, roof,stagger_banks=stagger_banks) +
+                  _tiers(east, parts, right, 1, minimum_y, roof,stagger_banks=stagger_banks))
     if all(delta == Vec3(0, 0, 0) for delta in shifts.values()):
         return None
     result = {}
