@@ -9,6 +9,7 @@ from .memory import DUST, SUPPORT, comparator, repeater
 
 WALL_TORCH_E = BlockState.of("minecraft:redstone_wall_torch", facing="east", lit="true")
 WALL_TORCH_N = BlockState.of("minecraft:redstone_wall_torch", facing="north", lit="true")
+WALL_TORCH_S = BlockState.of("minecraft:redstone_wall_torch", facing="south", lit="true")
 REDSTONE_BLOCK = BlockState.of("minecraft:redstone_block")
 
 
@@ -107,6 +108,48 @@ def emit_nand(origin: Vec3, component: str) -> Iterator[Placement]:
 def emit_and(origin: Vec3, component: str) -> Iterator[Placement]:
     yield from emit_nand(origin, component)
     yield from emit_not(origin.offset(17, 0, 0), component)
+
+
+def _narrow_pair(origin: Vec3, component: str, *, invert: bool) -> Iterator[Placement]:
+    """Two independent input diodes, a four-block bus and an output isolator."""
+    for x in (0, 4):
+        yield from _dust(origin, x, 0, component)
+        yield from _repeater(origin, x, -1, "north", component)
+        if invert:
+            yield _place(origin, x, 1, -2, SUPPORT, component)
+            yield _place(origin, x, 1, -3, WALL_TORCH_N, component)
+    z = -4 if invert else -2
+    for x in range(5):
+        yield from _dust(origin, x, z, component)
+    yield from _repeater(origin, 5, z, "east", component)
+
+
+def emit_narrow_nor(origin: Vec3, component: str) -> Iterator[Placement]:
+    yield from _narrow_pair(origin, component, invert=False)
+    yield _place(origin, 6, 1, -2, SUPPORT, component)
+    yield _place(origin, 7, 1, -2, WALL_TORCH_E, component)
+    for z in range(-2, 1):
+        yield from _dust(origin, 8, z, component)
+
+
+def emit_narrow_nand(origin: Vec3, component: str) -> Iterator[Placement]:
+    yield from _narrow_pair(origin, component, invert=True)
+    for x in range(6, 9):
+        yield from _dust(origin, x, -4, component)
+    for z in range(-3, 1):
+        yield from _dust(origin, 8, z, component)
+
+
+def emit_narrow_and(origin: Vec3, component: str) -> Iterator[Placement]:
+    # Fold the final inverter into the southbound output leg. This keeps
+    # the original five-tick delay without another five columns of logic.
+    yield from _narrow_pair(origin, component, invert=True)
+    for x in range(6, 9):
+        yield from _dust(origin, x, -4, component)
+    yield from _repeater(origin, 8, -3, "south", component)
+    yield _place(origin, 8, 1, -2, SUPPORT, component)
+    yield _place(origin, 8, 1, -1, WALL_TORCH_S, component)
+    yield from _dust(origin, 8, 0, component)
 
 
 def emit_write_guard(origin: Vec3, component: str) -> Iterator[Placement]:
@@ -267,8 +310,18 @@ def normalize_cell_type(cell_type: str) -> str:
     return aliases.get(key, key)
 
 
-def template_for(cell_type: str) -> LogicTemplate:
+NARROW_TEMPLATES = {
+    kind: replace(TEMPLATES[kind], width=9,
+                  pins={"A": Vec3(0, 1, 0), "B": Vec3(4, 1, 0), "Y": Vec3(8, 1, 0)},
+                  emitter=emit)
+    for kind, emit in (("NOR", emit_narrow_nor), ("NAND", emit_narrow_nand), ("AND", emit_narrow_and))
+}
+
+
+def template_for(cell_type: str, *, narrow: bool = False) -> LogicTemplate:
     key = normalize_cell_type(cell_type)
+    if narrow and key in NARROW_TEMPLATES:
+        return NARROW_TEMPLATES[key]
     try:
         return TEMPLATES[key]
     except KeyError as exc:

@@ -371,7 +371,7 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
 
 
 def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False,
-                 group_port_nets: bool = False, low_profile: bool = False) -> LocalTile:
+                 group_port_nets: bool = False, low_profile: bool = False, front_clearance=None) -> LocalTile:
     """Plan a bounded native row. With per-cell spacing, cell_stride is its maximum pitch."""
     if max_cells<1:
         raise ValueError("tile cell budget must be positive")
@@ -385,8 +385,9 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     # All cell templates fit within their declared width. Even at the
     # tight pitch, facing pins of neighboring cells stay four blocks apart.
     gap = 3 if low_profile else 8
-    front = 20 if low_profile else 48
-    pitches = {name: template_for(kind).width + gap for name, kind in physical.cell_types.items()}
+    dense = low_profile and any(physical.cell_template(name).width == 9 for name in order)
+    front = front_clearance or (24 if dense else 20 if low_profile else 48)
+    pitches = {name: physical.cell_template(name).width + gap for name in physical.cell_types}
     stride = max(pitches.values(), default=32)
     if not compact_cell_pitch:
         stride = max(32, stride)
@@ -398,7 +399,7 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     positions={}
     for name,new in new_origins.items():
         old=physical.cell_origins[name]
-        for offset in template_for(physical.cell_types[name]).pins.values():
+        for offset in physical.cell_template(name).pins.values():
             positions[old.offset(offset.x,offset.y,offset.z)]=new.offset(offset.x,offset.y,offset.z)
     pin_cells=defaultdict(list)
     for net in physical.nets:
@@ -449,8 +450,16 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     if compact_cell_pitch and not updated.nets:
         return LocalTile(updated, {}, {}, 0, branch_y, trunk_y)
     access={p:("north",) for p in positions.values() if p.z==origin.z+front}
-    return plan_existing_layout(updated,branch_y=branch_y,trunk_y=trunk_y,
-                                obstacles=native,access=access)
+    try:
+        return plan_existing_layout(updated,branch_y=branch_y,trunk_y=trunk_y,
+                                    obstacles=native,access=access, dense_columns=dense)
+    except ValueError as error:
+        # Allow another pair of opposing stair lanes before reverting
+        # to a wider gate implementation. All wiring is checked again.
+        if not dense or front >= 48 or "cannot isolate physical endpoint" not in str(error):
+            raise
+        return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=compact_cell_pitch,
+                            group_port_nets=group_port_nets, low_profile=low_profile, front_clearance=front+12)
 
 
 def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: int,
@@ -458,7 +467,7 @@ def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: i
                          endpoint_bounds: Mapping[Vec3,Box] | None = None,
                          obstacle_bounds: Iterable[Box] = (),
                          reserved_branch_x: Iterable[int] = (),
-                         maximum_track_z: int | None = None) -> LocalTile:
+                         maximum_track_z: int | None = None, dense_columns: bool = False) -> LocalTile:
     """Route a bounded native or macro layout without global endpoint lanes."""
     if trunk_y-branch_y!=4 or not physical.minimum_build_y+4<=branch_y<trunk_y<=319:
         raise ValueError("local routing needs four separated planes within build height")
@@ -467,9 +476,19 @@ def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: i
     if len({net.bit for net in physical.nets})!=len(physical.nets):
         raise ValueError("net identifiers must be unique within a tile")
     points=[e.pos for net in physical.nets for e in (net.source,*net.sinks)]
+    columns = None
+    if dense_columns:
+        # Preserve an empty block on each side of each landing. A short
+        # overshoot can then decay in the spaces between following pins
+        # instead of forcing every later stair another four blocks east.
+        columns, last = {}, None
+        for point in sorted(points):
+            rise = abs(branch_y - 4 - point.y)
+            landing = point.x + rise + 2*max(0, (rise+9)//10 - 1)
+            last = columns[point] = landing if last is None else max(landing, last+3)
     escapes=_plan_escapes(points,branch_y,obstacles,access=access,minimum_y=physical.minimum_build_y,
         endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
-        reserved_branch_x=reserved_branch_x)
+        reserved_branch_x=reserved_branch_x, branch_columns=columns)
     return _tile_from_escapes(physical,escapes,branch_y=branch_y,trunk_y=trunk_y,
                               maximum_track_z=maximum_track_z)
 

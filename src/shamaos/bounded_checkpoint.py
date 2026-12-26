@@ -78,10 +78,11 @@ def emitter_source_pins(package=None):
 
 
 # Complete, ordered _EMITTER_FILES digests. The legacy Vec3 state is unchanged.
-# The other differences are layout search and clock matching. The live
-# LocalTile.iter_routes and iter_placements implementations are unchanged.
+# Older PhysicalNetlist records have no narrow_gates field and resolve to
+# False. Their original cells, pin coordinates and route emitters are unchanged.
 # An unreviewed revision on either side cannot use this import path.
 _REVIEWED_PRODUCERS = {
+    "7638e249c88a16a3ffbbd0c3b1c48b4f49ba766402a0852f36297b39b2a12563",  # 9a18239
     "cdb8da0ff1515773661fce70a3d053314f86646ea67a7924672941c6a7010669",  # 661c6df
     "ade7dcbf57ce37aaaeb728bb095857392c4dca591d594674f7295c2c739a3bb7",  # 904c929
     "fd2ab5a275785e57af75197cc5173233072e2a8a347c0e6cf8323c9bf2ae362b",  # 5d0eab8
@@ -93,7 +94,7 @@ _REVIEWED_PRODUCERS = {
 }
 # The constant-high support and display probes are outside every partition. The external
 # connections are always routed afresh after the component checks.
-_REVIEWED_READER = "7638e249c88a16a3ffbbd0c3b1c48b4f49ba766402a0852f36297b39b2a12563"
+_REVIEWED_READER = "35c7d1495bf3e32a4680ae900d90380d4e578b14da7505f7ceebebd5ed3e8126"
 
 
 def _emitter_digest(pins):

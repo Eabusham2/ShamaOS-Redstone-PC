@@ -52,6 +52,10 @@ PARTITION_PALETTE = MappingProxyType({
     "u_cpu": "cpu", "u_gpu": "gpu", "u_kernel": "kernel", "u_services": "services",
     "u_asm": "assembler", "u_fs": "filesystem", "u_cache": "cache", "u_ram": "ram",
     "u_flash": "flash", "u_vram": "vram", "u_input": "input", "u_display_bridge": "display",
+    "u_panel_sample": "input", "u_input_capture": "input", "u_panel_pulse": "input",
+    "u_clock_control": "clock", "u_data_stack": "cpu", "u_call_stack": "cpu",
+    "u_asm_hash": "assembler", "u_asm_value": "assembler",
+    **{f"u_gpu_queue_{i}": "gpu" for i in range(4)},
 })
 CONTROL_COLORS = MappingProxyType({
     "UP": "light_blue", "DOWN": "light_blue", "LEFT": "light_blue", "RIGHT": "light_blue",
@@ -171,7 +175,10 @@ class AppearancePlan:
 
 
 def _logic_region(name: str, physical: PhysicalNetlist) -> AppearanceRegion:
-    from .logic import template_for
+    # Bounded circuit partitions already have a checked, routed envelope.
+    # Avoid reopening their cell indexes and estimating the same bounds.
+    if hasattr(physical, "bounds"):
+        return AppearanceRegion(name, physical.bounds, PARTITION_PALETTE.get(name, "routing"))
 
     lo = physical.origin
     hi = physical.origin
@@ -182,7 +189,7 @@ def _logic_region(name: str, physical: PhysicalNetlist) -> AppearanceRegion:
         hi = Vec3(max(hi.x, point.x), max(hi.y, point.y), max(hi.z, point.z))
 
     for cell, origin in physical.cell_origins.items():
-        template = template_for(physical.cell_types[cell])
+        template = physical.cell_template(cell)
         include(origin.offset(0, -1, -template.depth))
         include(origin.offset(template.width, 3, template.depth))
     for ports in (physical.input_ports, physical.output_ports):

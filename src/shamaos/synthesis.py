@@ -62,6 +62,10 @@ class PhysicalNetlist:
     routing_trunk_y: int = 290
     minimum_build_y: int = -64
     north_constant_high: tuple[Vec3, ...] = ()
+    narrow_gates: bool = False
+
+    def cell_template(self, name):
+        return template_for(self.cell_types[name], narrow=self.narrow_gates)
 
     @property
     def track_count(self) -> int:
@@ -115,7 +119,7 @@ class PhysicalNetlist:
             },
             "max_x": max(
                 [self.origin.x, *(p.x for pins in self.output_ports.values() for p in pins),
-                 *(o.x + template_for(self.cell_types[n]).width for n, o in self.cell_origins.items())]
+                 *(o.x + self.cell_template(n).width for n, o in self.cell_origins.items())]
             ),
             "min_route_z": None if self.trunk_track_bounds is None else self.trunk_track_bounds[0],
             "max_route_z": None if self.trunk_track_bounds is None else self.trunk_track_bounds[1],
@@ -135,7 +139,7 @@ class PhysicalNetlist:
         # Physical logic cells.
         for name in sorted(self.cell_origins):
             origin = self.cell_origins[name]
-            template = template_for(self.cell_types[name])
+            template = self.cell_template(name)
             yield from template.emitter(origin, f"{comp}:{name}")
 
         # Constant-one sinks get a local redstone block. Constant zero is just

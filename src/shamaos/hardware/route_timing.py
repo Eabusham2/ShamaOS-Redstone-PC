@@ -213,7 +213,7 @@ def _mapped_pin(plan, placed, modules, end, source):
     if end["index"] != 0:
         raise PlacementError("mapped cell pins must be scalar")
     origin = modules[key].physical.cell_origins[entity["name"]]
-    offset = template_for(entity["cell_type"]).pins[pin]
+    offset = modules[key].physical.cell_template(entity["name"]).pins[pin]
     point = origin.offset(offset.x, offset.y, offset.z)
     return key, Endpoint(entity["name"], pin, point, source)
 

@@ -270,7 +270,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
             return port(f"entity{entity['id']}", entity["direction"])
         if record["index"] != 0:
             raise PlacementError("expanded native cell pins must be scalar")
-        offset = template_for(entity["cell_type"]).pins[record["pin"]]
+        offset = template_for(entity["cell_type"], narrow=low_profile).pins[record["pin"]]
         return Endpoint(entity["name"], record["pin"],
                         _translate(origins[entity["name"]], offset), source)
 
@@ -310,7 +310,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                 north_constants.append(endpoint.pos)
     physical = PhysicalNetlist(f"leaf-{cluster_id}", origin, origins, kinds, inputs, outputs,
         tuple(nets), tuple(constants), minimum_build_y=context.minimum_y,
-        north_constant_high=tuple(north_constants))
+        north_constant_high=tuple(north_constants), narrow_gates=low_profile)
     if nets or compact_cell_pitch:
         tile = compact_tile(physical, max_cells=context.plan["budgets"]["native_cells_per_leaf"],
                             compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,
@@ -830,7 +830,7 @@ def audit_placement(graph: Graph, plan: dict, placed: PlacedCluster) -> dict:
             name = f"entity{endpoint.entity}"
             return Endpoint(f"port:{name}[0]", name, placed.ports[endpoint.entity], source)
         physical = modules[("leaf", entity_leaf[endpoint.entity])].physical
-        offset = template_for(entity["cell_type"]).pins[endpoint.pin]
+        offset = physical.cell_template(entity["name"]).pins[endpoint.pin]
         return Endpoint(entity["name"], endpoint.pin,
                         _translate(physical.cell_origins[entity["name"]], offset), source)
 
