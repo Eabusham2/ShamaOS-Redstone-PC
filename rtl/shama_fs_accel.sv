@@ -107,7 +107,11 @@ module shama_fs_accel #(
     logic [4:0] entry_word;
     logic first_free_valid,parent_found;
     logic [7:0] query_name [0:NAME_BYTES-1];
-    logic [7:0] query_len,parent_len;
+    logic [7:0] query_len;
+    logic [8:0] path_info;
+    wire [5:0] parent_len=path_info[8:3];
+    wire path_ok=path_info[2:0]==3'b011 && query_len>0 && query_len<=NAME_BYTES;
+    logic query_mismatch,parent_mismatch,child_slash;
     logic [31:0] query_ptr;
     logic leading_slash;
     logic [31:0] copy_src,copy_dst,copy_count,copy_index;
@@ -172,80 +176,68 @@ module shama_fs_accel #(
             entry_name[8]=="a" && entry_name[9]=="t" && entry_name[10]=="e" && entry_name[11]=="." &&
             entry_name[12]=="c" && entry_name[13]=="f" && entry_name[14]=="g";
     endfunction
-    function automatic logic names_equal(input logic live);
-        logic ok;
+    // Validate an input path as its bytes arrive, without adding DMA cycles.
+    // Bits 8:3 hold the last slash position, bit 2 remembers any error, and
+    // bits 1:0 classify the current component as empty, ".", ".." or legal.
+    function automatic [8:0] path_byte(input [8:0] prev,input [5:0] pos,input [7:0] ch);
         begin
-            ok=entry_used && entry_name_len==query_len;
-            for(integer k=0;k<NAME_BYTES;k=k+1)
-                if(k<query_len && entry_name[k]!=query_name[k]) ok=0;
-            names_equal=ok;
+            if(ch=="/") path_byte={pos,prev[2] || prev[1:0]!=3,2'd0};
+            else path_byte={prev[8:3],prev[2] || ch<32 || ch==8'h5c,
+                            (ch=="." && prev[1:0]<2)?prev[1:0]+1'b1:2'd3};
         end
     endfunction
-    function automatic logic is_parent(input logic live);
-        logic ok;
+    // Word 5 starts with the length. Ignore padding beyond the declared
+    // length, even if the unused bytes contain slashes or control characters.
+    function automatic [8:0] path_word(input [8:0] prev,input [3:0] word_index,
+                                       input [7:0] len,input [31:0] data);
+        logic [8:0] info;
+        logic [5:0] pos;
         begin
-            ok=entry_used && entry_type==7 && entry_name_len==parent_len;
-            for(integer k=0;k<NAME_BYTES;k=k+1)
-                if(k<parent_len && entry_name[k]!=query_name[k]) ok=0;
-            is_parent=ok;
-        end
-    endfunction
-    function automatic logic is_child(input logic live);
-        logic ok;
-        begin
-            ok=entry_used && entry_name_len>query_len && query_len<NAME_BYTES;
-            for(integer k=0;k<NAME_BYTES;k=k+1) begin
-                if(k<query_len && entry_name[k]!=query_name[k]) ok=0;
-                if(k==query_len && entry_name[k]!="/") ok=0;
+            info=word_index==5?9'd0:prev;
+            for(integer lane=0;lane<4;lane=lane+1) begin
+                pos={word_index,lane[1:0]}-6'd21;
+                if(pos<NAME_BYTES && pos<((word_index==5)?data[7:0]:len))
+                    info=path_byte(info,pos,data[lane*8+:8]);
             end
-            is_child=ok;
+            path_word=info;
         end
     endfunction
-    function automatic logic valid_path(input logic live);
-        integer component_length;
-        logic dots,ok;
-        begin
-            component_length=0;dots=1;ok=query_len>0 && query_len<=NAME_BYTES;
-            for(integer k=0;k<NAME_BYTES;k=k+1) begin
-                if(k<query_len) begin
-                    if(query_name[k]=="/") begin
-                        if(component_length==0 || (dots && component_length<=2)) ok=0;
-                        component_length=0;dots=1;
-                    end else begin
-                        if(query_name[k]<32 || query_name[k]==8'h5c) ok=0;
-                        if(query_name[k]!=".") dots=0;
-                        component_length=component_length+1;
-                    end
-                end
-            end
-            if(component_length==0 || (dots && component_length<=2)) ok=0;
-            valid_path=ok;
-        end
-    endfunction
-    function automatic [31:0] encode_entry_word(input integer idx);
-        integer b;
-        logic [31:0] v;
-        begin
-            v=0;
-            case(idx)
-                0:v={entry_flags,entry_type,7'd0,entry_used};
-                1:v=entry_size;
-                2:v=entry_start;
-                3:v=entry_blocks;
-                4:v=entry_generation;
-                default: begin
-                    b=idx*4-21;
-                    for(integer k=0;k<4;k=k+1) begin
-                        if(idx==5 && k==0) v[k*8 +:8]=entry_name_len;
-                        else if(b+k>=0 && b+k<NAME_BYTES) v[k*8 +:8]=entry_name[b+k];
-                    end
-                end
-            endcase
-            encode_entry_word=v;
-        end
-    endfunction
-    task automatic decode_entry_word(input integer idx,input logic [31:0] v);
-        integer b;
+
+    // Align names to the eleven on-disk words once. The journal and table
+    // share one 16:1 word selector, with no variable byte addresses per lane.
+    wire [31:0] entry_words [0:15];
+    wire [31:0] query_words [0:15];
+    assign entry_words[0]={entry_flags,entry_type,7'd0,entry_used};
+    assign entry_words[1]=entry_size;
+    assign entry_words[2]=entry_start;
+    assign entry_words[3]=entry_blocks;
+    assign entry_words[4]=entry_generation;
+    assign entry_words[5][7:0]=entry_name_len;
+    for(genvar w=0;w<5;w=w+1) assign query_words[w]=0;
+    assign query_words[5][7:0]=0;
+    for(genvar b=0;b<NAME_BYTES;b=b+1) begin : name_wiring
+        assign entry_words[(21+b)/4][((21+b)%4)*8+:8]=entry_name[b];
+        assign query_words[(21+b)/4][((21+b)%4)*8+:8]=query_name[b];
+    end
+    wire [31:0] encoded_entry_word=entry_words[entry_word[3:0]];
+    wire [31:0] query_word=query_words[entry_word[3:0]];
+
+    // During table scans compare four bytes per acknowledged word. The length
+    // byte maps to position 63, outside every possible query and parent.
+    wire [3:0] query_diff,parent_diff,slash_match;
+    for(genvar lane=0;lane<4;lane=lane+1) begin : name_comparison
+        wire [5:0] pos={entry_word[3:0],lane[1:0]}-6'd21;
+        wire different=dma_rdata[lane*8+:8]!=query_word[lane*8+:8];
+        assign query_diff[lane]=(pos<query_len) && different;
+        assign parent_diff[lane]=(pos<parent_len) && different;
+        assign slash_match[lane]=(pos==query_len) && dma_rdata[lane*8+:8]=="/";
+    end
+    wire names_equal=entry_used && entry_name_len==query_len && !query_mismatch;
+    wire is_parent=entry_used && entry_type==7 && entry_name_len==parent_len && !parent_mismatch;
+    wire is_child=entry_used && entry_name_len>query_len && query_len<NAME_BYTES &&
+                  !query_mismatch && child_slash;
+
+    task automatic decode_entry_word(input [4:0] idx,input logic [31:0] v);
         begin
             case(idx)
                 0:begin entry_used<=v[0];entry_bad_used_flag<=|v[7:1];entry_type<=v[15:8];entry_flags<=v[31:16];end
@@ -253,14 +245,11 @@ module shama_fs_accel #(
                 2:entry_start<=v;
                 3:entry_blocks<=v;
                 4:entry_generation<=v;
-                default:begin
-                    b=idx*4-21;
-                    for(integer k=0;k<4;k=k+1) begin
-                        if(idx==5 && k==0) entry_name_len<=v[7:0];
-                        else if(b+k>=0 && b+k<NAME_BYTES) entry_name[b+k]<=v[k*8 +:8];
-                    end
-                end
+                5:entry_name_len<=v[7:0];
+                default:begin end
             endcase
+            for(integer k=0;k<NAME_BYTES;k=k+1)
+                if(idx==(21+k)/4) entry_name[k]<=v[((21+k)%4)*8+:8];
         end
     endtask
     task automatic clear_entry;
@@ -298,7 +287,7 @@ module shama_fs_accel #(
     endtask
     task automatic begin_name(input logic [31:0] ptr,input action_t next_action);
         begin
-            query_ptr<=ptr;query_len<=0;leading_slash<=0;action<=next_action;
+            query_ptr<=ptr;query_len<=0;leading_slash<=0;path_info<=0;action<=next_action;
             for(integer k=0;k<NAME_BYTES;k=k+1) query_name[k]<=0;
             state<=ST_NAME_READ;
         end
@@ -336,9 +325,6 @@ module shama_fs_accel #(
         cleanup_ready=(state==ST_IDLE);
         flash_used_bytes=used_blocks<<8;
         flash_write_protected=mounted && used_blocks>=WRITE_LIMIT_BLOCKS;
-        parent_len=0;
-        for(integer k=0;k<NAME_BYTES;k=k+1)
-            if(k<query_len && query_name[k]=="/") parent_len=k;
         dma_valid=0;dma_we=0;dma_flash=0;dma_addr=0;dma_wdata=0;dma_wstrb=4'b1111;
         selected_byte=0;absolute_block=0;
         copy_read_address=copy_src+copy_index;
@@ -410,13 +396,13 @@ module shama_fs_accel #(
             end
             ST_JINDEX_WRITE:begin dma_valid=1;dma_we=1;dma_flash=1;dma_addr=68;dma_wdata=entry_index;end
             ST_JPAYLOAD_WRITE:begin
-                dma_valid=1;dma_we=1;dma_flash=1;dma_addr=72+(entry_word<<2);dma_wdata=encode_entry_word(entry_word);
+                dma_valid=1;dma_we=1;dma_flash=1;dma_addr=72+(entry_word<<2);dma_wdata=encoded_entry_word;
             end
             ST_JCHECKSUM_WRITE:begin dma_valid=1;dma_we=1;dma_flash=1;dma_addr=136;dma_wdata=journal_checksum;end
             ST_JCOMMIT:begin dma_valid=1;dma_we=1;dma_flash=1;dma_addr=64;dma_wdata=JOURNAL_MAGIC;end
             ST_ENTRY_FLUSH,ST_RECOVER_WRITE:begin
                 dma_valid=1;dma_we=1;dma_flash=1;
-                dma_addr=TABLE_FLASH_OFFSET+(entry_index<<6)+(entry_word<<2);dma_wdata=encode_entry_word(entry_word);
+                dma_addr=TABLE_FLASH_OFFSET+(entry_index<<6)+(entry_word<<2);dma_wdata=encoded_entry_word;
             end
             ST_JCLEAR:begin dma_valid=1;dma_we=1;dma_flash=1;dma_addr=64;dma_wdata=0;end
             ST_HJ_SLOT_READ:begin dma_valid=1;dma_flash=1;dma_addr=72;end
@@ -452,7 +438,8 @@ module shama_fs_accel #(
             used_blocks<=0;bitmap_index<=0;super_word<=0;
             entry_index<=0;original_index<=0;entry_word<=0;
             first_free_index<=0;first_free_valid<=0;parent_found<=0;
-            query_len<=0;query_ptr<=0;leading_slash<=0;
+            query_len<=0;query_ptr<=0;leading_slash<=0;path_info<=0;
+            query_mismatch<=0;parent_mismatch<=0;child_slash<=0;
             copy_src<=0;copy_dst<=0;copy_count<=0;copy_index<=0;copy_byte<=0;
             copy_src_flash<=0;copy_dst_flash<=0;copy_commit<=0;
             copy_keep<=0;
@@ -469,6 +456,21 @@ module shama_fs_accel #(
             for(i=0;i<MAX_FILES;i=i+1) handle_owners[i]<=0;
         end else begin
             if((state==ST_DONE || state==ST_ERROR) && !req_valid) state<=ST_IDLE;
+            if(dma_ready) begin
+                case(state)
+                    ST_JPAYLOAD_READ,ST_HJ_ENTRY_LOAD,ST_HJ_OWNER_LOAD,ST_REBUILD_LOAD,
+                    ST_NS_LOAD,ST_NS_SCAN,ST_SEARCH_LOAD,ST_ENTRY_LOAD:
+                        decode_entry_word(entry_word,dma_rdata);
+                    default:begin end
+                endcase
+                if(state==ST_NS_LOAD && entry_word>=5)
+                    path_info<=path_word(path_info,entry_word[3:0],entry_name_len,dma_rdata);
+                if((state==ST_SEARCH_LOAD || state==ST_NS_SCAN) && entry_word>=5) begin
+                    query_mismatch<=(entry_word!=5 && query_mismatch) || (|query_diff);
+                    parent_mismatch<=(entry_word!=5 && parent_mismatch) || (|parent_diff);
+                    child_slash<=(entry_word!=5 && child_slash) || (|slash_match);
+                end
+            end
             case(state)
                 ST_IDLE:begin
                     if(cleanup_valid) begin
@@ -496,7 +498,8 @@ module shama_fs_accel #(
                             end
                             SYS_FILE_CREATE,SYS_FILE_OPEN:begin
                                 if(!ram_range(req_args[31:0],44) || (req_id==SYS_FILE_CREATE && req_args[63:32]>7)) begin response<=E_RANGE;state<=ST_ERROR;end
-                                else begin_name(req_args[31:0],req_id==SYS_FILE_CREATE?ACT_CREATE:ACT_OPEN);
+                                else if(req_id==SYS_FILE_CREATE) begin_name(req_args[31:0],ACT_CREATE);
+                                else begin_name(req_args[31:0],ACT_OPEN);
                             end
                             SYS_FILE_READ,SYS_FILE_WRITE,SYS_FILE_TRUNCATE,SYS_FILE_RENAME,SYS_FILE_DELETE,SYS_FILE_STAT:begin
                                 if(req_args[31:0]==0 || req_args[31:0]>MAX_FILES ||
@@ -550,11 +553,12 @@ module shama_fs_accel #(
                     else begin
                         entry_index<=dma_rdata[6:0];entry_word<=0;
                         journal_checksum<=(journal_history?HISTORY_JOURNAL_SEED:JOURNAL_SEED)^dma_rdata;
-                        state<=journal_history?ST_HJ_SLOT_READ:ST_JPAYLOAD_READ;
+                        if(journal_history) state<=ST_HJ_SLOT_READ;
+                        else state<=ST_JPAYLOAD_READ;
                     end
                 end
                 ST_JPAYLOAD_READ:if(dma_ready) begin
-                    decode_entry_word(entry_word,dma_rdata);journal_checksum<=journal_checksum^dma_rdata;
+                    journal_checksum<=journal_checksum^dma_rdata;
                     if(entry_word==15) state<=ST_JCHECKSUM_READ;
                     else entry_word<=entry_word+1'b1;
                 end
@@ -591,7 +595,6 @@ module shama_fs_accel #(
                     else begin entry_word<=0;state<=ST_HJ_ENTRY_LOAD;end
                 end
                 ST_HJ_ENTRY_LOAD:if(dma_ready) begin
-                    decode_entry_word(entry_word,dma_rdata);
                     if(entry_word==15) state<=ST_HJ_ENTRY_CHECK;
                     else entry_word<=entry_word+1'b1;
                 end
@@ -608,7 +611,6 @@ module shama_fs_accel #(
                     end
                 end
                 ST_HJ_OWNER_LOAD:if(dma_ready) begin
-                    decode_entry_word(entry_word,dma_rdata);
                     if(entry_word==15) state<=ST_HJ_OWNER_CHECK;
                     else entry_word<=entry_word+1'b1;
                 end
@@ -629,7 +631,6 @@ module shama_fs_accel #(
                     else bitmap_index<=bitmap_index+1'b1;
                 end
                 ST_REBUILD_LOAD:if(dma_ready) begin
-                    decode_entry_word(entry_word,dma_rdata);
                     if(entry_word==15) state<=ST_REBUILD_CHECK;
                     else entry_word<=entry_word+1'b1;
                 end
@@ -652,7 +653,6 @@ module shama_fs_accel #(
                     else begin free_offset<=free_offset+1'b1;state<=ST_REBUILD_MARK_READ;end
                 end
                 ST_NS_LOAD:if(dma_ready) begin
-                    decode_entry_word(entry_word,dma_rdata);
                     if(entry_word==15) state<=ST_NS_PREP;
                     else entry_word<=entry_word+1'b1;
                 end
@@ -667,20 +667,19 @@ module shama_fs_accel #(
                     end
                 end
                 ST_NS_BEGIN:begin
-                    if(!valid_path(1'b1)) begin response<=E_PATH;state<=ST_ERROR;end
+                    if(!path_ok) begin response<=E_PATH;state<=ST_ERROR;end
                     else begin parent_found<=parent_len==0;entry_index<=0;entry_word<=0;state<=ST_NS_SCAN;end
                 end
                 ST_NS_SCAN:if(dma_ready) begin
-                    decode_entry_word(entry_word,dma_rdata);
                     if(entry_word==15) state<=ST_NS_CHECK;
                     else entry_word<=entry_word+1'b1;
                 end
                 ST_NS_CHECK:begin
-                    if(names_equal(1'b1) && entry_index!=original_index) begin response<=E_EXISTS;state<=ST_ERROR;end
+                    if(names_equal && entry_index!=original_index) begin response<=E_EXISTS;state<=ST_ERROR;end
                     else begin
-                        if(is_parent(1'b1)) parent_found<=1;
+                        if(is_parent) parent_found<=1;
                         if(entry_index==MAX_FILES-1) begin
-                            if(!(parent_found || is_parent(1'b1))) begin response<=E_PATH;state<=ST_ERROR;end
+                            if(!(parent_found || is_parent)) begin response<=E_PATH;state<=ST_ERROR;end
                             else if(original_index==MAX_FILES-1) state<=ST_MOUNT_DONE;
                             else begin original_index<=original_index+1'b1;entry_index<=original_index+1'b1;entry_word<=0;state<=ST_NS_LOAD;end
                         end else begin entry_index<=entry_index+1'b1;entry_word<=0;state<=ST_NS_SCAN;end
@@ -694,34 +693,39 @@ module shama_fs_accel #(
                     if(!ram_range(query_ptr+query_len,1)) begin response<=E_RANGE;state<=ST_ERROR;end
                     else if(dma_ready) begin
                     if(selected_byte==0) begin
-                        if(!valid_path(1'b1)) begin response<=E_PATH;state<=ST_ERROR;end
+                        if(!path_ok) begin response<=E_PATH;state<=ST_ERROR;end
                         else start_search();
                     end else if(query_len==0 && selected_byte=="/" && !leading_slash) begin
                         leading_slash<=1;query_ptr<=query_ptr+1'b1;
                     end else if(query_len>=NAME_BYTES || selected_byte<32) begin response<=E_PATH;state<=ST_ERROR;end
-                    else begin query_name[query_len]<=selected_byte;query_len<=query_len+1'b1;end
+                    else begin
+                        path_info<=path_byte(path_info,query_len[5:0],selected_byte);
+                        query_name[query_len]<=selected_byte;query_len<=query_len+1'b1;
+                    end
                     end
                 end
                 ST_SEARCH_LOAD:if(dma_ready) begin
-                    decode_entry_word(entry_word,dma_rdata);
                     if(entry_word==15) begin entry_word<=0;state<=ST_SEARCH_CHECK;end
                     else entry_word<=entry_word+1'b1;
                 end
                 ST_SEARCH_CHECK:begin
                     if(!valid_entry(1'b1)) begin response<=E_IO;state<=ST_ERROR;end
                     else if(action==ACT_DIR_DELETE_CHECK || action==ACT_DIR_RENAME_CHECK) begin
-                        if(is_child(1'b1)) begin response<=E_BUSY;state<=ST_ERROR;end
-                        else if(entry_index==MAX_FILES-1) begin_load(original_index,action==ACT_DIR_DELETE_CHECK?ACT_DELETE_COMMIT:ACT_RENAME_NAME);
+                        if(is_child) begin response<=E_BUSY;state<=ST_ERROR;end
+                        else if(entry_index==MAX_FILES-1) begin
+                            if(action==ACT_DIR_DELETE_CHECK) begin_load(original_index,ACT_DELETE_COMMIT);
+                            else begin_load(original_index,ACT_RENAME_NAME);
+                        end
                         else begin entry_index<=entry_index+1'b1;entry_word<=0;state<=ST_SEARCH_LOAD;end
                     end else begin
                         if(!entry_used && !first_free_valid) begin first_free_valid<=1;first_free_index<=entry_index;end
-                        if(is_parent(1'b1)) parent_found<=1;
-                        if(names_equal(1'b1) && action==ACT_OPEN) begin
+                        if(is_parent) parent_found<=1;
+                        if(names_equal && action==ACT_OPEN) begin
                             handle_owners[entry_index][owner]<=1;response<=entry_index+1'b1;state<=ST_DONE;
-                        end else if(names_equal(1'b1) && (action!=ACT_RENAME_SEARCH || entry_index!=original_index)) begin
+                        end else if(names_equal && (action!=ACT_RENAME_SEARCH || entry_index!=original_index)) begin
                             response<=E_EXISTS;state<=ST_ERROR;
                         end else if(entry_index==MAX_FILES-1) begin
-                            if(!(parent_found || is_parent(1'b1))) begin response<=E_PATH;state<=ST_ERROR;end
+                            if(!(parent_found || is_parent)) begin response<=E_PATH;state<=ST_ERROR;end
                             else if(action==ACT_CREATE && (first_free_valid || !entry_used)) begin
                                 entry_index<=first_free_valid?first_free_index:entry_index;state<=ST_CREATE_PREP;
                             end else if(action==ACT_RENAME_SEARCH) begin_load(original_index,ACT_RENAME_COMMIT);
@@ -738,7 +742,6 @@ module shama_fs_accel #(
                     end
                 end
                 ST_ENTRY_LOAD:if(dma_ready) begin
-                    decode_entry_word(entry_word,dma_rdata);
                     if(entry_word==15) begin entry_word<=0;state<=ST_ENTRY_DISPATCH;end
                     else entry_word<=entry_word+1'b1;
                 end
@@ -780,7 +783,8 @@ module shama_fs_accel #(
                             if(entry_type==7) begin
                                 query_len<=entry_name_len;
                                 for(i=0;i<NAME_BYTES;i=i+1) query_name[i]<=entry_name[i];
-                                action<=action==ACT_DELETE?ACT_DIR_DELETE_CHECK:ACT_DIR_RENAME_CHECK;
+                                if(action==ACT_DELETE) action<=ACT_DIR_DELETE_CHECK;
+                                else action<=ACT_DIR_RENAME_CHECK;
                                 entry_index<=0;entry_word<=0;state<=ST_SEARCH_LOAD;
                             end else if(action==ACT_RENAME) begin
                                 if(!ram_range(a2,44)) begin response<=E_RANGE;state<=ST_ERROR;end
@@ -900,7 +904,7 @@ module shama_fs_accel #(
                 end
                 ST_JINDEX_WRITE:if(dma_ready) begin entry_word<=0;state<=ST_JPAYLOAD_WRITE;end
                 ST_JPAYLOAD_WRITE:if(dma_ready) begin
-                    journal_checksum<=journal_checksum^encode_entry_word(entry_word);
+                    journal_checksum<=journal_checksum^encoded_entry_word;
                     if(entry_word==15) state<=ST_JCHECKSUM_WRITE;
                     else entry_word<=entry_word+1'b1;
                 end

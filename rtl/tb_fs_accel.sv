@@ -119,6 +119,13 @@ module tb_fs_accel;
     task automatic error_expected;
         if(req_ret[63:32]!=32'hffffffff) $fatal(1,"expected rejection got %h",req_ret);
     endtask
+    task automatic reject_path(input string name);
+        begin
+            ram_string(32'h1001,name);
+            call4(12'h020,32'h1001,1,0,0);
+            if(req_ret!==64'hfffffffffffffffa) $fatal(1,"expected E_PATH for %s, got %h",name,req_ret);
+        end
+    endtask
     task automatic reset_and_mount;
         begin
             @(negedge clk);rst=1;req_valid=0;
@@ -161,6 +168,9 @@ module tb_fs_accel;
         ram_string(`SHAMA_RAM_BYTES-45,{"/",edge_name});
         call4(12'h021,`SHAMA_RAM_BYTES-45,0,0,0);ok();
         if(req_ret[31:0]!=edge_handle) $fatal(1,"leading slash changed path identity");
+        ram_string(32'h1001,{edge_name.substr(0,41),"b"});
+        call4(12'h021,32'h1001,0,0,0);
+        if(req_ret!==64'hffffffffffffffff) $fatal(1,"OPEN ignored final name byte");
         call4(12'h027,edge_handle,0,0,0);ok();
         ram_string(`SHAMA_RAM_BYTES-44,{"/",edge_name.substr(0,41)});
         call4(12'h020,`SHAMA_RAM_BYTES-44,1,0,0);ok();edge_handle=req_ret[31:0];
@@ -280,6 +290,33 @@ module tb_fs_accel;
         call4(12'h008,0,0,0,0);ok();
         call4(12'h020,32'h100,1,0,0);error_expected();
         if(req_ret!=64'hfffffffffffffffd) $fatal(1,"full table must report full");
+
+        // The two dots straddle table words 5 and 6. Parent lookup must
+        // include slot 63 and must ignore the slash in its unused padding.
+        @(negedge clk);rst=1;req_valid=0;
+        for(i=`SHAMA_FS_TABLE_FLASH_OFFSET/4;i<(`SHAMA_FS_TABLE_FLASH_OFFSET+4096)/4;i=i+1) `FS_FLASH_MEMORY[i]=0;
+        entry(62,"a/..",1,0,0);
+        entry(63,"a",7,0,0);
+        `FS_FLASH_MEMORY[`SHAMA_FS_TABLE_FLASH_OFFSET/4+63*16+5][23:16]="/";
+        repeat(2) @(negedge clk);rst=0;
+        call4(12'h008,0,0,0,0);
+        if(mounted || req_ret!==64'hfffffffffffffffa) $fatal(1,"mounted invalid dot component");
+        @(negedge clk);rst=1;
+        entry(62,"a/...",1,0,0);
+        reset_and_mount();
+        ram_string(32'h1001,"/a/...");
+        call4(12'h021,32'h1001,0,0,0);ok();
+        if(req_ret!==63) $fatal(1,"three dots are a legal component");
+        ram_string(32'h1001,"a");
+        call4(12'h021,32'h1001,0,0,0);ok();
+        if(req_ret!==64) $fatal(1,"slot 63 parent did not match");
+        writes_before=flash_writes;
+        call4(12'h027,64,0,0,0);
+        if(req_ret!==64'hfffffffffffffff9) $fatal(1,"directory child was missed");
+        reject_path("");reject_path("/");reject_path("//a");reject_path("a/");
+        reject_path("a/.");reject_path("/a/..");reject_path("a/../x");
+        reject_path("a//x");reject_path({"a/",8'h5c,"x"});reject_path({"a/",8'h1f});
+        if(flash_writes!=writes_before) $fatal(1,"invalid path changed storage");
 
         // One block below95%: a one-block save can reach exactly the limit.
         // Later data/metadata mutations are rejected without any flash write.
