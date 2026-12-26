@@ -388,6 +388,10 @@ class FileBackedPartition:
         self.audit()
         return deepcopy(self._proof.metadata.get("register_timing"))
 
+    @property
+    def circuit_blocks(self):
+        return self._proof.metadata["circuit_blocks"]
+
     def close(self):
         """Release this component's temporary read-only cell index."""
         index = self._proof.index
@@ -592,6 +596,7 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
             if count != part.graph.cell_count:
                 raise ValueError("complete mapped/native cell inventory differs")
             metadata = deepcopy({"manifest": part.manifest(), "bounds": part.bounds,
+                "circuit_blocks": part.placed.unique_blocks,
                 "clock_loads": part.input_clock_loads(),
                 "surface_y": part.surface_y, "maximum_y": part.maximum_y,
                 "input_ports": part.input_ports, "output_ports": part.output_ports,

@@ -15,8 +15,11 @@ from .bounded_system import BoundedPartition, prepare_bounded_logic, _strict_she
 from .component_build import place_component
 from .hardware.cache_layout import cache_policy, place_compact_cache
 from .hardware.clock_control import place_clock_control
+from .hardware.local_router import ClockCapacityError
+from .hardware.partition_placement import PlacementError
 from .hardware.partition_planner import Graph
 from .model import Vec3
+from .placement_footprint import ChunkFootprint
 from .shell_placement import compare_layouts, layer_components, plan_shell_placement
 from .synthesis import MacroInstance, build_physical_netlist
 
@@ -113,6 +116,17 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
     return artifacts, path
 
 
+def _variants(name):
+    budgets = {"u_ram": 104, "u_flash": 120, "u_vram": 96}
+    if name in budgets:
+        # Wider rows and shorter trunks do not always reduce occupied
+        # chunks. Keep the original controller available for comparison.
+        yield "original", dict(port_budget=64, stacked_logic=False, compact_wiring=False, compact_io=False,
+                               group_port_nets=False, shorter_row=False, clock_only_padding=False)
+        yield "stack", dict(port_budget=budgets[name], stacked_logic=True)
+    yield "compact", dict(port_budget=budgets.get(name, 120), stacked_logic=False)
+
+
 def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserve, progress):
     settings = dict(surface_y=surface, maximum_y=roof)
     if top == "shama_clock_control":
@@ -125,18 +139,40 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
             part = BoundedPartition(graph, plan, placed, surface, roof)
             part.audit()
             return part
-    # A 104-bit RAM group and 120-bit flash group each avoid a whole
-    # extra I/O routing layer. Keep the original 64-bit VRAM grouping.
-    budget = {"u_ram": 104, "u_flash": 120, "u_vram": 64}.get(name, 120)
     def event(stage, **fields):
         if stage in ("checkpoint", "plan", "restored"):
             progress(stage, name=name, **fields)
-    pins = place_component(mapped, top, work / name, progress=event,
-        reserve_bytes=reserve, port_budget=budget, stacked_logic=name in ("u_ram", "u_flash"),
-        compact_wiring=True, compact_io=True, packed_geometry=True, **settings)
     from .machine_timing import period_for
-    part = cp.seal_placement(**pins, cache=scratch / name, reuse_geometry=True, period_ticks=period_for(name))
-    stack.callback(part.close)
+    variants = list(_variants(name))
+    choices, details = [], {}
+    for label, options in variants:
+        try:
+            pins = place_component(mapped, top, work / name / label, progress=event,
+                reserve_bytes=reserve, packed_geometry=True, **settings, **options)
+        except (PlacementError, ClockCapacityError) as error:
+            if len(variants) == 1:
+                raise
+            details[label] = {"rejected": str(error)}
+            continue
+        part = cp.seal_placement(**pins, cache=scratch / (name + "-" + label),
+                                 reuse_geometry=True, period_ticks=period_for(name))
+        stack.callback(part.close)
+        if len(variants) == 1:
+            return part
+        footprint = ChunkFootprint()
+        part.add_footprint(footprint)
+        summary = footprint.report()
+        timing = part.register_timing()
+        violation = any(timing[k] is False for k in ("clock_period_ok", "hold_ok", "setup_ok"))
+        details[label] = dict(**summary, circuit_blocks=part.circuit_blocks,
+                              static_violation=violation, geometry_sha256=pins["expected_sha256"])
+        choices.append(((violation, summary["occupied_horizontal_chunks"], part.circuit_blocks,
+                         summary["chunk_width"] * summary["chunk_depth"]), label, part))
+    if not choices:
+        raise PlacementError(f"no routable controller layout for {name}: {details}")
+    _, selected, part = min(choices, key=lambda c: c[0])
+    restart._save_json(work / name / "selection.json", dict(selected=selected, candidates=details), reserve)
+    progress("selected", name=name, layout=selected, **details[selected])
     return part
 
 
@@ -190,6 +226,8 @@ def _report(stage, *, name, **fields):
         detail = f" {fields['summary']['native_cells']:,} cells"
     elif stage == "placed":
         detail = f" {fields['width']} x {fields['height']} x {fields['depth']} blocks"
+    elif stage == "selected":
+        detail = f" {fields['layout']} with {fields['occupied_horizontal_chunks']:,} occupied chunks"
     elif stage == "restored":
         return
     print(f"[{name}] {stage}{detail}", flush=True)

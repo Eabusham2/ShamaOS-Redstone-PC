@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import shutil
 from types import SimpleNamespace
+from contextlib import ExitStack
 
 import pytest
 
@@ -118,6 +119,25 @@ def test_compact_generation_refuses_changed_cached_rtl_map(tmp_path, monkeypatch
     with machine.machine_factory(tmp_path, reserve_bytes=0) as factory:
         with pytest.raises(ValueError, match="pinned component"):
             _logic(factory, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["u_ram", "u_flash", "u_vram"])
+def test_controller_keeps_the_smallest_valid_layout_and_reuses_it(name, tmp_path):
+    selected = []
+    for iteration in range(2):
+        with ExitStack() as stack:
+            working = tmp_path / "choices"
+            part = machine._place_one(name, "pipeline", CHILD, working, tmp_path / str(iteration),
+                stack, surface=-61, roof=287, reserve=0,
+                progress=lambda stage, **fields: selected.append(fields["layout"]) if stage == "selected" else None)
+            record = json.loads((working / name / "selection.json").read_text())
+            assert set(record["candidates"]) == {"compact", "original", "stack"}
+            selected_row = record["candidates"][record["selected"]]
+            assert selected_row["circuit_blocks"] == part.circuit_blocks
+            assert selected_row["occupied_horizontal_chunks"] == min(
+                row["occupied_horizontal_chunks"] for row in record["candidates"].values())
+            assert part.input_clock_loads()[("clk", 0)][1] == 2
+    assert len(selected) == 2 and selected[0] == selected[1]
 
 
 def test_generate_defaults_to_compact_command_and_keeps_flat_override(monkeypatch, tmp_path):
