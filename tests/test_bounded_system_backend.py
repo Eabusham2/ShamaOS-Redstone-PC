@@ -556,6 +556,30 @@ def test_checkpoint_component_rejects_changed_operational_files(checkpoint_compo
         component.audit()
 
 
+def test_rigid_layout_queries_do_not_rehash_the_entire_archive(checkpoint_component, monkeypatch):
+    from shamaos import bounded_checkpoint as checkpoint
+    component, _, _ = checkpoint_component
+    checked = []
+    original = checkpoint.sha
+    def trace(path):
+        checked.append(Path(path))
+        return original(path)
+    monkeypatch.setattr(checkpoint, "sha", trace)
+    p = component.translated(Vec3(16,0,0))
+    p.manifest()
+    p.register_timing()
+    p.input_clock_loads()
+    p.native_cell_counts()
+    p.routing_interfaces()
+    assert not checked
+    p.audit()
+    assert component._proof.geometry in checked
+    with component._proof.geometry.open("ab") as stream:
+        stream.write(b"damaged")
+    with pytest.raises(ValueError, match="pinned component file/source changed"):
+        p.register_timing()
+
+
 def test_checkpoint_component_serializes_stream_lifetimes(checkpoint_component):
     from shamaos import bounded_checkpoint as checkpoint
 

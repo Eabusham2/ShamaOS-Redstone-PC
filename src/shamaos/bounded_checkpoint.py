@@ -209,7 +209,17 @@ def publish_pickle(path, value, *, pickler=pickle.Pickler):
 
 
 def checked_dataclass(value, exact):
-    if type(value) is not exact or set(vars(value)) != {field.name for field in fields(exact)}:
+    if type(value) is not exact:
+        raise ValueError(f"only ordinary {exact.__name__} data is supported")
+    keys = {field.name for field in fields(exact)}
+    if exact is PhysicalNetlist:
+        # Older archives had only the original gate shapes. An absent
+        # selector means precisely that shape, never the current default.
+        if "narrow_gates" not in vars(value):
+            value.narrow_gates = False
+        if type(value.narrow_gates) is not bool:
+            raise ValueError("invalid physical gate layout selection")
+    if set(vars(value)) != keys:
         raise ValueError(f"only ordinary {exact.__name__} data is supported")
 
 
@@ -327,11 +337,20 @@ class _Proof:
     index: CellIndex
     geometry: Path
     graph_ref: object
+    verified_files: dict
 
 
 def stat_key(path):
     value = path.stat()
     return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
+
+
+def _file_state(pins):
+    """Only for repeated access to already-sealed, in-process metadata."""
+    try:
+        return {path: (digest, stat_key(Path(path))) for path,digest in pins.items()}
+    except OSError as error:
+        raise ValueError(f"pinned component file/source changed: {error.filename}") from error
 
 
 @dataclass(frozen=True)
@@ -340,16 +359,27 @@ class FileBackedPartition:
     offset: Vec3 = Vec3(0, 0, 0)
 
     def audit(self):
+        self._check_identity()
+        verify_files(self._proof.pins)
+
+    def _check_identity(self):
         if type(self._proof) is not _Proof or self._proof.token is not _TOKEN:
             raise ValueError("component requires a fresh whole-component audit in this process")
         verify_loaded_sources()
-        verify_files(self._proof.pins)
         if self._proof.graph_ref() is not None:
             raise ValueError("mapped graph was unexpectedly retained by the facade")
         if not -64 <= self.surface_y < self.bounds.min.y <= self.bounds.max.y <= self.maximum_y <= 319:
             raise ValueError("bounded partition leaves its above-grass routing envelope")
         validate_position(self.bounds.min)
         validate_position(self.bounds.max)
+
+    def _metadata_guard(self):
+        # Port projections and rigid translations consume only the metadata
+        # captured at sealing. Avoid hashing the entire geometry at every
+        # such lookup. Explicit audits and streams still check actual bytes.
+        self._check_identity()
+        if _file_state(self._proof.pins) != self._proof.verified_files:
+            verify_files(self._proof.pins)
 
     def _quick_index_guard(self):
         index = self._proof.index
@@ -383,15 +413,15 @@ class FileBackedPartition:
     def cell_types(self): return CellMap(self, True)
 
     def native_cell_counts(self):
-        self.audit()
+        self._metadata_guard()
         return deepcopy(self._proof.metadata["counts"])
 
     def input_clock_loads(self):
-        self.audit()
+        self._metadata_guard()
         return dict(self._proof.metadata["clock_loads"])
 
     def register_timing(self):
-        self.audit()
+        self._metadata_guard()
         return deepcopy(self._proof.metadata.get("register_timing"))
 
     @property
@@ -407,11 +437,11 @@ class FileBackedPartition:
 
     def translated(self, offset):
         result = replace(self, offset=move(self.offset, offset))
-        result.audit()
+        result._metadata_guard()
         return result
 
     def manifest(self):
-        self.audit()
+        self._metadata_guard()
         result = deepcopy(self._proof.metadata["manifest"])
         result.update(bounds=asdict(self.bounds),
             input_ports={name: [asdict(p) for p in pins] for name, pins in self.input_ports.items()},
@@ -419,7 +449,7 @@ class FileBackedPartition:
         return result
 
     def routing_interfaces(self):
-        self.audit()
+        self._metadata_guard()
         return replace(move_contract(self._proof.metadata["routing"], self.offset),
                        minimum_y=self.surface_y + 1)
 
@@ -635,14 +665,17 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
             if not reuse_geometry:
                 pins[str(geometry)] = sha(geometry)
             pins[str(index_path)] = sha(index_path)
+            verified = _file_state(pins)
             verify_files(pins)
+            if _file_state(pins) != verified:
+                raise ValueError("pinned component file/source changed during sealing")
         finally:
             part = tile = None
             gc.collect()
         if graph_ref() is not None:
             raise ValueError("mapped Graph retained after serial audit")
         COUNTERS["whole_released"] += 1
-    result = FileBackedPartition(_Proof(_TOKEN, pins, metadata, CellIndex(index_path), geometry, graph_ref))
-    result.audit()
+    result = FileBackedPartition(_Proof(_TOKEN, pins, metadata, CellIndex(index_path), geometry, graph_ref, verified))
+    result._metadata_guard()
     return result
 

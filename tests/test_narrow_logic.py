@@ -15,12 +15,17 @@ from test_low_profile_wiring import _routed
 
 
 def test_old_archives_cannot_switch_to_the_new_cell_pins():
+    from shamaos.bounded_checkpoint import checked_dataclass
     from shamaos.synthesis import PhysicalNetlist
     origin = Vec3(0,0,0)
     physical = PhysicalNetlist("legacy",origin,{"gate":origin},{"gate":"AND"},{},{},(),())
     del physical.narrow_gates  # No field in historical archived instances.
+    checked_dataclass(physical,PhysicalNetlist)
     assert physical.cell_template("gate").pins["Y"].x == 21
     assert list(physical._iter_local_placements("test")) == list(logic.emit_and(origin,"test:gate"))
+    physical.narrow_gates = "YES"
+    with pytest.raises(ValueError,match="layout selection"):
+        checked_dataclass(physical, PhysicalNetlist)
 
 
 @pytest.mark.parametrize("name", ("NAND", "AND", "NOR"))
