@@ -37,8 +37,10 @@ shamaos generate --world build/ShamaOS
 ```
 
 This command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
-It places the complete logic components, matches clock arrivals, tries shorter
-wires and vertical stacks, and connects the screen, controls and physical banks.
+It stacks complete components, uses the space behind the external pins,
+and tries shorter routes to the screen, controls and physical banks.
+It measures the routed alternatives and checks clock and data timing
+before accepting a tighter layout. See the [small-circuit comparisons](docs/IMPLEMENTATION_STATUS.md#generator-wiring-and-compaction).
 Keep `build/physical/checkpoints` to resume completed work with the same
 command. Use `--build-dir` for a larger working drive and `--world` for a
 separate, empty save directory. The full build can be very large and slow.

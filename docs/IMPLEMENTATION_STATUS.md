@@ -9,13 +9,24 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ### Generator wiring and compaction
 
-The command now maps the real component interfaces, connects physical
-clock and data routes, compares alternative layouts and writes footprint
-and timing reports before world emission. The new command path has been
-checked on small mapped circuits in memory. A four-component case dropped
-from 1,009 to 489 occupied chunks with full clock matching and reconnected
-wires. This is a fixture result. The complete PC has no measured final
-size, timing closure or boot result yet.
+The generator now tries fitting whole stacks behind the external contacts
+and lowering the shared wiring over shorter components. These measurements
+come from [small mapped circuits](../tests/test_shell_placement.py) in memory.
+Both columns use the same components, connections and height limit within
+each comparison. The reference is the previous generator's best stacked
+or folded layout.
+
+| Test circuit | Enclosing X × Z in chunks | Occupied chunks | Shell wire placements | Minimum register interval |
+|---|---:|---:|---:|---:|
+| Four components, Y301 branch limit | 89 × 18 → 42 × 19 | 720 → 348 | 38,252 → 13,412 | 580 → 514 ticks |
+| Eight components, Y202 branch limit | 85 × 18 → 62 × 20 | 882 → 753 | 50,890 → 25,788 | 515 → 514 ticks |
+
+All eight or sixteen register clocks arrived together in the routed timing
+model. Both test circuits connect directly to an external clock. Both
+correctly fail the 70-tick setup check, even with shorter wires. The
+production PC has a separate clock divider. Its final size, complete
+timing and in-game boot remain unverified. These test reductions cannot
+be applied as a percentage to the full machine.
 
 The compact generator binds 24 modules to the outer shell. The
 [source check](COMPACT_RTL.md#reproduce) elaborates 15 RTL implementations

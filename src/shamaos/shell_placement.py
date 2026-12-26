@@ -332,6 +332,7 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None):
         measures.append(dict(layout=logic.shell.source.get("layout"), chunks=report["occupied_horizontal_chunks"],
                              width=report["chunk_width"], depth=report["chunk_depth"],
                              branch_y=wiring.tile.branch_y, trunk_y=wiring.tile.trunk_y,
+                             gate_y=logic.shell.physical.origin.y,
                              maximum_wire_ticks=wiring.resources["maximum_single_net_repeater_ticks"],
                              wire_placements=wiring.resources["emitted_route_placements"]))
         return (report["occupied_horizontal_chunks"], wiring.resources["emitted_route_placements"],

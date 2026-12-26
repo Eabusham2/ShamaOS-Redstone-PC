@@ -386,8 +386,15 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     positioned = {name: part.translated(offset) for name, part in ordered.partitions.items()}
     shell_origin = ordered.shell_origin.offset(offset.x, 0, offset.z)
     def connect(group, level, close):
+        # Match the gate row to the top of the surrounding stacks with
+        # one routing pitch of headroom for the templates and their ties.
+        # Keep the ground-level row unchanged for the reference layouts.
+        gate_origin = shell_origin
+        if close:
+            gate_y = max(minimum_y, level - SHELL_BRANCH_CLEARANCE - provisional.track_pitch)
+            gate_origin = Vec3(shell_origin.x, gate_y, shell_origin.z)
         return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=group,
-            shell_origin=shell_origin, branch_y=level, trunk_y=level+trunk_y-branch_y,
+            shell_origin=gate_origin, branch_y=level, trunk_y=level+trunk_y-branch_y,
             front_clearance=16, compact_routes=True, compact_links=close)
     from .fold_placement import fold_components
     from .shell_placement import use_clock_front

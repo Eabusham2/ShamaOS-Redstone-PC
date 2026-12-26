@@ -371,8 +371,11 @@ def test_tight_row_compares_real_wires_and_positions_under_the_io_strip(shell_ca
         assert max(p.y for p in states) == expected["trunk_y"] <= 305
         assert expected["branch_y"] >= max(p.bounds.max.y for _, p in layout.partitions) + 14
     assert before["chunks"] == 720 and before["wire_placements"] == 38252
-    assert after["chunks"] < 0.6*before["chunks"]
-    assert after["wire_placements"] < 0.6*before["wire_placements"]
+    assert after["chunks"] < 0.5*before["chunks"]
+    assert after["wire_placements"] < 0.4*before["wire_placements"]
+    assert before["gate_y"] == -60 < after["gate_y"]
+    assert selected.shell.physical.origin.y == after["gate_y"]
+    assert after["gate_y"] + 14 < after["branch_y"]
     assert after["width"]*after["depth"] < before["width"]*before["depth"]
     assert after["maximum_wire_ticks"] <= before["maximum_wire_ticks"]
     before_timing, _ = interconnect_timing(previous)
@@ -443,7 +446,7 @@ def test_larger_routed_stack_balances_height_and_trials_a_closer_fold(shell_case
         assert max(p.bounds.max.y for _,p in logic.partitions) == 133
         assert "tight-pin-aligned" in trials
         assert (before["chunks"],before["wire_placements"]) == (882,50890)
-        assert after["chunks"] < 780 and after["wire_placements"] < 29000
+        assert after["chunks"] < 765 and after["wire_placements"] < 27000
         assert "longer critical" in trials["tight-1-right"]["timing_rejection"]
     else:
         assert trials["tight-folded"]["width"] < trials["folded"]["width"]

@@ -199,5 +199,39 @@ def test_clock_receipt_all_macro_bindings_and_exact_shell_cut(tmp_path):
     assigned = InputSchedule(11)
     path = bind_panel_clocks(pins,tmp_path/"assigned.json",assigned)
     new = json.loads(path.read_bytes())
-    module = _strict_shell(path,"shama_soc",_bindings(new,"shama_soc",instances+[record["instance"]]))
+    bindings = _bindings(new,"shama_soc",instances+[record["instance"]])
+    module = _strict_shell(path,"shama_soc",bindings)
     assert verify_panel_links(module) == assigned
+
+    # Exercise the actual outer strip and its ties against the declared
+    # interfaces. Macro contact locations below are synthetic, so this
+    # test does not require a physical placement of the components.
+    from itertools import count
+    from shamaos.bounded_system import _front_ports
+    from shamaos.compact_placement import packed_front
+    from shamaos.model import Vec3
+    from shamaos.synthesis import MacroInstance, build_physical_netlist
+    positions = count(-24000,4)
+    macros = {}
+    for name, part in bindings.items():
+        for bank in (part.input_ports,part.output_ports):
+            for key, bits in bank.items():
+                bank[key] = tuple(Vec3(next(positions), -30, -400) for _ in bits)
+        macros[name] = MacroInstance(name,part.top,part)
+    initial = build_physical_netlist(path, top="shama_soc", origin=Vec3(-4100,283,-180),
+                                     macro_instances=macros, minimum_build_y=-60,
+                                     routing_branch_y=301, routing_trunk_y=305)
+    columns = packed_front(initial)
+    new_shell = _front_ports(initial,-50,front_y=295,columns=columns)
+    assert len(columns) == len(set(columns.values())) == 1919
+    assert max(columns.values())-min(columns.values())+1 == 7673
+    assert max(p.x for p in columns)-min(p.x for p in columns)+1 > 7673
+    for before, after in ((initial.input_ports,new_shell.input_ports),
+                          (initial.output_ports,new_shell.output_ports)):
+        assert after == {name:tuple(Vec3(columns[p],295,-50) for p in pins) for name,pins in before.items()}
+    for a,b in zip(initial.nets,new_shell.nets,strict=True):
+        assert a.bit == b.bit
+        for old, moved in zip((a.source,*a.sinks),(b.source,*b.sinks),strict=True):
+            expected = Vec3(columns[old.pos],295,-50) if old.name.startswith("port:") else old.pos
+            assert moved == replace(old,pos=expected)
+    assert new_shell.north_constant_high == tuple(Vec3(columns[p],295,-50) for p in initial.north_constant_high)

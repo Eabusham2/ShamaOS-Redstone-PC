@@ -45,21 +45,33 @@ The ordinary command runs these stages when invoked.
    flash and VRAM controllers, compare all viable layouts and retain the
    smallest by occupied chunk count. The two-clock input bridge is checked
    against its allowable timer taps and measured again at the selected tap.
-3. Arrange the components by the spans of actual connected terminals.
-   Compare legal stacks and a folded second row after routing the connections
-   and matching clocks. Each fold moves all the pins of a stack together.
-   The counter and startup circuits stay intact. The corner beside them
-   can hold a short group after checking the complete stored clock wiring.
-   Only a layout that keeps
-   or lowers both the occupied chunk count and shell wiring count can win.
-4. Use Y301 and Y305 for shell wiring. Count the complete path from each
-   exterior clock contact through its internal route to its registers.
+3. Order components by their connected terminals. Compare the previous
+   row, stacked and folded placements with stacks that can cross the old
+   I/O strip. Only the actual native gates occupy that central space.
+   The tighter stacks keep four empty blocks between columns and two
+   between tiers. Narrow tiers can slide toward their connected pins.
+   A second row reserves space for the outgoing stairs at each height.
+   The counter and startup circuits stay intact.
+4. Use Y301 and Y305 as upper limits for shell wiring. Lower both planes
+   together when the tallest component leaves room, preserving 14 blocks
+   from its highest block to the first plane. Raise the local gate row
+   with the stacks so that its signals avoid a trip back to ground level.
+   Move the front pin strip to six blocks below the first plane. Preserve
+   the four-block pin pitch and bit order. Try both stair directions and
+   share approach lanes where the geometry permits. Count the complete
+   path from each exterior clock contact to its registers.
    Match receiver delays with actual repeater settings. The STEP comparison
    uses the phase offsets of the checked clock island and the one-tick
    owner C-to-Y tap. It still needs electrical waveform verification.
-5. Move the assembled logic toward the devices using their actual pin
+5. Compare actual occupied chunks, enclosing area and wire placements.
+   Before replacing a viable prior layout, require all three measures
+   to stay equal or decrease. Reject a longer critical register path
+   on any clock. If the prior layout fails timing, check the remaining
+   layouts in preference order. When none pass, stop before world output.
+6. Move the assembled logic toward the devices using their actual pin
    positions. Compare a nearby alignment that minimizes the stored clock
-   footprint, including the cost of reconnecting the external hardware.
+   footprint and try closing the remaining gap. Recompute the routes
+   and repeater delays before scoring the complete machine.
    If the smaller alignment fails memory or display timing, check the
    original alignment again before continuing. The footprint report records
    the reason for rejecting the trial.
@@ -137,8 +149,9 @@ count some columns more than once.
 
 The separate clock controller has a 23,901 × 6,837 block X/Z envelope.
 The planner unions its two stored layouts at all 256 possible chunk
-alignments. They occupy at least 28,811 chunks. The entire logic envelope
-is separated from the devices by at least 16 blocks in Z. At the default
+alignments. They occupy at least 28,811 chunks. A chunk boundary and
+at least four clear blocks separate the logic envelope from the devices
+in Z. Longer approaches are allowed when the wiring requires them. At the default
 origin that gives **a minimum of 49,438 occupied chunks** and **a minimum
 enclosing rectangle of 1,494 × 830 chunks**. The rectangle includes empty
 space. Actual placement of the remaining hardware and wiring determines
@@ -155,6 +168,11 @@ automatically import unrelated experimental checkpoints.
 * `wired-footprint.json` includes each actual component, the combined logic
   and the projected whole PC. The total uses the X/Z union. The bounding
   rectangle includes gaps. Terrain and the spawn platform are excluded.
+  The `layout_comparison` section records routed candidates before device
+  alignment. `device_clearance_blocks` measures the distance between the
+  two closest Z coordinates, including one endpoint. The number of empty
+  blocks is one less. `device_wire_comparison` and `alignment_comparison`
+  describe alternative connections when those trials are available.
 * `wired-timing.json` includes repeater sums, gate-delay estimates, direct
   and multi-component synchronous paths, clock domains, memory phases and
   display margins. The generator stops before writing the world on a
