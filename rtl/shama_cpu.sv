@@ -36,6 +36,12 @@ module shama_cpu (
     output logic [511:0] debug_registers,
     output logic [5:0]   debug_state,
     output logic         debug_stall
+`ifdef SHAMA_PRIVATE_STACKS
+    ,output logic [7:0]  call_row_address, data_row_address
+    ,output logic [31:0] stack_write_data
+    ,output wire         call_write_commit, data_write_commit
+    ,input wire [31:0]   call_selected_word, data_selected_word
+`endif
 );
     localparam [7:0]
         OP_NOP=8'h00, OP_HLT=8'h01, OP_MOV=8'h02, OP_LDI=8'h03, OP_LUI=8'h04,
@@ -69,13 +75,18 @@ module shama_cpu (
         S_HASH_LOAD_HASH, S_HASH_LOAD_TARGET, S_HASH_COMPARE,
         S_NONCE_READ, S_NONCE_WRITE,
         S_HALTED
+`ifdef SHAMA_PRIVATE_STACKS
+        , S_STACK_SETUP
+`endif
     } state_t;
 
     state_t state;
 
     logic [31:0] regs [0:15];
+`ifndef SHAMA_PRIVATE_STACKS
     logic [31:0] call_stack [0:255];
     logic [31:0] data_stack [0:255];
+`endif
     logic [8:0] call_sp, data_sp;
 
     logic [31:0] pc;
@@ -137,7 +148,24 @@ module shama_cpu (
                              sha64_busy ? sha64_debug_state :
                              {regs[1],regs[2],regs[3],regs[4],regs[5],regs[6],regs[7],regs[8]};
     assign debug_state = state;
-    assign debug_stall = external_hold || (mem_valid && !mem_ready) || (sys_valid && !sys_ready) || sha_busy;
+`ifdef SHAMA_PRIVATE_STACKS
+    // The pointers count live words. The separate row registers keep both
+    // addresses and the data stable across reset or an external jump during
+    // a write. Empty stacks ignore those pins until the next valid push.
+    logic call_pending = 1'b0, data_pending = 1'b0;
+    wire stage_stack = state == S_STACK_SETUP && !external_hold && !external_jump_valid && !rst;
+    always_ff @(posedge clk) begin
+        call_pending <= stage_stack && opcode != OP_PUSH;
+        data_pending <= stage_stack && opcode == OP_PUSH;
+    end
+    // No combinational opcode decode directly drives a storage cell.
+    WRITE_GUARD call_gate(.A(call_pending), .B(rst), .Y(call_write_commit));
+    WRITE_GUARD data_gate(.A(data_pending), .B(rst), .Y(data_write_commit));
+    wire stack_stall = state == S_STACK_SETUP;
+`else
+    wire stack_stall = 1'b0;
+`endif
+    assign debug_stall = external_hold || stack_stall || (mem_valid && !mem_ready) || (sys_valid && !sys_ready) || sha_busy;
     genvar register_index;
     generate for(register_index=0;register_index<16;register_index=register_index+1) begin: debug_regs
         assign debug_registers[register_index*32 +:32] = register_index==0 ? 32'd0 : regs[register_index];
@@ -463,14 +491,52 @@ module shama_cpu (
                         OP_BR, OP_BRS: begin if(rd>11) fault(8'd2); else begin if(cond_true(rd)) pc<=branch_target; state<=S_FETCH; end end
                         OP_CALL, OP_CALLS: begin
                             if(call_sp==256) fault(8'd3);
-                            else begin call_stack[call_sp[7:0]]<=pc; call_sp<=call_sp+1'b1; pc<=branch_target; state<=S_FETCH; end
+                            else begin
+                                call_sp<=call_sp+1'b1; pc<=branch_target;
+`ifdef SHAMA_PRIVATE_STACKS
+                                call_row_address<=call_sp[7:0];
+                                stack_write_data<=pc; state<=S_STACK_SETUP;
+`else
+                                call_stack[call_sp[7:0]]<=pc; state<=S_FETCH;
+`endif
+                            end
                         end
                         OP_RET, OP_IRET: begin
                             if(call_sp==0) fault(8'd4);
-                            else begin call_sp<=call_sp-1'b1; pc<=call_stack[(call_sp-1'b1)&8'hff]; state<=S_FETCH; end
+                            else begin
+                                call_sp<=call_sp-1'b1; state<=S_FETCH;
+`ifdef SHAMA_PRIVATE_STACKS
+                                call_row_address<=call_sp[7:0]-8'd2;
+                                pc<=call_selected_word;
+`else
+                                pc<=call_stack[(call_sp-1'b1)&8'hff];
+`endif
+                            end
                         end
-                        OP_PUSH: begin if(data_sp==256) fault(8'd5); else begin data_stack[data_sp[7:0]]<=rreg(rd); data_sp<=data_sp+1'b1; state<=S_FETCH; end end
-                        OP_POP: begin if(data_sp==0) fault(8'd6); else begin data_sp<=data_sp-1'b1; regs[rd]<=data_stack[(data_sp-1'b1)&8'hff]; state<=S_FETCH; end end
+                        OP_PUSH: begin
+                            if(data_sp==256) fault(8'd5);
+                            else begin
+                                data_sp<=data_sp+1'b1;
+`ifdef SHAMA_PRIVATE_STACKS
+                                data_row_address<=data_sp[7:0];
+                                stack_write_data<=rd_value; state<=S_STACK_SETUP;
+`else
+                                data_stack[data_sp[7:0]]<=rreg(rd); state<=S_FETCH;
+`endif
+                            end
+                        end
+                        OP_POP: begin
+                            if(data_sp==0) fault(8'd6);
+                            else begin
+                                data_sp<=data_sp-1'b1; state<=S_FETCH;
+`ifdef SHAMA_PRIVATE_STACKS
+                                data_row_address<=data_sp[7:0]-8'd2;
+                                regs[rd]<=data_selected_word;
+`else
+                                regs[rd]<=data_stack[(data_sp-1'b1)&8'hff];
+`endif
+                            end
+                        end
 
                         OP_LDB,OP_LDH,OP_LDW: begin
                             effective_addr <= rreg(ra)+{{20{imm12[11]}},imm12};
@@ -578,6 +644,12 @@ module shama_cpu (
                     if(sha_word_index==15) begin sha_word_index<=0; state<=S_SHA64_START; end
                     else sha_word_index<=sha_word_index+1'b1;
                 end
+`ifdef SHAMA_PRIVATE_STACKS
+                // Address and data settle throughout SETUP. The registered
+                // write spans the first FETCH cycle. Even a zero-wait fetch
+                // leaves all of the next EXEC cycle for post-write hold.
+                S_STACK_SETUP: state<=S_FETCH;
+`endif
                 S_SHA64_START: begin sha64_start<=1; state<=S_SHA64_WAIT; end
                 S_SHA64_WAIT: if(sha64_done || sha64_complete) begin sha_word_index<=0; state<=S_SHA64_WRITE; end
                 S_SHA64_WRITE: if(mem_ready) begin

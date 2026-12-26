@@ -109,6 +109,18 @@ module shama_soc #(
     assign cpu_hold=svc_cpu_hold && bus_owner!=3'd4;
     logic [31:0] cpu_force_pc;
 
+`ifdef SHAMA_PRIVATE_STACKS
+    wire [7:0] call_row_address, data_row_address;
+    wire [31:0] stack_write_data, call_selected_word, data_selected_word;
+    wire call_write_commit, data_write_commit;
+    shama_stack_bank u_call_stack(
+        .row_address(call_row_address), .write_data(stack_write_data),
+        .write_commit(call_write_commit), .selected_word(call_selected_word));
+    shama_stack_bank u_data_stack(
+        .row_address(data_row_address), .write_data(stack_write_data),
+        .write_commit(data_write_commit), .selected_word(data_selected_word));
+`endif
+
     shama_cpu u_cpu(
         .clk(core_clk),.rst,
         .mem_valid(cpu_mem_valid),.mem_we(cpu_mem_we),.mem_addr(cpu_mem_addr),
@@ -122,6 +134,10 @@ module shama_soc #(
         .halted,.sha_busy,.fault_code(debug_fault),
         .debug_pc,.debug_instruction,.debug_flags,.debug_sha_round,.debug_sha_state
         ,.debug_registers,.debug_state,.debug_stall
+`ifdef SHAMA_PRIVATE_STACKS
+        ,.call_row_address,.data_row_address,.stack_write_data
+        ,.call_write_commit,.data_write_commit,.call_selected_word,.data_selected_word
+`endif
     );
 
     // ---------------- Physical input ----------------

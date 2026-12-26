@@ -109,7 +109,18 @@ def clock_control_artifacts(mapped: Path) -> dict[str, Path]:
             for name, _ in CLOCK_CONTROL_CHILDREN}
 
 
-def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys"):
+STACK_INSTANCES = ("u_call_stack", "u_data_stack")
+
+
+def _private_stack_sources(sources, root):
+    """Compile the CPU and SoC in one private preprocessor scope."""
+    unit = root / "rtl/shama_private_stacks.svh"
+    return [unit if source == root / "rtl/shama_cpu.sv" else source for source in sources
+            if source != root / "rtl/shama_soc.sv"]
+
+
+def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys",
+                         private_stacks=False):
     blackboxes = ()
     if module_type == "shama_clock_control":
         artifacts = clock_control_artifacts(output)
@@ -118,12 +129,18 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
                 output_json=artifacts[name], yosys=yosys, repo_root=root,
                 mapping_mode=partition_mapping_mode(child))
         blackboxes = tuple(child for _, child in CLOCK_CONTROL_CHILDREN)
-    return synthesize_json(partition_rtl_files(root, module_type), top=module_type,
+    sources = partition_rtl_files(root, module_type)
+    if private_stacks:
+        if module_type != "shama_cpu":
+            raise ValueError("the private stack interface belongs only to the CPU")
+        sources = _private_stack_sources(sources, root)
+    return synthesize_json(sources, top=module_type,
         output_json=output, yosys=yosys, repo_root=root,
         mapping_mode=partition_mapping_mode(module_type), blackbox_modules=blackboxes)
 
 
-def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mapped=None):
+def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mapped=None,
+                         private_stacks=False):
     """Bind the exact mapped control interface before parameter derivation.
 
     Reading its original parameterized RTL here would allow hierarchy to
@@ -152,6 +169,8 @@ def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mappe
                          + ",\n".join(ports) + "\n);\nendmodule\n")
     sources = [interface if name == "rtl/shama_clock_control.sv" else root / name
                for name in SOC_RTL_FILES]
+    if private_stacks:
+        sources = _private_stack_sources(sources, root)
     result = synthesize_json(sources, top="shama_soc", output_json=output,
         yosys=yosys, repo_root=root,
         blackbox_modules=tuple(module for _, module in PARTITION_SPECS))
