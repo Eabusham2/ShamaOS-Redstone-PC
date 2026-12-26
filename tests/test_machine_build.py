@@ -253,6 +253,10 @@ def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, m
     assert "Device union" in printed and "Fixed devices only" in printed
     result = json.loads(target.read_bytes())
     assert len(result["pending_internal_hardware"]) == 11
+    floor = result["machine_lower_bound"]
+    assert not floor["measured_complete_machine"] and floor["clock_control"]["checked_alignments"] == 256
+    assert floor["minimum_chunk_width"] == 1494 and floor["minimum_chunk_depth"]==830
+    assert floor["minimum_occupied_chunks"] == 49_438
     report = result["fixed_footprint"]
     assert report["computer"] is None and len(report["components"]) == 8
     cfg = generator.load_config("configs/default.toml")

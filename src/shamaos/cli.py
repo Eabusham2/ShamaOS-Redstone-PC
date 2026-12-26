@@ -134,6 +134,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{name:<16} {item['chunk_width']:>7,} {item['chunk_depth']:>7,} "
                       f"{item['occupied_horizontal_chunks']:>17,}")
             print(report["scope"])
+            if config.get("generator",{}).get("compact_regular_layout"):
+                from .size_floor import minimum_machine_size
+                floor = minimum_machine_size(report["devices"])
+                summary["machine_lower_bound"] = floor
+                print(f"Current design needs at least {floor['minimum_chunk_width']:,} × "
+                      f"{floor['minimum_chunk_depth']:,} enclosing chunks and "
+                      f"{floor['minimum_occupied_chunks']:,} occupied chunks.")
+                print(floor["scope"])
         write_manifest(args.manifest, summary)
         return 0
 

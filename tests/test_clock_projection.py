@@ -123,3 +123,20 @@ def test_only_short_stacks_fit_in_retained_clock_front(side):
     assert moved["far"].base.x-moved["near"].base.x==far.base.x-near.base.x
     assert all((p.bounds.min.x-parts[name].bounds.min.x)%16==0 for name,p in moved.items())
     assert use_clock_front({"u_clock_control":c,"deep":bank(32,16)},**kwargs) is None
+
+
+@pytest.mark.parametrize("width",[1,15,16,17,31,32,91,536])
+def test_all_possible_chunk_origins_match_independent_integer_division(width):
+    from shamaos.size_floor import _phases
+    west = -23
+    coordinates = {(west,0),(west+width-1,-529),(west+width-1,11)}
+    coordinates.update((west+(i%width),((i*1117)%63)-27) for i in range(3*width))
+    rows = {}
+    for x,z in coordinates:
+        row = rows.setdefault(z,bytearray((width+7)//8))
+        i = x-west
+        row[i>>3] |= 1 << (i&7)
+    result = _phases(rows,west,width)
+    for dx in range(16):
+        for dz in range(16):
+            assert result[dx][dz]==len({((x+dx)//16,(z+dz)//16) for x,z in coordinates})
