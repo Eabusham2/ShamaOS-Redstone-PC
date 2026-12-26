@@ -65,6 +65,13 @@ The ordinary command runs these stages when invoked.
 
 ## Storage and timing
 
+The physical controller uses counter bit 17. With the 70-tick oscillator,
+that gives a nominal **18,350,080 redstone ticks per unpaused core cycle**
+after startup. This is a major speed constraint. The fast divider used by
+the software test bench is independent of the production wiring. Shortening
+the data paths helps timing margin. A faster physical clock would require
+rechecking clock distribution, startup and STEP as well as data delivery.
+
 The CPU has separate 256 × 32-bit CALL and PUSH stores. Four banks hold
 the 128-bit GPU payload of each command. Its clip flag stays in the GPU.
 Two banks hold assembler symbol keys and values, with 128 label slots

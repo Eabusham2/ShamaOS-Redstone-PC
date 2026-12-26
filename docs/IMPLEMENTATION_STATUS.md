@@ -31,12 +31,26 @@ across RAM, cache, VRAM and flash. The eight private stores and all other
 logic and system routes are additional. Use `shamaos plan --chunks` for the
 table or the connected `wired-footprint.json` for the full-machine result.
 
-The bounded RTL startup test uses a faster divider and passive storage.
+The [compact RTL session](COMPACT_RTL.md) exercises the current controller
+interfaces with passive storage and a fast test divider. It reaches Desktop,
+saves typed text, reboots, reopens that file, assembles a second document
+and executes it. The captured output is checked against the font and
+firmware memory counters. It is independent of saved-world qualification.
+
+The shorter startup test uses a faster divider and passive storage.
 It checks the firmware mount request, first 25 allocation bitmap writes,
 first directory read, a key queued while paused and a deliberately blank
 flash image. This test ends before loading Desktop. In the native world,
 clock delivery, actual transactions, save and reopen still need end-to-end
 qualification.
+
+The isolated adder and shifter comparison used 2,998 mapped cells after
+sharing, down from 7,393. A combinational proof checks the results and
+relevant flags for every operand and shift count. Whole-word rendering
+reduced a 320 × 40 status-band erase from 25,600 VRAM transactions to 400.
+On the same initial image, skipping redundant namespace reads reduced
+mount traffic from 35,383 to 3,607 accepted flash reads. No such local
+measurement determines the whole PC's final chunk count.
 
 The compact event FIFO retains 488 flip-flops. Its isolated mapped size
 fell from 15,305 to 10,882 cells with the ordered admission circuit. The

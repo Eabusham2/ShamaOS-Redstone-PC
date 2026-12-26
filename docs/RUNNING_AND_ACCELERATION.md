@@ -1,5 +1,11 @@
 # Running ShamaOS and increasing simulation speed
 
+The compact physical controller is configured for a nominal 18,350,080
+redstone ticks per core cycle after startup. The [RTL captures](COMPACT_RTL.md)
+use a much faster test divider. Their cycle counts and frame times give no
+evidence of interactive Minecraft speed. Actual full-machine throughput,
+loaded area and RAM requirements remain unmeasured.
+
 **An increased game tick rate or a compatible redstone acceleration mod/server is
 recommended.** A large physical redstone computer can take a long time at normal
 Minecraft speed. Acceleration changes elapsed real time; the computer must still

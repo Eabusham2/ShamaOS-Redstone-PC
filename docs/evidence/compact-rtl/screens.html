@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShamaOS · Screen captures</title>
+<style>
+*{box-sizing:border-box}body{background:#101718;color:#ecf1ef;font:16px/1.5 system-ui,sans-serif;margin:0}
+main{width:min(1200px,94%);margin:30px auto}header{border-bottom:1px solid #3a4748;margin:0 0 24px;padding:0 0 18px}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,44px);line-height:1.15;letter-spacing:-.03em}
+h2{font-size:21px;margin:0 0 12px}header p{margin-top:12px}p,footer{color:#bdcac8;max-width:80ch}
+small,b{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}
+header small{display:block;color:#abf2cf;letter-spacing:.15em;margin-bottom:10px}
+.viewer{display:grid;grid-template-columns:222px 1fr;gap:30px;align-items:start}
+.pick{position:absolute;opacity:0;width:1px;height:1px}
+nav{display:grid;gap:4px}label{padding:11px 10px;display:flex;gap:12px;align-items:center;font-weight:550;cursor:pointer;border-radius:5px}
+label small{opacity:.76}label:hover{background:#263537}.detail,.numbers{display:flex;align-items:baseline;justify-content:space-between}
+article{display:none}img{display:block;background:black;image-rendering:pixelated;width:100%;height:auto;outline:1px solid #445654}
+.numbers{gap:10px;padding:16px 0 12px;font-size:13px;color:#b2c5c2}.numbers b{font-size:clamp(16px,2vw,23px);color:#fff;display:block}
+footer{font-size:13px;margin-top:25px;padding-top:15px;border-top:1px solid #3a4748}
+@media(max-width:740px){.viewer{grid-template-columns:1fr;gap:16px}nav{grid-template-columns:repeat(2,1fr)}label{padding:6px;font-size:14px}}
+#p1:checked ~ section #v1 {display:block}
+#p1:checked ~ nav [for=p1] {background:#abf2cf;color:#11251e}
+#p1:focus-visible ~ nav [for=p1] {outline:2px solid #ffcd73}
+#p2:checked ~ section #v2 {display:block}
+#p2:checked ~ nav [for=p2] {background:#abf2cf;color:#11251e}
+#p2:focus-visible ~ nav [for=p2] {outline:2px solid #ffcd73}
+#p3:checked ~ section #v3 {display:block}
+#p3:checked ~ nav [for=p3] {background:#abf2cf;color:#11251e}
+#p3:focus-visible ~ nav [for=p3] {outline:2px solid #ffcd73}
+#p4:checked ~ section #v4 {display:block}
+#p4:checked ~ nav [for=p4] {background:#abf2cf;color:#11251e}
+#p4:focus-visible ~ nav [for=p4] {outline:2px solid #ffcd73}
+#p5:checked ~ section #v5 {display:block}
+#p5:checked ~ nav [for=p5] {background:#abf2cf;color:#11251e}
+#p5:focus-visible ~ nav [for=p5] {outline:2px solid #ffcd73}
+#p6:checked ~ section #v6 {display:block}
+#p6:checked ~ nav [for=p6] {background:#abf2cf;color:#11251e}
+#p6:focus-visible ~ nav [for=p6] {outline:2px solid #ffcd73}
+#p7:checked ~ section #v7 {display:block}
+#p7:checked ~ nav [for=p7] {background:#abf2cf;color:#11251e}
+#p7:focus-visible ~ nav [for=p7] {outline:2px solid #ffcd73}
+#p8:checked ~ section #v8 {display:block}
+#p8:checked ~ nav [for=p8] {background:#abf2cf;color:#11251e}
+#p8:focus-visible ~ nav [for=p8] {outline:2px solid #ffcd73}
+#p9:checked ~ section #v9 {display:block}
+#p9:checked ~ nav [for=p9] {background:#abf2cf;color:#11251e}
+#p9:focus-visible ~ nav [for=p9] {outline:2px solid #ffcd73}
+</style>
+<main><header><small>HARDWARE SIMULATION &nbsp; / &nbsp; 320 × 180</small>
+<h1>ShamaOS screen captures</h1>
+<p>Choose a step to inspect the monochrome display output from the RTL simulation.</p></header>
+<div class="viewer"><input class="pick" id="p1" name="screen" type="radio" checked>
+<input class="pick" id="p2" name="screen" type="radio" >
+<input class="pick" id="p3" name="screen" type="radio" >
+<input class="pick" id="p4" name="screen" type="radio" >
+<input class="pick" id="p5" name="screen" type="radio" >
+<input class="pick" id="p6" name="screen" type="radio" >
+<input class="pick" id="p7" name="screen" type="radio" >
+<input class="pick" id="p8" name="screen" type="radio" >
+<input class="pick" id="p9" name="screen" type="radio" ><nav aria-label="Captured screens"><label for="p1"><small>01</small>Desktop</label>
+<label for="p2"><small>02</small>Editor</label>
+<label for="p3"><small>03</small>Text entry</label>
+<label for="p4"><small>04</small>Restart</label>
+<label for="p5"><small>05</small>File Explorer</label>
+<label for="p6"><small>06</small>Reopened text</label>
+<label for="p7"><small>07</small>Program source</label>
+<label for="p8"><small>08</small>Assemble and run</label>
+<label for="p9"><small>09</small>Return home</label></nav>
+<section><article id="v1">
+            <div class="detail"><h2>Desktop</h2><small>01 / 09</small></div>
+            <img width="320" height="180" alt="Desktop display. The firmware loaded from flash and entered the event loop." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAAC00lEQVR42u3ai3aiMBAA0Pz/T8+6RXQISQyt27PgvT3SHkgQxjwY01IAPlzcLNv7rxJ/96Y9a5l23dicYabW1QK4hOvx99c2nkfWo5ErbP6M9OrW+qwAjkMRAtgI4NLd7l2v1KHYdsaoun8vgJ/Xhdf212pL5Rst8BPi1wxgawws3xkDP6IFVnNoFZDHnrlZuK71EW0QAAAAAIA5eeknredGWiOuih9aC85lIu3ZF43dqnScYV0qhygvR643W5pLSvNLmbF7n9jsf33mcwewsyb37wK4vuF5Api6SV7PfSwwNTrakbXgdU8qndageyVP3wLr0My3wGi3q2a3jEu0wDcHsL7nowE89RiYV4HnZ+HxWnDs5+J0hvEsbF0ZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+Lm4WX7dNmV5vaows/06z/1k0SqzHOydIV/beo7bK752TV3nrwVwubD75ZWII+UH2yUAj/jtyiwHe2fI71W/b/mPA5huflB+aQPjbdne777MMwzRPDoK4MRl/nYXXrvGTABnflLD23w4ucSzC7frV114ucLt2PB/tMC6K70K+L2zj7bpltc41WU2LbBx9DwtcDdGvW8MTA2tMcpdcgx8/ywch2qdcBYGgB89SMdm9ow8+X1rFo5qPo3BbNvJiM+VC5c6h33Dc2BsHgK7RzsZ8cmeAw8GcCoX3gUwYpQRXyMXLhOZ5lQuvOuk/Zy5lymfKBfeftavusdsLvzspKNa99fJc+FjATw6BkYZ5rzXGgNnOsjBWVguDADjXLieKwcz3Uz+O5ELx1Vm4egkdL2LHK1iHMmFy6sM+nzPgdMBbOStu4DkozFR6/S58O6rrd6XWs28ddMxJ7PdyP+3cIlcuDQ610wunFvJfp23vy58uVx4MoCdbLcczIXLy6PnGgPT7Bbj/9RqzqdVrYlcuPE1mlwYgM/xB4n1+FxyLSjwAAAAAElFTkSuQmCC">
+            <div class="numbers"><div>Core edges<b>166,042</b></div>
+            <div>Row commits<b>220</b></div>
+            <div>Lit pixels<b>1,791</b></div></div>
+            <p>The firmware loaded from flash and entered the event loop.</p></article>
+<article id="v2">
+            <div class="detail"><h2>Editor</h2><small>02 / 09</small></div>
+            <img width="320" height="180" alt="Editor display. The Editor control opened a new document menu." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAADCklEQVR42u3aDXerIAyA4fz/P51tVTGEELA7Zyv6Pj3z3lZgNuPDlIoAwMPpj9fR/n97IvvrQa3Xz15+f163plWZOwfQBKR9ZoMjasN+nJW6TNiKEEAfQd0fWQCPAnr/IZwEsB5/tjOeA7+EstTda6kIPTCMn+mfYQAf1QNHQzgawVMBfMoc2KzC+1uuhna2CtfdVM82nxFAAAAAAAAAAMCkdof3+Fj6PGpvj9juIEu8C+x3isXsO4cl7fWssKescm582K3M3tEHv60lQRm/VyLdkhqU/fAA+n20/w1gvZe3QgD1HIt2V9cPpXCDyH4hRIJ9ZN+yfSUtuWoPbL6TYHeHtdNv3uuB0unP6/VAsZu/vQCKjgLoN5HfDeCCc6BdPdUNsSqMnUFn33KwCrdrsZkW8lWYPWUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPB7+m375/sg28+ogjtudbYWXs3tbZbGdFArOmuurTSlR/sz1/lnAdwubL88Ub1S/ghO9bopV8I4ruXOmt/lf698cACrEHTLb32gHMWEpAqgeb9JLdHwbBbAicv86yF8DI2ZAPqH2PDXE4JKfbapdZRszzZDuJoc9IPmQPFDaRTwfbCX4zlc6x6oWibWfi3xr5cqy/TAZo66PAdKbw40HW1Y6yZz4FursB22zSqsE7WWXoUBAPjVjbTNVcv929ursJwtZLlwnhGvlQv7uzi9dNsTH2WQC+cZ8WL3gRcDqJod23xB+7VcHr16LiwTmaYOHlIy4jwXDvLoVXPh+m89Gh5t3lodTTt5Lhzk0cvmwtcCODEHzuTCeUa86hw4M0AmV2FyYQAA5nJhv1YmK126/sbrqV4pv24uPHevld/7ha+rXCi/8H3gdACDvLUJiD2rE7WWz4Wbj7Z6H2qFeavfVJrJdqub7VvkwhIMrplc2PaSdp+3vy98u1x4MoDBZ3riA9ic7ebLydm15kCzumn+Ta10L1ibNVeTWu3n4eTCAICH+AIaFPddq50xZQAAAABJRU5ErkJggg==">
+            <div class="numbers"><div>Core edges<b>294,545</b></div>
+            <div>Row commits<b>400</b></div>
+            <div>Lit pixels<b>1,790</b></div></div>
+            <p>The Editor control opened a new document menu.</p></article>
+<article id="v3">
+            <div class="detail"><h2>Text entry</h2><small>03 / 09</small></div>
+            <img width="320" height="180" alt="Text entry display. The keyboard signals entered ABC into X.TXT." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAADcElEQVR42u2djW7rIAxG/f4v7autSbH5MZDurnF3TifUBkjTbzbgOBIiAAB/HP3iu7TvHx/kOL7Rq2rkOpzn/Pro2tuutvZ4fxy9q4DmsttP7uJ13qs+s3bal7LbUkXP2ofcnyNg8+6/CHi8/Hu9twsHAnq/1Fmv1s2tOzvH9JXGzPVZqyKa3gK7+m1boFS2F1mgGAv8BBfuefBLAtanzS5gM58el+ucdLnXcGqoXX59FpbBSgAAAAAAAAAAAAAActHJwx43mEupoxxxmO0tTez5xeSduy3t9WiCm9EqJUNRJ316ZS3+OFlp27S5k1HLOM9ySwGNMM90z/sEPE+SR0AtvljSPdK4UjfBFGZ7rZc7Ae0QMWiZ1QKbZxJsdlgHdnPNAmVgz/ksUGyWdiSg6EzANtt7TcCEY6CdPbVyMSfjwOlG2V4ni52LzbAQz8IpBAQAAAAAgMuRyDgWgA0Bq7AMcRYVrB8ed/dDYMkGq9BfEBALZAxMJqAiIAAAwK9Pw+ZBFeLfq8uYUVocEPAXPNg9/QJY4JsFRMVLApZZGAF/YEiEF00SEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADeQtnLZnFPV9P+KI+thM796bRsT3ecTCe9erXm2p6nUrcL/F0EFLOn0vffRvtTHHfctHvKOO9V1Zrvqr9Xbizgws5ej59uSzGSOAHN7w16iXZrIwFvtQGZWtdbErB+iZXfDwgqvrbpdbZsaxsXdoPDjbbd8RLML+34waYs7uotUM1uf8NeUh+3GwTmsMBmjNoeA2U0BhpDm/b6kDHw0ixs3baZhXWhV+pZGAAA4KWFtI1VdbY/6XQWNjucRrFwHBHnioXrVZxuLXv6pUxi4TgiTrYO3BRQNSrbeEHHvao4OnssLAuRpk5eZbvnOBbuxNFZY2H/v565Rxu3utKcJ46FO3F02lh4T8CFMXAlFo4j4qxj4IqDLM7CxMIAAABrsXA9VwYzXTj/9udT3WmfNxZeW2vFa7/ucZWN9onXgcsCduLWRhBbqwu90sfCza2t0U2tbtxaJ5VWol232P6IWFg6zrUSC1srafO847zwx8XCiwJ27ulJLWBTO4yXg9pcY6CZ3TR+UivMBWsz52rQq70fTiwMAAB/hH90iuKAFIVPfgAAAABJRU5ErkJggg==">
+            <div class="numbers"><div>Core edges<b>840,868</b></div>
+            <div>Row commits<b>1,550</b></div>
+            <div>Lit pixels<b>2,026</b></div></div>
+            <p>The keyboard signals entered ABC into X.TXT.</p></article>
+<article id="v4">
+            <div class="detail"><h2>Restart</h2><small>04 / 09</small></div>
+            <img width="320" height="180" alt="Restart display. Home saved the dirty document. The simulated power cycle cleared the cache and reloaded Desktop." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAAC1ElEQVR42u3ai3KjIBQAUP7/p+9ma0wQAbHNdhY9pxPbUTB6w8MbmhLAzcXDsn3+SvF3b7ZnLVOvG5szjNS6WgCXcL3+/trG+8h6NPIKmz8jezVr3SuA/VCEAFYCuHS3Z9dLZSi2nTGK7t8K4P268Nr+am0pfaMF3iF+1QDWxsD0nTHwFi2wmEOLgLz2jM3CZa1btEEAAAAAAMbkSz/Zem5ka8RF8VNrwXmZyPbsi8ZuVTpmWJfKQ5QvR643m6pLSuNLmbF7n9jsPz7z3AFsrMn9uwCubzhPALNukq/nvhaYKh3tzFrwuicrna1Bt0pO3wLL0Iy3wKi3q2q3jEu0wA8HsLznswGcegzMV4HHZ+H+WnDs5+LsDP1Z2LoyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8HPxsPx6bNLyOqowsv06z/NkUSuzHGydIb+29RyPV3ztGrrOXwvgcmHPy0sRZ8p3tksAXvHblVkOts6Qv1f5vuk/DmB2853ySxvob9P2fvdl3mGI6tFeAAcu87e78No1RgI48pM1vM2Hk5d4d+F6/aILL1e4HRv+jxZYdqWjgD87e2+b3fIap7LMpgVWjs7TAndj1OfGwKyhVUa5S46Bn5+F41StCWdhAPjRg3RsZs/IJ79vzcJRzKfRmW0bGfFcuXAqc9gPPAfG5iGwebSREU/2HHgygEO58C6AEb2M+Bq5cBrINIdy4V0nbefMrUx5olx4+1kfdY/RXPjdSXu1nq/Jc+FzATw7Bkbq5rzXGgNHOsjJWVguDAD9XLicKzszXXfmjep8Gkf58jVy4bFnrd4qxplcOB1l0PM9Bw4HsJK37gKSH42BWtPnwruvtlpfalXz1rIjj2S7kf/fwiVy4VTpXCO5cN5K9uu87XXhy+XCgwFsZLvpZC6cDo/ONQZms1v0/1OrOp9GcxaOTq399+FyYQBu4g+j2PpabwSg+AAAAABJRU5ErkJggg==">
+            <div class="numbers"><div>Core edges<b>1,307,271</b></div>
+            <div>Row commits<b>1,990</b></div>
+            <div>Lit pixels<b>1,793</b></div></div>
+            <p>Home saved the dirty document. The simulated power cycle cleared the cache and reloaded Desktop.</p></article>
+<article id="v5">
+            <div class="detail"><h2>File Explorer</h2><small>05 / 09</small></div>
+            <img width="320" height="180" alt="File Explorer display. Selecting X found the saved three-byte document in the directory." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAAErUlEQVR42u2di5LbIAxF9f8/rc5OGkdPII9ujXPOzngzJom7twgQCCECAPDl6A/3q7njSn9eye22HgVyv3N8w3cKaH6ruyPujpprfwcBSwFvKiFga8JBQGOMrtSYsDNqc6UGTmpgNGr7qe/U78k2MN2xwn5zDXR9cdcL2z76MGd17wEAAAAAAAAAAAAAmGCXhPKar/ip/+kMdlgvtqV2TlvdnHZ+z/hZ59JP4uqIn8ZPApqrncr3S5xalOYyLd7TPeW0iwYTAc2aGwJ2FqxBQGvIt0oYTNivGjsD7AR0a9DWJJOAdg06rU1vUwOliDp4rwbG8oub8OcFFP0CASWYT+iFUzRXNFLfC9fm6XvhohEoel4NTQ0AAAAAAAAAwI4UMy0S1ylgUcBq0h3mCqqX834HAZ+og/513rEE1EDawJMLqAgIAADw271w5/+m2IBYunYdu9SX2PNeD100/db8hy9cx0PySyROqb2PIKAml+9WZ6bXdQG3TfzR+L8u9i/G5unyj4xN2KWN2nTo3vu/KiYezddAvbVd8+uX1MDafevi/GgDVzqRNk6PXhgAAAAAAAAAAAAAXmF0JgjzwysCSrsqgn4I+NsCOhNGvxdqIPq9a8KKgO/0wlIl0wEAAIB/OYx5DKGP1/bcLvG53cqzOJscp8Uxf02O1sdntbh/8uypNpSyiPQb5lDtcgn6cWZ8VpWjNYYT9/GJuwk4zKH6AQF9LVcJMas7CBhO2PTS2Ryq4nOrin9dCJhMOCZpfORozfHYG+xfDlHKnYAhwPf1Glify9nEY29UA/+DgE1bF/cGnF1A0RhNry7OWTRn9ihjp1PG1MKEc0uYMqnm3K3afDMAAMB1fGH1g+rSby0HJ+HM6/Fa82Bo/dcJiWdnn19ALQcY0u99604Y0fb13Lk7NjDevW/dZO9h8EJV1gQsveM3BTSDdu9/n1tAFanO7IhTSekPj4f4ZAGbzYa1CR+buP+as4rKFhn4tKgR1WyMlO9bqYFaPjE/vZur2agN7AUUfV3AqIO9M2+Bt+qF3VRSmpFue+EwzaXtWnPbBtoxQPKUAQAAAAAAAAAAAAAAAAAAAAAAdiTHYs0/ILOzG47rI8QtvV909G3233b/jnOe+xD2BU/DyVZPEklBgDFUWHXwbfZZ8blyYgEXghqn5yh1AqazlpyAxUlMvYCnir30wZArAk7OUBItdhDX73s0Hbk0mfBZT1/SFNY7E3x4jlIy5LtO+awl89zyJKZdamBqoz7TBo72IFcpzy7SBn6+F9aFT23dCwMAALw1kFbfb+rsPNHxVdd84bFHvJcvHFPQ6lvjwJTQdrCFtvOINxsHPingxBduBGxOH1aR6/jCsuBpzn1hcdv/O19YgxO5sS/s/69n5jH3hWXJF3Ye8ea+8HMCPtsGqgx93mu1gSsG8mQvjC8MAAAw9oVjXzno6YZz0Vr2p7owd30BX3htrDVaxWjuqzzx/o3HgcsCFn5rEsSW6sKntveF09RWN6lV+q3RkFe8XTvXdQ1fWArjWvGFfU63VNquC1/OF14UsJjTkyhgKu3awFHpXm1gymC53gvn1O4SIr7GvbbiCwMAwPfxB3/NiBMgEMehAAAAAElFTkSuQmCC">
+            <div class="numbers"><div>Core edges<b>1,724,659</b></div>
+            <div>Row commits<b>2,500</b></div>
+            <div>Lit pixels<b>2,963</b></div></div>
+            <p>Selecting X found the saved three-byte document in the directory.</p></article>
+<article id="v6">
+            <div class="detail"><h2>Reopened text</h2><small>06 / 09</small></div>
+            <img width="320" height="180" alt="Reopened text display. The Left control handed the file back to Editor. The test checked all three bytes in memory." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAADdklEQVR42u2di26rMAyG/f4v7aOtUHzJjXbrwez7KkVtkzD6L44xRrIIAMAfR7/4bu37xwfZvj8xKwxyE/Zjfn104+1U27u93769qoDmtPMnd/I6nxWPrI3xR9scqaJ770Pu+wiY3v2KgNvLv9drm/BAQG+XOpuVzdyaszNM32mWuT57VUTLr8CmfqdXoIS1N1qBYlbgHUy4ZcFvCRgPW13A5E+303VGujyr6xqiya97YelcCQAAAAAAAAAAAABALRp52O0G89FqL0c8zPYeQ+zxxeSdmyPt+WiBm9EqR4YiJn1abRS/n6y0Y3LupDdynGe5pIBGmGe65/8JuB+kjoB62OKR7pFkSs0E0zDba63cCWi3iM7IqiswPZNgs8PaWTevrUDprOd6K1BslrYnoOhMwJztfU3Agnug9Z4aTMzJ2DG6XrbXyWJ9sdkWxl64hIAAAAAAAPByJNKPBeCEgCEsQ5xFBePD4+5+CCytwRD6CwKyAtkDiwmoCAgAAPBxN2weVCH+ffUyppcWBwT8gAW7p1+AFfjhBYiAPyIgXviNDRDe3AIBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAiHLVsFmu6mvFbu5Uj3uvT6VEYZzuYTma1es25PQ+lrgr8VQQUU1NJZVrgJtZg0mdZIV+V6aHFU7/prNBr/lb8u3JhARcKUz1+um3FSOIENL93MEu02TsS8FL1s9Sa3pKA8SVWfr8hqPjeNGsfmXuTCbvN4UKFeLwE81PbfrBpD3P1K1BNtb/uLInf2wKBNVZg2qNO74HS2wPNQpvOuske+JIXtmabvLAuzCrthQEAAN66kLaxqs4qlk69sKl5OoqFxxFxrVg4XsXpqcuediuTWHgcERe7DjwpoOqozfGC9meFOLp6LCwLkaZOXke553Es3Iijq8bC/n89M48ct7rWHGccCzfi6LKx8DkBF/bAlVh4HBFX3QNXDGTRCxMLAwAArMXC0VcOPN2K/w3+VLvjb5IXbgV0vZMcX/s1v1c5Mb7wdeCygI24NQlie3VhVvlYON3a6t3Uasat0ZBXol13sX2LWFgaxrUSC9tVkvO8/bzw7WLhRQEb9/QkCph6u/HyoLfWHmi8m46f1BrmgrNv1cGsfD+cWBgAAP4I/wAv2uR+fZa9mAAAAABJRU5ErkJggg==">
+            <div class="numbers"><div>Core edges<b>1,862,943</b></div>
+            <div>Row commits<b>2,697</b></div>
+            <div>Lit pixels<b>2,028</b></div></div>
+            <p>The Left control handed the file back to Editor. The test checked all three bytes in memory.</p></article>
+<article id="v7">
+            <div class="detail"><h2>Program source</h2><small>07 / 09</small></div>
+            <img width="320" height="180" alt="Program source display. The simulated keyboard entered the two instructions in Z.ASM." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAADyElEQVR42u2dgZLjIAiGef+X5mavaQQEo+3cNXa/rzOZNmqa/VdEQhpFAAB+OfrD3619//ggx/6FVqGSa/A85s9HV982taXH+2PvXQU0p91/ciev163ikTWp37ZpTRV9lj7k/h4Bu3f/RMDj5d/rvU14IKC3S71q1Zu5NWdnmL7QdHM9S1VEt++BqX7LPVBC3xv1QDE98BtMOLPgtwSMh91dwM6fHqfrjHS6VekaosnPe2EpZgIAAAAAAAAAAAAAsBdJHva4wNy2WuWIh9neVsUeX0zeOa1pz0c3uBit0jIUMemTbaP4dbLS1ulzJ1XNcZ7llgIaYc50z+cEfB5kHwG12WJL90hnSmmCaZjttVbuBLRDRFFz1x7Y3ZNgs8Na9JvXeqAU/Xm/Hig2S1sJKHolYJ/tfU3ADcdA6z01mJiTsTC6KtvrZLG+2AwLYy+8hYAAAAAAAPDSxYR4K7jYu0NhNpwTCfcnq3Bn7aJ+4QZvpQcu6ud/5IWAy/q5y0iMgev6IeA7Xjj+vAsBAQAA/s80xv/usu0JnjhNiCOgSJI4P39q6qY8TG9WBfSBivaTbwSsBOxMWDe6XeAWPVDzSw3oN23ChRNBsyQWTrywJM8rUNnjrlEAgAUnEu6fh1cFxMUi4MemMQhID0TArQUkzgUAAAAAWJxHAwJ+TD6uoNIDERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAODXoOe66pMr/pj6YheuMmvinI80a6uADVtlpebczkOpeXD9bZ5Z1Z5krlPrqrv60tae809Ef67hd+p32SqUmu+K3ys3FnBiWfDHn263dhG/sKiVFbBqJZqWjgS81erldjmqOQHjS6z8fkBQ8aVdK7ueuy/tTNgNDjd66JyX4PrUjj/YbJu5+h6obansupXE/WeTbXpgN0Ytj4FSjYGmo122+pIx8CUvbM2288I60WprLwwAAPDWRNrGqnr1dO5LL2ye7z2KhccR8V6x8MraXtXMLW7lIhYeR8SbzQMXBVQdbft4QetWIY7ePRaWiUhTL15yRsTjWDiJo3eNhf3/+so8+rjVbc1xxrFwEkdvGwuvCTgxBs7EwuOIeNcxcMZAJr0wsTAAAMBcLBx95cDTzfjf4E+1rP8leeEsoKtOcjz3S/erLNTfeB44LWASt3aC2FKdaLV9LNxd2qouaqVxazTkmWjXTba/IhaWxLhmYmHbS/o8b50X/rpYeFLA5JqeRAG70jJeHpTuNQYa76bjO7WGueDet+qgVX89nFgYAAB+CX8AZwtOI4M56goAAAAASUVORK5CYII=">
+            <div class="numbers"><div>Core edges<b>3,955,108</b></div>
+            <div>Row commits<b>6,626</b></div>
+            <div>Lit pixels<b>2,134</b></div></div>
+            <p>The simulated keyboard entered the two instructions in Z.ASM.</p></article>
+<article id="v8">
+            <div class="detail"><h2>Assemble and run</h2><small>08 / 09</small></div>
+            <img width="320" height="180" alt="Assemble and run display. The assembler saved a separate 12-byte Z.BIN executable." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAADcklEQVR42u2di47jIAxF/f8/fVdqJ2BjIKQdrULmnJHQKuA87mIcQyrMAAD+OpLepV7FUb6Pv6pOrILtq72KrR1nc1a+TTlcj4+ueFv9ym1buXXV43KPo75VKF8muTZYqRXKSxeu+AABXZ01/+oKWCwmAro2HQHDFffwYM0ENDUdzztmceTqhuq4cLqWGgGjC+tRPdAmPTD2vNyXRj0wu/Dois8SMI2Bvyeg7R5EDk9T456jxwnRtpRKxxWicAwWUr4H209AAAAAAAAAAAAAAFikzg83c8V5wUhptSfNXSs1UrNq7Ge8uy39/XQueUcBZYMVDQ1XMar4vXWQ3Ka3itJvqU7bmwvohFG7uPP/BTxOso+Aqr5YF5UsuVJ3uWewnJS9PAjoh4hBy117YFrQrF8LjNbL9GEPtEF/3q8HujFwLKDpTMDq/t8JuOEY6KOnGhcbreSGIOwfO8fWHIvdsDCPwqwQAwAAAAA8lfw7DnMZASync2bNjxe02dfyN9Cv+Thc9MCL+jWflyPgVf3CNBJj4HX9EPCbKOx/YMjvNQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD5qOyrvrijq2v/U75tjr2ddewPW0+mE6terbu3ciod57cb7TxbtwXX0r7qof0hjsXtxUu7IuO5VVPrrtVe124s4MK24O9H96U5SYKA7nknVqZu7UzAW+1eLu96SwK2f+bljwOCLNYmK7+fe6xNLhwGhxttHR0lOL+1nwd2ZXXX2ANVt8oeW1l7vJhs0wPTGHV5DLTRGOg62qnVQ8bAj6Kwd9sUhbVgtXUUBgAA+OpF2ueq5f3t4yhs9QyzXHieEe+VC7dvcbr02tMv7SQXnmfEm70HXhRQmpU5X9DYqsmjd8+FbSHT1MmflYx4ngt38uhdc+H4f33mHjlvDaU7zzwX7uTR2+bC1wRcGANXcuF5RrzrGLjiIItRmFwYAABgLRduY+Uk0q3E3yaeatj+IevCvYRudJPzd7/ucdmF9hu/By4L2MlbkyC+VgtW2+fCaWprNKnVzVtbR17JdsPL9iNyYes410ou7HtJXucdrws/LhdeFLAzp2etgKl2mC9PavcaA1100/xLrelacI6tmljl+XByYQAA+CP8AzHtuKo3CD6VAAAAAElFTkSuQmCC">
+            <div class="numbers"><div>Core edges<b>4,485,639</b></div>
+            <div>Row commits<b>7,748</b></div>
+            <div>Lit pixels<b>1,984</b></div></div>
+            <p>The assembler saved a separate 12-byte Z.BIN executable.</p></article>
+<article id="v9">
+            <div class="detail"><h2>Return home</h2><small>09 / 09</small></div>
+            <img width="320" height="180" alt="Return home display. The CPU loaded 42 into R1 and halted. Home returned control to Desktop and released staging memory." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAAC1UlEQVR42u3ai3KjIBQAUP7/p+9ma0wQAbHNdhY9pxPbUTB6y8MbkhLAzcXDsn3+SvF3b7ZnLVOvG5szjNS6WgCXcL3+/trG+8h6NPIKmz8jezVr3SuA/VCEAFYCuHS3Z9dLZSi2nTGK7t8K4P268Nr+am0pfaMF3iF+1QDWxsD0nTHwFi2wmEOLgLz2jM3CZa1btEEAAAAAAMbkSz/Zem5ka8RF8VNrwXmZyPbsi8ZuVTpmWJfKQ5QvR643m6pLSuNLmbF7n9jsPz7z3AFsrMn9uwCubzhPALNukq/nvhaYKh3tzFrwuicrna1Bt0pO3wLL0Iy3wKi3q2q3jEu0wA8HsLznswGcegzMV4HHZ+H+WnDs5+LsDP1Z2LoyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8HPxsPx6bNLyOqowsv06z/NkUSuzHGydIb+29RyPV3ztGrrOXwvgcmHPy0sRZ8p3tksAXvHblVkOts6Qv1f5vuk/DmB2853ySxvob9P2fvdl3mGI6tFeAAcu87e78No1RgI48pM1vM0/Jy/x7sL1+kUXXq5wOzb8Hy2w7EpHAX929t42u+U1TmWZTQusHJ2nBe7GqM+NgVlDq4xylxwDPz8Lx6laE87CAPCjB+nYzJ6RT37fmoWjmE+jM9s2MuK5cuFU5rAfeA6MzUNg82gjI57sOfBkAIdy4V0AI3oZ8TVy4TSQaQ7lwrtO2s6ZW5nyRLnw9n991D1Gc+F3J+3Ver4mz4XPBfDsGBipm/Neawwc6SAnZ2G5MAD0c+FyruzMdN2ZN6rzaRzly9fIhceetXqrGGdy4XSUQc/3HDgcwEreugtIfjQGak2fC+8+2mp9qFXNW4svhwxlu5F/b+ESuXCqdK6RXDhvJft13va68OVy4cEANrLddDIXTodH5xoDs9kt+t/Uqs6n0ZyFo1Nr/3m4XBiAm/gDznj4XILpmEMAAAAASUVORK5CYII=">
+            <div class="numbers"><div>Core edges<b>4,794,309</b></div>
+            <div>Row commits<b>7,968</b></div>
+            <div>Lit pixels<b>1,791</b></div></div>
+            <p>The CPU loaded 42 into R1 and halted. Home returned control to Desktop and released staging memory.</p></article></section></div>
+<footer>Each pixel comes from a latched row after correcting the panel’s alternating polarity.
+The bench uses a shortened clock divider and passive storage models. Minecraft placement, electrical timing and saved-world behavior remain unverified.</footer>
+</main></html>

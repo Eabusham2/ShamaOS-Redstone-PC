@@ -1,0 +1,94 @@
+{
+  "scope": "Source RTL with passive storage models and divider bit 0. No physical layout or game engine.",
+  "physical_runtime_verified": false,
+  "display": [
+    320,
+    180
+  ],
+  "firmware_sha256": "99da2630ab2ad2195a254632388ef8d50527fa2d366e39b2a2d96b684568e883",
+  "save_reopen_checked": true,
+  "program_checked": true,
+  "frames": [
+    {
+      "name": "desktop",
+      "app_id": 0,
+      "core_edges": 166042,
+      "row_commits": 220,
+      "pc": 6,
+      "lit_pixels": 1791,
+      "rows_sha256": "949358e7cee5d5d28b855ecef540a77213581b5cfd4b3d86fe475b469dbe1486"
+    },
+    {
+      "name": "editor",
+      "app_id": 1,
+      "core_edges": 294545,
+      "row_commits": 400,
+      "pc": 52,
+      "lit_pixels": 1790,
+      "rows_sha256": "858514197966fa32671b937e10d928f6305994c817dc3e4dfe2d687dd3a3cd09"
+    },
+    {
+      "name": "typed",
+      "app_id": 1,
+      "core_edges": 840868,
+      "row_commits": 1550,
+      "pc": 52,
+      "lit_pixels": 2026,
+      "rows_sha256": "b00f80dcc2ee8f479cd024d3e8cdf76fbbd69dbaf20bae446285a6da56cb261c"
+    },
+    {
+      "name": "reboot",
+      "app_id": 0,
+      "core_edges": 1307271,
+      "row_commits": 1990,
+      "pc": 6,
+      "lit_pixels": 1793,
+      "rows_sha256": "e759cdf04afb5bad4af970658a7d1f4b84e3c1831af1899bd94cc7b881993835"
+    },
+    {
+      "name": "files",
+      "app_id": 2,
+      "core_edges": 1724659,
+      "row_commits": 2500,
+      "pc": 45,
+      "lit_pixels": 2963,
+      "rows_sha256": "5e1b065e8c5d8b63f5c08d43dcd206407095e0d00597fc3baacdca65ce3b1d73"
+    },
+    {
+      "name": "reopened",
+      "app_id": 1,
+      "core_edges": 1862943,
+      "row_commits": 2697,
+      "pc": 52,
+      "lit_pixels": 2028,
+      "rows_sha256": "f89e7ae3d00bb0e42dfb28a2a32fa5835fbdbb6eec674a9af7214fd0279756dc"
+    },
+    {
+      "name": "source",
+      "app_id": 1,
+      "core_edges": 3955108,
+      "row_commits": 6626,
+      "pc": 52,
+      "lit_pixels": 2134,
+      "rows_sha256": "d6d2cf0b25048914008c0215ad507c6dd1d3a4b5a1e754b04c0b5142b0439364"
+    },
+    {
+      "name": "assemble",
+      "app_id": 1,
+      "core_edges": 4485639,
+      "row_commits": 7748,
+      "pc": 52,
+      "lit_pixels": 1984,
+      "rows_sha256": "6e2031d30c689b6508c569b9988d14515e17286fa76cc081455be9072c987f97"
+    },
+    {
+      "name": "home",
+      "app_id": 0,
+      "core_edges": 4794309,
+      "row_commits": 7968,
+      "pc": 6,
+      "lit_pixels": 1791,
+      "rows_sha256": "9823dffbc369100cb15dc33d4d59e8d73ecb0abf8ff5f7e65ae0dc69beda0e73"
+    }
+  ]
+}

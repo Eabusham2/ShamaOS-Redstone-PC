@@ -1,0 +1,11 @@
+FRAME desktop core=166042 commits=220 app=0 pc=6
+FRAME editor core=294545 commits=400 app=1 pc=52
+FRAME typed core=840868 commits=1550 app=1 pc=52
+FRAME reboot core=1307271 commits=1990 app=0 pc=6
+FRAME files core=1724659 commits=2500 app=2 pc=45
+FRAME reopened core=1862943 commits=2697 app=1 pc=52
+FRAME source core=3955108 commits=6626 app=1 pc=52
+FRAME assemble core=4485639 commits=7748 app=1 pc=52
+PROGRAM PASS Z.ASM=14 Z.BIN=12 R1=42 HLT
+FRAME home core=4794309 commits=7968 app=0 pc=6
+COMPACT RTL PASS writes cache=14859 ram=76392 flash=1403 vram=246823

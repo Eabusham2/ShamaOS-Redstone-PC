@@ -115,6 +115,30 @@ placements, touched chunks, disk lower bounds, source identity and unverified
 full-machine costs. Its lower bound excludes logic and interconnect; it is not
 a promise that the complete world fits that amount.
 
+### Inspect the compact hardware model
+
+To see the startup and application screens without creating a Minecraft
+world, run the firmware with Icarus Verilog. This is an optional source
+test. It uses passive memory cells, the real compact controllers and a
+short clock divider. For the quickest version omit both `--session` and
+`--program` to stop at Desktop.
+
+```sh
+python tools/compact_screen.py --output build/rtl-session --session --program
+python tools/check_rtl_pixels.py build/rtl-session
+python tools/rtl_gallery.py build/rtl-session --output build/rtl-session/screens.html
+```
+
+Open `screens.html` locally. The controls select frames captured at
+specific simulation steps. The raw rows, native 320 × 180 PNGs, larger
+previews, transition log and counts remain in that folder.
+
+The session test types and saves a document, turns power off and on,
+and opens the document again from File Explorer. The program test
+enters assembly source through keyboard signals, runs the saved file
+and uses Home to leave the halted application. Any failed check stops
+the test. The [screen record](COMPACT_RTL.md) explains the test limits.
+
 ## 4. A small playable mechanism fixture
 
 ```bash
@@ -233,9 +257,9 @@ guides describe the implemented interactions.
 
 ## Release evidence
 
-CI runs host tests on Python 3.11/3.12 and Windows/Linux, the optional real Amulet
-conversion gate, behavioral HDL/actual-redstone checks without skipped required
-tests, and a saved fixture artifact. Commits containing `[full-synth]` additionally
-run every SoC synthesis partition and reconnect the shell. See
+Routine pushes run a short firmware, placement and routing suite. The
+extended workflow is available by manual dispatch or a commit containing
+`[full-synth]`. It includes the Windows and Linux host matrix, HDL and
+redstone checks, and partitioned synthesis. See
 [VALIDATION.md](VALIDATION.md) for what each result proves and the remaining full
 world acceptance sequence.

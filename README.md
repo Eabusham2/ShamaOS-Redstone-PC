@@ -56,6 +56,18 @@ controller adds a data-settle cycle to writes. Multiply, divide and remainder
 take 18 active clocks with immediate fetch. See [ISA timing](docs/ISA.md)
 and [the input and display controls](docs/CONTROLS.md).
 
+## Captured screens
+
+The compact hardware model loaded the OS from flash. In the same session,
+Editor saved a text document, File Explorer reopened it after a power
+cycle, and a program typed in Editor assembled and ran. These are actual
+display-port samples from the RTL simulation. It uses passive storage
+models and a faster clock divider. [See the workflow and its limits](docs/COMPACT_RTL.md).
+
+| Desktop | File Explorer | Editor |
+| --- | --- | --- |
+| ![Desktop](docs/evidence/compact-rtl/desktop.png) | ![File Explorer with X.TXT](docs/evidence/compact-rtl/files.png) | ![Editor with assembly source](docs/evidence/compact-rtl/source.png) |
+
 ## Earlier validation results
 
 The `99ee940` checkpoint passed
@@ -80,7 +92,7 @@ and a returned ticket sampled by a native register at the actual bus-owner
 clock receiver. Local issued storage prevents retries while that receipt is in flight.
 The CPU and Services retain the divider-midpoint timer value. Mapped port,
 parameter, geometry and source checks remain mandatory; whole-machine clock
-distribution and runtime remain open. CI maps thirteen direct partitions and
+distribution and runtime remain open. The extended CI run maps thirteen base partitions and
 retains all four nested clock-control maps and logs.
 
 The [default-height input receiver review](experiments/input_receiver_review/README.md)
