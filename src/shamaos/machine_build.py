@@ -334,18 +334,37 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=group,
             shell_origin=shell_origin, branch_y=branch_y, trunk_y=trunk_y,
             front_clearance=16, compact_routes=True)
-    baseline = connect(positioned)
+    from .fold_placement import fold_components
+    choices, failed = [], []
+    def offer(label, group):
+        try:
+            connected = connect(group)
+        except ValueError as error:
+            failed.append((label,str(error)[:400]))
+            return False
+        connected.shell.source["layout"] = label
+        choices.append(connected)
+        return True
+    offer("ordered", positioned)
     stacked = layer_components(positioned, shell_origin=shell_origin, native_width=native_right,
                                minimum_y=minimum_y, roof=branch_y-14)
-    if stacked is None:
-        return baseline
-    try:
-        candidate = connect(stacked)
-    except ValueError:
-        # A recessed escape or clock-capacity problem can defeat a stack.
-        # The original row has already passed the same connection checks.
-        return baseline
-    return compare_layouts(baseline, candidate)
+    if stacked is not None:
+        offer("stacked",stacked)
+    # Score only rigid moves. Reconnect the most promising rear row
+    # and compare actual routed costs with the single-row alternatives.
+    for group in (stacked, positioned):
+        if group is None:
+            continue
+        folded = fold_components(group,provisional=provisional,shell_origin=shell_origin,
+                                 native_width=native_right)
+        if folded is not None and offer("folded",folded):
+            break
+    if not choices:
+        raise PlacementError(f"no connected machine layout passed the shell checks: {failed}")
+    best = compare_layouts(*choices) if len(choices)>1 else choices[0]
+    best.shell.source["layout_candidates"] = [c.shell.source["layout"] for c in choices]
+    best.shell.source["rejected_layouts"] = failed
+    return best
 
 
 def _report(stage, *, name, **fields):

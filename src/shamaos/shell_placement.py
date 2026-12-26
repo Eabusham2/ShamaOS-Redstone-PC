@@ -287,23 +287,28 @@ def layer_components(parts, *, shell_origin, native_width, minimum_y, roof):
     return result
 
 
-def compare_layouts(baseline, candidate):
+def compare_layouts(baseline, candidate, *alternatives):
     """Compare actual occupied XZ columns and routed operations after clock matching."""
-    original, compact = ChunkFootprint(), ChunkFootprint()
-    alternatives = dict(candidate.partitions)
+    circuits = (baseline,candidate,*alternatives)
+    projected = [ChunkFootprint() for _ in circuits]
+    variants = [dict(logic.partitions) for logic in circuits]
+    if any(parts.keys() != variants[0].keys() for parts in variants):
+        raise ValueError("layout comparison lost a complete component")
     for name, part in baseline.partitions:
-        moved = alternatives[name]
-        if moved.bounds.min.z != part.bounds.min.z or moved.bounds.size != part.bounds.size:
-            raise ValueError("component projection needs the same original Z footprint")
         local = ChunkFootprint()
         local.add_component(part)
-        original.merge_x(local)
-        compact.merge_x(local, moved.bounds.min.x - part.bounds.min.x)
+        for union,parts in zip(projected,variants,strict=True):
+            moved = parts[name]
+            if moved.bounds.size != part.bounds.size or moved.top != part.top:
+                raise ValueError("layout comparison changed a complete component")
+            union.merge(local,dx=moved.bounds.min.x - part.bounds.min.x,
+                              dz=moved.bounds.min.z - part.bounds.min.z)
     def score(footprint, logic):
         wiring = logic.shell.wiring
         footprint.add_tile(wiring.tile)
         report = footprint.report()
         return (report["occupied_horizontal_chunks"], wiring.resources["emitted_route_placements"],
                 report["chunk_width"] * report["chunk_depth"])
-    before, after = score(original, baseline), score(compact, candidate)
-    return candidate if after < before and after[1] <= before[1] else baseline
+    scores = [score(fp,logic) for fp,logic in zip(projected,circuits,strict=True)]
+    _, selected = min((value,i) for i,value in enumerate(scores) if value[1] <= scores[0][1])
+    return circuits[selected]

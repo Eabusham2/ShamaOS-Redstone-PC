@@ -283,3 +283,57 @@ def test_rejects_a_translation_that_swaps_output_bits(shell_case, monkeypatch):
     monkeypatch.setattr(BoundedPartition, "output_ports", property(wrong_order))
     with pytest.raises(ValueError, match="translation changed the partition port vectors"):
         plan_shell_placement(parts, provisional=provisional, shell_origin=origin, component_gap=GAP)
+
+
+@pytest.mark.parametrize("dz",[-65,-32,-31,-1,0,1,31,32,67])
+def test_region_translation_in_both_axes_is_exact(dz):
+    from shamaos.placement_footprint import ChunkFootprint
+    blocks = [(x,z) for z in (-513,-512,-1,0,499,511,1029) for x in (-516,-1,0,15,511,512,797)]
+    original = ChunkFootprint()
+    for x,z in blocks:
+        original.point(x,z)
+    for dx in (-46,-1,0,7,31,32,51):
+        combined, literal = ChunkFootprint(),ChunkFootprint()
+        combined.point(4,19)
+        literal.point(4,19)
+        combined.merge(original, dx=16*dx, dz=16*dz)
+        for x,z in blocks:
+            literal.point(x+16*dx,z+16*dz)
+        assert combined.regions == literal.regions
+    with pytest.raises(ValueError, match="chunk"):
+        combined.merge(original,dz=1)
+
+
+def test_second_row_keeps_real_pin_vectors_and_reduces_wires(shell_case):
+    from shamaos.fold_placement import fold_components
+    from shamaos.placement_footprint import ChunkFootprint
+    from itertools import combinations
+    mapped,parts,provisional,origin = shell_case
+    folded = fold_components(parts,provisional=provisional,shell_origin=origin,
+                             native_width=provisional.manifest()["max_x"])
+    assert folded and folded.keys()==parts.keys()
+    assert min(t.bounds.max.z for t in folded.values()) < origin.z
+    assert all(not a.bounds.intersects(b.bounds) for a,b in combinations(folded.values(),2))
+    measurements = []
+    cases = []
+    for layout in (parts,folded):
+        circuit = prepare_bounded_logic(mapped,shell_top=TOP,partitions=layout,shell_origin=origin,
+                                         branch_y=301,trunk_y=305,front_clearance=16,compact_routes=True)
+        cases.append(circuit)
+        wiring = circuit.shell.wiring
+        assert wiring.timing["registers"]==8
+        assert all(len(set(d["arrivals"].values()))==1 for d in wiring.timing["domains"])
+        actual = _literal_states(circuit.iter_placements())
+        chunks = {(p.x//16,p.z//16) for p in actual}
+        plan = ChunkFootprint()
+        for name,part in parts.items():
+            local = ChunkFootprint()
+            local.add_component(part)
+            change = layout[name].bounds.min
+            plan.merge(local,dx=change.x-part.bounds.min.x,dz=change.z-part.bounds.min.z)
+        plan.add_tile(wiring.tile)
+        assert plan.report()["occupied_horizontal_chunks"]==len(chunks)
+        measurements.append((len(chunks),wiring.resources["emitted_route_placements"]))
+    assert measurements[1][0] < measurements[0][0]
+    assert measurements[1][1] < measurements[0][1]
+    assert compare_layouts(*cases) is cases[1]

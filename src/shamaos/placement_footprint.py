@@ -24,17 +24,28 @@ class ChunkFootprint:
         self.regions[x // 512, z // 512] |= 1 << (((z // 16) & 31) * 32 + ((x // 16) & 31))
 
     def merge_x(self, other, dx=0):
-        """Merge horizontal translations by whole chunks, including negative offsets."""
-        if dx % 16:
+        self.merge(other, dx=dx)
+
+    def merge(self, other, *, dx=0, dz=0):
+        """Shift an exact region mask on both axes without wrapping across rows."""
+        if dx % 16 or dz % 16:
             raise ValueError("reusing a chunk projection requires a whole chunk offset")
         pages, shift = divmod(dx // 16, 32)
+        rows, lines = divmod(dz // 16, 32)
+        zshift = 32 * lines
+        slice_mask = (1 << (1024-zshift))-1
         keep = _COLUMN * ((1 << (32 - shift)) - 1)
+        def insert(x, z, mask):
+            if head := mask & slice_mask:
+                self.regions[x,z] |= head << zshift
+            if tail := mask >> (1024-zshift):
+                self.regions[x,z+1] |= tail
         for (rx, rz), bits in other.regions.items():
             low, high = bits & keep, bits & ~keep
             if low:
-                self.regions[rx + pages, rz] |= low << shift
+                insert(rx+pages, rz+rows, low << shift)
             if high:
-                self.regions[rx + pages + 1, rz] |= high >> (32 - shift)
+                insert(rx+pages+1, rz+rows, high >> (32-shift))
 
     def horizontal(self, z, start, end):
         lo, hi = sorted((start // 16, end // 16))
