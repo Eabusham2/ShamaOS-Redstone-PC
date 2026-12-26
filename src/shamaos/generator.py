@@ -719,13 +719,11 @@ def write_available_placements(
     """
     options = config.get("generator", {})
     if options.get("checkpoint_dir") is not None:
-        from .machine_build import machine_factory
+        from .machine_build import check_inputs, machine_factory
         if options.get("logic_backend") != "bounded":
             raise ValueError("compact placement checkpoints require the bounded backend")
         directory = Path(options["checkpoint_dir"]).resolve()
-        destination = Path(world_path).resolve()
-        if directory == destination or destination in directory.parents or directory in destination.parents:
-            raise WorldWriteError("keep the component checkpoints and the Minecraft save in separate directories")
+        check_inputs(config, world_path)
         with machine_factory(directory) as factory:
             return _generate_machine(world_path, config, plan, logic_factory=factory)
     return _generate_machine(world_path, config, plan)

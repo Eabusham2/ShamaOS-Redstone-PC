@@ -169,6 +169,23 @@ def test_component_cache_must_be_outside_the_world(tmp_path):
     assert not (tmp_path / "world").exists()
 
 
+def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(machine, "_tool", lambda command: {"version": "Yosys 0.33"})
+    def forbidden(*args, **kw):
+        pytest.fail("check-only started a build or touched the destination")
+    monkeypatch.setattr(cli, "build_plan", forbidden)
+    monkeypatch.setattr(cli, "write_available_placements", forbidden)
+    monkeypatch.setattr(system, "synthesize_partition", forbidden)
+    assert cli.main(["generate", "--check-only", "--world", str(tmp_path / "save"),
+                     "--build-dir", str(tmp_path / "intermediate")]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert len(report["direct_components"]) == 13 and report["firmware_apps"] == 9
+    assert (report["minimum_block_y"], report["maximum_block_y"]) == (-60, 319)
+    assert report["physical_bytes"] == {"ram":98304, "vram":16384, "flash":204800, "cache":4096}
+    assert not report["world_written"] and not report["geometry_generated"]
+    assert not list(tmp_path.iterdir())
+
+
 def test_direct_venv_command_resolves_matching_local_tool(monkeypatch, tmp_path):
     bin_dir = tmp_path / "Scripts"
     monkeypatch.setattr(machine.sys, "executable", str(bin_dir / "python"))

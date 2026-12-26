@@ -54,6 +54,9 @@ def _parser() -> argparse.ArgumentParser:
                      help="explicit physical logic backend; bounded remains experimental and requires all normal validation gates")
     gen.add_argument("--checkpoint-dir", help="resume the compact bounded computer from a trusted local directory")
     gen.add_argument("--yosys", help="path to the Yosys 0.33 executable for the clock-control layout")
+    gen.add_argument("--build-dir", help="directory for wiring reports, geometry checks and default checkpoints")
+    gen.add_argument("--check-only", action="store_true",
+                     help="check compact build inputs without synthesis, placement or world creation")
 
     create = sub.add_parser("create-world", help="create a Java 1.20.4 grass superflat world with protected ground")
     create.add_argument("--world", required=True)
@@ -142,8 +145,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.checkpoint_dir is not None and backend != "bounded":
             raise ValueError("--checkpoint-dir requires the bounded backend")
         settings["logic_backend"] = backend
+        if args.build_dir:
+            settings["build_dir"] = args.build_dir
         if backend == "bounded":
-            directory = args.checkpoint_dir or settings.get("checkpoint_dir") or defaults.get("checkpoint_dir")
+            default_cache = str(Path(args.build_dir) / "checkpoints") if args.build_dir else defaults.get("checkpoint_dir")
+            directory = args.checkpoint_dir or settings.get("checkpoint_dir") or default_cache
+            if settings.get("bounded_logic") and not args.checkpoint_dir and not settings.get("checkpoint_dir"):
+                directory = None
             if directory:
                 settings["checkpoint_dir"] = directory
                 settings["compact_regular_layout"] = True
@@ -152,6 +160,13 @@ def main(argv: list[str] | None = None) -> int:
             settings.pop("checkpoint_dir", None)
         if args.yosys:
             settings["yosys"] = args.yosys
+        if args.check_only:
+            if "checkpoint_dir" not in settings:
+                raise ValueError("--check-only requires the compact generator with a checkpoint directory")
+            from .machine_build import check_inputs
+            report = check_inputs(config, args.world)
+            print(json.dumps(report, indent=2))
+            return 0 if report["cache_free_bytes"] >= report["checkpoint_reserve_bytes"] else 1
         plan = build_plan(config)
         result = write_available_placements(args.world, config, plan)
         m = manifest(config, plan)

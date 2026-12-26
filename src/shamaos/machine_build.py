@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, ExitStack
 from hashlib import sha256
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import shutil
@@ -58,6 +59,73 @@ def _sources(root):
     files = [p for p in (root / "rtl").rglob("*") if p.suffix in (".v", ".sv", ".svh", ".vh")]
     files.extend(root / "synth" / n for n in ("redstone.ys", "redstone_aig.ys"))
     return {str(p.relative_to(root)): cp.sha(p) for p in sorted(files)}
+
+
+def check_inputs(config, world_path):
+    """Validate the launch environment without mapping RTL or placing any blocks."""
+    from .generator import _capacity_claims, geometry_from_config, validate_manifest_capacity
+    from .hardware.clock_control import TEMPLATE, TEMPLATE_SHA
+    from .os_image import build_default_os_image, render_boot_parameters
+    from .worldio import WorldWriteError
+    settings = config["generator"]
+    destination = Path(world_path).resolve()
+    cache = Path(settings["checkpoint_dir"]).resolve()
+    work = Path(settings.get("build_dir", "build/physical")).resolve()
+    if (destination == cache or destination in cache.parents or cache in destination.parents
+            or destination == work or destination in work.parents):
+        raise WorldWriteError("keep the component checkpoints and the Minecraft save in separate directories")
+    if destination.exists():
+        if not destination.is_dir():
+            raise WorldWriteError("world destination must be a directory")
+        if (destination / "level.dat").exists():
+            marker = destination / "shamaos" / "world.json"
+            if not marker.is_file() or json.loads(marker.read_text()).get("format") != "shamaos-native-anvil-v1":
+                raise WorldWriteError("use an empty destination or a closed ShamaOS-generated save")
+        elif any(destination.iterdir()):
+            raise WorldWriteError("new native world destination must be empty")
+    world = config["world"]
+    if (world["minecraft_version"], world["data_version"], world["dimension"]) != (
+            "1.20.4", 3700, "minecraft:overworld"):
+        raise WorldWriteError("the generated PC requires the Java 1.20.4 overworld")
+    geometry = geometry_from_config(config)
+    claims = _capacity_claims(config)
+    contract = validate_manifest_capacity(claims)
+    if contract["errors"]:
+        raise ValueError("invalid machine capacity: " + ", ".join(contract["errors"]))
+    if (geometry.display_orientation != "upright" or any(not settings.get(key, True)
+            for key in ("physical_display", "physical_input", "synthesize_logic"))):
+        raise ValueError("the full machine requires the upright screen, physical inputs and synthesized logic")
+    if settings.get("bounded_logic"):
+        raise ValueError("custom bounded_logic settings require the standalone bounded backend")
+    root = system._repo_root()
+    inputs = _sources(root)
+    if not set(system.SOC_RTL_FILES) <= inputs.keys():
+        raise ValueError("run the generator from a complete source checkout containing the RTL")
+    if cp.sha(TEMPLATE) != TEMPLATE_SHA:
+        raise ValueError("the clock controller template has changed")
+    if find_spec("kahip") is None:
+        raise ValueError("install the project dependency kahip==3.30 before generating the machine")
+    image = build_default_os_image(geometry.flash_bytes)
+    if ((root / "rtl/shama_boot_params.svh").read_text() != render_boot_parameters(image)
+            or len(image.boot_binary) > geometry.cache_bytes):
+        raise ValueError("boot firmware, physical cache and mapped RTL parameters disagree")
+    tool = _tool(settings.get("yosys", "yosys"))
+    def free(path):
+        while not path.exists():
+            path = path.parent
+        if not path.is_dir():
+            raise ValueError(f"expected a directory at {path}")
+        return shutil.disk_usage(path).free
+    return dict(source_inputs="passed", yosys=tool["version"], rtl_files=len(inputs),
+        direct_components=[name for name, _ in system.PARTITION_SPECS],
+        physical_bytes=dict(ram=geometry.ram_bytes, cache=geometry.cache_bytes,
+                            vram=geometry.vram_bytes, flash=geometry.flash_bytes),
+        screen=[geometry.display_width, geometry.display_height], grass_y=geometry.surface_y,
+        minimum_block_y=geometry.minimum_build_y, maximum_block_y=319,
+        maximum_bank_layers=geometry.maximum_memory_layers, firmware_apps=len(image.app_pc_words),
+        cache_free_bytes=free(cache), world_free_bytes=free(destination),
+        checkpoint_reserve_bytes=8 << 30, full_disk_fit_verified=False,
+        geometry_generated=False, world_written=False, runtime_verified=False)
 
 
 def map_machine(root, directory, yosys, *, reserve_bytes, progress):
