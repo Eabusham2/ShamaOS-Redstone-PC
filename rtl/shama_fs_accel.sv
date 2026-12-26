@@ -46,6 +46,12 @@ module shama_fs_accel #(
         SYS_MINER_LOG_RESULT=12'h050, SYS_MINER_SAVE_STATE=12'h051,
         SYS_MINER_LOAD_HISTORY=12'h052, SYS_MINER_LOAD_STATE=12'h053;
     localparam integer BLOCK_SIZE=256, BLOCK_COUNT=`SHAMA_FS_BLOCK_COUNT, BITMAP_WORDS=`SHAMA_FS_BITMAP_WORDS;
+    // Keep decoded media fields and syscall arguments at their original
+    // width. Only validated extents and internal progress use these bounds.
+    // Include the end sentinel even for a power-of-two geometry.
+    localparam integer BLOCK_BITS=$clog2(BLOCK_COUNT+1),BITMAP_BITS=$clog2(BITMAP_WORDS+1);
+    localparam integer BYTE_BITS=$clog2(`SHAMA_FLASH_BYTES+1);
+    localparam integer ADDR_BITS=$clog2(((`SHAMA_FLASH_BYTES>`SHAMA_RAM_BYTES)?`SHAMA_FLASH_BYTES:`SHAMA_RAM_BYTES)+1);
     localparam integer WRITE_LIMIT_BLOCKS=`SHAMA_FS_WRITE_LIMIT_BLOCKS;
     localparam integer MAX_FILES=64, NAME_BYTES=43, DATA_START_BLOCK=`SHAMA_FS_DATA_START_BLOCK;
     // A power-of-two backing array gives every synthesized read-mux leaf a
@@ -94,9 +100,8 @@ module shama_fs_accel #(
     logic [31:0] a1,a2,a3;
     logic [3:0] owner;
     logic [63:0] response;
-    logic [15:0] handle_owners [0:MAX_FILES-1];
-    logic [31:0] used_blocks;
-    logic [9:0] bitmap_index;
+    logic [BLOCK_BITS-1:0] used_blocks;
+    logic [BITMAP_BITS-1:0] bitmap_index;
     logic [3:0] super_word;
     logic entry_used,entry_bad_used_flag;
     logic [7:0] entry_type,entry_name_len;
@@ -114,15 +119,15 @@ module shama_fs_accel #(
     logic query_mismatch,parent_mismatch,child_slash;
     logic [31:0] query_ptr;
     logic leading_slash;
-    logic [31:0] copy_src,copy_dst,copy_count,copy_index;
-    logic [31:0] copy_keep;
+    logic [ADDR_BITS-1:0] copy_src,copy_dst;
+    logic [BYTE_BITS-1:0] copy_count,copy_index,copy_keep;
     logic [7:0] copy_byte;
     logic copy_src_flash,copy_dst_flash,copy_commit;
-    logic [31:0] old_start,old_blocks,old_size,new_size;
-    logic [31:0] alloc_needed,alloc_word_index,alloc_word_cache;
-    logic [5:0] alloc_bit_index,bitmap_modify_bit;
-    logic [31:0] alloc_run_start,alloc_run_len,alloc_start,alloc_mark_offset;
-    logic [31:0] bitmap_modify_word,free_start,free_count,free_offset;
+    logic [BLOCK_BITS-1:0] old_start,old_blocks,alloc_needed,alloc_run_len,alloc_start,bitmap_offset;
+    logic [BYTE_BITS-1:0] new_size;
+    logic [BITMAP_BITS-1:0] alloc_word_index;
+    logic [4:0] alloc_bit_index;
+    logic [31:0] bitmap_word;
     logic [7:0] list_name_index;
     logic [31:0] journal_checksum;
     // 0: ordinary copy, 1: stage history journal, 2: replay committed record.
@@ -135,7 +140,15 @@ module shama_fs_accel #(
     logic [31:0] copy_read_address;
     logic copy_read_flash,copy_zero;
     logic [7:0] selected_byte;
-    logic [31:0] absolute_block;
+    // Only one extent is being marked or released at a time. Its address
+    // stays fixed across both halves of the read/modify/write transaction.
+    wire rebuilding=state==ST_REBUILD_MARK_READ || state==ST_REBUILD_MARK_WRITE;
+    wire releasing=state==ST_FREE_READ || state==ST_FREE_WRITE;
+    wire [BLOCK_BITS-1:0] bitmap_base=rebuilding ? entry_start[BLOCK_BITS-1:0] :
+                                      releasing ? old_start : alloc_start;
+    wire [BLOCK_BITS-1:0] absolute_block=bitmap_base+bitmap_offset;
+    wire [4:0] bitmap_bit=absolute_block[4:0];
+    wire [31:0] bitmap_mask=32'h1<<bitmap_bit;
     logic [63:0] successful_result;
     integer i;
 
@@ -237,6 +250,24 @@ module shama_fs_accel #(
     wire is_child=entry_used && entry_name_len>query_len && query_len<NAME_BYTES &&
                   !query_mismatch && child_slash;
 
+    // Grants use the latched owner. A close/transfer operates only on a
+    // live request in IDLE. Cleanup takes priority over requests there.
+    wire accepting=state==ST_IDLE && req_valid && !cleanup_valid;
+    wire handle_allowed;
+    logic search_valid;
+    always_comb search_valid=valid_entry(1'b1);
+    wire open_grant=state==ST_SEARCH_CHECK && search_valid && names_equal && action==ACT_OPEN;
+    wire flush_done=state==ST_ENTRY_FLUSH_DONE;
+    shama_fs_handles handles(
+        .clk,.rst,.mount(accepting && req_id==SYS_BOOT_MOUNT),
+        .cleanup(state==ST_IDLE && cleanup_valid),.cleanup_owner,
+        .handle(req_args[31:0]),.req_owner,.recipient(req_args[63:32]),
+        .release_request(accepting && mounted && (req_id==SYS_FILE_CLOSE || req_id==SYS_FILE_TRANSFER)),
+        .transfer(req_id==SYS_FILE_TRANSFER),.allowed(handle_allowed),
+        .entry_index(entry_index[5:0]),.owner,
+        .grant(open_grant || (flush_done && after_flush_action==ACT_CREATE)),
+        .remove_file(flush_done && after_flush_action==ACT_DELETE));
+
     task automatic decode_entry_word(input [4:0] idx,input logic [31:0] v);
         begin
             case(idx)
@@ -294,10 +325,10 @@ module shama_fs_accel #(
     endtask
     task automatic start_allocation(input logic [31:0] bytes_to_write);
         begin
-            old_start<=entry_start;old_blocks<=entry_blocks;old_size<=entry_size;
+            old_start<=entry_start;old_blocks<=entry_blocks;
             new_size<=bytes_to_write;alloc_needed<=(bytes_to_write+255)>>8;
             alloc_word_index<=DATA_START_BLOCK>>5;alloc_bit_index<=DATA_START_BLOCK&31;
-            alloc_run_start<=0;alloc_run_len<=0;alloc_start<=0;alloc_mark_offset<=0;
+            alloc_run_len<=0;alloc_start<=0;bitmap_offset<=0;
             // Check the entire temporary COW reservation before any bitmap,
             // payload or journal write. Existing transactions may complete;
             // explicit deletion/zero-truncate remains a recovery path.
@@ -326,7 +357,7 @@ module shama_fs_accel #(
         flash_used_bytes=used_blocks<<8;
         flash_write_protected=mounted && used_blocks>=WRITE_LIMIT_BLOCKS;
         dma_valid=0;dma_we=0;dma_flash=0;dma_addr=0;dma_wdata=0;dma_wstrb=4'b1111;
-        selected_byte=0;absolute_block=0;
+        selected_byte=0;
         copy_read_address=copy_src+copy_index;
         copy_read_flash=copy_src_flash;
         copy_zero=copy_index>=copy_keep;
@@ -354,11 +385,13 @@ module shama_fs_accel #(
             ST_REBUILD_LOAD,ST_SEARCH_LOAD,ST_ENTRY_LOAD,ST_NS_LOAD,ST_NS_SCAN,ST_HJ_ENTRY_LOAD,ST_HJ_OWNER_LOAD:begin
                 dma_valid=1;dma_flash=1;dma_addr=TABLE_FLASH_OFFSET+(entry_index<<6)+(entry_word<<2);
             end
-            ST_REBUILD_MARK_READ,ST_REBUILD_MARK_WRITE:begin
-                absolute_block=entry_start+free_offset;
+            ST_REBUILD_MARK_READ,ST_REBUILD_MARK_WRITE,ST_ALLOC_MARK_READ,ST_ALLOC_MARK_WRITE,
+            ST_FREE_READ,ST_FREE_WRITE:begin
                 dma_valid=1;dma_flash=1;dma_addr=BITMAP_FLASH_OFFSET+((absolute_block>>5)<<2);
-                if(state==ST_REBUILD_MARK_WRITE) begin
-                    dma_we=1;dma_wdata=bitmap_modify_word | (32'h1<<bitmap_modify_bit);
+                if(state==ST_REBUILD_MARK_WRITE || state==ST_ALLOC_MARK_WRITE) begin
+                    dma_we=1;dma_wdata=bitmap_word | bitmap_mask;
+                end else if(state==ST_FREE_WRITE) begin
+                    dma_we=1;dma_wdata=bitmap_word & ~bitmap_mask;
                 end
             end
             ST_NAME_READ:begin
@@ -369,18 +402,6 @@ module shama_fs_accel #(
                 selected_byte=dma_rdata >> ((dma_addr&3)*8);
             end
             ST_ALLOC_READ:begin dma_valid=1;dma_flash=1;dma_addr=BITMAP_FLASH_OFFSET+(alloc_word_index<<2);end
-            ST_ALLOC_MARK_READ,ST_ALLOC_MARK_WRITE:begin
-                absolute_block=alloc_start+alloc_mark_offset;
-                dma_valid=1;dma_flash=1;dma_addr=BITMAP_FLASH_OFFSET+((absolute_block>>5)<<2);
-                if(state==ST_ALLOC_MARK_WRITE) begin
-                    dma_we=1;dma_wdata=bitmap_modify_word | (32'h1<<bitmap_modify_bit);
-                end
-            end
-            ST_FREE_READ,ST_FREE_WRITE:begin
-                absolute_block=free_start+free_offset;
-                dma_valid=1;dma_flash=1;dma_addr=BITMAP_FLASH_OFFSET+((absolute_block>>5)<<2);
-                if(state==ST_FREE_WRITE) begin dma_we=1;dma_wdata=bitmap_modify_word & ~(32'h1<<bitmap_modify_bit);end
-            end
             ST_COPY_READ:begin
                 dma_valid=!copy_zero;dma_flash=copy_read_flash;dma_addr=copy_read_address;
                 selected_byte=dma_rdata >> ((dma_addr&3)*8);
@@ -443,17 +464,15 @@ module shama_fs_accel #(
             copy_src<=0;copy_dst<=0;copy_count<=0;copy_index<=0;copy_byte<=0;
             copy_src_flash<=0;copy_dst_flash<=0;copy_commit<=0;
             copy_keep<=0;
-            old_start<=0;old_blocks<=0;old_size<=0;new_size<=0;
+            old_start<=0;old_blocks<=0;new_size<=0;
             alloc_needed<=0;alloc_word_index<=0;alloc_bit_index<=0;
-            alloc_word_cache<=0;alloc_run_start<=0;alloc_run_len<=0;alloc_start<=0;alloc_mark_offset<=0;
-            bitmap_modify_word<=0;bitmap_modify_bit<=0;
-            free_start<=0;free_count<=0;free_offset<=0;list_name_index<=0;
+            alloc_run_len<=0;alloc_start<=0;bitmap_offset<=0;
+            bitmap_word<=0;list_name_index<=0;
             journal_checksum<=0;recovering<=0;boot_bundle_seen<=0;
             history_copy_phase<=0;journal_history<=0;history_slot<=0;
             history_start<=0;history_generation<=0;history_checksum_expected<=0;
             clear_entry();
             for(i=0;i<NAME_BYTES;i=i+1) query_name[i]<=0;
-            for(i=0;i<MAX_FILES;i=i+1) handle_owners[i]<=0;
         end else begin
             if((state==ST_DONE || state==ST_ERROR) && !req_valid) state<=ST_IDLE;
             if(dma_ready) begin
@@ -473,28 +492,19 @@ module shama_fs_accel #(
             end
             case(state)
                 ST_IDLE:begin
-                    if(cleanup_valid) begin
-                        for(i=0;i<MAX_FILES;i=i+1) handle_owners[i][cleanup_owner]<=0;
-                    end else if(req_valid) begin
+                    if(accepting) begin
                         a1<=req_args[31:0];a2<=req_args[63:32];a3<=req_args[95:64];
                         owner<=req_owner;response<=0;copy_commit<=0;
                         history_copy_phase<=0;journal_history<=0;recovering<=0;
                         if(req_id==SYS_BOOT_MOUNT) begin
                             mounted<=0;super_word<=0;boot_bundle_seen<=0;state<=ST_SUPER;
-                            for(i=0;i<MAX_FILES;i=i+1) handle_owners[i]<=0;
                         end else if(!mounted) begin response<=E_IO;state<=ST_ERROR;end
                         else case(req_id)
                             SYS_FLASH_USAGE:begin response<={`SHAMA_FLASH_BYTES,flash_used_bytes};state<=ST_DONE;end
                             SYS_FS_SYNC:state<=ST_DONE;
                             SYS_FILE_CLOSE,SYS_FILE_TRANSFER:begin
-                                if(req_args[31:0]==0 || req_args[31:0]>MAX_FILES ||
-                                   !handle_owners[req_args[6:0]-1'b1][req_owner] ||
-                                   (req_id==SYS_FILE_TRANSFER && req_args[63:32]>15)) begin response<=E_HANDLE;state<=ST_ERROR;end
-                                else begin
-                                    handle_owners[req_args[6:0]-1'b1][req_owner]<=0;
-                                    if(req_id==SYS_FILE_TRANSFER) handle_owners[req_args[6:0]-1'b1][req_args[35:32]]<=1;
-                                    state<=ST_DONE;
-                                end
+                                if(!handle_allowed) begin response<=E_HANDLE;state<=ST_ERROR;end
+                                else state<=ST_DONE;
                             end
                             SYS_FILE_CREATE,SYS_FILE_OPEN:begin
                                 if(!ram_range(req_args[31:0],44) || (req_id==SYS_FILE_CREATE && req_args[63:32]>7)) begin response<=E_RANGE;state<=ST_ERROR;end
@@ -502,8 +512,7 @@ module shama_fs_accel #(
                                 else begin_name(req_args[31:0],ACT_OPEN);
                             end
                             SYS_FILE_READ,SYS_FILE_WRITE,SYS_FILE_TRUNCATE,SYS_FILE_RENAME,SYS_FILE_DELETE,SYS_FILE_STAT:begin
-                                if(req_args[31:0]==0 || req_args[31:0]>MAX_FILES ||
-                                   !handle_owners[req_args[6:0]-1'b1][req_owner]) begin response<=E_HANDLE;state<=ST_ERROR;end
+                                if(!handle_allowed) begin response<=E_HANDLE;state<=ST_ERROR;end
                                 else begin
                                     original_index<=req_args[6:0]-1'b1;entry_index<=req_args[6:0]-1'b1;entry_word<=0;
                                     case(req_id)
@@ -639,18 +648,18 @@ module shama_fs_accel #(
                     else if(REQUIRE_BOOT_BUNDLE && is_boot_bundle(1'b1) &&
                             (entry_type!=4 || entry_start*BLOCK_SIZE!=`SHAMA_BUNDLE_FLASH_OFFSET ||
                              entry_size!=`SHAMA_BUNDLE_BYTES)) begin response<=E_IO;state<=ST_ERROR;end
-                    else if(entry_used && entry_blocks!=0) begin free_offset<=0;state<=ST_REBUILD_MARK_READ;end
+                    else if(entry_used && entry_blocks!=0) begin bitmap_offset<=0;state<=ST_REBUILD_MARK_READ;end
                     else next_rebuild_entry();
                     if(is_boot_bundle(1'b1)) boot_bundle_seen<=1;
                 end
                 ST_REBUILD_MARK_READ:if(dma_ready) begin
-                    if(dma_rdata[(entry_start+free_offset)&31]) begin response<=E_IO;state<=ST_ERROR;end
-                    else begin bitmap_modify_word<=dma_rdata;bitmap_modify_bit<=(entry_start+free_offset)&31;state<=ST_REBUILD_MARK_WRITE;end
+                    if(dma_rdata[bitmap_bit]) begin response<=E_IO;state<=ST_ERROR;end
+                    else begin bitmap_word<=dma_rdata;state<=ST_REBUILD_MARK_WRITE;end
                 end
                 ST_REBUILD_MARK_WRITE:if(dma_ready) begin
                     used_blocks<=used_blocks+1'b1;
-                    if(free_offset+1>=entry_blocks) next_rebuild_entry();
-                    else begin free_offset<=free_offset+1'b1;state<=ST_REBUILD_MARK_READ;end
+                    if(bitmap_offset+1>=entry_blocks) next_rebuild_entry();
+                    else begin bitmap_offset<=bitmap_offset+1'b1;state<=ST_REBUILD_MARK_READ;end
                 end
                 ST_NS_LOAD:if(dma_ready) begin
                     if(entry_word==15) state<=ST_NS_PREP;
@@ -709,7 +718,7 @@ module shama_fs_accel #(
                     else entry_word<=entry_word+1'b1;
                 end
                 ST_SEARCH_CHECK:begin
-                    if(!valid_entry(1'b1)) begin response<=E_IO;state<=ST_ERROR;end
+                    if(!search_valid) begin response<=E_IO;state<=ST_ERROR;end
                     else if(action==ACT_DIR_DELETE_CHECK || action==ACT_DIR_RENAME_CHECK) begin
                         if(is_child) begin response<=E_BUSY;state<=ST_ERROR;end
                         else if(entry_index==MAX_FILES-1) begin
@@ -721,7 +730,7 @@ module shama_fs_accel #(
                         if(!entry_used && !first_free_valid) begin first_free_valid<=1;first_free_index<=entry_index;end
                         if(is_parent) parent_found<=1;
                         if(names_equal && action==ACT_OPEN) begin
-                            handle_owners[entry_index][owner]<=1;response<=entry_index+1'b1;state<=ST_DONE;
+                            response<=entry_index+1'b1;state<=ST_DONE;
                         end else if(names_equal && (action!=ACT_RENAME_SEARCH || entry_index!=original_index)) begin
                             response<=E_EXISTS;state<=ST_ERROR;
                         end else if(entry_index==MAX_FILES-1) begin
@@ -848,36 +857,38 @@ module shama_fs_accel #(
                         default:begin response<=E_HANDLE;state<=ST_ERROR;end
                     endcase
                 end
-                ST_ALLOC_READ:if(dma_ready) begin alloc_word_cache<=dma_rdata;state<=ST_ALLOC_SCAN;end
+                ST_ALLOC_READ:if(dma_ready) begin bitmap_word<=dma_rdata;state<=ST_ALLOC_SCAN;end
                 ST_ALLOC_SCAN:begin : scan_alloc
-                    logic [31:0] candidate;
-                    candidate=(alloc_word_index<<5)+alloc_bit_index;
+                    logic [BITMAP_BITS+4:0] candidate;
+                    candidate={alloc_word_index,alloc_bit_index};
                     if(candidate>=BLOCK_COUNT) begin response<=E_FULL;state<=ST_ERROR;end
-                    else if(candidate>=DATA_START_BLOCK && !alloc_word_cache[alloc_bit_index] && alloc_run_len+1>=alloc_needed) begin
-                        alloc_start<=alloc_run_len==0?candidate:alloc_run_start;alloc_mark_offset<=0;state<=ST_ALLOC_MARK_READ;
+                    else if(candidate>=DATA_START_BLOCK && !bitmap_word[alloc_bit_index] && alloc_run_len+1>=alloc_needed) begin
+                        if(alloc_run_len==0) alloc_start<=candidate;
+                        bitmap_offset<=0;state<=ST_ALLOC_MARK_READ;
                     end else begin
-                        if(candidate<DATA_START_BLOCK || alloc_word_cache[alloc_bit_index]) alloc_run_len<=0;
-                        else begin if(alloc_run_len==0) alloc_run_start<=candidate;alloc_run_len<=alloc_run_len+1'b1;end
+                        if(candidate<DATA_START_BLOCK || bitmap_word[alloc_bit_index]) alloc_run_len<=0;
+                        else begin if(alloc_run_len==0) alloc_start<=candidate;alloc_run_len<=alloc_run_len+1'b1;end
                         if(alloc_bit_index==31) begin alloc_bit_index<=0;alloc_word_index<=alloc_word_index+1'b1;state<=ST_ALLOC_READ;end
                         else alloc_bit_index<=alloc_bit_index+1'b1;
                     end
                 end
                 ST_ALLOC_MARK_READ:if(dma_ready) begin
-                    bitmap_modify_word<=dma_rdata;bitmap_modify_bit<=(alloc_start+alloc_mark_offset)&31;state<=ST_ALLOC_MARK_WRITE;
+                    bitmap_word<=dma_rdata;state<=ST_ALLOC_MARK_WRITE;
                 end
                 ST_ALLOC_MARK_WRITE:if(dma_ready) begin
                     used_blocks<=used_blocks+1'b1;
-                    if(alloc_mark_offset+1>=alloc_needed) begin
+                    if(bitmap_offset+1>=alloc_needed) begin
                         entry_start<=alloc_start;entry_blocks<=alloc_needed;entry_size<=new_size;entry_generation<=entry_generation+1'b1;
                         copy_dst<=alloc_start*BLOCK_SIZE;copy_count<=new_size;copy_index<=0;copy_dst_flash<=1;copy_commit<=1;
                         if(action==ACT_TRUNCATE) begin
-                            copy_src<=old_start*BLOCK_SIZE;copy_src_flash<=1;copy_keep<=old_size<new_size?old_size:new_size;
+                            // entry_size still holds the old length on this edge.
+                            copy_src<=old_start*BLOCK_SIZE;copy_src_flash<=1;copy_keep<=entry_size<new_size?entry_size:new_size;
                         end else begin
                             copy_src<=action==ACT_MINER_SAVE?a1:a2;copy_src_flash<=0;
                             copy_keep<=action==ACT_MINER_SAVE?a2:new_size;
                         end
                         state<=ST_COPY_READ;
-                    end else begin alloc_mark_offset<=alloc_mark_offset+1'b1;state<=ST_ALLOC_MARK_READ;end
+                    end else begin bitmap_offset<=bitmap_offset+1'b1;state<=ST_ALLOC_MARK_READ;end
                 end
                 ST_COPY_READ:if(copy_zero || dma_ready) begin copy_byte<=copy_zero?8'd0:selected_byte;state<=ST_COPY_WRITE;end
                 ST_COPY_WRITE:if(dma_ready) begin
@@ -891,12 +902,12 @@ module shama_fs_accel #(
                     end else begin copy_index<=copy_index+1'b1;state<=ST_COPY_READ;end
                 end
                 ST_FREE_READ:if(dma_ready) begin
-                    bitmap_modify_word<=dma_rdata;bitmap_modify_bit<=(free_start+free_offset)&31;state<=ST_FREE_WRITE;
+                    bitmap_word<=dma_rdata;state<=ST_FREE_WRITE;
                 end
                 ST_FREE_WRITE:if(dma_ready) begin
-                    if(bitmap_modify_word[bitmap_modify_bit]) used_blocks<=used_blocks-1'b1;
-                    if(free_offset+1>=free_count) begin response<=successful_result;state<=ST_DONE;end
-                    else begin free_offset<=free_offset+1'b1;state<=ST_FREE_READ;end
+                    if(bitmap_word[bitmap_bit]) used_blocks<=used_blocks-1'b1;
+                    if(bitmap_offset+1>=old_blocks) begin response<=successful_result;state<=ST_DONE;end
+                    else begin bitmap_offset<=bitmap_offset+1'b1;state<=ST_FREE_READ;end
                 end
                 ST_LIST_WRITE:if(dma_ready) begin
                     if(list_name_index>=entry_name_len) begin response<={entry_size,entry_start[15:0],entry_name_len,entry_type};state<=ST_DONE;end
@@ -931,12 +942,11 @@ module shama_fs_accel #(
                 end
                 ST_ENTRY_FLUSH_DONE:begin
                     case(after_flush_action)
-                        ACT_CREATE:begin handle_owners[entry_index][owner]<=1;response<=entry_index+1'b1;state<=ST_DONE;end
+                        ACT_CREATE:begin response<=entry_index+1'b1;state<=ST_DONE;end
                         ACT_RENAME:begin response<=0;state<=ST_DONE;end
                         default:begin
-                            if(after_flush_action==ACT_DELETE) handle_owners[entry_index]<=0;
                             if(old_blocks==0) begin response<=successful_result;state<=ST_DONE;end
-                            else begin free_start<=old_start;free_count<=old_blocks;free_offset<=0;state<=ST_FREE_READ;end
+                            else begin bitmap_offset<=0;state<=ST_FREE_READ;end
                         end
                     endcase
                 end
@@ -944,5 +954,45 @@ module shama_fs_accel #(
                 default:state<=ST_IDLE;
             endcase
         end
+    end
+endmodule
+
+
+// The two independent decoders select rows (files) and columns (owners).
+// Every selected cell takes its new owner bit on the same edge. A transfer
+// back to the same owner sets that bit, just like a close followed by open.
+module shama_fs_handles(
+    input wire clk,rst,mount,cleanup,
+    input wire [3:0] cleanup_owner,req_owner,owner,
+    input wire [31:0] handle,recipient,
+    input wire release_request,transfer,grant,remove_file,
+    input wire [5:0] entry_index,
+    output wire allowed
+);
+    logic [15:0] owners [0:63];
+    wire [5:0] slot=handle[5:0]-1'b1;
+    wire [15:0] requesting=16'h1<<req_owner;
+    wire [63:0] owned;
+    for(genvar row=0;row<64;row=row+1)
+        assign owned[row]=|(owners[row] & requesting);
+    assign allowed=handle!=0 && handle<=64 && owned[slot] && (!transfer || recipient<16);
+
+    // Only reset/cleanup/mount broadcast. An ordinary request changes at
+    // most one row. Unselected owners and unselected rows keep their state.
+    wire broadcast=rst || cleanup || mount;
+    wire relinquish=release_request && allowed;
+    wire [5:0] target=relinquish ? slot : entry_index;
+    wire [15:0] added=relinquish ? (transfer ? (16'h1<<recipient[3:0]) : 0) :
+                              grant ? (16'h1<<owner) : 0;
+    wire [15:0] new_bits=broadcast ? 16'b0 : added;
+    wire [15:0] changed=rst ? 16'hffff : cleanup ? (16'h1<<cleanup_owner) :
+                        mount ? 16'hffff : relinquish ? requesting | added :
+                        grant ? added : remove_file ? 16'hffff : 0;
+    always_ff @(posedge clk) begin
+        if(broadcast || relinquish || grant || remove_file)
+            for(integer row=0;row<64;row=row+1)
+                if(broadcast || target==row)
+                    for(integer col=0;col<16;col=col+1)
+                        if(changed[col]) owners[row][col]<=new_bits[col];
     end
 endmodule
