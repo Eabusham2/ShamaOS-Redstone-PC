@@ -83,7 +83,7 @@ def align_devices(prepared):
         try:
             routes = plan_fabric_routes(nets, access=merged.access, obstacles=merged.obstacles,
                 endpoint_bounds=merged.endpoint_bounds, obstacle_bounds=merged.obstacle_bounds,
-                minimum_y=merged.minimum_y, branch_y=315, trunk_y=319, compact_walls=True)
+                minimum_y=merged.minimum_y, branch_y=315, trunk_y=319, compact_walls=True, short_landings=True)
         except ValueError as exc:
             if "cannot isolate physical endpoint" not in str(exc) or gap >= 6*len(merged.access) + 512:
                 raise

@@ -14,7 +14,7 @@ from shamaos.placement_footprint import ChunkFootprint
 from test_io_compaction import _registers
 
 
-def _routed(graph, *, low, budget=4, limit=4096):
+def _routed(graph, *, low, budget=4, limit=4096, short_landings=None):
     plan = build_plan(graph, cell_budget=budget, boundary_budget=128, domain_budget=min(limit, 64),
                       arity=4, shared_prefix_budget=limit, prefix_banks=None,
                       ports_at_root=True, facade=True, port_budget=8)
@@ -23,6 +23,7 @@ def _routed(graph, *, low, budget=4, limit=4096):
     ctx.compact_wiring = ctx.compact_io = True
     ctx.low_profile = low
     ctx.finalize_tracks = partial(compact_data_branches, clock_bits={2},
+                                  short_landings=low if short_landings is None else short_landings,
                                   clock_port_entities=ctx.clock_port_entities)
 
     def visit(cid, ceiling):
@@ -57,3 +58,16 @@ def test_elevated_terminals_and_shorter_climbs_keep_complete_pins(tmp_path, coun
           "blocks", old.placed.unique_blocks, part.placed.unique_blocks)
     assert after < before
     assert part.placed.unique_blocks < old.placed.unique_blocks
+
+
+def test_short_turns_are_actual_repeater_savings_with_no_lost_registers(tmp_path):
+    from shamaos.hardware.register_timing import analyze_register_timing
+    graph, *_ = _registers(tmp_path,12,8)
+    before, n = _routed(graph,low=True,short_landings=False)
+    after, m = _routed(graph,low=True,short_landings=True)
+    a = analyze_register_timing(before.plan,before.placed)
+    b = analyze_register_timing(after.plan,after.placed)
+    assert b["registers"] == a["registers"] == 12
+    assert b["hold_ok"] and b["minimum_period_ticks"] <= a["minimum_period_ticks"]
+    assert m < n and after.placed.unique_blocks < before.placed.unique_blocks
+    assert after.placed.unique_blocks == len(_literal_states(after.placed.iter_placements()))

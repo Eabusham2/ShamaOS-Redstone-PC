@@ -376,6 +376,7 @@ def plan_fabric_routes(
     obstacle_bounds: Iterable[Box] = (),
     track_base_z: int | None = None,
     compact_walls: bool = False,
+    short_landings: bool = False,
 ) -> FabricRoutes:
     """Plan all escapes jointly before choosing any automatic track.
 
@@ -387,6 +388,8 @@ def plan_fabric_routes(
     """
     if type(compact_walls) is not bool:
         raise ValueError("compact_walls must be a boolean")
+    if type(short_landings) is not bool:
+        raise ValueError("short_landings must be a boolean")
     if any(type(n) is not int for n in (branch_y, trunk_y, track_spacing, minimum_y, maximum_y)):
         raise ValueError("routing heights and spacing must be integers")
     if trunk_y - branch_y != 4 or track_spacing < 4:
@@ -429,7 +432,7 @@ def plan_fabric_routes(
             for i, net in enumerate(nets):
                 endpoints = [escapes[p] for p in (net.source, *net.sinks)]
                 xs = [e.branch_x for e in endpoints]
-                limit = min(e.escape_z for e in endpoints) - 16
+                limit = min(e.escape_z for e in endpoints) - (12 if short_landings else 16)
                 spans.append((min(xs), max(xs), limit, i))
         rows = tracks if targets is not None else (_assign(spans, track_spacing) if spans else ())
         result = FabricRoutes(nets, component, branch_y, trunk_y, track_spacing, rows, escapes,
@@ -475,10 +478,11 @@ def iter_fabric_routes(
     obstacle_bounds: Iterable[Box] = (),
     track_base_z: int | None = None,
     compact_walls: bool = False,
+    short_landings: bool = False,
 ) -> Iterator[Placement]:
     """Plan and emit all connections using the compact external router."""
     plan = plan_fabric_routes(nets, component=component, branch_y=branch_y, trunk_y=trunk_y,
         track_spacing=track_spacing, obstacles=obstacles, access=access, minimum_y=minimum_y,
         maximum_y=maximum_y, endpoint_bounds=endpoint_bounds, obstacle_bounds=obstacle_bounds,
-        track_base_z=track_base_z, compact_walls=compact_walls)
+        track_base_z=track_base_z, compact_walls=compact_walls, short_landings=short_landings)
     yield from plan.iter_placements()

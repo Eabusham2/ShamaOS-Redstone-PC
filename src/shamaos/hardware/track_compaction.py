@@ -88,14 +88,19 @@ class _Rows:
         return False
 
 
-def compact_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_entities, *, maximum_z=None):
+def compact_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_entities, *,
+                          maximum_z=None, short_landings=False):
     """Shorten parent data branches in place before clock matching.
 
     First reproduce shorten_data_branches with an indexed search. Its chosen
     Z is a hard lower bound for each net. Only parent data may then move
     farther south. The actual clock positions, four-block pitch, bank limit,
-    escape geometry and sixteen-block landing clearance are preserved.
+    escape geometry and normal sixteen-block landing clearance are preserved.
+    For short landings, six blocks for the first turn, two for a private
+    repeater run and four for the trunk stair give a twelve-block minimum.
     """
+    if type(short_landings) is not bool:
+        raise ValueError("short_landings must be a boolean")
     spans = []
     for tile in tiles:
         if tile.overrides or tile.clock_delays or tile._balanced_positions:
@@ -106,7 +111,7 @@ def compact_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
             left = min(e.branch_x for e in endpoints)
             right = max(e.branch_x for e in endpoints)
             z = tile.track_base_z + 4 * tile.tracks[net.bit]
-            limit = min(e.escape_z for e in endpoints) - 16
+            limit = min(e.escape_z for e in endpoints) - (12 if short_landings else 16)
             if maximum_z is not None:
                 limit = min(maximum_z, limit)
             if z > limit:
@@ -125,7 +130,7 @@ def compact_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
     # bank, even if it was far from its own endpoints. Moving southmost
     # trunks first also exposes their vacated rows to the trunks behind them.
     improved = False
-    if all(not tile.physical.top.startswith("leaf-") for tile in tiles):
+    if short_landings or all(not tile.physical.top.startswith("leaf-") for tile in tiles):
         for s in sorted(spans, key=lambda s: -s.z):
             if not s.clock and rows.shorten(s):
                 improved = True

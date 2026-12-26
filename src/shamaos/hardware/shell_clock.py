@@ -356,7 +356,7 @@ def wire_shell(physical, routing, partitions, *, maximum_y):
     nets = tuple(ExternalNet(f"shell-bit-{net.bit}", net.source.pos,
                              tuple(p.pos for p in net.sinks)) for net in physical.nets)
     routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
-        trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y,
+        trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,
         endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds)
     base = min(routes.track_zs, default=0)

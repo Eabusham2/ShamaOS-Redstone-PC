@@ -190,3 +190,23 @@ def test_terminal_halo_and_upper_route_keepouts_are_not_skipped():
         plan_fabric_routes([net], obstacles=[Placement(trunk.offset(dz=-1), DUST, "live")], **options)
     with pytest.raises(ValueError, match="keepout"):
         plan_fabric_routes([net], obstacle_bounds=[Box(trunk, trunk)], **options)
+
+
+@pytest.mark.parametrize("wired_or",[False,True])
+def test_short_branches_keep_real_diode_between_the_two_stairs(wired_or):
+    source = Vec3(-20,-59,10)
+    sinks = (Vec3(20,-59,10),Vec3(60,-59,10))
+    net = ExternalNet("data",source,sinks,wired_or=wired_or)
+    common = dict(branch_y=-51,trunk_y=-47,minimum_y=-60)
+    before = plan_fabric_routes([net], **common)
+    plan = plan_fabric_routes([net],short_landings=True,**common)
+    _check_emission(plan)
+    assert plan.track_zs[0] == before.track_zs[0]+4
+    assert plan.report()["emitted_route_placements"] == before.report()["emitted_route_placements"]-24
+    states = _literal_states(plan.iter_placements())
+    for p in (source,*sinks):
+        path = plan.escapes[p]
+        assert path.escape_z - plan.track_zs[0] == 12
+        repeater = states[Vec3(path.branch_x,plan.branch_y,plan.track_zs[0]+5)]
+        assert repeater.name == "minecraft:repeater"
+        assert dict(repeater.properties)["facing"] == ("south" if (p==source) != wired_or else "north")
