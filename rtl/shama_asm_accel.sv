@@ -26,15 +26,17 @@ module shama_asm_accel(
     wire [31:0] request_src=request_flash?{8'd0,req_args[23:0]}:req_args[31:0];
     wire [31:0] source_limit=request_flash?`SHAMA_FLASH_BYTES:`SHAMA_RAM_BYTES;
     logic source_flash;
+    // Each instruction before a label consumed at least one source byte
+    // plus a line terminator, and produced at most two words. The largest
+    // possible label PC therefore fits even with a full MAX_SOURCE input.
+    localparam integer PC_BITS=$clog2(MAX_SOURCE+1);
     localparam integer MAX_SYMBOLS=128;
     localparam integer MAX_LINE_TOKENS=8;
     localparam integer MAX_TOKEN_CHARS=48;
-    // Numeric values and hashes stream as bytes arrive. Only register and
-    // quoted-byte parsing need a prefix (at most six characters), plus the
-    // final character for label/quote termination. Keep an initialized power-
-    // of-two prefix store so every physical mux leaf has a defined driver.
-    // The public token-length limit stays 48 characters.
-    localparam integer TOKEN_STORAGE_CHARS=8;
+    // Five prefix bytes plus the last character cover registers and
+    // six-character escaped literals. Hashes and numbers keep streaming
+    // through the full 48-character limit.
+    localparam integer TOKEN_STORAGE_CHARS=5;
 
     localparam [3:0]
         FMT_NONE=0,FMT_R=1,FMT_RR=2,FMT_RRR=3,FMT_RRRR=4,
@@ -65,7 +67,7 @@ module shama_asm_accel(
     logic [31:0] src_ptr,src_len,dst_ptr,dst_capacity;
     logic [31:0] scan_pos;
     logic [31:0] out_bytes;
-    logic [31:0] pc_words;
+    logic [PC_BITS-1:0] pc_words;
     logic [31:0] error_code,error_line;
     logic pass_two;
     logic [31:0] line_no;
@@ -84,31 +86,26 @@ module shama_asm_accel(
     logic token_quote_closed,token_escape;
     logic [1:0] after_token; // 0=scan, 1=line, 2=comment
 
+    // The optional label shifts the mnemonic and operands by one token.
+    // Store only the fields that survive until line processing.
     logic [3:0] line_token_count;
-    logic [31:0] line_hash [0:MAX_LINE_TOKENS-1];
-    logic [31:0] line_number [0:MAX_LINE_TOKENS-1];
-    logic [3:0] line_reg [0:MAX_LINE_TOKENS-1];
-    logic line_is_number [0:MAX_LINE_TOKENS-1];
-    logic line_is_reg [0:MAX_LINE_TOKENS-1];
-    logic [7:0] line_first_char [0:MAX_LINE_TOKENS-1];
-    logic line_is_label [0:MAX_LINE_TOKENS-1];
+    logic line_has_label,line_is_define;
+    logic [31:0] label_name,first_argument;
+    logic label_reserved,definition_reserved;
+    logic [18:0] dec;
+    logic [3:0] r1,r2,r3,r4;
+    logic valid_r1,valid_r2,valid_r3,valid_r4;
+    logic [31:0] operand_value;
+    logic operand_exists,operand_is_label;
+    wire [3:0] slots_used=line_token_count-{3'd0,line_has_label};
+    wire [3:0] arg_count=slots_used-1'b1;
 
-    // Labels/definitions are the only persistent pass-one workspace.
-    logic [31:0] label_hash [0:MAX_SYMBOLS-1];
-    logic [31:0] label_value [0:MAX_SYMBOLS-1];
-    logic [31:0] def_hash [0:MAX_SYMBOLS-1];
-    logic [31:0] def_value [0:MAX_SYMBOLS-1];
     logic [7:0] label_count,def_count;
 
-    logic [31:0] emit0,emit1;
-    logic emit_two;
+    logic [31:0] emit0;
+    wire emit_two=(dec[5:4]==2);
 
-    integer i,k;
-    integer mn_idx,arg_count,operand_index;
-    logic [18:0] dec;
-    logic [31:0] operand_value;
-    logic operand_exists;
-    logic [3:0] r1,r2,r3,r4;
+    integer i;
     logic args_valid;
     logic [7:0] selected_byte;
 
@@ -136,9 +133,8 @@ module shama_asm_accel(
     logic current_token_is_number;
     logic current_token_bad;
     logic [31:0] current_token_number;
-    integer parse_reg_value;
     integer parse_k;
-    logic [35:0] parse_value;
+    logic [8:0] parse_value;
 
     // A single numeric accumulator runs alongside the existing byte scanner.
     // Prefixes/signs consume the same source reads as before: numeric tokens
@@ -151,14 +147,18 @@ module shama_asm_accel(
     logic number_bad_digit;
     logic [35:0] number_step;
 
+    // Finalizing a token restores FNV_OFFSET, so the first byte uses the
+    // same multiply as every later byte, including quoted characters.
+    wire [31:0] hash_next=(hash_work ^ up(selected_byte))*FNV_PRIME;
+
     always_comb begin
         number_digit=hex_digit(selected_byte);
         number_bad_digit=(number_digit==31) ||
                          (number_base==0 && number_digit>=10) ||
                          (number_base==2 && number_digit>=2);
         case(number_base)
-            1:number_step=({4'd0,number_value}<<4)+number_digit;
-            2:number_step=({4'd0,number_value}<<1)+number_digit;
+            1:number_step={number_value,number_digit[3:0]};
+            2:number_step={3'd0,number_value,number_digit[0]};
             default:number_step=({4'd0,number_value}<<3)+({4'd0,number_value}<<1)+number_digit;
         endcase
     end
@@ -166,22 +166,20 @@ module shama_asm_accel(
     // Keep live token parsing in combinational logic. Yosys 0.33 does not
     // accept functions that reach into unpacked token-character memories.
     always_comb begin
-        parse_reg_value=0;
         current_token_is_reg=0;
         current_token_reg=0;
-
-        if(token_length>=2 && token_length<=3 &&
-           up(token_chars[0])=="R" && is_digit(token_chars[1])) begin
-            parse_reg_value=token_chars[1]-"0";
-            if(token_length==3) begin
-                if(is_digit(token_chars[2]))
-                    parse_reg_value=parse_reg_value*10+(token_chars[2]-"0");
-                else
-                    parse_reg_value=16;
-            end
-            if(parse_reg_value>=0 && parse_reg_value<16) begin
+        if(up(token_chars[0])=="R") begin
+            if(token_length==2 && is_digit(token_chars[1])) begin
                 current_token_is_reg=1;
-                current_token_reg=parse_reg_value[3:0];
+                current_token_reg=token_chars[1][3:0];
+            end else if(token_length==3 && is_digit(token_chars[2])) begin
+                if(token_chars[1]=="0") begin
+                    current_token_is_reg=1;
+                    current_token_reg=token_chars[2][3:0];
+                end else if(token_chars[1]=="1" && token_chars[2]<="5") begin
+                    current_token_is_reg=1;
+                    current_token_reg=4'd10+token_chars[2][3:0];
+                end
             end
         end
 
@@ -213,7 +211,7 @@ module shama_asm_accel(
                     end
                 endcase
             end else if(token_length==6 && token_chars[1]==8'h5c &&
-                        token_chars[2]=="x" && token_chars[5]==token_chars[0] &&
+                        token_chars[2]=="x" && token_last_char==token_chars[0] &&
                         hex_digit(token_chars[3])<16 && hex_digit(token_chars[4])<16) begin
                 current_token_is_number=1;
                 current_token_number=(hex_digit(token_chars[3])<<4)|hex_digit(token_chars[4]);
@@ -224,11 +222,11 @@ module shama_asm_accel(
                 for(parse_k=2;parse_k<5;parse_k=parse_k+1) begin
                     if(parse_k<token_length-1) begin
                         if(token_chars[parse_k]<"0" || token_chars[parse_k]>"7") current_token_bad=1;
-                        parse_value=(parse_value<<3)+(token_chars[parse_k]-"0");
+                        parse_value={parse_value[5:0],token_chars[parse_k][2:0]};
                     end
                 end
                 if(parse_value>255) current_token_bad=1;
-                current_token_number=parse_value[31:0];
+                current_token_number={24'd0,parse_value[7:0]};
                 if(current_token_bad) current_token_is_number=0;
             end else current_token_bad=1;
         end else if(number_candidate) begin
@@ -238,46 +236,6 @@ module shama_asm_accel(
             current_token_number=number_negative ? (~number_value+1'b1) : number_value;
         end
     end
-
-    function automatic logic label_exists(input [31:0] h);
-        integer s;
-        begin
-            label_exists=0;
-            for(s=0;s<MAX_SYMBOLS;s=s+1)
-                if(s<label_count && label_hash[s]==h)
-                    label_exists=1;
-        end
-    endfunction
-
-    function automatic [31:0] label_lookup(input [31:0] h);
-        integer s;
-        begin
-            label_lookup=0;
-            for(s=0;s<MAX_SYMBOLS;s=s+1)
-                if(s<label_count && label_hash[s]==h)
-                    label_lookup=label_value[s];
-        end
-    endfunction
-
-    function automatic logic def_exists(input [31:0] h);
-        integer s;
-        begin
-            def_exists=0;
-            for(s=0;s<MAX_SYMBOLS;s=s+1)
-                if(s<def_count && def_hash[s]==h)
-                    def_exists=1;
-        end
-    endfunction
-
-    function automatic [31:0] def_lookup(input [31:0] h);
-        integer s;
-        begin
-            def_lookup=0;
-            for(s=0;s<MAX_SYMBOLS;s=s+1)
-                if(s<def_count && def_hash[s]==h)
-                    def_lookup=def_value[s];
-        end
-    endfunction
 
     function automatic [31:0] syscall_value(input [31:0] h);
         begin
@@ -341,29 +299,6 @@ module shama_asm_accel(
         end
     endfunction
 
-
-    function automatic logic line_value_exists(input integer t);
-        logic [31:0] sv;
-        begin
-            sv=syscall_value(line_hash[t]);
-            line_value_exists=line_is_number[t] ||
-                              label_exists(line_hash[t]) ||
-                              def_exists(line_hash[t]) ||
-                              (sv!=32'hffffffff);
-        end
-    endfunction
-
-    function automatic [31:0] line_resolve(input integer t);
-        logic [31:0] sv;
-        begin
-            sv=syscall_value(line_hash[t]);
-            if(line_is_number[t]) line_resolve=line_number[t];
-            else if(label_exists(line_hash[t])) line_resolve=label_lookup(line_hash[t]);
-            else if(def_exists(line_hash[t])) line_resolve=def_lookup(line_hash[t]);
-            else if(sv!=32'hffffffff) line_resolve=sv;
-            else line_resolve=0;
-        end
-    endfunction
 
     function automatic [18:0] decode_info(input [31:0] h);
         begin
@@ -521,6 +456,53 @@ module shama_asm_accel(
         enc_header={op,rd,ra,rb,imm};
     endfunction
 
+    // Probe both tables once, at the existing token boundary. The counts
+    // exclude unwritten rows and stale data from earlier requests. Duplicate
+    // declarations (including a label and definition on the same line) are
+    // rejected before insertion, so at most one row can contribute a value.
+    wire [31:0] lookup_hash=(state==ST_FINALIZE) ? hash_work : 32'd0;
+    wire [MAX_SYMBOLS-1:0] label_hits,def_hits;
+    wire [31:0] symbol_tree [1:2*MAX_SYMBOLS-1];
+    wire [31:0] token_syscall=syscall_value(lookup_hash);
+    wire token_reserved=(|label_hits) || (|def_hits) || token_syscall!=32'hffffffff;
+    wire [3:0] branch_condition=condition_code(first_argument);
+
+    wire label_error=line_has_label && (label_count>=MAX_SYMBOLS || label_reserved);
+    wire definition_error=arg_count!=2 || def_count>=MAX_SYMBOLS ||
+                          definition_reserved || !operand_exists || operand_is_label;
+    wire insert_line=!rst && state==ST_PROCESS_LINE && !pass_two && !label_error;
+    wire insert_label=insert_line && line_has_label;
+    wire insert_definition=insert_line && slots_used!=0 && line_is_define && !definition_error;
+
+    genvar row;
+    generate
+        for(row=0;row<MAX_SYMBOLS;row=row+1) begin: symbols
+            logic [31:0] label_hash,def_hash,def_value;
+            logic [PC_BITS-1:0] label_value;
+            assign label_hits[row]=row<label_count && label_hash==lookup_hash;
+            assign def_hits[row]=row<def_count && def_hash==lookup_hash;
+            assign symbol_tree[MAX_SYMBOLS+row]=
+                (label_hits[row] ? {{(32-PC_BITS){1'b0}},label_value} : 32'd0) |
+                (def_hits[row] ? def_value : 32'd0);
+
+            // Each row shares one write enable across its hash and value.
+            always_ff @(posedge clk) begin
+                if(insert_label && label_count==row) begin
+                    label_hash<=label_name;
+                    label_value<=pc_words;
+                end
+                if(insert_definition && def_count==row) begin
+                    def_hash<=first_argument;
+                    def_value<=operand_value;
+                end
+            end
+        end
+
+        // Balanced one-hot readout in place of a serial priority chain.
+        for(row=1;row<MAX_SYMBOLS;row=row+1) begin: reduce_symbols
+            assign symbol_tree[row]=symbol_tree[2*row] | symbol_tree[2*row+1];
+        end
+    endgenerate
 
     always_comb begin
         req_ready=(state==ST_DONE || state==ST_ERROR);
@@ -555,7 +537,7 @@ module shama_asm_accel(
             dma_valid=1;
             dma_we=1;
             dma_addr=dst_ptr+out_bytes+4;
-            dma_wdata=emit1;
+            dma_wdata=operand_value;
         end
     end
 
@@ -572,13 +554,15 @@ module shama_asm_accel(
             number_allow_prefix<=0;number_after_sign<=0;number_base<=0;number_value<=0;
             line_token_count<=0;
             label_count<=0;def_count<=0;
-            emit0<=0;emit1<=0;emit_two<=0;
+            emit0<=0;dec<=0;
+            line_has_label<=0;line_is_define<=0;
+            label_name<=0;first_argument<=0;
+            label_reserved<=0;definition_reserved<=0;
+            r1<=0;r2<=0;r3<=0;r4<=0;
+            valid_r1<=0;valid_r2<=0;valid_r3<=0;valid_r4<=0;
+            operand_exists<=0;operand_is_label<=0;operand_value<=0;
             for(i=0;i<TOKEN_STORAGE_CHARS;i=i+1)
                 token_chars[i]<=0;
-            for(i=0;i<MAX_LINE_TOKENS;i=i+1) begin
-                line_hash[i]<=0;line_number[i]<=0;line_reg[i]<=0;
-                line_is_number[i]<=0;line_is_reg[i]<=0;line_first_char[i]<=0;line_is_label[i]<=0;
-            end
         end else begin
             if((state==ST_DONE || state==ST_ERROR) && !req_valid)
                 state<=ST_IDLE;
@@ -603,6 +587,7 @@ module shama_asm_accel(
                     token_quote<=0;token_quote_closed<=0;token_escape<=0;
                     hash_work<=FNV_OFFSET;
                     line_token_count<=0;
+                    line_has_label<=0;
                     label_count<=0;
                     def_count<=0;
 
@@ -637,10 +622,11 @@ module shama_asm_accel(
                         if(selected_byte==8'h0a || token_length>=MAX_TOKEN_CHARS) begin
                             error_code<=2;error_line<=line_no+1'b1;state<=ST_ERROR;
                         end else begin
-                            if(token_length<TOKEN_STORAGE_CHARS) token_chars[token_length[2:0]]<=selected_byte;
+                            for(i=1;i<TOKEN_STORAGE_CHARS;i=i+1)
+                                if(token_length==i) token_chars[i]<=selected_byte;
                             token_last_char<=selected_byte;
                             token_length<=token_length+1'b1;
-                            hash_work<=(hash_work ^ up(selected_byte))*FNV_PRIME;
+                            hash_work<=hash_next;
                             if(token_escape) token_escape<=0;
                             else if(selected_byte==8'h5c) token_escape<=1;
                             else if(selected_byte==token_quote) token_quote_closed<=1;
@@ -688,14 +674,15 @@ module shama_asm_accel(
                             number_value<=is_digit(selected_byte) ? selected_byte-"0" : 0;
                             token_quote<=((selected_byte==8'h27 || selected_byte==8'h22)?selected_byte:0);
                             token_quote_closed<=0;token_escape<=0;
-                            hash_work<=(FNV_OFFSET ^ up(selected_byte))*FNV_PRIME;
+                            hash_work<=hash_next;
                             state<=ST_SCAN;
                         end else if(token_length>=MAX_TOKEN_CHARS) begin
                             error_code<=2;
                             error_line<=line_no+1'b1;
                             state<=ST_ERROR;
                         end else begin
-                            if(token_length<TOKEN_STORAGE_CHARS) token_chars[token_length[2:0]]<=selected_byte;
+                            for(i=1;i<TOKEN_STORAGE_CHARS;i=i+1)
+                                if(token_length==i) token_chars[i]<=selected_byte;
                             token_last_char<=selected_byte;
                             token_length<=token_length+1'b1;
                             if(number_candidate) begin
@@ -712,7 +699,7 @@ module shama_asm_accel(
                                 end
                             end
                             // A trailing colon marks a label and is not part of its name.
-                            if(selected_byte!=":") hash_work<=(hash_work ^ up(selected_byte))*FNV_PRIME;
+                            if(selected_byte!=":") hash_work<=hash_next;
                             state<=ST_SCAN;
                         end
                     end
@@ -751,13 +738,37 @@ module shama_asm_accel(
                         error_line<=line_no+1'b1;
                         state<=ST_ERROR;
                     end else begin
-                        line_hash[line_token_count]<=hash_work;
-                        line_number[line_token_count]<=current_token_number;
-                        line_reg[line_token_count]<=current_token_reg;
-                        line_is_number[line_token_count]<=current_token_is_number;
-                        line_is_reg[line_token_count]<=current_token_is_reg;
-                        line_first_char[line_token_count]<=token_chars[0];
-                        line_is_label[line_token_count]<=token_chars[0]=="." || token_last_char==":";
+                        if(line_token_count==0 && (token_chars[0]=="." || token_last_char==":")) begin
+                            line_has_label<=1;
+                            label_name<=hash_work;
+                            label_reserved<=token_reserved;
+                        end else begin
+                            case(slots_used)
+                                0:begin
+                                    dec<=decode_info(hash_work);
+                                    line_is_define<=hash_work==HASH_DEFINE;
+                                end
+                                1:begin
+                                    first_argument<=hash_work;
+                                    definition_reserved<=current_token_is_number || token_reserved ||
+                                                         (line_has_label && hash_work==label_name);
+                                    r1<=current_token_reg;valid_r1<=current_token_is_reg;
+                                end
+                                2:begin r2<=current_token_reg;valid_r2<=current_token_is_reg;end
+                                3:begin r3<=current_token_reg;valid_r3<=current_token_is_reg;end
+                                4:begin r4<=current_token_reg;valid_r4<=current_token_is_reg;end
+                                default:begin end
+                            endcase
+                        end
+
+                        // Every immediate and DEFINE value is the last token.
+                        // Exact arity checks below reject missing/extra tokens.
+                        // DEFINE may alias other constants but never labels.
+                        operand_exists<=current_token_is_number || token_reserved;
+                        operand_is_label<=!current_token_is_number && (|label_hits);
+                        if(current_token_is_number) operand_value<=current_token_number;
+                        else if(token_syscall!=32'hffffffff) operand_value<=token_syscall;
+                        else operand_value<=symbol_tree[1];
                         line_token_count<=line_token_count+1'b1;
 
                         token_active<=0;
@@ -774,216 +785,114 @@ module shama_asm_accel(
                 end
 
                 ST_PROCESS_LINE: begin
-                    mn_idx=0;
+                    if(insert_label) label_count<=label_count+1'b1;
+                    if(insert_definition) def_count<=def_count+1'b1;
 
-                    if(line_token_count==0) begin
+                    if(!pass_two && label_error) begin
+                        error_code<=3;
+                        error_line<=line_no+1'b1;
+                        state<=ST_ERROR;
+                    end else if(slots_used==0) begin
+                        state<=ST_LINE_DONE;
+                    end else if(line_is_define) begin
+                        if(!pass_two && definition_error) begin
+                            error_code<=4;
+                            error_line<=line_no+1'b1;
+                            state<=ST_ERROR;
+                        end else
+                            state<=ST_LINE_DONE;
+                    end else if(!dec[18]) begin
+                        error_code<=5;
+                        error_line<=line_no+1'b1;
+                        state<=ST_ERROR;
+                    end else if(!pass_two) begin
+                        pc_words<=pc_words+dec[5:4];
                         state<=ST_LINE_DONE;
                     end else begin
-                        if(line_is_label[0]) begin
-                            if(!pass_two) begin
-                                if(label_count>=MAX_SYMBOLS || label_exists(line_hash[0]) ||
-                                   def_exists(line_hash[0]) || syscall_value(line_hash[0])!=32'hffffffff) begin
-                                    error_code<=3;
-                                    error_line<=line_no+1'b1;
-                                    state<=ST_ERROR;
-                                end else begin
-                                    label_hash[label_count]<=line_hash[0];
-                                    label_value[label_count]<=pc_words;
-                                    label_count<=label_count+1'b1;
-                                    mn_idx=1;
-                                end
-                            end else
-                                mn_idx=1;
-                        end
-
-                        if(!(line_is_label[0] &&
-                             !pass_two &&
-                             (label_count>=MAX_SYMBOLS || label_exists(line_hash[0]) ||
-                              def_exists(line_hash[0]) || syscall_value(line_hash[0])!=32'hffffffff))) begin
-                            if(mn_idx>=line_token_count) begin
-                                state<=ST_LINE_DONE;
-                            end else if(line_hash[mn_idx]==HASH_DEFINE) begin
-                                if(!pass_two) begin
-                                    if(mn_idx+3!=line_token_count || def_count>=MAX_SYMBOLS ||
-                                       line_is_number[mn_idx+1] ||
-                                       def_exists(line_hash[mn_idx+1]) || label_exists(line_hash[mn_idx+1]) ||
-                                       syscall_value(line_hash[mn_idx+1])!=32'hffffffff ||
-                                       (line_is_label[0] && line_hash[mn_idx+1]==line_hash[0]) ||
-                                       !(line_is_number[mn_idx+2] || def_exists(line_hash[mn_idx+2]) ||
-                                         syscall_value(line_hash[mn_idx+2])!=32'hffffffff)) begin
-                                        error_code<=4;
-                                        error_line<=line_no+1'b1;
-                                        state<=ST_ERROR;
-                                    end else begin
-                                        def_hash[def_count]<=line_hash[mn_idx+1];
-                                        if(line_is_number[mn_idx+2])
-                                            def_value[def_count]<=line_number[mn_idx+2];
-                                        else if(def_exists(line_hash[mn_idx+2]))
-                                            def_value[def_count]<=def_lookup(line_hash[mn_idx+2]);
-                                        else
-                                            def_value[def_count]<=syscall_value(line_hash[mn_idx+2]);
-                                        def_count<=def_count+1'b1;
-                                        state<=ST_LINE_DONE;
-                                    end
-                                end else
-                                    state<=ST_LINE_DONE;
-                            end else begin
-                                dec=decode_info(line_hash[mn_idx]);
-                                if(!dec[18]) begin
-                                    error_code<=5;
-                                    error_line<=line_no+1'b1;
-                                    state<=ST_ERROR;
-                                end else if(!pass_two) begin
-                                    pc_words<=pc_words+dec[5:4];
-                                    state<=ST_LINE_DONE;
-                                end else begin
-                                    arg_count=line_token_count-(mn_idx+1);
-                                    args_valid=dec[18];
-                                    r1=0;r2=0;r3=0;r4=0;
-
-                                    // Every instruction format consumes at most
-                                    // one immediate value. Select its token
-                                    // before looking through the full symbol
-                                    // tables so those lookups share one circuit.
-                                    // Register operands still retain their own
-                                    // positions and the same arity checks below.
-                                    case(dec[9:6])
-                                        FMT_RI32,FMT_RI20,FMT_BRCOND,FMT_BRSCOND,FMT_RSYS: operand_index=mn_idx+2;
-                                        FMT_MEM: operand_index=mn_idx+3;
-                                        default: operand_index=mn_idx+1;
-                                    endcase
-                                    operand_value=line_resolve(operand_index);
-                                    operand_exists=line_value_exists(operand_index);
-
-                                    if(arg_count>0) begin
-                                        r1=line_reg[mn_idx+1];
-                                    end
-                                    if(arg_count>1) begin
-                                        r2=line_reg[mn_idx+2];
-                                    end
-                                    if(arg_count>2) begin
-                                        r3=line_reg[mn_idx+3];
-                                    end
-                                    if(arg_count>3) begin
-                                        r4=line_reg[mn_idx+4];
-                                    end
-
-                                    emit0=0;
-                                    emit1=0;
-                                    emit_two=(dec[5:4]==2);
-
-                                    case(dec[9:6])
-                                        FMT_NONE: begin
-                                            args_valid=args_valid && arg_count==0;
-                                            emit0=enc_header(dec[17:10],0,0,0,0);
-                                        end
-                                        FMT_R: begin
-                                            args_valid=args_valid && arg_count==1 &&
-                                                       line_is_reg[mn_idx+1];
-                                            emit0=enc_header(dec[17:10],r1,0,0,0);
-                                        end
-                                        FMT_RR: begin
-                                            args_valid=args_valid && arg_count==2 &&
-                                                       line_is_reg[mn_idx+1] &&
-                                                       line_is_reg[mn_idx+2];
-                                            emit0=enc_header(dec[17:10],r1,r2,0,0);
-                                        end
-                                        FMT_RRR: begin
-                                            args_valid=args_valid && arg_count==3 &&
-                                                       line_is_reg[mn_idx+1] &&
-                                                       line_is_reg[mn_idx+2] &&
-                                                       line_is_reg[mn_idx+3];
-                                            emit0=enc_header(dec[17:10],r1,r2,r3,0);
-                                        end
-                                        FMT_RRRR: begin
-                                            args_valid=args_valid && arg_count==4 &&
-                                                       line_is_reg[mn_idx+1] &&
-                                                       line_is_reg[mn_idx+2] &&
-                                                       line_is_reg[mn_idx+3] &&
-                                                       line_is_reg[mn_idx+4];
-                                            emit0=enc_header(dec[17:10],r1,r2,r3,{8'd0,r4});
-                                        end
-                                        FMT_RI32,FMT_RI20: begin
-                                            args_valid=args_valid && arg_count==2 &&
-                                                       line_is_reg[mn_idx+1] &&
-                                                       operand_exists;
-                                            emit0=enc_header(dec[17:10],r1,0,0,0);
-                                            emit1=operand_value;
-                                            if(dec[9:6]==FMT_RI20) begin
-                                                args_valid=args_valid &&
-                                                    operand_value=={{12{operand_value[19]}},operand_value[19:0]};
-                                                emit0={dec[17:10],r1,operand_value[19:0]};
-                                            end
-                                        end
-                                        FMT_J32,FMT_J24: begin
-                                            args_valid=args_valid && arg_count==1 &&
-                                                       operand_exists;
-                                            emit0=enc_header(dec[17:10],0,0,0,0);
-                                            emit1=operand_value;
-                                            if(dec[9:6]==FMT_J24) begin
-                                                args_valid=args_valid && operand_value<=32'h00ffffff;
-                                                emit0={dec[17:10],operand_value[23:0]};
-                                            end
-                                        end
-                                        FMT_BR32,FMT_BR20: begin
-                                            args_valid=args_valid && arg_count==1 &&
-                                                       operand_exists;
-                                            emit0=enc_header(dec[17:10],dec[3:0],0,0,0);
-                                            emit1=operand_value;
-                                            if(dec[9:6]==FMT_BR20) begin
-                                                args_valid=args_valid && operand_value<=32'h000fffff;
-                                                emit0={dec[17:10],dec[3:0],operand_value[19:0]};
-                                            end
-                                        end
-                                        FMT_BRCOND,FMT_BRSCOND: begin
-                                            args_valid=args_valid && arg_count==2 &&
-                                                       condition_code(line_hash[mn_idx+1])!=4'hf &&
-                                                       operand_exists;
-                                            emit0=enc_header(dec[17:10],condition_code(line_hash[mn_idx+1]),0,0,0);
-                                            emit1=operand_value;
-                                            if(dec[9:6]==FMT_BRSCOND) begin
-                                                args_valid=args_valid && operand_value<=32'h000fffff;
-                                                emit0={dec[17:10],condition_code(line_hash[mn_idx+1]),operand_value[19:0]};
-                                            end
-                                        end
-                                        FMT_MEM: begin
-                                            args_valid=args_valid && arg_count==3 &&
-                                                       line_is_reg[mn_idx+1] &&
-                                                       line_is_reg[mn_idx+2] &&
-                                                       operand_exists &&
-                                                       ($signed(operand_value)>=-2048 && $signed(operand_value)<=2047);
-                                            if(dec[17:10]>=8'h53 && dec[17:10]<=8'h55)
-                                                emit0=enc_header(dec[17:10],0,r1,r2,operand_value[11:0]);
-                                            else
-                                                emit0=enc_header(dec[17:10],r1,r2,0,operand_value[11:0]);
-                                        end
-                                        FMT_SYS: begin
-                                            args_valid=args_valid && arg_count==1 &&
-                                                       operand_exists && operand_value<=4095;
-                                            emit0=enc_header(dec[17:10],0,0,0,operand_value[11:0]);
-                                        end
-                                        FMT_RSYS: begin
-                                            args_valid=args_valid && arg_count==2 &&
-                                                       line_is_reg[mn_idx+1] &&
-                                                       operand_exists && operand_value<=4095;
-                                            emit0=enc_header(dec[17:10],r1,0,0,operand_value[11:0]);
-                                        end
-                                        default:args_valid=0;
-                                    endcase
-
-                                    if(!args_valid) begin
-                                        error_code<=6;
-                                        error_line<=line_no+1'b1;
-                                        state<=ST_ERROR;
-                                    end else if(out_bytes+(emit_two?8:4)>dst_capacity) begin
-                                        error_code<=7;
-                                        error_line<=line_no+1'b1;
-                                        state<=ST_ERROR;
-                                    end else
-                                        state<=ST_WRITE0;
+                        case(dec[9:6])
+                            FMT_NONE: begin
+                                args_valid=arg_count==0;
+                                emit0<=enc_header(dec[17:10],0,0,0,0);
+                            end
+                            FMT_R: begin
+                                args_valid=arg_count==1 && valid_r1;
+                                emit0<=enc_header(dec[17:10],r1,0,0,0);
+                            end
+                            FMT_RR: begin
+                                args_valid=arg_count==2 && valid_r1 && valid_r2;
+                                emit0<=enc_header(dec[17:10],r1,r2,0,0);
+                            end
+                            FMT_RRR: begin
+                                args_valid=arg_count==3 && valid_r1 && valid_r2 && valid_r3;
+                                emit0<=enc_header(dec[17:10],r1,r2,r3,0);
+                            end
+                            FMT_RRRR: begin
+                                args_valid=arg_count==4 && valid_r1 && valid_r2 && valid_r3 && valid_r4;
+                                emit0<=enc_header(dec[17:10],r1,r2,r3,{8'd0,r4});
+                            end
+                            FMT_RI32,FMT_RI20: begin
+                                args_valid=arg_count==2 && valid_r1 && operand_exists;
+                                emit0<=enc_header(dec[17:10],r1,0,0,0);
+                                if(dec[9:6]==FMT_RI20) begin
+                                    args_valid=args_valid &&
+                                        operand_value=={{12{operand_value[19]}},operand_value[19:0]};
+                                    emit0<={dec[17:10],r1,operand_value[19:0]};
                                 end
                             end
-                        end
+                            FMT_J32,FMT_J24: begin
+                                args_valid=arg_count==1 && operand_exists;
+                                emit0<=enc_header(dec[17:10],0,0,0,0);
+                                if(dec[9:6]==FMT_J24) begin
+                                    args_valid=args_valid && operand_value<=32'h00ffffff;
+                                    emit0<={dec[17:10],operand_value[23:0]};
+                                end
+                            end
+                            FMT_BR32,FMT_BR20: begin
+                                args_valid=arg_count==1 && operand_exists;
+                                emit0<=enc_header(dec[17:10],dec[3:0],0,0,0);
+                                if(dec[9:6]==FMT_BR20) begin
+                                    args_valid=args_valid && operand_value<=32'h000fffff;
+                                    emit0<={dec[17:10],dec[3:0],operand_value[19:0]};
+                                end
+                            end
+                            FMT_BRCOND,FMT_BRSCOND: begin
+                                args_valid=arg_count==2 &&
+                                           branch_condition!=4'hf && operand_exists;
+                                emit0<=enc_header(dec[17:10],branch_condition,0,0,0);
+                                if(dec[9:6]==FMT_BRSCOND) begin
+                                    args_valid=args_valid && operand_value<=32'h000fffff;
+                                    emit0<={dec[17:10],branch_condition,operand_value[19:0]};
+                                end
+                            end
+                            FMT_MEM: begin
+                                args_valid=arg_count==3 && valid_r1 && valid_r2 && operand_exists &&
+                                           ($signed(operand_value)>=-2048 && $signed(operand_value)<=2047);
+                                if(dec[17:10]>=8'h53 && dec[17:10]<=8'h55)
+                                    emit0<=enc_header(dec[17:10],0,r1,r2,operand_value[11:0]);
+                                else
+                                    emit0<=enc_header(dec[17:10],r1,r2,0,operand_value[11:0]);
+                            end
+                            FMT_SYS: begin
+                                args_valid=arg_count==1 && operand_exists && operand_value<=4095;
+                                emit0<=enc_header(dec[17:10],0,0,0,operand_value[11:0]);
+                            end
+                            FMT_RSYS: begin
+                                args_valid=arg_count==2 && valid_r1 && operand_exists && operand_value<=4095;
+                                emit0<=enc_header(dec[17:10],r1,0,0,operand_value[11:0]);
+                            end
+                            default:args_valid=0;
+                        endcase
+
+                        if(!args_valid) begin
+                            error_code<=6;
+                            error_line<=line_no+1'b1;
+                            state<=ST_ERROR;
+                        end else if(out_bytes+(emit_two?8:4)>dst_capacity) begin
+                            error_code<=7;
+                            error_line<=line_no+1'b1;
+                            state<=ST_ERROR;
+                        end else
+                            state<=ST_WRITE0;
                     end
                 end
 
@@ -1003,6 +912,7 @@ module shama_asm_accel(
 
                 ST_LINE_DONE: begin
                     line_token_count<=0;
+                    line_has_label<=0;
                     token_active<=0;
                     token_length<=0;
                     token_quote<=0;token_quote_closed<=0;token_escape<=0;
