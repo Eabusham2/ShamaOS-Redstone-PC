@@ -78,7 +78,7 @@ def test_complete_reusable_map_place_connect_and_align(tmp_path, monkeypatch):
                 continue
             prepared, stations, keepouts = _tiny_devices(logic)
             aligned = align_devices(prepared)
-            before = sum(abs(n.source.x - n.sinks[0].x) for n in nets)
+            before = sum(abs(n.source.x - n.sinks[0].x) for n in prepared.nets)
             after = sum(abs(n.source.x - n.sinks[0].x) for n in aligned.nets)
             assert after < before
             assert planned_bounds(aligned.logic).max.z < 200
