@@ -221,6 +221,8 @@ def _shorter_devices(prepared):
     current = prepared.fabric_routes
     if current.nets != prepared.nets:
         raise ValueError("device route inventory changed before compaction")
+    if current.track_spacing != 4 or current.delay_limits:
+        return None
     logic = prepared.logic
     routing = merge_interfaces(prepared.routing, logic_interfaces(logic, planned_bounds(logic)))
     # A changed path must never inherit a repeater setting computed on
@@ -263,25 +265,53 @@ def _score(pair):
 
 
 def _device_options(prepared, geometry, masks=None):
+    from .hardware.device_rows import tighten_device_rows
     from .placement_footprint import ChunkFootprint
+    from .system_build import check_device_connections
     compact = _shorter_devices(prepared)
-    if compact is None:
+    matched = (getattr(prepared,"device_geometry",None) is not None
+               and prepared.fabric_routes.bus_timing and prepared.fabric_routes.track_spacing == 4)
+    if compact is None and not matched:
         return ((prepared, machine_footprint(prepared, geometry, component_masks=masks)),)
     if masks is None:
         masks = {}
         for name, part in prepared.logic.partitions:
             mask = masks[name] = ChunkFootprint()
             mask.add_component(part)
-    old = prepared, machine_footprint(prepared, geometry, component_masks=masks)
-    new = compact, machine_footprint(compact, geometry, component_masks=masks)
-    before, after = _score(old), _score(new)
-    comparison = dict(original_wires=before[1], trial_wires=after[1],
-                      original_occupied=before[0], trial_occupied=after[0])
-    old[1]["device_wire_comparison"] = dict(comparison, selected=False)
-    if after[0] > before[0] or after[2] > before[2]:
-        return (old,)
-    new[1]["device_wire_comparison"] = dict(comparison, selected=True)
-    return new, old
+    original = prepared, machine_footprint(prepared, geometry, component_masks=masks)
+    choices = [original]
+    trials = []
+
+    def compare(candidate):
+        new = candidate, machine_footprint(candidate, geometry, component_masks=masks)
+        before, after = _score(choices[0]), _score(new)
+        previous = choices[0][0].metadata["external_wiring"]["exact_chunk_count"]
+        current = candidate.metadata["external_wiring"]["exact_chunk_count"]
+        comparison = dict(original_wires=before[1], trial_wires=after[1],
+                          original_occupied=before[0], trial_occupied=after[0],
+                          original_wire_chunks=previous, trial_wire_chunks=current,
+                          track_pitch=candidate.fabric_routes.track_spacing)
+        trials.append(comparison)
+        if current <= previous and after[1] < before[1] and after[0] <= before[0] and after[2] <= before[2]:
+            new[1]["device_wire_comparison"] = dict(comparison, selected=True, trials=trials)
+            choices.insert(0,new)
+
+    if compact is not None:
+        compare(compact)
+    if matched:
+        current = choices[0][0]
+        logic = current.logic
+        routing = merge_interfaces(current.routing, logic_interfaces(logic, planned_bounds(logic)))
+        packed = tighten_device_rows(current.fabric_routes,routing)
+        if packed is not current.fabric_routes:
+            new = replace(current, fabric_routes=packed,
+                          metadata={**current.metadata, "external_wiring":packed.report()})
+            if check_device_connections(new) != prepared.metadata["device_connections"]:
+                raise ValueError("packing the device buses changed the pins")
+            compare(new)
+    if trials:
+        original[1]["device_wire_comparison"] = dict(trials[0], selected=False, trials=trials)
+    return tuple(choices)
 
 
 def _chunk_alignments(prepared, geometry):

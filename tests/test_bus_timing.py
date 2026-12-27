@@ -107,3 +107,83 @@ def test_input_epoch_matches_all_26_paths_through_the_capture_gates():
     inner["kb_cols"].reverse()
     with pytest.raises(ValueError, match="swapped"):
         shell_offsets(tile, {"u_input":part})
+
+
+@pytest.mark.parametrize("reverse", [False,True])
+def test_tighter_rows_retain_every_arrival_and_never_need_longer_repeaters(reverse):
+    from shamaos.hardware.device_rows import tighten_device_rows
+    from shamaos.hardware.interfaces import RoutingInterfaces
+    from test_wall_routes import _check_isolation
+    from test_fabric_routes import _check_emission
+
+    family = "vram_selected_word" if reverse else "vram_write_data"
+    nets = [ExternalNet(f"{family}[{i}]",Vec3(5*i,1,0),
+                        (Vec3(264+5*i,1,0),Vec3(478+5*i,1,41)),wired_or=reverse)
+            for i in range(24)]
+    nets += [ExternalNet("power_switch",Vec3(121,1,0),(Vec3(716,1,0),))]
+    access = {p:("south",) for net in nets for p in (net.source,*net.sinks)}
+    plan = plan_fabric_routes(nets,branch_y=36,trunk_y=40,access=access,short_landings=True)
+    offsets = {n.source:2*i for i,n in enumerate(nets[:-1])}
+    before = match_bus_routes(plan,offsets)
+    routing = RoutingInterfaces(access,(),{},(),-60)
+    after = tighten_device_rows(before,routing)
+    assert after.track_spacing == 3 and after.escapes is before.escapes
+    assert after.report()["emitted_route_placements"] < before.report()["emitted_route_placements"]
+    assert after.report()["exact_chunk_count"] <= before.report()["exact_chunk_count"]
+    assert before.bus_timing == after.bus_timing
+    assert all(new >= old for new,old in zip(after.track_zs,before.track_zs,strict=True))
+    assert all(after.delay_limits[p] == min(4,before.extra_ticks.get(p,0)+1) for p in after.extra_ticks)
+    assert list(after.iter_delays()) == list(before.iter_delays())
+    assert tighten_device_rows(after,routing) is after
+    _check_emission(after)
+    _check_isolation(after,())
+    states = _literal_states(after.iter_placements())
+    for wire in before.iter_delays():
+        assert _literal_ticks(states,wire.source,wire.sink) == wire.ticks
+
+
+def test_row_sweep_exact_intersections_with_staggered_and_negative_coordinates():
+    from random import Random
+    from shamaos.hardware.device_rows import _sweep
+    from shamaos.hardware.fabric_routes import _assign
+
+    rng = Random(819)
+    for _ in range(30):
+        contacts = [(rng.randint(-100,100),rng.randint(3,62),rng.randint(-90,30)) for _ in range(100)]
+        spans = [(left,left+w) for left,w,z in contacts]
+        original = _assign([(a,b,contacts[i][2],i) for i,(a,b) in enumerate(spans)],4)
+        def ceiling(i,z):
+            return contacts[i][2] if z is None else min(z,contacts[i][2])
+        result = _sweep(spans,original,ceiling)
+        for i,(a,b) in enumerate(spans):
+            assert original[i] <= result[i] <= contacts[i][2]
+            occupied = [result[j] for j,(c,d) in enumerate(spans)
+                        if original[j]>original[i] and d+4>a and b+4>c]
+            assert result[i] == min([contacts[i][2],*(z-3 for z in occupied)])
+
+
+def test_device_layout_preserves_an_exact_timing_and_projection_fallback(monkeypatch):
+    from shamaos import system_build, system_compaction as opt
+    from shamaos.hardware.interfaces import RoutingInterfaces
+    nets = tuple(ExternalNet(f"display_row_data[{i}]",Vec3(4*i,1,0),(Vec3(320+4*i,1,0),))
+                 for i in range(32))
+    access = {p:("south",) for n in nets for p in (n.source,*n.sinks)}
+    routed = match_bus_routes(plan_fabric_routes(nets,access=access,branch_y=34,trunk_y=38),{})
+    routing = RoutingInterfaces(access,(),{},(),-64)
+    origin = Vec3(0,0,0)
+    board = PhysicalNetlist("ports",origin,{}, {}, {}, {}, (), ())
+    tile = LocalTile(board,{}, {},0,30,34)
+    shell = SimpleNamespace(wiring=SimpleNamespace(tile=tile))
+    logic = SimpleNamespace(partitions=[],shell=shell)
+    machine = system_build.PreparedSystem(logic,nets,origin,origin,
+        {"external_wiring":routed.report(),"device_connections":len(access)},routing,routed,object())
+    monkeypatch.setattr(opt,"planned_bounds",lambda p:None)
+    monkeypatch.setattr(opt,"logic_interfaces",lambda *a:RoutingInterfaces({},(),{},(),-64))
+    monkeypatch.setattr(opt,"_shorter_devices",lambda p:None)
+    monkeypatch.setattr(opt,"_devices",lambda g:())
+    monkeypatch.setattr(system_build,"check_device_connections",lambda p:len(p.routing.access))
+    (placed,chosen),(prior,old) = opt._device_options(machine,None)
+    assert placed.fabric_routes.track_spacing == 3 and prior is machine
+    assert chosen["device_wire_comparison"]["selected"] and not old["device_wire_comparison"]["selected"]
+    assert list(placed.fabric_routes.iter_delays()) == list(routed.iter_delays())
+    assert chosen["computer"]["occupied_horizontal_chunks"] < old["computer"]["occupied_horizontal_chunks"]

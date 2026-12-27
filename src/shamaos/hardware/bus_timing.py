@@ -14,10 +14,11 @@ def _room(length, n):
     return 4 * n - _axis_ticks(length, 1, n)
 
 
-def program_wire(placements, *, x, y, lo, hi, reverse, ticks):
+def program_wire(placements, *, x, y, lo, hi, reverse, ticks, maximum_delay=4):
     """Emit added ticks only on one tap's private Z run, between the two stairs."""
     length = hi - lo
-    if ticks <= 0 or length < 2 or _room(length, length - 1) < ticks:
+    if (not 1 <= maximum_delay <= 4 or ticks <= 0 or length < 2
+            or maximum_delay*(length-1) - _axis_ticks(length,1,length-1) < ticks):
         raise ValueError("insufficient private bus wire for the requested delay")
     direction = "north" if reverse else "south"
     spent = 0
@@ -27,7 +28,7 @@ def program_wire(placements, *, x, y, lo, hi, reverse, ticks):
             current = _axis_ticks(length, n, n)
             if p.block != (repeater(direction) if current else DUST):
                 raise ValueError("bus delay would overwrite an unexpected block or reverse a diode")
-            add = min(ticks - spent, 4 - current)
+            add = min(ticks - spent, maximum_delay - current)
             p = replace(p, block=repeater(direction, delay=current + add))
             spent += add
         yield p
@@ -115,7 +116,7 @@ def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
     Native device circuits beyond their exposed pins are outside this model.
     """
     from .fabric_routes import _bounds, _check_upper
-    if routes.extra_ticks or routes.bus_timing:
+    if routes.extra_ticks or routes.bus_timing or routes.delay_limits:
         raise ValueError("device wires already programmed")
     groups = defaultdict(list)
     edges = []
