@@ -139,7 +139,7 @@ def _batches(nodes, coverage, population, capacity, *, boundary_budget=None):
 
 
 def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
-          arity, ports_at_root, port_budget):
+          arity, ports_at_root, port_budget, inline_ports=False):
     """Coarsen actual remaining cuts after each level, keeping receivers intact."""
     clusters, coverage = [], {}
     leaves = [-1] * len(incidence)
@@ -157,6 +157,11 @@ def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
         coverage[index] = boundary
         return index
 
+    # Do not leave a tiny spill group at the end of a wide datapath.
+    # The hard cut and cell budgets still apply to each balanced group.
+    if inline_ports and cell_count > cell_budget:
+        count = (cell_count+cell_budget-1)//cell_budget
+        cell_budget = (cell_count+count-1)//count
     cells = []
     for group, boundary in _batches(range(cell_count), incidence, population, cell_budget,
                                     boundary_budget=boundary_budget):
@@ -164,14 +169,14 @@ def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
     if leaves.count(-1) > len(leaves) - cell_count:
         return None
 
-    # In a general tree a single-consumer port can live in the same
-    # leaf as its gate. The root-port policy always keeps separate,
-    # shallow I/O groups even if the signal has only one consumer.
+    # One remaining owner outside a native group can be its own port.
+    # This includes a clock or enable driving several gates in that group.
+    # Keep shared inputs and through signals on the ordinary shallow tree.
     anchors = {}
-    if not ports_at_root:
+    if inline_ports or not ports_at_root:
         for i in cells:
-            for bit in coverage[i]:
-                if population[bit] == 2:
+            for bit,n in coverage[i].items():
+                if population[bit] == (n+1 if inline_ports else 2):
                     anchors[bit] = i
     loose = []
     for port in range(cell_count, len(leaves)):
@@ -215,12 +220,20 @@ def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
 
 
 def choose_tree(graph, original, *, cell_budget, boundary_budget, domain_budget, arity,
-                port_budget, ports_at_root, facade, shared_prefix_budget, prefix_banks):
+                port_budget, ports_at_root, facade, shared_prefix_budget, prefix_banks, inline_ports=False):
     """Prefer a shorter audited tree only when it fits the same prefix banks."""
     incidence, population = _incidence(graph)
-    candidate = _tree(incidence, population, cell_count=graph.cell_count, cell_budget=cell_budget,
-                      boundary_budget=boundary_budget, arity=arity, ports_at_root=ports_at_root,
-                      port_budget=port_budget)
+    for inline in ((False,True) if inline_ports else (False,)):
+        candidate = _tree(incidence,population,cell_count=graph.cell_count,cell_budget=cell_budget,
+                          boundary_budget=boundary_budget,arity=arity,ports_at_root=ports_at_root,
+                          port_budget=port_budget,inline_ports=inline)
+        original = _prefer(graph,original,candidate,incidence,population,domain_budget=domain_budget,
+                           facade=facade,shared_prefix_budget=shared_prefix_budget,prefix_banks=prefix_banks)
+    return original
+
+
+def _prefer(graph,original,candidate,incidence,population,*,domain_budget,facade,
+            shared_prefix_budget,prefix_banks):
     if candidate is None:
         return original
     current = _profile(original, incidence, population, facade)

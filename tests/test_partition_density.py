@@ -173,3 +173,35 @@ def test_boundary_counts_for_aliases_tied_inputs_and_constants(tmp_path, ports_o
 def test_grouping_requires_explicit_boolean():
     with pytest.raises(PlanningError, match="dense_groups"):
         build_plan(_pipeline(), dense_groups=1)
+
+
+@pytest.mark.parametrize("width,depth", [(6,3),(8,13),(32,13),(64,9)])
+def test_inline_ports_keep_drivers_and_respect_clocks_and_cut_budgets(tmp_path, width, depth):
+    graph = _read(tmp_path,*_lanes(width,depth))
+    opts = dict(cell_budget=64,boundary_budget=128,domain_budget=128,arity=4,ports_at_root=True,
+                port_budget=120,facade=True,shared_prefix_budget=4096,prefix_banks=None,dense_groups=True)
+    separate = build_plan(graph,**opts)
+    merged = build_plan(graph,**opts,inline_ports=True)
+    old,new = _checked_cost(graph,separate),_checked_cost(graph,merged)
+    assert new.links<=old.links and new.terminals<=old.terminals and new.depth<=old.depth
+    assert separate["budgets"]==merged["budgets"]
+    for k in ("native_cells","original_signal_endpoints_sha256","original_sink_uses",
+              "clock_leaf_uses","original_port_bits"):
+        assert separate["summary"][k]==merged["summary"][k]
+    if width*depth<=64:
+        assert new.links==new.terminals==new.depth==0
+        placed = place_with_egress(graph,merged,compact_routes=True,local_data_tracks=True)
+        assert audit_egress(graph,placed)["original_port_bits"]==2*width+1
+        clock, = balance_partition_clocks(merged,placed).values()
+        assert clock["clock_leaves"]==2*width
+        assert audit_placement(graph,merged,placed)["native_sink_uses"]==merged["summary"]["original_sink_uses"]
+        assert len(_literal_states(placed.iter_placements()))==placed.unique_blocks
+    else:
+        for signal in merged["signals"]:
+            for term in (signal["source"],*signal["sinks"]):
+                if term["entity"]>=graph.cell_count:
+                    lid = merged["entity_leaf"][term["entity"]]
+                    if merged["clusters"][lid]["cell_ids"]:
+                        assert not signal["boundary_links"]
+    with pytest.raises(ValueError,match="inline ports"):
+        build_plan(graph,**opts,inline_ports=1)

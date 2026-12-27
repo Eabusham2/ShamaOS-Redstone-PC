@@ -283,7 +283,7 @@ def signal_links(source_leaf, sink_leaves, clusters):
 def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
                domain_budget=256, arity=4, retain_signals=True, ports_at_root=False,
                shared_prefix_budget=None, facade=False, prefix_banks=1, port_budget=None,
-               dense_groups=False):
+               dense_groups=False, inline_ports=False):
     if any(type(value) is not int for value in (cell_budget, boundary_budget, domain_budget, arity)):
         raise PlanningError("partition budgets must be finite integers")
     if cell_budget < 1 or boundary_budget < 1 or arity < 2 or domain_budget < arity + 1:
@@ -294,6 +294,8 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
         raise PlanningError("ports_at_root must be an explicit boolean")
     if type(dense_groups) is not bool:
         raise PlanningError("dense_groups must be an explicit boolean")
+    if type(inline_ports) is not bool or (inline_ports and not (dense_groups and ports_at_root and facade)):
+        raise PlanningError("inline ports require bounded dense grouping with a root I/O facade")
     if port_budget is not None and (not ports_at_root or type(port_budget) is not int
                                     or not 1 <= port_budget <= boundary_budget):
         raise PlanningError("port-only groups require root ports and a positive size within the boundary budget")
@@ -323,7 +325,7 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
         clusters, entity_leaf, root = choose_tree(graph, (clusters, entity_leaf, root),
             cell_budget=cell_budget, boundary_budget=boundary_budget, domain_budget=domain_budget,
             arity=arity, port_budget=group_size, ports_at_root=ports_at_root, facade=facade,
-            shared_prefix_budget=shared_prefix_budget, prefix_banks=prefix_banks)
+            shared_prefix_budget=shared_prefix_budget, prefix_banks=prefix_banks, inline_ports=inline_ports)
     incoming, outgoing = defaultdict(set), defaultdict(set)
     domains, domain_lists = [], defaultdict(list)
     signal_records, topology_hash, endpoint_hash = [], hashlib.sha256(), hashlib.sha256()

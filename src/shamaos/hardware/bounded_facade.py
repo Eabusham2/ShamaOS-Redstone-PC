@@ -369,11 +369,15 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
     boxes = [child.bounds for child in children]
     roof = max(box.max.y for box in boxes)
     raised = getattr(context, "low_profile", False)
-    branch_y = roof + (8 if raised else 14)
-    terminal_y = roof + 2 if raised else context.minimum_y + 1
+    # The exterior strip lies in front of the complete child boxes.
+    # Its contacts can therefore sit level with the roof. Keep the six
+    # blocks from each exterior tap to the branch plane and four more
+    # for the crossing. The standard route retains its original reserve.
+    branch_y = roof + (6 if dense else 8 if raised else 14)
+    terminal_y = branch_y - 6 if raised else context.minimum_y + 1
     pitch = 4 if raised else 8
     if raised:
-        packing.update(raised_contact_y=terminal_y, route_height=12)
+        packing.update(raised_contact_y=terminal_y, route_height=branch_y+4-roof)
     front_z = max(box.max.z for box in boxes) + apron
     links = context.links_by_cluster[cluster_id]
     external = []

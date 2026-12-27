@@ -165,7 +165,11 @@ def test_whole_small_hierarchy_compacts_with_the_same_registers_and_ports(tmp_pa
     status = analyze_register_timing(after.plan, after.placed, period_ticks=period_for("u_cpu"))
     assert status["registers"] == count and status["setup_ok"] and status["hold_ok"] and status["clock_period_ok"]
     if count == 32:
-        assert after.placed.packing["horizontal_layout"] == "stacked-io"
+        # Both root candidates are now smaller. The arrangement named
+        # "stacked-io" used to win with 305 chunks and 109 ticks. Check
+        # the measured footprint and period regardless of the winner.
+        assert m <= 305 and status["minimum_period_ticks"] <= 109
+        assert after.bounds.size.x * after.bounds.size.z <= 423*201
 
 
 def test_real_leaf_budgets_keep_the_narrow_gate_row_after_a_blocked_stair(tmp_path):

@@ -465,10 +465,10 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     origin = physical.origin
     dense = low_profile and any(physical.cell_template(name).width == 9 for name in order)
     all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
-    # Two clear columns suffice between uniform nine-block registers.
-    # Mixed gates retain their four-block pin pitch and aligned turns.
+    # Leave two air columns at the outline of each gate. Boundary
+    # contacts below follow their real pin X instead of a uniform grid.
     compact_registers = dense_leaf and all_storage
-    gap = 2 if compact_registers else 3 if low_profile else 8
+    gap = 2 if dense_leaf else 3 if low_profile else 8
     register_front = 20 if compact_registers else 28
     front = front_clearance or (register_front if all_storage else 20 if low_profile else 48)
     pitches = {name: physical.cell_template(name).width + gap for name in physical.cell_types}
@@ -516,7 +516,7 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         port_pitch = 3 if dense_leaf else 4
         positions.update({p: origin.offset(port_pitch*i, 1, front) for i, p in enumerate(pins)})
         all_ports = []
-    if compact_registers:
+    if dense_leaf and order:
         from .parent_density import export_columns
         requests = []
         for pin in all_ports:
@@ -524,10 +524,6 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
             requests.append((xs[len(xs)//2] if xs else origin.x, pin))
         positions.update({p: Vec3(x,origin.y+1,origin.z+front) for p,x in export_columns(requests).items()})
         all_ports = []
-    elif dense_leaf and order:
-        # Make the original one-to-one handoffs line up before a large
-        # fanout has a chance to claim their columns.
-        all_ports.sort(key=lambda p: len(pin_cells[p]) != 1)
     for pin in dict.fromkeys(all_ports):
         xs=sorted(pin_cells[pin]);target=xs[len(xs)//2] if xs else origin.x
         target=origin.x+4*max(0,round((target-origin.x)/4))
@@ -623,7 +619,7 @@ def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: i
             last = columns[point] = landing if last is None else max(landing, last+3)
     escapes=_plan_escapes(points,branch_y,obstacles,access=access,minimum_y=physical.minimum_build_y,
         endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
-        reserved_branch_x=reserved_branch_x, branch_columns=columns)
+        reserved_branch_x=reserved_branch_x, branch_columns=columns, half_pitch=dense_columns)
     return _tile_from_escapes(physical,escapes,branch_y=branch_y,trunk_y=trunk_y,
                               maximum_track_z=maximum_track_z)
 

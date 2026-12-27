@@ -131,7 +131,7 @@ def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30
         plan = build_plan(graph, cell_budget=64, boundary_budget=128, domain_budget=128,
                           arity=4, shared_prefix_budget=4096, prefix_banks=None,
                           ports_at_root=True, facade=True, port_budget=port_budget,
-                          dense_groups=dense_groups)
+                          dense_groups=dense_groups, inline_ports=dense_groups)
         audit_plan(graph, plan)
         _publish(bundle, lambda out: pickle.dump((graph, plan), out, protocol=5), reserve_bytes)
         checkpoint.verify_files(checkpoint.BOOT_SOURCES)
