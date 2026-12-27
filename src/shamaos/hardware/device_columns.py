@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from statistics import median_low
 
 from ..layout import default_origins, memory_specs, vram_spec
 from .clock import clock_ports, system_clock_origin
@@ -86,28 +87,44 @@ def _column_template(g, spec):
         raise ValueError("display selector width changed")
     right = [*select,*east]
     slots.update({p:first+i*3 for i,p in enumerate(right)})
-    left = [p for name in sorted(inputs) for p in inputs[name]]
-    others = [p for name in sorted(outputs) for p in outputs[name] if p not in slots and p not in wall]
+    # Return data enters from the west. Keep clock, key and switch
+    # handoffs by the controls and use the available eastern edge for
+    # outgoing writes. All vector indices retain their original roles.
+    panel = {"clk","power_switch","reset_button","pause_switch","step_button",
+             "controller","kb_rows","kb_cols","display_row_ready"}
+    left = [p for name in sorted(inputs) if name not in panel for p in inputs[name]]
+    operator = [p for name in sorted(inputs) if name in panel for p in inputs[name]]
+    operator.extend(outputs.get("clock_hold",()))
+    # The center opens next to the cache and video controller. Put
+    # flash and RAM toward the long eastern bank edges.
+    banks = ("cache","vram","flash","ram")
+    def role(name):
+        owner = name.partition("_")[0]
+        return banks.index(owner) if owner in banks else len(banks),name
+    others = [p for name in sorted(outputs,key=role) if name!="clock_hold"
+              for p in outputs[name] if p not in slots and p not in wall]
     controls = set(_control_columns(origins.input).values())
-    # Fill the spaces either side of the console before extending the
-    # banks. Keep two free X coordinates between every pair of columns.
-    lo = slots[data[-1]]+3
-    for x in range(lo,first-2,3):
-        if others and all(x+d not in controls for d in range(-2,3)):
-            slots[others.pop(0)] = x
-    banks = [s.bounds(getattr(origins,key)) for key,s in
-             zip(("cache","ram","flash","vram"),(*memory_specs(g),vram_spec(g)),strict=True)]
-    limit = max(b.min.x for b in banks)+6
-    available = (slots[data[0]]-limit)//3 - len(west)-len(left)
-    if available < 0:
-        raise ValueError("insufficient room beside the western bank")
-    left.extend(others[:available])
+    center = median_low(controls)
+    openings = [x for x in range(slots[data[-1]]+3,first-2,3)
+                if all(x+d not in controls for d in range(-2,3))]
+    near = sorted(sorted(openings,key=lambda x:abs(x-center))[:len(operator)])
+    slots.update(zip(operator,near,strict=True))
+    middle = sorted(set(openings)-set(near))
+    bounds = [s.bounds(getattr(origins,key)) for key,s in
+              zip(("cache","ram","flash","vram"),(*memory_specs(g),vram_spec(g)),strict=True)]
+    edge = min(b.max.x for b in bounds)-6
+    room = max(0,(edge-slots[right[-1]])//3)
+    outside = min(len(others),room)
+    inside = len(others)-outside
+    if inside > len(middle):
+        raise ValueError("insufficient room between the control and display wires")
+    slots.update(zip(others[:inside],middle[len(middle)-inside:],strict=True))
     left.extend(west)
     slots.update({p:slots[data[0]]-3*(len(left)-i) for i,p in enumerate(left)})
-    slots.update({p:first+3*(len(right)+i) for i,p in enumerate(others[available:])})
+    slots.update({p:first+3*(len(right)+i) for i,p in enumerate(others[inside:])})
     xs = sorted(slots.values())
     if (any(b-a<3 for a,b in zip(xs,xs[1:])) or any(x+d in controls for x in xs for d in range(-2,3))
-            or xs[-1] > min(b.max.x for b in banks)-6
+            or xs[0]<max(b.min.x for b in bounds)+6 or xs[-1]>edge
             or len(xs) != sum(len(v) for bank in (inputs,outputs) for v in bank.values())):
         raise ValueError("device contact banks overlap or obstruct the controls")
     return tuple(slots.items())

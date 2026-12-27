@@ -94,8 +94,15 @@ def test_column_table_is_bijective_and_moves_every_vector_as_declared():
     origins = default_origins(g)
     fields = debug_ports(origins.input.offset(dz=-224),display_signals=True,capture_signal=True)
     counts = {k:len(v) for k,v in fields.items()}
-    counts.update(display_row_data=320,display_row_select=180,other_outputs=256)
-    inputs = {"receive":tuple(Vec3(4*i,50,-100) for i in range(160))}
+    counts.update(display_row_data=320,display_row_select=180,clock_hold=1,
+                  cache_address=44,ram_address=67,flash_address=97,vram_address=47)
+    inputs = {}
+    offset = 0
+    controls = dict(clk=1,reset_button=1,power_switch=1,step_button=1,pause_switch=1,
+                    controller=10,kb_rows=8,kb_cols=8,display_row_ready=1)
+    for k,n in dict(controls,**{f"{name}_selected_word":32 for name in ("ram","cache","flash","vram")}).items():
+        inputs[k] = tuple(Vec3(4*(offset+i),50,-100) for i in range(n))
+        offset += n
     outputs = {}
     start = 4000
     for name,n in sorted(counts.items()):
@@ -103,6 +110,12 @@ def test_column_table_is_bijective_and_moves_every_vector_as_declared():
         start += 4*n
     slots = device_columns(g,inputs,outputs)
     assert len(slots) == len(set(slots.values())) == 1919
+    from shamaos.hardware.device_columns import _control_columns
+    control_x = set(_control_columns(origins.input).values())
+    assert all(min(control_x) <= slots[p] <= max(control_x) for k in controls for p in inputs[k])
+    assert all(min(abs(x-slots[p]) for x in control_x)>=3 for p in slots)
+    assert max(slots[p] for p in inputs["ram_selected_word"]) < min(slots[p] for p in outputs["display_row_data"])
+    assert min(slots[p] for p in outputs["ram_address"][-32:]) > max(slots[p] for p in outputs["display_row_select"])
     physical = SimpleNamespace(input_ports=inputs,output_ports=outputs,nets=())
     aligned = packed_front(physical,device_slots=slots)
     assert len({aligned[p]-slots[p] for p in slots})==1
