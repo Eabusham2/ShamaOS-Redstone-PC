@@ -159,3 +159,65 @@ def test_four_input_paths_keep_c_and_d_as_data(cell,ticks,tmp_path):
     edges = []
     assert _network(lambda *args: edges.append(args), "sample", report) == 1
     assert len(edges) == 7
+
+
+def _settle(model, limit):
+    # Skip idle ticks only after a complete step with no state change
+    # and no future transitions. Keep memory independent of the delay.
+    for _ in range(limit):
+        before = model.on.copy()
+        model.advance(1)
+        if not model.pending and before == model.on:
+            return
+    pytest.fail("the isolated circuit did not settle within its timing allowance")
+
+
+def test_full_adder_through_real_gate_rows_and_outer_contacts(tmp_path):
+    from test_partition_density import _read
+    ports = {"in":{"direction":"input","bits":[2,3,4]},
+             "out":{"direction":"output","bits":[6,9]}}
+    cells = {str(out): {"type": kind, "connections":{"A":[a],"B":[b],"Y":[out]}}
+             for out,kind,a,b in [(5,"XOR",2,3),(6,"XOR",5,4),(7,"AND",2,3),
+                                  (8,"AND",5,4),(9,"OR",7,8)]}
+    part,_ = _routed(_read(tmp_path,cells,ports), low=True, dense=True, budget=3,
+                     port_budget=120, domain_budget=128)
+    paths = timing.analyze_register_timing(part.plan,part.placed)["input_to_output"]
+    longest = max(p["max_ticks"] for p in paths)
+    electrical = BoundedRedstone(part.placed.iter_placements())
+    for vector in product((0,1),repeat=3):
+        for pin,value in zip(part.input_ports["in"],vector,strict=True):
+            electrical.set_pin(pin,value)
+        _settle(electrical,longest+4)
+        assert tuple(bool(electrical.level(p)) for p in part.input_ports["in"]) == vector
+        assert tuple(bool(electrical.level(p)) for p in part.output_ports["out"]) == (
+            sum(vector)%2, sum(vector)>=2)
+
+
+def test_matched_clock_drives_two_registers_across_separate_rows(tmp_path):
+    from shamaos.hardware.route_timing import input_clock_loads
+    from test_partition_density import _read
+    cells = {"a":{"type":"DFF","connections":{"C":[2],"D":[3],"Q":[5]}},
+             "x":{"type":"XOR","connections":{"A":[5],"B":[4],"Y":[6]}},
+             "b":{"type":"DFF","connections":{"C":[2],"D":[6],"Q":[7]}}}
+    pins = {"clk":{"direction":"input","bits":[2]},"d":{"direction":"input","bits":[3,4]},
+            "q":{"direction":"output","bits":[5,7]}}
+    part,_ = _routed(_read(tmp_path,cells,pins), low=True, dense=True, budget=1,
+                     port_budget=120, domain_budget=128)
+    report = timing.analyze_register_timing(part.plan,part.placed,period_ticks=512)
+    assert report["clock_period_ok"] and report["hold_ok"]
+    _, count = input_clock_loads(part.plan,part.placed)["clk",0]
+    assert count == 2
+    clock, = part.input_ports["clk"]
+    d, flip = part.input_ports["d"]
+    model = BoundedRedstone(part.placed.iter_placements())
+    model.set_pin(clock,0)
+    previous = 0
+    for a,b in [(0,0),(1,0),(0,0),(0,1),(1,1)]:
+        model.set_pin(d,a)
+        model.set_pin(flip,b)
+        _settle(model,256)
+        for pulse in (1,0):
+            model.set_pin(clock,pulse)
+            _settle(model,256)
+            assert tuple(bool(model.level(p)) for p in part.output_ports["q"]) == (a,previous^b)
+        previous = a
