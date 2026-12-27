@@ -308,22 +308,23 @@ module shama_cpu (
         input logic [63:0] work, input logic [31:0] operand, input logic multiply
     );
         logic [31:0] shifted,addend,partial;
+        logic [33:0] sum;
         logic [32:0] trial;
         begin
             // Consume one dividend/multiplier bit, most significant first.
             // For division the partial remainder is bounded by the prefix
             // consumed so far, so its left shift fits through step 32.
             shifted={work[62:32],!multiply && work[31]};
-            addend=multiply ? (work[31] ? operand : 32'd0) : ~operand;
-            trial={1'b0,shifted}+{1'b0,addend}+!multiply;
+            addend=(operand ^ {32{!multiply}}) & {32{work[31] || !multiply}};
+            // A low bit of 1 opposite the carry input feeds it into bit 0.
+            sum={1'b0,shifted,1'b1}+{1'b0,addend,!multiply};
+            trial=sum[33:1];
             // A subtraction carry accepts the new quotient bit. For zero
             // divisor every bit succeeds and the remainder is the dividend.
             partial=(multiply || trial[32]) ? trial[31:0] : shifted;
             arithmetic_step={partial,work[30:0],!multiply && trial[32]};
         end
     endfunction
-    wire [63:0] first_step=arithmetic_step({effective_addr,store_value},rb_value,opcode==OP_MUL);
-    wire [63:0] next_pair=arithmetic_step(first_step,rb_value,opcode==OP_MUL);
     wire arithmetic_stall=state==S_ARITHMETIC;
 `else
     wire arithmetic_stall=1'b0;
@@ -364,12 +365,6 @@ module shama_cpu (
         rotr = (x >> n) | (x << (32-n));
     endfunction
 
-    function automatic logic [31:0] f_ch(input logic [31:0] x,y,z);
-        f_ch = (x & y) ^ ((~x) & z);
-    endfunction
-    function automatic logic [31:0] f_maj(input logic [31:0] x,y,z);
-        f_maj = (x & y) ^ (x & z) ^ (y & z);
-    endfunction
     function automatic logic [31:0] f_bsig0(input logic [31:0] x);
         f_bsig0 = rotr(x,2)^rotr(x,13)^rotr(x,22);
     endfunction
@@ -410,27 +405,42 @@ module shama_cpu (
                  ||(op==OP_ADDI)||(op==OP_SUBI)||(op==OP_ANDI)||(op==OP_ORI)||(op==OP_XORI);
     endfunction
 
-    function automatic logic ram_range_ok(input logic [31:0] addr, input logic [6:0] size);
-        ram_range_ok = addr <= `SHAMA_RAM_BYTES - size;
+    // A bulk access is at most 80 bytes. Only one page boundary can be
+    // crossed. Check the full page number once, then compare the byte
+    // offset on the three pages immediately preceding a forbidden range.
+    function automatic logic ram_range_ok(input logic [31:0] addr, input logic [7:0] last_offset);
+        logic spill;
+        begin
+            spill = addr[7:0] > last_offset;
+            ram_range_ok = addr[31:8] < (`SHAMA_RAM_BYTES>>8) &&
+                           !(spill && addr[31:8]==((`SHAMA_RAM_BYTES>>8)-1));
 `ifdef SHAMA_FLASH_OS
-        if (!supervisor && ((addr < 32'h2400 && addr > 32'h2000 - size) ||
-                            (addr < 32'h3000 && addr > 32'h2700 - size)))
-            ram_range_ok = 0;
+            if (!supervisor && ((addr[31:12]==20'h2 && (addr[11:8]<4 || addr[11:8]>=7)) ||
+                (spill && (addr[31:8]==24'h1f || addr[31:8]==24'h26))))
+                ram_range_ok = 0;
 `endif
+        end
     endfunction
 
-    // All installed RAM, flash and MMIO regions end on a word boundary.
-    // Check that a transfer fits even before trapping misalignment.
+    // Largest offset keeping each read/write inside its final 256-byte page.
+    localparam [7:0] LAST_32 = 256-32, LAST_64 = 256-64, LAST_80 = 256-80;
+    wire source_fits = ram_range_ok(ra_value,
+        opcode==OP_SHA256 ? LAST_64 : opcode==OP_DSHA256 ? LAST_80 : LAST_32);
+    wire destination_fits = ram_range_ok(rd_value,opcode==OP_INCNONCE ? LAST_80 : LAST_32);
+
+    // The installed RAM, flash and MMIO regions end on 8 KiB boundaries.
+    // Check the final whole word before reporting misalignment.
     function automatic logic data_address_ok(input logic [31:0] addr, input logic [1:0] size);
         logic past_word, last_word;
         begin
             past_word = (size==2 && |addr[1:0]) || (size==1 && &addr[1:0]);
-            last_word = addr[31:2]==((`SHAMA_RAM_BYTES>>2)-1) ||
-                        addr[31:2]==(((32'h01000000+`SHAMA_FLASH_BYTES)>>2)-1) ||
-                        addr[31:2]==((32'h02010000>>2)-1);
+            last_word = &addr[12:2] && (
+                         addr[31:13]==((`SHAMA_RAM_BYTES>>13)-1) ||
+                         addr[31:13]==(((32'h01000000+`SHAMA_FLASH_BYTES)>>13)-1) ||
+                         addr[31:13]==((32'h02010000>>13)-1));
             data_address_ok = !(past_word && last_word) &&
-                              (addr < `SHAMA_RAM_BYTES ||
-                               (addr >= 32'h01000000 && addr < 32'h01000000+`SHAMA_FLASH_BYTES) ||
+                              (addr[31:13] < (`SHAMA_RAM_BYTES>>13) ||
+                               (addr[31:24]==8'h01 && addr[23:13] < (`SHAMA_FLASH_BYTES>>13)) ||
                                addr[31:16]==16'h0200);
 `ifdef SHAMA_FLASH_OS
             if (supervisor) begin
@@ -439,8 +449,7 @@ module shama_cpu (
                     && addr[15:0] < `SHAMA_OS_BYTES
 `endif
                     )) data_address_ok = 1;
-            end else if ((addr>=32'h2000 && addr<32'h2400) ||
-                         (addr>=32'h2700 && addr<32'h3000)) data_address_ok = 0;
+            end else if (addr[31:12]==20'h2 && (addr[11:8]<4 || addr[11:8]>=7)) data_address_ok = 0;
 `endif
         end
     endfunction
@@ -490,42 +499,26 @@ module shama_cpu (
 `endif
                 mem_addr = pc << 2;
             end
-            S_LOAD: begin
+            S_LOAD,S_STORE: begin
                 mem_valid = 1;
                 mem_addr = {effective_addr[31:2],2'b00};
+                mem_we = state==S_STORE;
+                if (mem_we) begin
+                    // Full words already have offset zero, including
+                    // supervisor stack stores. Preserve all inactive bytes.
+                    mem_wdata = store_value << {effective_addr[1:0],3'b000};
+                    mem_wstrb = (mem_size==0 ? 4'b0001 : mem_size==1 ? 4'b0011 : 4'b1111)
+                                << effective_addr[1:0];
+                end
             end
-            S_STORE: begin
-                mem_valid = 1;
-                mem_we = 1;
-                mem_addr = {effective_addr[31:2],2'b00};
-                case(mem_size)
-                    2'd0, 2'd1: begin
-                        mem_wdata = store_value << {effective_addr[1:0],3'b000};
-                        mem_wstrb = (mem_size==0 ? 4'b0001 : 4'b0011) << effective_addr[1:0];
-                    end
-                    default: begin
-                        mem_wdata = store_value;
-                        mem_wstrb = 4'b1111;
-                    end
-                endcase
-            end
-            S_SHA64_LOAD, S_DSHA_LOAD, S_HASH_LOAD_HASH, S_HASH_LOAD_TARGET, S_NONCE_READ: begin
+            S_SHA64_LOAD, S_DSHA_LOAD, S_HASH_LOAD_HASH, S_HASH_LOAD_TARGET, S_NONCE_READ,
+            S_SHA64_WRITE, S_DSHA_WRITE, S_NONCE_WRITE: begin
                 mem_valid = 1;
                 mem_addr = hash_addr;
-            end
-            S_SHA64_WRITE, S_DSHA_WRITE: begin
-                mem_valid = 1;
-                mem_we = 1;
-                mem_addr = hash_addr;
-                mem_wstrb = 4'b1111;
-                mem_wdata = bswap32(hash_output);
-            end
-            S_NONCE_WRITE: begin
-                mem_valid = 1;
-                mem_we = 1;
-                mem_addr = hash_addr;
-                mem_wdata = store_value + 1'b1;
-                mem_wstrb = 4'b1111;
+                mem_we = state==S_SHA64_WRITE || state==S_DSHA_WRITE || state==S_NONCE_WRITE;
+                if (mem_we) mem_wstrb = 4'b1111;
+                if (state==S_NONCE_WRITE) mem_wdata = store_value+1'b1;
+                else if (mem_we) mem_wdata = bswap32(hash_output);
             end
             default: begin end
         endcase
@@ -539,77 +532,118 @@ module shama_cpu (
     // effective addresses use one 33-bit adder. A subtract carry is
     // "no borrow", even for 0xffffffff plus an incoming borrow.
     logic [31:0] alu_left, alu_right;
+    // Integer and bitwise instructions share both input selectors.
+    // The compact machine also uses the adder on the first step of
+    // each arithmetic pair and for the unsigned word comparison.
     always @* begin
-        alu_left=ra_value;
-        alu_right=rb_value;
         case(opcode)
-            OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS:begin alu_left=rd_value;alu_right=immediate_value;end
-            OP_CMP:begin alu_left=rd_value;alu_right=ra_value;end
-            OP_NEG:begin alu_left=0;alu_right=ra_value;end
-            OP_INC,OP_DEC:begin alu_left=rd_value;alu_right=1;end
+            OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS,OP_ANDI,OP_ORI,OP_XORI,OP_ANDIS,OP_ORIS,OP_XORIS,
+            OP_CMP,OP_TEST,OP_INC,OP_DEC: alu_left=rd_value;
+            OP_NEG: alu_left=0;
+`ifdef SHAMA_COMPACT_ARITHMETIC
+            OP_HASHCMP: alu_left=compare_word;
+            OP_MUL,OP_DIV,OP_MOD:
+                alu_left={effective_addr[30:0],opcode!=OP_MUL && store_value[31]};
+`endif
+            default: alu_left=ra_value;
+        endcase
+        case(opcode)
+            OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS,OP_ANDI,OP_ORI,OP_XORI,OP_ANDIS,OP_ORIS,OP_XORIS:
+                alu_right=immediate_value;
+            OP_CMP,OP_NEG,OP_TEST: alu_right=ra_value;
+`ifdef SHAMA_COMPACT_ARITHMETIC
+            OP_MUL: alu_right=store_value[31] ? rb_value : 0;
+            OP_HASHCMP: alu_right=bswap32(mem_rdata);
+`endif
+            OP_INC,OP_DEC: alu_right=1;
             OP_LDB,OP_LDH,OP_LDW,OP_STB,OP_STH,OP_STW,OP_LEA:
                 alu_right={{20{imm12[11]}},imm12};
-            default:begin end
+            default:alu_right=rb_value;
         endcase
     end
-    wire alu_subtract=opcode==OP_SUB || opcode==OP_SUBI || opcode==OP_SUBIS ||
-                      opcode==OP_SBC || opcode==OP_NEG || opcode==OP_DEC || opcode==OP_CMP;
+`ifdef SHAMA_COMPACT_ARITHMETIC
+    wire step_subtract = opcode==OP_DIV || opcode==OP_MOD || opcode==OP_HASHCMP;
+`else
+    wire step_subtract = 1'b0;
+`endif
+    wire alu_subtract = step_subtract || opcode==OP_SUB || opcode==OP_SUBI || opcode==OP_SUBIS ||
+                        opcode==OP_SBC || opcode==OP_NEG || opcode==OP_DEC || opcode==OP_CMP;
     wire alu_carry_in=(opcode==OP_ADC || opcode==OP_SBC) ? flag_c : alu_subtract;
     wire [31:0] alu_b=alu_right ^ {32{alu_subtract}};
-    wire [32:0] alu_wide={1'b0,alu_left}+{1'b0,alu_b}+alu_carry_in;
+    wire [33:0] alu_sum={1'b0,alu_left,1'b1}+{1'b0,alu_b,alu_carry_in};
+    wire [32:0] alu_wide=alu_sum[33:1];
     wire [31:0] alu_value=alu_wide[31:0];
     wire alu_overflow=!(alu_left[31]^alu_b[31]) && (alu_left[31]^alu_value[31]);
 
+`ifdef SHAMA_COMPACT_ARITHMETIC
+    wire [31:0] first_partial = (opcode==OP_MUL || alu_wide[32]) ? alu_value : alu_left;
+    wire [63:0] first_step = {first_partial,store_value[30:0],opcode!=OP_MUL && alu_wide[32]};
+    wire [63:0] next_pair = arithmetic_step(first_step,rb_value,opcode==OP_MUL);
+`endif
+
     // A left shift is a right shift with reversed input/output bit order.
-    // Reversal is fixed wiring. The upper half supplies ones, zeros or a
-    // second copy of the operand for a rotate.
+    // Each stage supplies its own fill or wraps the shifted bits.
     function automatic [31:0] reverse_bits(input logic [31:0] value);
         for(integer k=0;k<32;k=k+1) reverse_bits[k]=value[31-k];
     endfunction
     wire shift_left=opcode==OP_SHL || opcode==OP_ROL;
     wire rotation=opcode==OP_ROL || opcode==OP_ROR;
     wire [31:0] shift_word=shift_left ? reverse_bits(ra_value) : ra_value;
-    wire [31:0] shift_fill=rotation ? shift_word : {32{opcode==OP_SAR && ra_value[31]}};
-    wire [63:0] barrel={shift_fill,shift_word} >> rb_value[4:0];
-    wire [31:0] shift_value=shift_left ? reverse_bits(barrel[31:0]) : barrel[31:0];
+    wire sign_fill=opcode==OP_SAR && ra_value[31];
+    wire [31:0] barrel [0:5];
+    assign barrel[0]=shift_word;
+    // Each stage can wrap only the low 1, 2, 4, 8 or 16 bits. Select
+    // padding on those bits alone, keeping every intermediate 32 bits.
+    for (genvar s=0;s<5;s++) begin : rotate_stage
+        localparam integer N = 1<<s;
+        wire [N-1:0] pad = rotation ? barrel[s][N-1:0] : {N{sign_fill}};
+        assign barrel[s+1] = rb_value[s] ? {pad,barrel[s][31:N]} : barrel[s];
+    end
+    wire [31:0] shift_value=shift_left ? reverse_bits(barrel[5]) : barrel[5];
     logic [31:0] result;
     // A single scalar result bus feeds every ordinary destination.
     // IR remains latched during memory stalls, stack reads and arithmetic,
     // so loads use rd directly and need no separate destination register.
-    wire [31:0] shifted_load = load_word >> {effective_addr[1:0],3'b000};
-    wire [31:0] loaded = mem_size==0 ? {24'd0, shifted_load[7:0]} :
-                         mem_size==1 ? {16'd0, shifted_load[15:0]} : load_word;
-    wire bit_imm = opcode==OP_ANDI || opcode==OP_ORI || opcode==OP_XORI ||
-                   opcode==OP_ANDIS || opcode==OP_ORIS || opcode==OP_XORIS;
-    wire [31:0] logic_a = bit_imm || opcode==OP_TEST ? rd_value : ra_value;
-    wire [31:0] logic_b = bit_imm ? immediate_value : opcode==OP_TEST ? ra_value : rb_value;
-    wire [31:0] bit_and = logic_a & logic_b;
-    wire [31:0] bit_or = logic_a | logic_b;
-    wire [31:0] bit_xor = logic_a ^ logic_b;
+    // Address checks reject any unaligned halfword before LOAD.
+    // Pick one half, then one byte. A full-word load uses no shifter.
+    wire [15:0] load_half = effective_addr[1] ? load_word[31:16] : load_word[15:0];
+    wire [7:0] load_byte = effective_addr[0] ? load_half[15:8] : load_half[7:0];
+    wire [31:0] loaded = mem_size==0 ? {24'd0,load_byte} :
+                         mem_size==1 ? {16'd0,load_half} : load_word;
+    wire [31:0] bit_and = alu_left & alu_right;
+    wire [31:0] bit_or = alu_left | alu_right;
+    wire [31:0] bit_xor = alu_left ^ alu_right;
+    wire [31:0] bit_choice;
+    for (genvar lane=0;lane<32;lane++)
+        assign bit_choice[lane] = ra_value[lane] ? rb_value[lane] : rd_value[lane];
+    wire [31:0] bit_majority = bit_and | (bit_xor & rd_value);
     logic scalar_op, write_zn;
     always @* begin
         result = 0;
         scalar_op = 1;
         write_zn = 0;
         case (opcode)
-            OP_MOV: result = ra_value;
+            OP_MOV,OP_NOT: begin result = ra_value; write_zn = opcode==OP_NOT; end
             OP_LDI, OP_LDIS: result = immediate_value;
             OP_LUI: result = ext_word << 12;
-            OP_LEA: result = alu_value;
-            OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS,OP_ADD,OP_ADC,OP_SUB,OP_SBC,
-            OP_NEG,OP_INC,OP_DEC: begin result = alu_value; write_zn = 1; end
+            OP_LEA,OP_CMP,OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS,OP_ADD,OP_ADC,OP_SUB,OP_SBC,
+            OP_NEG,OP_INC,OP_DEC: begin
+                result = alu_value;
+                scalar_op = opcode!=OP_CMP;
+                write_zn = opcode!=OP_LEA;
+            end
 `ifndef SHAMA_COMPACT_ARITHMETIC
             OP_MUL: begin result = ra_value*rb_value; write_zn = 1; end
             OP_DIV: begin result = rb_value==0 ? 32'hffffffff : ra_value/rb_value; write_zn = 1; end
             OP_MOD: begin result = rb_value==0 ? ra_value : ra_value%rb_value; write_zn = 1; end
 `endif
-            OP_AND,OP_ANDI,OP_ANDIS: begin result = bit_and; write_zn = 1; end
-            OP_OR,OP_ORI,OP_ORIS: begin result = bit_or; write_zn = 1; end
-            OP_XOR,OP_XORI,OP_XORIS: begin result = bit_xor; write_zn = 1; end
-            OP_NOR: begin result = ~bit_or; write_zn = 1; end
-            OP_NAND: begin result = ~bit_and; write_zn = 1; end
-            OP_XNOR: begin result = ~bit_xor; write_zn = 1; end
-            OP_NOT: begin result = ~ra_value; write_zn = 1; end
+            OP_AND,OP_ANDI,OP_ANDIS,OP_NAND,OP_TEST: begin
+                result = bit_and;
+                scalar_op = opcode!=OP_TEST;
+                write_zn = 1;
+            end
+            OP_OR,OP_ORI,OP_ORIS,OP_NOR: begin result = bit_or; write_zn = 1; end
+            OP_XOR,OP_XORI,OP_XORIS,OP_XNOR: begin result = bit_xor; write_zn = 1; end
             OP_SHL,OP_SHR,OP_SAR,OP_ROL,OP_ROR: begin result = shift_value; write_zn = 1; end
             OP_RSH1: begin result = ra_value >> 1; write_zn = 1; end
             OP_RDTIME: result = time_counter[31:0];
@@ -627,8 +661,8 @@ module shama_cpu (
                 12'd36: result = {26'd0,round_counter};
                 default: result = (ir[11:4]==8'd1) ? rd_value : 0;
             endcase
-            OP_CH: result = f_ch(ra_value,rb_value,rd_value);
-            OP_MAJ: result = f_maj(ra_value,rb_value,rd_value);
+            OP_CH: result = bit_choice;
+            OP_MAJ: result = bit_majority;
             OP_BSIG0: result = f_bsig0(ra_value);
             OP_BSIG1: result = f_bsig1(ra_value);
             OP_SSIG0: result = f_ssig0(ra_value);
@@ -646,6 +680,10 @@ module shama_cpu (
             end
             default: scalar_op = 0;
         endcase
+        // Complementary variants use the same selector and a single
+        // optional inversion at the end of the result bus.
+        if (opcode==OP_NOR || opcode==OP_NAND || opcode==OP_XNOR || opcode==OP_NOT)
+            result = ~result;
     end
 
 `ifdef SHAMA_FLASH_OS
@@ -670,9 +708,22 @@ module shama_cpu (
 `endif
     wire scalar_write = (state==S_EXEC && scalar_op) || load_register || arithmetic_write;
 
+`ifdef SHAMA_COMPACT_ARITHMETIC
+    wire unequal_words = |alu_value;
+    wire word_is_smaller = !alu_wide[32];
+`else
+    wire unequal_words = compare_word != bswap32(mem_rdata);
+    wire word_is_smaller = compare_word < bswap32(mem_rdata);
+`endif
+
     // Only SHAROUND replaces eight registers together. Its destinations
     // and shift paths are fixed. Returns and traps also have fixed lanes.
-    wire round_write = state==S_EXEC && opcode==OP_SHAROUND;
+    // Fan reset through a single zero-input bus and the fifteen enables.
+    // Sharing the clear path avoids a private reset selector on each bit.
+    wire clear_regs = rst || external_jump_valid;
+    wire write_enable = !external_hold && scalar_write;
+    wire [31:0] common_data = clear_regs ? 32'b0 : write_data;
+    wire round_write = !clear_regs && !external_hold && state==S_EXEC && opcode==OP_SHAROUND;
     for (genvar r = 1; r < 16; r++) begin : register_bank
         wire [31:0] round_value;
         if (r==1) assign round_value = round_a;
@@ -681,10 +732,9 @@ module shama_cpu (
         logic [31:0] value;
         assign regs[r] = value;
         always_ff @(posedge clk) begin
-            if (rst || external_jump_valid) value <= 0;
-            else if (!external_hold) begin
-                if (scalar_write && rd==r) value <= write_data;
-                if (r<=8 && round_write) value <= round_value;
+            if (clear_regs || (write_enable && rd==r)) value <= common_data;
+            if (r<=8 && round_write) value <= round_value;
+            if (!clear_regs && !external_hold) begin
 `ifdef SHAMA_FLASH_OS
                 if (r==15 && (take_irq || take_sys)) value <= {19'd0,trap_cause};
                 if (r==15 && return_irq) value <= saved_r15;
@@ -749,6 +799,10 @@ module shama_cpu (
             hash_start <= 0;
         end else begin
             cycle_counter <= cycle_counter + 1'b1;
+            // CMP and TEST put their unused result on the same flag bus
+            // as ordinary scalar writes, including writes to register zero.
+            if ((state==S_EXEC && write_zn) || arithmetic_write)
+                set_zn(write_data);
             cache_flush <= 0;
             hash_start <= 0;
 
@@ -787,7 +841,7 @@ module shama_cpu (
 
                         OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS,OP_ADD,OP_ADC,OP_SUB,OP_SBC,
                         OP_NEG,OP_INC,OP_DEC,OP_CMP:begin
-                            flag_c<=alu_wide[32];flag_v<=alu_overflow;set_zn(alu_value);
+                            flag_c<=alu_wide[32];flag_v<=alu_overflow;
                             state<=S_FETCH;
                         end
 `ifdef SHAMA_COMPACT_ARITHMETIC
@@ -799,7 +853,7 @@ module shama_cpu (
                             state<=S_ARITHMETIC;
                         end
 `endif
-                        OP_TEST: begin set_zn(bit_and); state<=S_FETCH; end
+                        OP_TEST: state<=S_FETCH;
                         OP_JMP, OP_JMPS: begin pc<=branch_target; state<=S_FETCH; end
                         OP_BR, OP_BRS: begin if(rd>11) fault(8'd2); else begin if(cond_true(rd)) pc<=branch_target; state<=S_FETCH; end end
                         OP_CALL, OP_CALLS: begin
@@ -938,29 +992,20 @@ module shama_cpu (
                             round_counter<=round_counter+1'b1;
                             state<=S_FETCH;
                         end
-                        OP_SHA256: begin
-                            effective_addr <= ra_value; store_value <= rd_value; sha_word_index<=0;
-                            if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
-                            else if(!ram_range_ok(ra_value,64) || !ram_range_ok(rd_value,32)) fault(8'd8);
+                        OP_SHA256,OP_DSHA256,OP_HASHCMP: begin
+                            effective_addr <= opcode==OP_HASHCMP ? rd_value : ra_value;
+                            store_value <= opcode==OP_HASHCMP ? ra_value : rd_value;
+                            sha_word_index <= 0;
+                            if (|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
+                            else if (!source_fits || !destination_fits) fault(8'd8);
+                            else if (opcode==OP_HASHCMP) state<=S_HASH_LOAD_HASH;
+                            else if (long_message) state<=S_DSHA_LOAD;
                             else state<=S_SHA64_LOAD;
                         end
-                        OP_DSHA256: begin
-                            effective_addr <= ra_value; store_value <= rd_value; sha_word_index<=0;
-                            if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
-                            else if(!ram_range_ok(ra_value,80) || !ram_range_ok(rd_value,32)) fault(8'd8);
-                            else state<=S_DSHA_LOAD;
-                        end
-                        OP_HASHCMP: begin
-                            effective_addr <= rd_value; store_value <= ra_value; sha_word_index<=0;
-                            if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
-                            else if(!ram_range_ok(ra_value,32) || !ram_range_ok(rd_value,32)) fault(8'd8);
-                            else state<=S_HASH_LOAD_HASH;
-                        end
-                        OP_INCNONCE: begin effective_addr <= rd_value; if(|rd_value[1:0]) fault(8'd7); else if(!ram_range_ok(rd_value,80)) fault(8'd8); else state<=S_NONCE_READ; end
+                        OP_INCNONCE: begin effective_addr <= rd_value; if(|rd_value[1:0]) fault(8'd7); else if(!destination_fits) fault(8'd8); else state<=S_NONCE_READ; end
                         default: begin
                             if (!scalar_op) fault(8'd1);
                             else begin
-                                if (write_zn) set_zn(result);
                                 state <= S_FETCH;
                             end
                         end
@@ -972,7 +1017,6 @@ module shama_cpu (
                     // Holds freeze both words and the counter. A jump or reset
                     // abandons the state and no delayed completion can fire.
                     if(arithmetic_pair==4'd15) begin
-                        set_zn(arithmetic_result);
                         state<=S_FETCH;
                     end else begin
                         {effective_addr,store_value}<=next_pair;
@@ -996,9 +1040,12 @@ module shama_cpu (
                 end
 
 `endif
-                S_SHA64_LOAD: if(mem_ready) begin
-                    if(sha_word_index==15) begin sha_word_index<=0; state<=S_SHA64_START; end
-                    else sha_word_index<=sha_word_index+1'b1;
+                S_SHA64_LOAD,S_DSHA_LOAD: if(mem_ready) begin
+                    if (sha_word_index == (long_message ? 19 : 15)) begin
+                        sha_word_index <= 0;
+                        if (long_message) state <= S_DSHA_START;
+                        else state <= S_SHA64_START;
+                    end else sha_word_index <= sha_word_index+1'b1;
                 end
 `ifdef SHAMA_PRIVATE_STACKS
                 // Address and data settle throughout SETUP. The registered
@@ -1006,10 +1053,6 @@ module shama_cpu (
                 // leaves all of the next EXEC cycle for post-write hold.
                 S_STACK_SETUP: state<=S_FETCH;
 `endif
-                S_DSHA_LOAD: if(mem_ready) begin
-                    if(sha_word_index==19) begin sha_word_index<=0; state<=S_DSHA_START; end
-                    else sha_word_index<=sha_word_index+1'b1;
-                end
                 S_SHA64_START, S_DSHA_START: begin
                     hash_start <= 1;
                     if (long_message) state <= S_DSHA_WAIT;
@@ -1034,9 +1077,9 @@ module shama_cpu (
                 S_HASH_LOAD_TARGET: if(mem_ready) begin
                     // Most significant word first. Retain the first
                     // unequal word, reading all eight even on mismatch.
-                    if (!comparison_decided && compare_word != bswap32(mem_rdata)) begin
+                    if (!comparison_decided && unequal_words) begin
                         comparison_decided <= 1;
-                        comparison_less <= compare_word < bswap32(mem_rdata);
+                        comparison_less <= word_is_smaller;
                     end
                     if(sha_word_index==7) begin sha_word_index<=0; state<=S_HASH_COMPARE; end
                     else sha_word_index<=sha_word_index+1'b1;
