@@ -188,3 +188,27 @@ def test_storage_retry_reuses_logic_and_never_bypasses_unrelated_failures(tmp_pa
     assert config["generator"]["memory_across"]
     assert ("storage_layout_rejection" in prepared.metadata) == (problem!="register")
     assert timing["static_violations"] == (["register"] if problem=="register" else [])
+
+
+def test_turned_bus_drives_all_sampled_bits_in_their_declared_direction():
+    from shamaos.hardware.external_router import ExternalNet
+    from shamaos.hardware.fabric_routes import plan_fabric_routes
+    from test_fabric_routes import _check_emission
+
+    fabric = StackedMemoryFabricSpec(32, bank=MemoryBankSpec(words=4), layers=2,
+                                    layer_pitch=12, binary_rows=True, across=True)
+    base = Vec3(75,-45,73)
+    ports, = fabric_tile_ports(base,fabric)
+    local = memory_interfaces(base,fabric,-60)
+    nets = []
+    taps = [*ports.write_data[:4], *ports.selected_word[:4]]
+    access = dict(local.access)
+    for i, p in enumerate(taps):
+        outer = Vec3(-48+12*i,12,-280)
+        access[outer] = ("south",)
+        nets.append(ExternalNet(str(i),outer,(p,),wired_or=i>=4))
+    plan = plan_fabric_routes(nets, branch_y=35, trunk_y=39, access=access,
+        obstacles=local.obstacles, endpoint_bounds=local.endpoint_bounds,
+        obstacle_bounds=local.obstacle_bounds, minimum_y=-60, short_landings=True)
+    _check_emission(plan)
+    assert all(plan.escapes[p].escape_x is not None for p in taps)

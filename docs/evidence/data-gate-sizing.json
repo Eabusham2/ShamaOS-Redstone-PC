@@ -1,0 +1,354 @@
+{
+  "examples": {
+    "add32": {
+      "abc": {
+        "cells": 579,
+        "kinds": {
+          "NAND": 185,
+          "NOR": 235,
+          "NOT": 159
+        },
+        "pins": 1578
+      },
+      "abc-data": {
+        "cells": 206,
+        "kinds": {
+          "AND": 7,
+          "ANDNOT": 21,
+          "AOI3": 18,
+          "NAND": 30,
+          "NOR": 7,
+          "NOT": 10,
+          "OAI3": 24,
+          "OR": 19,
+          "ORNOT": 7,
+          "XNOR": 29,
+          "XOR": 34
+        },
+        "pins": 650
+      },
+      "rtl_sha256": "c850f2610ec196ec50e504924662eabcb9eeb7116bba210c16998193d2ec7d17"
+    },
+    "add4": {
+      "abc": {
+        "cells": 68,
+        "compact": {
+          "height_blocks": 54,
+          "minimum_hold_margin_ticks": 94,
+          "minimum_period_ticks": 441,
+          "occupied_chunks": 528,
+          "registers": 13,
+          "unique_blocks": 66666,
+          "x": 47,
+          "z": 19
+        },
+        "dense": {
+          "height_blocks": 56,
+          "minimum_hold_margin_ticks": 65,
+          "minimum_period_ticks": 317,
+          "occupied_chunks": 304,
+          "registers": 13,
+          "unique_blocks": 50384,
+          "x": 48,
+          "z": 9
+        },
+        "kinds": {
+          "DFF": 13,
+          "NAND": 25,
+          "NOR": 17,
+          "NOT": 13
+        },
+        "pins": 191
+      },
+      "abc-data": {
+        "cells": 30,
+        "dense": {
+          "height_blocks": 41,
+          "minimum_hold_margin_ticks": 25,
+          "minimum_period_ticks": 153,
+          "occupied_chunks": 137,
+          "registers": 13,
+          "unique_blocks": 22292,
+          "x": 25,
+          "z": 7
+        },
+        "kinds": {
+          "AND": 1,
+          "ANDNOT": 1,
+          "AOI3": 2,
+          "DFF": 13,
+          "NAND": 3,
+          "OAI3": 1,
+          "ORNOT": 2,
+          "XNOR": 2,
+          "XOR": 5
+        },
+        "pins": 93
+      },
+      "rtl_sha256": "8bd014420673ebaa414a10ed73ee30b95dcdaa55a5e1f8596bb884443eac901b"
+    },
+    "combined4": {
+      "abc": {
+        "cells": 32,
+        "compact": {
+          "height_blocks": 44,
+          "minimum_hold_margin_ticks": 59,
+          "minimum_period_ticks": 112,
+          "occupied_chunks": 183,
+          "registers": 11,
+          "unique_blocks": 28894,
+          "x": 24,
+          "z": 11
+        },
+        "dense": {
+          "height_blocks": 40,
+          "minimum_hold_margin_ticks": 59,
+          "minimum_period_ticks": 120,
+          "occupied_chunks": 104,
+          "registers": 11,
+          "unique_blocks": 17922,
+          "x": 24,
+          "z": 6
+        },
+        "kinds": {
+          "DFF": 11,
+          "NOR": 15,
+          "NOT": 6
+        },
+        "pins": 90
+      },
+      "abc-data": {
+        "cells": 20,
+        "dense": {
+          "height_blocks": 43,
+          "minimum_hold_margin_ticks": 48,
+          "minimum_period_ticks": 107,
+          "occupied_chunks": 97,
+          "registers": 11,
+          "unique_blocks": 17890,
+          "x": 17,
+          "z": 7
+        },
+        "kinds": {
+          "ANDNOT": 3,
+          "DFF": 11,
+          "NOR": 3,
+          "XOR": 3
+        },
+        "pins": 60
+      },
+      "rtl_sha256": "6007dd88f84ebe255c8d33ca8e8ef16e4f606387680a0874e28a14eac75d3f1b"
+    },
+    "enable8": {
+      "abc": {
+        "cells": 33,
+        "compact": {
+          "height_blocks": 44,
+          "minimum_hold_margin_ticks": 49,
+          "minimum_period_ticks": 67,
+          "occupied_chunks": 260,
+          "registers": 8,
+          "unique_blocks": 40808,
+          "x": 27,
+          "z": 14
+        },
+        "dense": {
+          "height_blocks": 42,
+          "minimum_hold_margin_ticks": 49,
+          "minimum_period_ticks": 67,
+          "occupied_chunks": 142,
+          "registers": 8,
+          "unique_blocks": 24400,
+          "x": 26,
+          "z": 7
+        },
+        "kinds": {
+          "DFF": 8,
+          "NAND": 24,
+          "NOT": 1
+        },
+        "pins": 98
+      },
+      "abc-data": {
+        "cells": 16,
+        "dense": {
+          "height_blocks": 24,
+          "minimum_hold_margin_ticks": 26,
+          "minimum_period_ticks": 38,
+          "occupied_chunks": 100,
+          "registers": 8,
+          "unique_blocks": 14234,
+          "x": 15,
+          "z": 10
+        },
+        "kinds": {
+          "DFF": 8,
+          "MUX": 8
+        },
+        "pins": 56
+      },
+      "rtl_sha256": "07a0c389c80b9238cbc67775acff88172ff2ae9a02d7842a0e9dc3c7d93b1223"
+    },
+    "four_to_one8": {
+      "abc": {
+        "cells": 90,
+        "kinds": {
+          "NAND": 72,
+          "NOT": 18
+        },
+        "pins": 252
+      },
+      "abc-data": {
+        "cells": 25,
+        "kinds": {
+          "MUX": 16,
+          "NMUX": 8,
+          "NOT": 1
+        },
+        "pins": 98
+      },
+      "rtl_sha256": "50a791b9f8b94121ceeb3c89fe9d9c3d9f3a5ce46b4b46a64d935d31bcd605fa"
+    },
+    "select32": {
+      "abc": {
+        "cells": 97,
+        "kinds": {
+          "NAND": 96,
+          "NOT": 1
+        },
+        "pins": 290
+      },
+      "abc-data": {
+        "cells": 32,
+        "kinds": {
+          "MUX": 32
+        },
+        "pins": 128
+      },
+      "rtl_sha256": "6cce1423773b40b600b0c04a58d27f85ea663b87e1adfacbb12cabc5cf92f952"
+    },
+    "select8": {
+      "abc": {
+        "cells": 50,
+        "compact": {
+          "height_blocks": 44,
+          "minimum_hold_margin_ticks": 55,
+          "minimum_period_ticks": 188,
+          "occupied_chunks": 482,
+          "registers": 25,
+          "unique_blocks": 74744,
+          "x": 40,
+          "z": 19
+        },
+        "dense": {
+          "height_blocks": 40,
+          "minimum_hold_margin_ticks": 55,
+          "minimum_period_ticks": 188,
+          "occupied_chunks": 249,
+          "registers": 25,
+          "unique_blocks": 49396,
+          "x": 38,
+          "z": 11
+        },
+        "kinds": {
+          "DFF": 25,
+          "NAND": 24,
+          "NOT": 1
+        },
+        "pins": 149
+      },
+      "abc-data": {
+        "cells": 33,
+        "dense": {
+          "height_blocks": 24,
+          "minimum_hold_margin_ticks": 35,
+          "minimum_period_ticks": 83,
+          "occupied_chunks": 166,
+          "registers": 25,
+          "unique_blocks": 25454,
+          "x": 28,
+          "z": 9
+        },
+        "kinds": {
+          "DFF": 25,
+          "MUX": 8
+        },
+        "pins": 107
+      },
+      "rtl_sha256": "4698349aece0e731d08279c7e69c73b187963b41f16f67b3cc12f4bf0e434bb2"
+    },
+    "xor32": {
+      "abc": {
+        "cells": 160,
+        "kinds": {
+          "NAND": 96,
+          "NOT": 64
+        },
+        "pins": 416
+      },
+      "abc-data": {
+        "cells": 32,
+        "kinds": {
+          "XOR": 32
+        },
+        "pins": 96
+      },
+      "rtl_sha256": "d032eb0c8eb49ecb1fabe6564b949c5041692ac1139183232ad2047b96ae9ea7"
+    },
+    "xor8": {
+      "abc": {
+        "cells": 64,
+        "compact": {
+          "height_blocks": 44,
+          "minimum_hold_margin_ticks": 82,
+          "minimum_period_ticks": 117,
+          "occupied_chunks": 547,
+          "registers": 24,
+          "unique_blocks": 85334,
+          "x": 47,
+          "z": 19
+        },
+        "dense": {
+          "height_blocks": 24,
+          "minimum_hold_margin_ticks": 61,
+          "minimum_period_ticks": 91,
+          "occupied_chunks": 234,
+          "registers": 24,
+          "unique_blocks": 35348,
+          "x": 45,
+          "z": 9
+        },
+        "kinds": {
+          "DFF": 24,
+          "NAND": 24,
+          "NOT": 16
+        },
+        "pins": 176
+      },
+      "abc-data": {
+        "cells": 32,
+        "dense": {
+          "height_blocks": 27,
+          "minimum_hold_margin_ticks": 39,
+          "minimum_period_ticks": 53,
+          "occupied_chunks": 162,
+          "registers": 24,
+          "unique_blocks": 23704,
+          "x": 27,
+          "z": 9
+        },
+        "kinds": {
+          "DFF": 24,
+          "XOR": 8
+        },
+        "pins": 96
+      },
+      "rtl_sha256": "421108877265764fbfdb3883697cd0b346fbc5f583cf71a558dc71d457e575f7"
+    }
+  },
+  "full_machine_measured": false,
+  "in_game_verified": false,
+  "period_ticks": 18350080,
+  "scope": "Small isolated gate maps and routed register fixtures only",
+  "tool": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
+}
