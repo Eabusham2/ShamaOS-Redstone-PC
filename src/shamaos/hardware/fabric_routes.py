@@ -86,13 +86,22 @@ class FabricRoutes:
     extra_ticks: Mapping[Vec3, int] = field(default_factory=dict)
     bus_timing: dict = field(default_factory=dict)
     delay_limits: Mapping[Vec3, int] = field(default_factory=dict)
+    direct: frozenset[Vec3] = frozenset()
 
     def _legs(self, net, z, path):
         """Use exactly the same path and transition orientation for either inventory."""
         component = f"{self.component}:{net.name}"
+        direct = net.source in self.direct
+        if direct:
+            if len(net.sinks) != 1 or net.wired_or:
+                raise ValueError("a direct device column needs a single forward sink")
+            a,b = self.escapes[net.source],self.escapes[net.sinks[0]]
+            if (a.branch_x != b.branch_x or (a.branch_direction,b.branch_direction) != (1,-1)
+                    or not a.escape_z+8 <= z <= b.escape_z-8):
+                raise ValueError("invalid direct device column")
         for i, point in enumerate((net.source, *net.sinks)):
             escape = self.escapes[point]
-            branch = Vec3(escape.branch_x, self.branch_y, z - 4 * escape.branch_direction)
+            branch = Vec3(escape.branch_x, self.branch_y, z if direct else z - 4 * escape.branch_direction)
             trunk = Vec3(escape.branch_x, self.trunk_y, z)
             prefix = path(point, escape.escape_z, branch.x, branch.y, branch.z,
                 source=(i == 0) != net.wired_or, component=component,
@@ -103,6 +112,9 @@ class FabricRoutes:
                 prefix = program_wire(prefix, x=branch.x, y=branch.y, lo=branch.z, hi=escape.escape_z-6,
                                       reverse=net.wired_or, ticks=self.extra_ticks[point],
                                       maximum_delay=self.delay_limits.get(point,4))
+            if direct:
+                yield branch, prefix
+                continue
             start, end = (branch, trunk) if i == 0 else (trunk, branch)
             stair = iter_stair(start, end, axis="z", signal_forward=not net.wired_or,
                                component=component)
@@ -115,8 +127,13 @@ class FabricRoutes:
             for trunk, placements in self._legs(net, z, _endpoint_path):
                 taps.append(trunk)
                 yield from placements
-            yield from _trunk(taps[0], tuple(taps[1:]), component=f"{self.component}:{net.name}",
-                              toward_source=net.wired_or)
+            component = f"{self.component}:{net.name}"
+            if net.source in self.direct:
+                # Both exclusive runs end one block short of this join.
+                yield Placement(taps[0].offset(dy=-1), SUPPORT, component)
+                yield Placement(taps[0], DUST, component)
+            else:
+                yield from _trunk(taps[0], tuple(taps[1:]), component=component, toward_source=net.wired_or)
 
     def _measure(self):
         for net, z in zip(self.nets, self.track_zs, strict=True):
@@ -136,7 +153,8 @@ class FabricRoutes:
                             ticks += int(dict(op.block.properties)["delay"])
                 delays.append(ticks)
             placements += 2 * (max(t.x for t in taps) - min(t.x for t in taps) + 1)
-            trunk_ticks = _clock_trunk_delays(taps[0], tuple(taps[1:]))
+            trunk_ticks = ({taps[0].x:0} if net.source in self.direct else
+                           _clock_trunk_delays(taps[0], tuple(taps[1:])))
             yield placements, tuple(
                 FabricDelay(net.name, sink if net.wired_or else net.source,
                             net.source if net.wired_or else sink,
@@ -182,9 +200,9 @@ class FabricRoutes:
         self.add_footprint(footprint)
         projection = footprint.report()
         ticks = slowest.ticks if slowest else 0
-        rows = Counter(self.track_zs)
+        rows = Counter(z for net,z in zip(self.nets,self.track_zs,strict=True) if net.source not in self.direct)
         # The two staircase joints are both excluded from each straight leg.
-        branches = sum(max(0, abs(z - self.escapes[p].escape_z) - 11)
+        branches = sum(max(0, abs(z - self.escapes[p].escape_z) - (7 if net.source in self.direct else 11))
                        for net, z in zip(self.nets, self.track_zs, strict=True)
                        for p in (net.source, *net.sinks))
         return {
@@ -196,6 +214,7 @@ class FabricRoutes:
                                    for p, e in self.escapes.items()),
             "branch_y": self.branch_y, "trunk_y": self.trunk_y,
             "track_spacing": self.track_spacing, "tracks": len(rows),
+            "direct_device_columns": len(self.direct),
             "reused_tracks": sum(n > 1 for n in rows.values()),
             "track_z_bounds": [min(rows), max(rows)] if rows else None,
             **{f"route_{axis}_bounds": [getattr(self.bounds.min, axis), getattr(self.bounds.max, axis)]
@@ -258,6 +277,10 @@ def _check_upper(plan, obstacles, boxes):
 
     for net, z in zip(plan.nets, plan.track_zs, strict=True):
         columns = []
+        if net.source in plan.direct:
+            a,b = plan.escapes[net.source],plan.escapes[net.sinks[0]]
+            check(a.branch_x,a.branch_x,plan.branch_y,a.escape_z+6,b.escape_z-6)
+            continue
         for p in (net.source, *net.sinks):
             e = plan.escapes[p]
             x, step = e.branch_x, e.branch_direction

@@ -49,6 +49,27 @@ def tighten_device_rows(plan, routing):
     """
     if not plan.bus_timing or plan.track_spacing != 4 or plan.trunk_y-plan.branch_y != 4:
         return plan
+    if plan.direct:
+        # Facing columns never enter the trunk plane. Their joins and
+        # programmed delays stay fixed as crossovers slide above them.
+        ordinary = [(net,z) for net,z in zip(plan.nets,plan.track_zs,strict=True)
+                    if net.source not in plan.direct]
+        if not ordinary:
+            return plan
+        pins = {p for net,_ in ordinary for p in (net.source,*net.sinks)}
+        subset = replace(plan,nets=tuple(n for n,_ in ordinary),track_zs=tuple(z for _,z in ordinary),
+                         escapes={p:plan.escapes[p] for p in pins},direct=frozenset())
+        moved = tighten_device_rows(subset,routing)
+        if moved is subset:
+            return plan
+        rows = iter(moved.track_zs)
+        combined = tuple(z if net.source in plan.direct else next(rows)
+                         for net,z in zip(plan.nets,plan.track_zs,strict=True))
+        extras = {p:n for p,n in plan.extra_ticks.items() if p not in pins}
+        limits = {p:n for p,n in plan.delay_limits.items() if p not in pins}
+        return replace(plan,track_spacing=moved.track_spacing,track_zs=combined,
+                       extra_ticks=extras | moved.extra_ticks,delay_limits=limits | moved.delay_limits,
+                       bounds=_bounds(plan.escapes,combined,plan.branch_y,plan.trunk_y))
     if any(e.branch_direction != -1 for e in plan.escapes.values()):
         return plan
     spans, limits, extras = [], {}, {}

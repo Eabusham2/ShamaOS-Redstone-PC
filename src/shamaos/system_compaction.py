@@ -74,12 +74,22 @@ def align_devices(prepared, *, adjustment=None):
     zmin = min([b.min.z for b in regular.obstacle_bounds]
                + [block.pos.z for block in regular.obstacles]
                + [point.z for point in regular.access])
-    dx = _alignment(prepared.nets, pins) if adjustment is None else adjustment.x
+    facing = (getattr(prepared.device_geometry,"memory_across",False)
+              and getattr(logic.shell,"source",{}).get("facing_device_strip",False))
+    if facing:
+        from .hardware.device_columns import _reach, device_columns, facing_device_routes
+        slots = device_columns(prepared.device_geometry,logic.input_ports,logic.output_ports)
+        offsets = {slots[p]-p.x-_reach(p.y) for p in pins}
+        if len(offsets) != 1 or (adjustment is not None and adjustment.x not in offsets):
+            raise ValueError("external pin strip lost its alignment with the device columns")
+        dx, = offsets
+    else:
+        dx = _alignment(prepared.nets, pins) if adjustment is None else adjustment.x
     # Keep the north-facing approach as a measured reference. The
     # alignment pass can turn low storage stairs back alongside the banks.
     minimum = _minimum_gap(zmin)
     gap = 16 if adjustment is None else zmin-bounds.max.z-adjustment.z
-    if adjustment is None and getattr(prepared.device_geometry, "memory_across", False):
+    if not facing and adjustment is None and getattr(prepared.device_geometry, "memory_across", False):
         from .layout import memory_approach
         gap = memory_approach(prepared.device_geometry)
     if gap < minimum or (adjustment is not None and adjustment.y):
@@ -97,12 +107,16 @@ def align_devices(prepared, *, adjustment=None):
         nets = tuple(_shift_net(net, move) for net in prepared.nets)
         turns = folded_memory_stairs(merged.access,315,box.max.z)
         try:
-            routes = plan_fabric_routes(nets, access=merged.access, obstacles=merged.obstacles,
-                endpoint_bounds=merged.endpoint_bounds, obstacle_bounds=merged.obstacle_bounds,
-                minimum_y=merged.minimum_y, branch_y=315, trunk_y=319, compact_walls=True, short_landings=True,
-                folded=turns)
+            if facing:
+                routes = facing_device_routes(nets,merged,set(shifted.access),folded=turns)
+            else:
+                routes = plan_fabric_routes(nets, access=merged.access, obstacles=merged.obstacles,
+                    endpoint_bounds=merged.endpoint_bounds, obstacle_bounds=merged.obstacle_bounds,
+                    minimum_y=merged.minimum_y, branch_y=315, trunk_y=319, compact_walls=True, short_landings=True,
+                    folded=turns)
         except ValueError as exc:
             if (adjustment is not None or "cannot isolate physical endpoint" not in str(exc)
+                    or (facing and gap >= 64)
                     or gap >= 6*len(merged.access) + 512):
                 raise
             minimum = gap + 1
@@ -325,7 +339,9 @@ def _chunk_alignments(prepared, geometry):
     from .worldio import WorldWriteError
     from .system_build import check_device_connections
     clock = dict(prepared.logic.partitions).get("u_clock_control")
-    if clock is None:
+    if clock is None or getattr(getattr(prepared,"fabric_routes",None),"direct",()):
+        # These ordered exits coincide at the two ends of each column.
+        # A horizontal phase shift of the logic alone would break them.
         return _device_options(prepared, geometry)
     dx,dz = clock_shift(clock.translation)
     slack = prepared.metadata.get("device_approach_slack", 0)

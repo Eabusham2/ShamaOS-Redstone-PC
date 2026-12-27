@@ -126,16 +126,19 @@ def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
         edges.append((min(xs), max(xs)))
         family = _family(net.name)
         if family and net.sinks:
-            if any(routes.escapes[p].branch_direction != -1 for p in pins):
+            if net.source not in routes.direct and any(routes.escapes[p].branch_direction != -1 for p in pins):
                 raise ValueError("device bus matching requires automatic northbound tracks")
             groups[family].append(i)
     tracks = list(routes.track_zs)
     added, reports = {}, {}
 
     def extend(i, missing):
+        if routes.nets[i].source in routes.direct:
+            raise ValueError("direct device column lacks room for delay matching")
         left, right = edges[i]
         blocked = {tracks[j] for j, (a, b) in enumerate(edges)
-                   if j != i and a <= right + 3 and left <= b + 3}
+                   if j != i and routes.nets[j].source not in routes.direct
+                   and a <= right + 3 and left <= b + 3}
         z = tracks[i] - 4 * max(1, (missing + 11) // 12)
         while z in blocked:
             z -= 4
@@ -146,7 +149,7 @@ def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
         partial = replace(routes, nets=(net,), track_zs=(z,))
         results = []
         for p, row in zip(net.sinks, partial.iter_delays(), strict=True):
-            length = routes.escapes[p].escape_z - 6 - (z + 4)
+            length = routes.escapes[p].escape_z - 6 - (z if net.source in routes.direct else z + 4)
             if length < 2:
                 raise ValueError("private bus run is too short")
             results.append((p, row.ticks + offsets.get(net.source, 0) + offsets.get(p, 0),

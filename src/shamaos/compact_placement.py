@@ -14,8 +14,8 @@ SIDE_GAP = 4
 TIER_GAP = 2
 
 
-def packed_front(physical, *, pitch=4):
-    """Close the empty strip between the two port banks without reordering a bit.
+def packed_front(physical, *, pitch=4, device_slots=None):
+    """Fit the two port banks to the chosen slots, retaining every bit identity.
 
     A span between two pin sets is minimized on an interval of offsets.
     The median of all interval ends minimizes their sum. Bound that optimum
@@ -29,7 +29,15 @@ def packed_front(physical, *, pitch=4):
         return {}
     if any(b.x-a.x < 4 for a,b in zip(pins, pins[1:])):
         raise ValueError("external pin strip does not have independent four-block contacts")
-    slots = {p:pitch*i for i,p in enumerate(pins)}
+    if device_slots is None:
+        slots = {p:pitch*i for i,p in enumerate(pins)}
+    else:
+        if set(device_slots) != set(pins):
+            raise ValueError("device strip does not contain every physical pin")
+        xs = sorted(device_slots.values())
+        if any(b-a < 3 for a,b in zip(xs,xs[1:])):
+            raise ValueError("device columns overlap")
+        slots = {p:device_slots[p]-xs[0] for p in pins}
     anchors = []
     for net in physical.nets:
         internal, external = [], []
@@ -40,7 +48,7 @@ def packed_front(physical, *, pitch=4):
                 internal.append(end.pos.x)
         if internal and external:
             anchors.extend((min(internal)-min(external), max(internal)-max(external)))
-    left, right = pins[0].x, pins[-1].x - slots[pins[-1]]
+    left, right = pins[0].x, pins[-1].x - max(slots.values())
     start = max(left, min(median_low(anchors), right)) if anchors else (left+right)//2
     return {p:start+index for p,index in slots.items()}
 

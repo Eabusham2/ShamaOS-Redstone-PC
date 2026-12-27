@@ -1,6 +1,7 @@
 """An indexed prefix search must preserve the literal electrical routes."""
 from dataclasses import asdict
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -13,8 +14,18 @@ from shamaos.model import BlockState, Box, Placement, Vec3
 @pytest.fixture(scope="module")
 def reference():
     root = Path(__file__).resolve().parents[1]
-    return load_module("shamaos.hardware._baseline_escape_clearance",
-        root / "experiments/partition_placement/prefix_precheck/baseline_external_router.py")
+    name = "shamaos.hardware._baseline_escape_clearance"
+    previous = sys.modules.get(name)
+    try:
+        yield load_module(name,
+            root / "experiments/partition_placement/prefix_precheck/baseline_external_router.py")
+    finally:
+        # The historical implementation must not leak into later tests
+        # that attest the live generator against its exact source tree.
+        if previous is None:
+            sys.modules.pop(name,None)
+        else:
+            sys.modules[name] = previous
 
 
 @pytest.mark.parametrize("args,kwargs", [pytest.param(args, kwargs, id=name)
@@ -196,3 +207,44 @@ def test_repeated_stair_conflict_skips_only_proven_blocked_lanes(monkeypatch, mo
     path = literal(p, route.escape_z, route.branch_x, 32)
     assert all(point in reservations.reserved for point in path)
     assert all(point in reservations.heads for point in external_router._climb_headroom(path))
+
+
+@pytest.mark.parametrize("z,lo,hi", [(-33,-33,-33),(-32,-32,-1),(31,-61,32),(32,31,64)])
+def test_flat_x_reservation_and_halo_match_literal_points(z,lo,hi):
+    p = Vec3(0,-12,z)
+    points = [p.offset(dx=x) for x in range(lo,hi+1)]
+    mask = external_router._PointMask()
+    mask.update_x(p,lo,hi)
+    assert mask.planes == external_router._PointMask(points).planes
+    expected = {n for q in points for n in external_router._nearby_wire_points(q)}
+    for x in (lo-1,lo,lo+1,hi-1,hi,hi+1):
+        for dz in range(-2,3):
+            for dy in range(-2,3):
+                other = p.offset(x,dy,dz)
+                columns = external_router._WireColumns([other])
+                assert columns.nearby_x(p,lo,hi) == (other in expected)
+
+
+@pytest.mark.parametrize("sign", [-1,1])
+@pytest.mark.parametrize("conflict", ["clear","head","occupied","wire","below","volume"])
+def test_packed_wall_spans_match_literal_reservations(monkeypatch,sign,conflict):
+    p = Vec3(39,8,-40)
+    middle = p.offset(dx=sign*178,dz=6)
+    edge = middle.offset(dz=-1,dy=-2)
+    obstacles = {
+        "occupied":[Placement(middle,SUPPORT,"obstacle")],
+        "wire":[Placement(middle.offset(dz=1,dy=1),DUST,"neighbor")],
+        "below":[Placement(middle.offset(dy=-1),DUST,"unusable")],
+    }.get(conflict,())
+    boxes = [Box(edge,edge)] if conflict=="volume" else []
+    def trial(threshold):
+        monkeypatch.setattr(external_router,"_LONG_FLAT_RUN",threshold)
+        reserved = external_router._PrefixReservations([p],obstacles)
+        if conflict=="head":
+            reserved.heads.add(middle)
+        exits = external_router._plan_escapes([p],36,access={p:("wall-south",)},
+            branch_columns={p:p.x+sign*600},reservations=reserved,obstacle_bounds=boxes)
+        return (exits[p],reserved.reserved.planes,reserved.blocked_wires.planes,reserved.heads.planes)
+    packed = trial(256)
+    assert packed == trial(4096)
+    assert (packed[0].wall_lead_z == middle.z) == (conflict=="clear")

@@ -752,7 +752,11 @@ def write_available_placements(
             raise ValueError("compact placement checkpoints require the bounded backend")
         directory = Path(options["checkpoint_dir"]).resolve()
         check_inputs(config, world_path)
-        with machine_factory(directory) as factory:
+        geometry = geometry_from_config(config)
+        paired = (geometry.memory_across and geometry.compact_regular_layout and
+                  geometry.display_orientation=="upright" and
+                  (geometry.pixel_pitch_x,geometry.pixel_pitch_y)==(3,2))
+        with machine_factory(directory, device_geometry=geometry if paired else None) as factory:
             result = _generate_machine(world_path, config, plan, logic_factory=factory)
         # Keep the caller's subsequent manifest in the exact frame written.
         if result.system_metadata.get("storage_layout_rejection"):

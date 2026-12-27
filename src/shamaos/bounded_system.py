@@ -398,7 +398,7 @@ class BoundedSystemLogic:
 def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, BoundedPartition],
                           shell_origin: Vec3, branch_y=300, trunk_y=304,
                           maximum_y=319, track_base_z=None, front_clearance=96, compact_routes=False,
-                          compact_links=False, close_tracks=False):
+                          compact_links=False, close_tracks=False, device_geometry=None):
     """Return the same ports/manifest/emitter seam consumed by system_build.
 
     All child artifacts must already be fully placed. Their original mapped
@@ -453,7 +453,12 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     columns = None
     if compact_links:
         from .compact_placement import packed_front
-        columns = packed_front(unbound, pitch=physical.track_pitch)
+        slots = None
+        if device_geometry is not None:
+            from .hardware.device_columns import device_columns
+            slots = device_columns(device_geometry,unbound.input_ports,unbound.output_ports)
+            source["facing_device_strip"] = True
+        columns = packed_front(unbound, pitch=physical.track_pitch, device_slots=slots)
     while True:
         front = edge + gap
         # A six-block drop gives the stair two rising steps before its

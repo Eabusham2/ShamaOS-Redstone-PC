@@ -28,7 +28,7 @@ class _Escape:
     branch_direction: int = -1
 
 
-def _escape_points(endpoint: Vec3, escape_z: int, branch_x: int, branch_y: int, escape_x: int | None = None, wall_lead_z: int | None = None, branch_direction: int = -1) -> list[Vec3]:
+def _escape_points(endpoint: Vec3, escape_z: int, branch_x: int, branch_y: int, escape_x: int | None = None, wall_lead_z: int | None = None, branch_direction: int = -1, *, omit_middle=False) -> list[Vec3]:
     """Geometry shared by input/output routes; only diode flow differs."""
     landing=Vec3(branch_x,branch_y-4,escape_z)
     plateau=landing.offset(dz=branch_direction*2)
@@ -36,8 +36,12 @@ def _escape_points(endpoint: Vec3, escape_z: int, branch_x: int, branch_y: int, 
     if wall_lead_z is not None:
         corner=Vec3(branch_x,endpoint.y,wall_lead_z)
         direction=1 if wall_lead_z >= endpoint.z else -1
+        across = 1 if branch_x >= endpoint.x else -1
+        xs = range(endpoint.x+across,branch_x+across,across)
+        if omit_middle:
+            xs = (*xs[:6],*xs[-7:])
         prefix=([endpoint.offset(dz=z) for z in range(0,wall_lead_z-endpoint.z+direction,direction)]
-                + [Vec3(x,endpoint.y,wall_lead_z) for x in range(endpoint.x+1,branch_x+1)]
+                + [Vec3(x,endpoint.y,wall_lead_z) for x in xs]
                 + _build_stair_points(corner,landing,axis="z")[1:])
     elif escape_x is None:
         local=Vec3(endpoint.x,endpoint.y,escape_z)
@@ -94,6 +98,16 @@ def _z_masks(point: Vec3, lo: int, hi: int):
         yield (cx, cz, y), mask
 
 
+def _x_masks(point: Vec3, lo: int, hi: int):
+    """Yield the same sparse occupancy entries along X, including negative X."""
+    cz, shift = point.z >> 5, (point.z & 31)*32
+    first, last = lo >> 5, hi >> 5
+    for cx in range(first,last+1):
+        a = (lo & 31) if cx == first else 0
+        b = (hi & 31) if cx == last else 31
+        yield (cx,cz,point.y), ((1 << (b-a+1))-1) << (shift+a)
+
+
 class _PointMask:
     """Exact sparse 32 by 32 occupancy planes, including negative coordinates."""
 
@@ -125,6 +139,13 @@ class _PointMask:
     def intersects_z(self, point, lo, hi):
         return any(self.planes.get(key, 0) & mask for key, mask in _z_masks(point, lo, hi))
 
+    def update_x(self, point, lo, hi):
+        for key, mask in _x_masks(point,lo,hi):
+            self.planes[key] = self.planes.get(key,0) | mask
+
+    def intersects_x(self, point, lo, hi):
+        return any(self.planes.get(key,0) & mask for key,mask in _x_masks(point,lo,hi))
+
     def discard(self, point):
         key, mask = self._entry(point)
         self.planes[key] = self.planes.get(key, 0) & ~mask
@@ -132,6 +153,15 @@ class _PointMask:
 
 class _WireColumns(_PointMask):
     """Query the same exact electrical halo without a Python object per wire."""
+
+    def nearby_x(self, point, lo, hi):
+        for dz in (0,-1,1):
+            extra = int(dz==0)
+            for (cx,cz,y),mask in _x_masks(point.offset(dz=dz),lo-extra,hi+extra):
+                if (self.planes.get((cx,cz,y-1),0) | self.planes.get((cx,cz,y),0)
+                        | self.planes.get((cx,cz,y+1),0)) & mask:
+                    return True
+        return False
 
     def nearby_z(self, point, lo, hi):
         # Z neighbors extend the center column only. Including the diagonals
@@ -190,7 +220,13 @@ class _StateIndex:
         return self.get(point) is not None
 
     def blocking_z(self, point, lo, hi):
-        for key, mask in _z_masks(point, lo, hi):
+        return self._blocked(_z_masks(point,lo,hi))
+
+    def blocking_x(self, point, lo, hi):
+        return self._blocked(_x_masks(point,lo,hi))
+
+    def _blocked(self, masks):
+        for key, mask in masks:
             same = self.states.get(key)
             if same and any(bits & mask and state is not None for state, bits in same.items()):
                 return True
@@ -230,6 +266,17 @@ class _VolumeIndex:
             for x in range((box.min.x - 1) >> shift, ((box.max.x + 1) >> shift) + 1):
                 for z in range((box.min.z - 1) >> shift, ((box.max.z + 1) >> shift) + 1):
                     buckets.setdefault((x, z), []).append(box)
+
+    def blocking_x(self, point: Vec3, lo: int, hi: int, *, own: Box | None) -> bool:
+        for shift,buckets in self.levels.items():
+            cz = point.z >> shift
+            for cx in range(lo >> shift,(hi >> shift)+1):
+                for box in buckets.get((cx,cz),()):
+                    if (box.min.z-1 <= point.z <= box.max.z+1
+                            and box.min.y-1 <= point.y <= box.max.y+2
+                            and box.min.x-1 <= hi and box.max.x+1 >= lo and box != own):
+                        return True
+        return False
 
     def blocking_z(self, endpoint: Vec3, lo: int, hi: int, *, own: Box | None) -> bool:
         # Every point has the endpoint's X/Y, so the entire interval is
@@ -331,7 +378,10 @@ def _plan_escapes(
     # Upper terminals escape first. A lower stair can then pass behind their
     # short escape legs instead of cutting through a higher pin's future leg.
     is_wall=lambda p:(access or {}).get(p) in (("wall-south",),("wall-north",))
-    points=sorted(set(points),key=lambda p:(-p.y,-p.x if is_wall(p) else p.x,p.z))
+    def approach(p):
+        east = is_wall(p) and (branch_columns is None or branch_columns[p] >= p.x)
+        return -p.y,-p.x if east else p.x,p.z
+    points=sorted(set(points),key=approach)
     reservations = reservations or _PrefixReservations(points, obstacles)
     terminals, placed = reservations.terminals, reservations.placed
     blocked_wires = reservations.blocked_wires
@@ -386,7 +436,8 @@ def _plan_escapes(
                   for point in points if is_wall(point)}
     for z,y in {(point.z,point.y) for point in points if is_wall(point)}:
         row=[point for point in points if point.z==z and point.y==y and is_wall(point)]
-        wall_runs.update({point:6*(index+1) for index,point in enumerate(row)})
+        step = 3 if half_pitch and branch_columns is not None else 6
+        wall_runs.update({point:6+step*index for index,point in enumerate(row)})
     # Tall components can consume more than 128 staggered corridors before
     # their lowest data pins reach the common branch plane. Keep the existing
     # northbound limit (and its analytical branch-length bound), but let south
@@ -484,7 +535,18 @@ def _plan_escapes(
             if fixed_face and abs(escape_z - p.z) >= _LONG_FLAT_RUN:
                 step = 1 if escape_z > p.z else -1
                 start = Vec3(p.x, p.y, escape_z - 6 * step)
-            geometry=_escape_points(start,escape_z,candidate,branch_y,escape_x,wall_lead_z,branch_direction)
+            span = None
+            if wall_lead_z is not None and abs(candidate-p.x) >= max(16,_LONG_FLAT_RUN):
+                # Both turns stay literal. The part checked here is flat
+                # at the terminal height and cannot contain a stair head.
+                anchor = Vec3(p.x,p.y,wall_lead_z)
+                lo,hi = min(p.x,candidate)+7,max(p.x,candidate)-7
+                if (reserved_heads.intersects_x(anchor,lo,hi) or placed.blocking_x(anchor,lo,hi)
+                        or volumes.blocking_x(anchor,lo,hi,own=own) or blocked_wires.nearby_x(anchor,lo,hi)):
+                    continue
+                span = anchor,lo,hi
+            args = start,escape_z,candidate,branch_y,escape_x,wall_lead_z,branch_direction
+            geometry = _escape_points(*args,omit_middle=True) if span else _escape_points(*args)
             heads=_climb_headroom(geometry)
             conflict=False
             # Nearby local tracks can reverse the final turn. Reject a
@@ -547,6 +609,9 @@ def _plan_escapes(
                     lo, hi = sorted((p.z, checked_z))
                     reserved.update_z(p, lo, hi)
                     blocked_wires.update_z(p, lo, hi)
+                if span:
+                    reserved.update_x(*span)
+                    blocked_wires.update_x(*span)
                 reserved.update(geometry)
                 for wire in geometry:
                     blocked_wires.add(wire)

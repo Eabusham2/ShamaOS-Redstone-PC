@@ -374,7 +374,7 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
 
 
 def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, minimum_y,
-                       gap=GAP, branch_y=SHELL_BRANCH, trunk_y=SHELL_TRUNK):
+                       gap=GAP, branch_y=SHELL_BRANCH, trunk_y=SHELL_TRUNK, device_geometry=None):
     """Bring each completed partition to the common face and shorten the mapped buses."""
     _strict_shell(shell_mapped, shell_top, parts)
     row = {}
@@ -407,7 +407,8 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
             gate_origin = Vec3(shell_origin.x, gate_y, shell_origin.z)
         return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=group,
             shell_origin=gate_origin, branch_y=level, trunk_y=level+trunk_y-branch_y,
-            front_clearance=16, compact_routes=True, compact_links=close, close_tracks=close_tracks)
+            front_clearance=16, compact_routes=True, compact_links=close or device_geometry is not None,
+            close_tracks=close_tracks, device_geometry=device_geometry)
     from .fold_placement import fold_components
     from .shell_placement import use_clock_front
     choices, failed = [], []
@@ -526,7 +527,7 @@ def _report(stage, *, name, **fields):
 
 
 @contextmanager
-def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
+def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, device_geometry=None):
     """Keep temporary cell indexes alive only while the generator consumes them."""
     directory = Path(directory).resolve()
     with restart._writer_lock(directory), ExitStack() as stack:
@@ -588,7 +589,8 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
                         surface_y=surface,maximum_y=PARTITION_ROOF)
                     path = work / "shell" / f"input-{schedule.capture_bit}-core.json"
                     bind_panel_clocks(shell, path, schedule)
-                    connected = connect_components(parts, path, origin=base_origin, minimum_y=minimum_build_y)
+                    connected = connect_components(parts, path, origin=base_origin, minimum_y=minimum_build_y,
+                                                   device_geometry=device_geometry)
                     minimum = delivery_period(connected)
                     bound = connected.shell.wiring.panel_report["feedback_minimum_ticks"]
                     if bound <= schedule.capture and minimum <= schedule.queue:
@@ -602,7 +604,8 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report):
                 restart._save_json(work / "shell" / "input-timing.json",
                                    connected.shell.source["input_schedule"], reserve_bytes)
             else:
-                connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y)
+                connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y,
+                                               device_geometry=device_geometry)
             if extracted is not None:
                 cp.verify_files({str(original_shell): extracted["source_sha256"],
                                  str(shell): extracted["shell_sha256"],
