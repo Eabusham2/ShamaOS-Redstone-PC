@@ -115,19 +115,44 @@ module shama_input_capture(
     reg [4:0] read_index;
     (* keep *) reg [25:0] presented;
     assign {controller_out, cols_out, rows_out} = presented;
+
+    // Decode once on the slow side, next to the returned toggles. Each
+    // synchronized token gates only its own 26 data lines. A binary payload
+    // index otherwise selects each bit through five layers of 2:1 muxes.
+    wire [7:0] select_low;
+    wire [3:0] select_high;
+    wire [31:0] take;
+    for (genvar low=0; low<8; low=low+1)
+        assign select_low[low] = read_index[2:0]==low;
+    for (genvar high=0; high<4; high=high+1)
+        assign select_high[high] = read_index[4:3]==high;
+    for (genvar slot=0; slot<32; slot=slot+1) begin : reader
+        wire selected = select_low[slot%8] && select_high[slot/8];
+        assign take[slot] = selected && (token_sync[slot] != received[slot]);
+        always @(posedge queue_clk) begin
+            if (queue_reset) received[slot] <= 0;
+            else if (selected) received[slot] <= token_sync[slot];
+        end
+    end
+    wire [25:0] next_sample;
+    for (genvar lane=0; lane<26; lane=lane+1) begin : sample_bit
+        wire [31:0] terms;
+        for (genvar slot=0; slot<32; slot=slot+1)
+            assign terms[slot] = take[slot] && payload[slot][lane];
+        assign next_sample[lane] = |terms;
+    end
+
     always @(posedge queue_clk) begin
         if (queue_reset) begin
             token_meta <= 0;
             token_sync <= 0;
-            received <= 0;
             read_index <= 0;
             presented <= 0;
         end else begin
             token_meta <= issued;
             token_sync <= token_meta;
-            if (token_sync[read_index] != received[read_index]) begin
-                presented <= payload[read_index];
-                received[read_index] <= token_sync[read_index];
+            if (|take) begin
+                presented <= next_sample;
                 read_index <= read_index + 1'b1;
             end
         end

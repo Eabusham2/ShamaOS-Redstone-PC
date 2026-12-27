@@ -24,8 +24,24 @@ module shama_input #(
         EVT_RIGHT=8'h13, EVT_A=8'h14, EVT_B=8'h15, EVT_HOME=8'h16,
         EVT_EXIT=8'h17, EVT_EDITOR=8'h18, EVT_FILES=8'h19;
     localparam integer PTR_BITS = (FIFO_DEPTH <= 2) ? 1 : $clog2(FIFO_DEPTH);
+`ifdef SHAMA_CORE_ACK
+    // All matrix keys except the four arrows are seven-bit characters.
+    // The arrows' low bits 0..3 and the controller codes 0x10..0x19
+    // are disjoint from the keymap. Keep all ten snapshot bits alongside
+    // this symbol. Only the selected record needs to expand onto the bus.
+    localparam integer RECORD_BITS = 17;
+    logic [16:0] compact_fifo [0:FIFO_DEPTH-1];
+    function automatic [15:0] expand_symbol(input [6:0] symbol);
+        if (symbol>=7'h10 && symbol<=7'h19) expand_symbol={9'd0,symbol};
+        else expand_symbol={symbol[6:2]==0,symbol,EVT_KEY};
+    endfunction
+`ifndef SYNTHESIS
+    // Comparison traces observe the complete logical record in every slot.
+    wire [25:0] fifo [0:FIFO_DEPTH-1];
+`endif
+`else
+    localparam integer RECORD_BITS = 26;
     logic [25:0] fifo [0:FIFO_DEPTH-1];
-`ifndef SHAMA_CORE_ACK
     logic [PTR_BITS-1:0] selected_index;
 `endif
     // One physical raw-clock epoch separates asynchronous pins from history
@@ -33,7 +49,7 @@ module shama_input #(
     // had a complete raw period to settle. ACK and all26 payload bits share
     // that epoch. Reset flushes the captured epoch as well as the queue.
 `ifdef SHAMA_CORE_ACK
-    // Services already registers the acknowledgment and its complete
+    // The CPU already registers the acknowledgment and its complete
     // payload on this clock. Consume them on the very next edge, before
     // a second request can see the same event.
     logic [25:0] capture_epoch;
@@ -176,29 +192,57 @@ module shama_input #(
     // Read an entire record with one shared priority mask. Earlier ordinary
     // events stay queued when a later universal control takes precedence.
     wire [FIFO_DEPTH-1:0] universal,present;
-    wire [25:0] presented_record;
+    wire [16:0] selected_record;
+    wire [25:0] presented_record={selected_record[16:7],expand_symbol(selected_record[6:0])};
+    // Check the original 16-bit event and key fields as a pair before
+    // comparing the shorter symbol. This rejects e.g. key 0 vs Up, a
+    // controller ACK carrying nonzero key bits, or an invalid key code.
+    wire [6:0] ack_symbol=sampled_ack_data[4] ? sampled_ack_data[6:0] : sampled_ack_data[14:8];
+    wire ack_valid=expand_symbol(ack_symbol)==sampled_ack_data[15:0];
+    wire [16:0] ack_record={sampled_ack_data[25:16],ack_symbol};
     for(genvar slot=0;slot<FIFO_DEPTH;slot=slot+1) begin : priority_slot
+`ifndef SYNTHESIS
+        assign fifo[slot]=occupied[slot] ?
+            {compact_fifo[slot][16:7],expand_symbol(compact_fifo[slot][6:0])} : 26'd0;
+`endif
         assign universal[slot]=occupied[slot] &&
-            fifo[slot][7:0]>=EVT_HOME && fifo[slot][7:0]<=EVT_FILES;
+            compact_fifo[slot][6:0]>=EVT_HOME && compact_fifo[slot][6:0]<=EVT_FILES;
         if(slot==0) assign present[slot]=universal[slot] || !(|universal);
         else assign present[slot]=universal[slot] && !(|universal[slot-1:0]);
     end
-    for(genvar b=0;b<26;b=b+1) begin : priority_bit
+    for(genvar b=0;b<RECORD_BITS;b=b+1) begin : priority_bit
         wire [FIFO_DEPTH-1:0] candidates;
         for(genvar slot=0;slot<FIFO_DEPTH;slot=slot+1) begin : payload
-            assign candidates[slot]=present[slot] && fifo[slot][b];
+            assign candidates[slot]=present[slot] && compact_fifo[slot][b];
         end
-        assign presented_record[b]=|candidates;
+        assign selected_record[b]=|candidates;
     end
 `endif
 
+`ifdef SHAMA_CORE_ACK
+    // A key needs exactly one active row and one active column. Fold
+    // eight bits down to two while detecting collisions at each pairing.
+    function automatic one_active(input [7:0] levels);
+        reg [3:0] pairs;
+        reg [1:0] halves;
+        begin
+            pairs=levels[7:4] | levels[3:0];
+            halves=pairs[3:2] | pairs[1:0];
+            one_active=!(|(levels[7:4] & levels[3:0])) &&
+                       !(|(pairs[3:2] & pairs[1:0])) && (^halves);
+        end
+    endfunction
+    wire single_key=one_active(sampled_rows) && one_active(sampled_cols);
+`else
     wire [8:0] row_cardinality,col_cardinality;
     shama_input_cardinality #(.WIDTH(8)) valid_row(.bits(sampled_rows),.counts(row_cardinality));
     shama_input_cardinality #(.WIDTH(8)) valid_column(.bits(sampled_cols),.counts(col_cardinality));
+    wire single_key=row_cardinality[1] && col_cardinality[1];
+`endif
     always_comb begin
         // The keyboard matrix is single-key: reject ambiguous chords instead of
         // inventing the row/column intersection of two keys.
-        pending_key_valid=row_cardinality[1] && col_cardinality[1];
+        pending_key_valid=single_key;
         pending_key=keyboard_shift ? shifted_key : plain_key;
         shift_edge=pending_key_valid && sampled_rows[7] && sampled_cols[7] &&
             (sampled_rows!=prev_rows || sampled_cols!=prev_cols);
@@ -242,7 +286,7 @@ module shama_input #(
     end
     assign arrivals[10]=key_edge;
 
-    wire [25:0] reset_record [0:FIFO_DEPTH-1];
+    wire [RECORD_BITS-1:0] reset_record [0:FIFO_DEPTH-1];
 `ifdef SHAMA_CORE_ACK
     // On the slower core clock, pass a single one-hot tail through all
     // eleven arrivals in priority order. The extra bit is the full position.
@@ -407,7 +451,7 @@ module shama_input #(
 `ifdef SHAMA_CORE_ACK
         // All 26 bits participate. The prefix consumes only the first
         // match, even if identical events straddle the chosen read slot.
-        assign ack_matches[slot]=occupied[slot] && fifo[slot]==sampled_ack_data;
+        assign ack_matches[slot]=occupied[slot] && ack_valid && compact_fifo[slot]==ack_record;
         assign ack_prefix[slot+1]=ack_rise && (|ack_matches[slot:0]);
         wire consumed_here=ack_rise && ack_matches[slot] && !ack_prefix[slot];
         assign ordinary_survivor[slot]=occupied[slot] && !consumed_here && !universal[slot];
@@ -430,24 +474,24 @@ module shama_input #(
         // skips two old entries if both removals occur by its next slot.
         // Otherwise a removal at or before this slot advances it by one.
 `ifdef SHAMA_CORE_ACK
-        // Decode the source once per slot, outside the 26 payload bits.
+        // Decode the source once per slot, outside the payload bits.
         // The old queue's unused suffix is zero. Reset disables all three
         // sources and all arrivals, including when a removal is in flight.
         wire shift=ack_prefix[slot+1] || evict_prefix[slot+1];
         wire skip_two;
-        wire [25:0] following,second;
+        wire [16:0] following,second;
         if(slot+1<FIFO_DEPTH) begin
             assign skip_two=ack_prefix[slot+2] && evict_prefix[slot+2];
-            assign following=fifo[slot+1];
+            assign following=compact_fifo[slot+1];
         end else begin
             assign skip_two=0;
             assign following=0;
         end
-        if(slot+2<FIFO_DEPTH) assign second=fifo[slot+2];
+        if(slot+2<FIFO_DEPTH) assign second=compact_fifo[slot+2];
         else assign second=0;
-        wire [25:0] old_record=(fifo[slot] & {26{!rst && !shift}}) |
-                               (following & {26{!rst && shift && !skip_two}}) |
-                               (second & {26{!rst && skip_two}});
+        wire [16:0] old_record=(compact_fifo[slot] & {17{!rst && !shift}}) |
+                               (following & {17{!rst && shift && !skip_two}}) |
+                               (second & {17{!rst && skip_two}});
 
         wire [10:0] write_arrival;
         for(genvar a=0;a<11;a=a+1) begin : append_choice
@@ -497,33 +541,42 @@ module shama_input #(
             WRITE_GUARD arriving(.A(selected),.B(!arrivals[arrival]),.Y(write_arrival[arrival]));
         end
 `endif
+        wire [RECORD_BITS-1:0] appended_record;
+`ifdef SHAMA_CORE_ACK
+        // Every controller snapshot on an edge is identical. Share one
+        // write enable for all ten bits and OR the mutually exclusive key
+        // and controller symbols before merging with the retained record.
+        wire [6:0] appended_key=pending_key[6:0] & {7{write_arrival[10]}};
+        wire [4:0] appended_control;
+        for(genvar b=0;b<5;b=b+1) begin : control_bit
+            localparam [10:0] MASK=code_selection(b);
+            assign appended_control[b]=|(write_arrival[9:0] & MASK[9:0]);
+        end
+        wire any_write=appended_control[4] || write_arrival[10];
+        assign appended_record[6:0]=appended_key | {2'b00,appended_control};
+`else
         wire [7:0] appended_code;
         for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : append_code
             shama_input_masked_any #(.WIDTH(11),.MASK(code_selection(bit_index))) code_bit(
                 .bits(write_arrival),.value(appended_code[bit_index]));
         end
-`ifdef SHAMA_CORE_ACK
-        // All controller event codes have bit 4 set. The only other
-        // possible destination is the keyboard arrival at position 10.
-        wire any_write=appended_code[4] || write_arrival[10];
-`else
         wire any_write;
         shama_input_any #(.WIDTH(11)) written(.bits(write_arrival),.value(any_write));
-`endif
-        wire [25:0] appended_record;
         assign appended_record[7:0]=appended_code;
+        for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : key_bit
+            WRITE_GUARD key_value(.A(pending_key[bit_index]),.B(!write_arrival[10]),.Y(appended_record[8+bit_index]));
+        end
+`endif
         for(genvar bit_index=0;bit_index<10;bit_index=bit_index+1) begin : snapshot_bit
             // Destination selection is the late factor. Keep it on A so a
             // completed admission does not wait for another inverter.
-            WRITE_GUARD snapshot(.A(any_write),.B(!sampled_controller[bit_index]),.Y(appended_record[16+bit_index]));
-        end
-        for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : key_bit
-            WRITE_GUARD key_value(.A(pending_key[bit_index]),.B(!write_arrival[10]),.Y(appended_record[8+bit_index]));
+            WRITE_GUARD snapshot(.A(any_write),.B(!sampled_controller[bit_index]),
+                                 .Y(appended_record[RECORD_BITS-10+bit_index]));
         end
         // Compaction leaves zero in every unoccupied lane. An appended record
         // therefore has no stored payload to override at its destination.
 `ifdef SHAMA_CORE_ACK
-        for(genvar bit_index=0;bit_index<26;bit_index=bit_index+1) begin : store_bit
+        for(genvar bit_index=0;bit_index<RECORD_BITS;bit_index=bit_index+1) begin : store_bit
             CLOCK_OR merge(.A(old_record[bit_index]),.B(appended_record[bit_index]),.Y(reset_record[slot][bit_index]));
         end
 `else
@@ -538,10 +591,11 @@ module shama_input #(
     always_ff @(posedge clk) begin : queue_update
 `ifdef SHAMA_CORE_ACK
         capture_epoch<=rst ? 26'b0 : {controller,kb_cols,kb_rows};
+        for(integer k=0;k<FIFO_DEPTH;k=k+1) compact_fifo[k]<=reset_record[k];
 `else
         capture_epoch<=rst ? 53'b0 : {event_ack_data,event_ack,controller,kb_cols,kb_rows};
-`endif
         for(integer k=0;k<FIFO_DEPTH;k=k+1) fifo[k]<=reset_record[k];
+`endif
         input_overflow<=next_overflow;
         if(rst) begin
             count_storage<=0;keyboard_shift<=0;

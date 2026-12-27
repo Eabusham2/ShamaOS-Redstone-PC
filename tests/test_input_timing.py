@@ -11,7 +11,9 @@ from shamaos.hardware.route_timing import RouteDelay
 
 def _fixture(monkeypatch, *, button=3, feedback=49, hold=5, chain=0, skew=0, fault=None, core_ack=False):
     # Keep every raw pin, but use two FIFO bits and a single history bit.
-    monkeypatch.setattr(timing, "STATE_WIDTHS", {"capture_epoch": 53, "prev_rows": 1, "fifo[0]": 2})
+    slot = "compact_fifo[0]" if core_ack else "fifo[0]"
+    monkeypatch.setattr(timing, "CORE_STATE_WIDTHS" if core_ack else "STATE_WIDTHS",
+                        {"capture_epoch": 26 if core_ack else 53, "prev_rows": 1, slot: 2})
     entities, ids, routes, signals, ties = [], {}, [], [], []
     cells = {}
     netnames = {}
@@ -49,8 +51,8 @@ def _fixture(monkeypatch, *, button=3, feedback=49, hold=5, chain=0, skew=0, fau
         add("event_valid", "output")
         edge("kb_rows[0]", "event_valid", "event_valid", 1)
     register("history", "prev_rows")
-    register("a", "fifo[0]")
-    register("b", "fifo[0]")
+    register("a", slot)
+    register("b", slot)
     add("admit", "CLOCK_OR")
     add("ack", "WRITE_GUARD")
     add("merge", "CLOCK_OR")
@@ -84,6 +86,22 @@ def test_core_queue_keeps_26_sample_bits_and_measures_the_actual_period(monkeypa
     assert report["contract"]["period_rt"] == 1000 and report["acknowledgment_clock"] == "core_clk"
     assert report["minimum_period_ticks"] > 70
     assert "ack_to_admission" not in report["paths"]
+
+
+@pytest.mark.parametrize("damage", ["short", "alias", "legacy-label", "extra-register"])
+def test_core_queue_requires_distinct_compact_symbols_and_exact_register_count(monkeypatch, damage):
+    plan, module = _fixture(monkeypatch, core_ack=True)
+    slots = module["netnames"]["compact_fifo[0]"]["bits"]
+    if damage == "short":
+        slots.pop()
+    elif damage == "alias":
+        slots[0] = slots[1]
+    elif damage == "legacy-label":
+        module["netnames"]["fifo[0]"] = module["netnames"].pop("compact_fifo[0]")
+    else:
+        monkeypatch.setitem(timing.CORE_STATE_WIDTHS, "compact_fifo[0]", 1)
+    with pytest.raises(PlacementError, match="width mismatch|aliased input|extra input DFFs"):
+        timing.analyze_input_timing(plan, None, module=module, core_ack=True)
 
 
 def test_input_aperture_is_inclusive_and_stricter_than_generic_dffs(monkeypatch):

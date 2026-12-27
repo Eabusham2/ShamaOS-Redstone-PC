@@ -19,6 +19,15 @@ _RAW = tuple((name, bit) for name in ("kb_rows", "kb_cols", "controller", "event
              for bit in range(INPUT_WIDTHS[name]))
 _MIN = GATES["hold_rt"] - GATES["clock_to_Q_rt"]
 
+# In the core-clock version the CPU already registers the complete ACK,
+# and a queue entry holds a seven-bit symbol and ten controller levels.
+# The independent raw-clock capture budget and trace layout stay unchanged.
+CORE_STATE_WIDTHS = {
+    **{name: width for name, width in STATE_WIDTHS.items() if not name.startswith("fifo[")},
+    "capture_epoch": 26,
+    **{f"compact_fifo[{slot}]": 17 for slot in range(16)},
+}
+
 
 def _input_graph(plan, placed, *, core_ack=False):
     kinds = bytearray()
@@ -44,7 +53,8 @@ def _input_graph(plan, placed, *, core_ack=False):
         intrinsic.append(gate)
 
     graph = timing._DataGraph(plan, placed, kinds)
-    if len(graph.registers) != sum(STATE_WIDTHS.values()) - (27 if core_ack else 0):
+    widths = CORE_STATE_WIDTHS if core_ack else STATE_WIDTHS
+    if len(graph.registers) != sum(widths.values()):
         raise PlacementError("missing or extra input DFFs")
     if len(graph.groups) != 1 or graph.clock(next(iter(graph.groups))) != {"port": "clk", "index": 0}:
         raise PlacementError("input registers must use the same direct raw clock")
@@ -113,15 +123,14 @@ def _classify(graph, *, core_ack=False):
     return [capture[i] for i in range(width)], list(groups.values())
 
 
-def _state_labels(graph, module, capture, nets):
+def _state_labels(graph, module, capture, nets, *, core_ack=False):
     """Optional source labels must agree with the exact mapped Q drivers."""
     if module is None:
         return {}
     names = {}
-    for field, width in STATE_WIDTHS.items():
-        if field == "capture_epoch":
-            width = len(capture)
-        bits = module["netnames"][field]["bits"]
+    widths = CORE_STATE_WIDTHS if core_ack else STATE_WIDTHS
+    for field, width in widths.items():
+        bits = module["netnames"].get(field, {}).get("bits", ())
         if len(bits) != width:
             raise PlacementError(f"input state width mismatch for {field}")
         for i, bit in enumerate(bits):
@@ -155,7 +164,7 @@ def analyze_input_timing(plan, placed, *, module=None, core_ack=False, period_ti
     graph, intrinsic = _input_graph(plan, placed, core_ack=core_ack)
     capture, components = _classify(graph, core_ack=core_ack)
     nets = {s["source"]["entity"]: s["bit"] for s in plan["signals"]}
-    labels = _state_labels(graph, module, capture, nets)
+    labels = _state_labels(graph, module, capture, nets, core_ack=core_ack)
     for i, reg in enumerate(capture):
         name, index = _RAW[i]
         labels[reg] = f"{name}[{index}]"
