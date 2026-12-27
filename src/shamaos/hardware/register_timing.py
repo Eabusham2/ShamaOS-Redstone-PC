@@ -15,9 +15,12 @@ from .route_timing import iter_route_delays
 
 
 # Native input repeater, torch and output repeater chains in hardware.logic.
-_GATE = {"BUF": 1, "NOT": 2, "NOR": 3, "NAND": 3, "AND": 5,
+_GATE = {"BUF": 1, "NOT": 2, "NOR": 3, "NAND": 3, "AND": 5, "OR": 2, "XOR": 8, "XNOR": 9, "MUX": 6,
          "WRITE_GUARD": 2, "CLOCK_OR": 2}
-_BINARY_TWO = 6  # Two-tick binary gate, distinguished from unary NOT.
+_BINARY_TWO = 4  # Two-tick binary gate, distinguished from unary NOT.
+_TWO_TICK_PAIRS = ("WRITE_GUARD", "CLOCK_OR", "OR")
+_MUX = _GATE["MUX"]
+_HAS_B = (3, 5, _BINARY_TWO, _MUX, 8, 9)
 _Q = 7
 _DFF = template_for("DFF")
 _INPUT, _OUTPUT, _REG = 10, 11, 12
@@ -51,14 +54,17 @@ class _Paths:
 
 
 class _DataGraph:
-    """Two incoming pin slots per entity. D and C are separate register slots."""
+    """Two fixed slots per entity plus one extra slot per physical selector."""
 
     def __init__(self, plan, placed, kinds):
         self.entities = plan["entities"]
         self.kinds = kinds
         size = len(kinds)
-        self.source = array("i", [_NONE]) * (2 * size)
-        self.ticks = array("q", [0]) * (2 * size)
+        self.selectors = array("i", (i for i, kind in enumerate(kinds) if kind == _MUX))
+        self.select_slot = {node: 2*size+i for i, node in enumerate(self.selectors)}
+        slots = 2*size + len(self.selectors)
+        self.source = array("i", [_NONE]) * slots
+        self.ticks = array("q", [0]) * slots
         self.inputs, self.outputs, self.registers = array("i"), array("i"), array("i")
         self.groups = {}
 
@@ -66,8 +72,10 @@ class _DataGraph:
             kind = kinds[node]
             if kind == _OUTPUT or (kind == _REG and pin == "D") or (kind < _INPUT and pin == "A"):
                 slot = 2 * node
-            elif (kind == _REG and pin == "C") or (kind in (3, 5, _BINARY_TWO) and pin == "B"):
+            elif (kind == _REG and pin == "C") or (kind in _HAS_B and pin == "B"):
                 slot = 2 * node + 1
+            elif kind == _MUX and pin == "S":
+                slot = self.select_slot[node]
             else:
                 raise PlacementError("unsupported timing sink pin")
             if self.source[slot] != _NONE:
@@ -102,7 +110,8 @@ class _DataGraph:
                 continue
             slot = 2 * node
             if (self.source[slot] == _NONE
-                    or (kind in (3, 5, _BINARY_TWO, _REG) and self.source[slot + 1] == _NONE)):
+                    or ((kind == _REG or kind in _HAS_B) and self.source[slot + 1] == _NONE)
+                    or (kind == _MUX and self.source[self.select_slot[node]] == _NONE)):
                 raise PlacementError("missing driven or tied timing pin")
             if kind == _OUTPUT:
                 self.outputs.append(node)
@@ -112,6 +121,14 @@ class _DataGraph:
                 if clock not in self.groups:
                     self.groups[clock] = array("i")
                 self.groups[clock].append(node)
+
+    def gate_slots(self, node):
+        pair = 2*node, 2*node+1
+        return (*pair, self.select_slot[node]) if self.kinds[node] == _MUX else pair
+
+    def slot_owner(self, slot):
+        index = slot - 2*len(self.kinds)
+        return self.selectors[index] if index >= 0 else slot//2
 
     def order_gates(self):
         """Iterative postorder. Q launches a new path and breaks feedback."""
@@ -132,7 +149,7 @@ class _DataGraph:
                 elif marks[node] == 0:
                     marks[node] = 1
                     stack.append(~node)
-                    for slot in (2 * node + 1, 2 * node):
+                    for slot in reversed(self.gate_slots(node)):
                         pin = self.source[slot]
                         if pin >= 0 and self.kinds[pin] < _INPUT:
                             stack.append(pin)
@@ -145,7 +162,7 @@ class _DataGraph:
             ticks = self.ticks[c] if include_clock else 0
             paths.add(node, ticks, ticks, node, node, self.source[c])
         for gate in self.order:
-            for slot in (2 * gate, 2 * gate + 1):
+            for slot in self.gate_slots(gate):
                 paths.extend(self.source[slot], gate, self.ticks[slot])
         for out in self.outputs:
             paths.extend(self.source[2 * out], out, self.ticks[2 * out])
@@ -162,7 +179,7 @@ class _DataGraph:
                 delay = self.ticks[slot]
                 paths.add(node, delay, delay, reg, reg, self.source[slot + 1])
         for gate in reversed(self.order):
-            for slot in (2 * gate, 2 * gate + 1):
+            for slot in self.gate_slots(gate):
                 paths.extend(gate, self.source[slot], self.ticks[slot])
         return paths
 
@@ -206,7 +223,7 @@ class _DataGraph:
             alive[self.source[2*idx]] = 1
         for idx in reversed(self.order):
             if alive[idx]:
-                for slot in (2*idx, 2*idx+1):
+                for slot in self.gate_slots(idx):
                     driver = self.source[slot]
                     if driver >= 0 and paths.high[driver] >= 0:
                         alive[driver] = 1
@@ -223,18 +240,19 @@ class _DataGraph:
             if not alive[idx]:
                 continue
             edges = []
-            for slot in (2*idx, 2*idx+1):
+            for slot in self.gate_slots(idx):
                 parent = self.source[slot]
                 if parent >= 0 and paths.high[parent] >= 0:
                     src, extra = refs[parent]
                     edges.append((src, extra+self.ticks[slot]))
-            if len(edges) == 1:
-                refs[idx] = edges[0]
-            elif len(edges) == 2:
-                refs[idx] = len(inputs)+len(joins), 0
-                joins.append([*edges[0], *edges[1]])
-            else:
+            if not edges:
                 raise PlacementError("combinational transfer lost its original input")
+            # The serialized transfer graph uses binary joins. Each pin
+            # delay is already charged once, including the select input.
+            refs[idx] = edges[0]
+            for edge in edges[1:]:
+                joins.append([*refs[idx], *edge])
+                refs[idx] = len(inputs)+len(joins)-1, 0
         for idx in outputs:
             src, delay = refs[self.source[2*idx]]
             sinks.append([*label(idx), src, delay+self.ticks[2*idx]])
@@ -323,7 +341,7 @@ def analyze_register_timing(plan, placed, *, period_ticks=None, include_transfer
             name = normalize_cell_type(entity["cell_type"])
             if name not in _GATE and name != "DFF":
                 unsupported[name] += 1
-            kinds.append(_REG if name == "DFF" else _BINARY_TWO if name in ("WRITE_GUARD", "CLOCK_OR")
+            kinds.append(_REG if name == "DFF" else _BINARY_TWO if name in _TWO_TICK_PAIRS
                          else _GATE.get(name, 0))
         else:
             raise PlacementError("unrecognized mapped timing entity")

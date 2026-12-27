@@ -70,7 +70,7 @@ class PhysicalNetlist:
         kind = normalize_cell_type(self.cell_types[name])
         if kind == "DFF":
             return self.narrow_registers
-        if kind in ("WRITE_GUARD","CLOCK_OR"):
+        if kind in ("WRITE_GUARD","CLOCK_OR","OR"):
             return self.narrow_drivers
         return self.narrow_gates
 
@@ -271,6 +271,7 @@ def synthesize_json(
     root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[2]
     mapping_files = {
         "abc": root / "synth" / "redstone.ys",
+        "abc-data": root / "synth" / "redstone.ys",
         "aig": root / "synth" / "redstone_aig.ys",
     }
     try:
@@ -282,8 +283,15 @@ def synthesize_json(
         ) from exc
     mapping = _portable_mapping(
         mapping_path.read_text(encoding="utf-8"),
-        fast=mapping_mode == "abc" and _abc_supports_fast(yosys),
+        fast=mapping_mode in ("abc","abc-data") and _abc_supports_fast(yosys),
     )
+    if mapping_mode == "abc-data":
+        # Preserve the original mapped clock and shell contracts. Ordinary
+        # data partitions have native parity, OR and selector templates.
+        mapping, changes = re.subn(r"(?m)^(\s*abc(?: -fast)? -g )NAND,NOR$",
+                                   r"\g<1>NAND,NOR,AND,OR,XOR,XNOR,MUX", mapping)
+        if changes != 1:
+            raise SynthesisError("the compact data gate set requires one ABC gate-family command")
     output = Path(output_json).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
 

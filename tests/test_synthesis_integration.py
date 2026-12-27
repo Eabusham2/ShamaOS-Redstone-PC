@@ -49,6 +49,10 @@ def lowered_verilog(module, width):
             expressions = {
                 "BUF": pins["A"], "NOT": f"~{pins['A']}",
                 "AND": f"{pins['A']} & {pins.get('B', 'x')}",
+                "OR": f"{pins['A']} | {pins.get('B', 'x')}",
+                "XOR": f"{pins['A']} ^ {pins.get('B', 'x')}",
+                "XNOR": f"~({pins['A']} ^ {pins.get('B', 'x')})",
+                "MUX": f"{pins.get('S', 'x')} ? {pins.get('B', 'x')} : {pins['A']}",
                 "NAND": f"~({pins['A']} & {pins.get('B', 'x')})",
                 "NOR": f"~({pins['A']} | {pins.get('B', 'x')})",
             }
@@ -57,7 +61,7 @@ def lowered_verilog(module, width):
     return "\n".join(lines) + "\nendmodule\n"
 
 
-@pytest.mark.parametrize("mapping", ["abc", "aig"])
+@pytest.mark.parametrize("mapping", ["abc", "aig", "abc-data"])
 def test_real_synthesis_preserves_register_bank_behavior(tmp_path, mapping):
     yosys = shutil.which("yosys") or shutil.which("yowasp-yosys")
     iverilog = shutil.which("iverilog")

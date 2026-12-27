@@ -185,7 +185,8 @@ def _logic_region(name: str, physical: PhysicalNetlist) -> AppearanceRegion:
     for cell, origin in physical.cell_origins.items():
         template = physical.cell_template(cell)
         include(origin.offset(0, -1, -template.depth))
-        include(origin.offset(template.width, 3, template.depth))
+        top = 4 if template.cell_type in ("XOR", "XNOR") else 3
+        include(origin.offset(template.width, top, template.depth))
     for ports in (physical.input_ports, physical.output_ports):
         for pins in ports.values():
             for pin in pins:

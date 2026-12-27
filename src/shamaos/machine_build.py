@@ -258,7 +258,7 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
                         clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json",
                         **({"private_stores": True} if stores else {}))
                 elif stores and (name in system.PRIVATE_BANKS or name in system.MEMORY_ADAPTERS
-                                 or name in ("u_input", "u_display_bridge")):
+                                 or name in ("u_input", "u_input_capture", "u_display_bridge")):
                     system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])

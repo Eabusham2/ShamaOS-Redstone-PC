@@ -44,7 +44,7 @@ def _input_graph(plan, placed, *, core_ack=False):
                 kind = timing._REG
             elif cell in timing._GATE:
                 gate = timing._GATE[cell]
-                kind = timing._BINARY_TWO if cell in ("CLOCK_OR", "WRITE_GUARD") else gate
+                kind = timing._BINARY_TWO if cell in timing._TWO_TICK_PAIRS else gate
             else:
                 raise PlacementError(f"unmodeled input gate {cell}")
         else:
@@ -87,7 +87,8 @@ def _classify(graph, *, core_ack=False):
         return drivers[src] if src >= 0 else 0
 
     for gate in graph.order:
-        drivers[gate] = incoming(2*gate) | incoming(2*gate+1)
+        for slot in graph.gate_slots(gate):
+            drivers[gate] |= incoming(slot)
     mask = (1 << width) - 1
     if any(incoming(2*out) & mask for out in graph.outputs):
         raise PlacementError("raw input bypasses the capture bank")
@@ -172,19 +173,19 @@ def analyze_input_timing(plan, placed, *, module=None, core_ack=False, period_ti
     # A separate dynamic program is necessary. The worst path by gate delay
     # alone need not be the longest physical path.
     gates = copy(graph)
-    gates.ticks = array("q", (intrinsic[i//2] for i in range(len(graph.ticks))))
+    gates.ticks = array("q", (intrinsic[graph.slot_owner(i)] for i in range(len(graph.ticks))))
 
     def witness(model, values, reg):
         hops = []
         slot = 2*reg
         while True:
-            source, sink = graph.source[slot], slot // 2
-            pin = "D" if sink == reg else "AB"[slot % 2]
+            source, sink = graph.source[slot], graph.slot_owner(slot)
+            pin = "D" if sink == reg else "S" if slot >= 2*len(graph.kinds) else "AB"[slot % 2]
             hops.append(dict(bit=nets[source], source=names[source], sink=names[sink], pin=pin,
                              wire_ticks=graph.ticks[slot]-intrinsic[sink], gate_ticks=intrinsic[sink]))
             if graph.kinds[source] == timing._REG:
                 break
-            slot = next(s for s in (2*source, 2*source+1)
+            slot = next(s for s in graph.gate_slots(source)
                         if graph.source[s] >= 0 and values[graph.source[s]] >= 0
                         and values[graph.source[s]] + model.ticks[s] == values[source])
         wire = sum(h["wire_ticks"] for h in hops)

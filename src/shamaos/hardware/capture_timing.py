@@ -29,7 +29,7 @@ def _graph(plan, placed):
             cell = normalize_cell_type(entity["cell_type"])
             if cell == "DFF":
                 kind = timing._REG
-            elif cell in ("CLOCK_OR", "WRITE_GUARD"):
+            elif cell in timing._TWO_TICK_PAIRS:
                 kind = timing._BINARY_TWO
             elif cell in timing._GATE:
                 kind = timing._GATE[cell]
@@ -119,8 +119,8 @@ def _pairs(graph, names):
 
     for gate in graph.order:
         current = paths[gate] = {}
-        extend(2*gate, current)
-        extend(2*gate+1, current)
+        for slot in graph.gate_slots(gate):
+            extend(slot, current)
     pairs = {}
     for reg in graph.registers:
         current = {}

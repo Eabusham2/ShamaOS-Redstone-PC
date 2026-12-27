@@ -1,8 +1,8 @@
 """Electrical regression tests for generated block-level logic cells.
 
 This is a deliberately bounded signal/timing model, NOT Minecraft or MCHPRS.
-It models flat dust strength/adjacency, directional repeaters, repeater locks,
-strong/weak solid-block power, wall torches and redstone-tick delays. It does
+It models dust strength/adjacency and explicit stairs, directional repeaters,
+repeater locks, solid-block power, torches and redstone-tick delays. It does
 not model chunks, update-order quirks, torch burnout, pistons or comparators.
 Passing these tests is necessary evidence for these cell templates, not an
 end-to-end in-game certification. Each fixture is built from actual placements.
@@ -38,11 +38,21 @@ class BoundedRedstone:
         self.properties = {p: dict(b.properties) for p, b in self.blocks.items()}
         self.wires = {p for p, b in self.blocks.items() if b.name.endswith(":redstone_wire")}
         self.repeaters = {p for p, b in self.blocks.items() if b.name.endswith(":repeater")}
-        self.torches = {p for p, b in self.blocks.items() if b.name.endswith(":redstone_wall_torch")}
+        self.floor_torches = {p for p,b in self.blocks.items() if b.name == "minecraft:redstone_torch"}
+        self.torches = self.floor_torches | {
+            p for p, b in self.blocks.items() if b.name.endswith(":redstone_wall_torch")}
+        self.steps = {}
+        for p in self.wires:
+            for direction, delta in DIRECTIONS.items():
+                if self.properties[p].get(direction) == "up":
+                    q = offset(offset(p, delta), (0,1,0))
+                    assert offset(p, (0,1,0)) not in self.blocks and q in self.wires
+                    self.steps.setdefault(p, []).append(q)
+                    self.steps.setdefault(q, []).append(p)
         self.solids = {p for p, b in self.blocks.items() if b.name in {"minecraft:stone", "minecraft:smooth_stone", "minecraft:redstone_block"}}
         unsupported = {b.name for b in self.blocks.values()} - {
             "minecraft:redstone_wire", "minecraft:repeater", "minecraft:redstone_wall_torch",
-            "minecraft:stone", "minecraft:smooth_stone", "minecraft:redstone_block",
+            "minecraft:stone", "minecraft:smooth_stone", "minecraft:redstone_block", "minecraft:redstone_torch",
         }
         assert not unsupported, unsupported
         self.on = {p: self.properties[p].get("powered", "false") == "true" for p in self.repeaters}
@@ -61,6 +71,8 @@ class BoundedRedstone:
         return offset(p, DIRECTIONS[self.properties[p]["facing"]], sign)
 
     def behind(self, p):
+        if p in self.floor_torches:
+            return offset(p, (0,-1,0))
         sign = 1 if p in self.repeaters else -1
         return offset(p, DIRECTIONS[self.properties[p]["facing"]], sign)
 
@@ -113,6 +125,8 @@ class BoundedRedstone:
                 seed(offset(p, delta))
         while queue:
             p = queue.popleft()
+            for q in self.steps.get(p, ()):
+                seed(q, self.power[p] - 1)
             for direction, delta in DIRECTIONS.items():
                 target = offset(p, delta)
                 if self.properties[p].get(direction, "none") != "none":
@@ -178,7 +192,7 @@ class BoundedRedstone:
         return trace
 
 
-@pytest.mark.parametrize("name", ["BUF", "NOT", "AND", "NAND", "NOR"])
+@pytest.mark.parametrize("name", ["BUF", "NOT", "AND", "NAND", "NOR", "OR", "XOR", "XNOR"])
 def test_generated_combinational_cell_truth_tables_without_input_backfeed(name):
     template = TEMPLATES[name]
     model = BoundedRedstone(template.emitter(Vec3(0, 0, 0), name))
@@ -191,7 +205,8 @@ def test_generated_combinational_cell_truth_tables_without_input_backfeed(name):
         model.advance(20)
         a = values[0]
         b = values[-1]
-        expected = {"BUF": a, "NOT": 1-a, "AND": a & b, "NAND": 1-(a & b), "NOR": 1-(a | b)}[name]
+        expected = {"BUF": a, "NOT": 1-a, "AND": a & b, "NAND": 1-(a & b), "NOR": 1-(a | b),
+                    "OR": a | b, "XOR": a ^ b, "XNOR": 1-(a ^ b)}[name]
         assert bool(model.level(template.pins["Y"])) == bool(expected), (name, values)
         for pin, value in zip(inputs, values):
             assert bool(model.level(template.pins[pin])) == bool(value), (name, "backfeed", pin, values)

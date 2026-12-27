@@ -166,16 +166,17 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
     blackboxes = ()
     if private_stores and module_type == "shama_display_bridge":
         return synthesize_json([root / "rtl/shama_compact_display.svh"], top=module_type,
-            output_json=output, yosys=yosys, repo_root=root)
+            output_json=output, yosys=yosys, repo_root=root, mapping_mode="abc-data")
     if private_stores and module_type == "shama_input":
         return synthesize_json([root / "rtl/shama_compact_input.svh"], top=module_type,
-            output_json=output, yosys=yosys, repo_root=root)
+            output_json=output, yosys=yosys, repo_root=root, mapping_mode="abc-data")
     if private_stores and module_type in MEMORY_ADAPTERS.values():
         return synthesize_json([root / "rtl/shama_flash_memory.svh"], top=module_type,
-            output_json=output, yosys=yosys, repo_root=root)
+            output_json=output, yosys=yosys, repo_root=root, mapping_mode="abc-data")
     if module_type in dict(INPUT_HELPERS).values():
         return synthesize_json([root / "rtl" / f"{module_type}.sv"], top=module_type,
-            output_json=output, yosys=yosys, repo_root=root)
+            output_json=output, yosys=yosys, repo_root=root,
+            mapping_mode="abc-data" if private_stores else "abc")
     if module_type == "shama_clock_control":
         artifacts = clock_control_artifacts(output)
         for name, child in CLOCK_CONTROL_CHILDREN:
@@ -200,7 +201,8 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
         sources = _flash_os_sources(sources, root, compact=False)
     return synthesize_json(sources, top=module_type,
         output_json=output, yosys=yosys, repo_root=root,
-        mapping_mode=partition_mapping_mode(module_type), blackbox_modules=blackboxes)
+        mapping_mode="abc-data" if private_stores else partition_mapping_mode(module_type),
+        blackbox_modules=blackboxes)
 
 
 def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mapped=None,

@@ -4,7 +4,8 @@ from dataclasses import dataclass, replace
 from typing import Callable, Iterator
 
 from ..model import BlockState, Placement, Vec3
-from .memory import DUST, SUPPORT, comparator, repeater
+from .memory import DUST, SUPPORT, TORCH, comparator, repeater
+from .routing import iter_stair
 
 
 WALL_TORCH_E = BlockState.of("minecraft:redstone_wall_torch", facing="east", lit="true")
@@ -158,6 +159,92 @@ def emit_narrow_and(origin: Vec3, component: str) -> Iterator[Placement]:
     yield _place(origin, 8, 1, -2, SUPPORT, component)
     yield _place(origin, 8, 1, -1, WALL_TORCH_S, component)
     yield from _dust(origin, 8, 0, component)
+
+
+def _parity(origin: Vec3, component: str, *, invert: bool):
+    """Join NOR and AND after five ticks on either input path.
+
+    The inner pair of diodes isolates the OR from both input inverters.
+    The output crosses above the right input at a three-block separation.
+    """
+    for x, direction, dx in ((0, "east", 1), (8, "west", -1)):
+        yield from _dust(origin, x, 0, component)
+        yield from _repeater(origin, x, -1, "north", component)
+        yield from _dust(origin, x, -2, component)
+        yield from _repeater(origin, x+dx, -2, direction, component)
+        yield from _repeater(origin, x, -3, "north", component)
+        yield _place(origin, x, 1, -4, SUPPORT, component)
+        yield _place(origin, x, 1, -5, WALL_TORCH_N, component)
+        for z in range(-6, -10, -1):
+            yield from _dust(origin, x, z, component)
+    for x in range(2,7):
+        yield from _dust(origin, x, -2, component)
+    yield from _repeater(origin, 4, -3, "north", component, delay=2)
+    yield _place(origin, 4, 1, -4, SUPPORT, component)
+    yield _place(origin, 4, 1, -5, WALL_TORCH_N, component)
+    for x in range(9):
+        yield from _dust(origin, x, -10, component)
+    yield from _repeater(origin, 4, -9, "south", component)
+    yield _place(origin, 4, 1, -8, SUPPORT, component)
+    yield _place(origin, 4, 1, -7, WALL_TORCH_S, component)
+
+    yield from _dust(origin, 4, -6, component)
+    yield from _repeater(origin, 5, -6, "east", component)
+    yield _place(origin, 6, 1, -6, SUPPORT, component)
+    yield _place(origin, 6, 2, -6, TORCH, component)
+    yield _place(origin, 6, 3, -6, SUPPORT, component)
+    yield _place(origin, 6, 4, -6, TORCH if invert else DUST, component)
+    for x in range(7,12):
+        yield from _dust(origin, x, -6, component, y=4)
+    yield from iter_stair(origin.offset(12,4,-6), origin.offset(12,1,-3), axis="z",
+                          signal_forward=True, component=component)
+    yield from _dust(origin, 12, -2, component)
+    yield from _repeater(origin, 12, -1, "south", component)
+    yield from _dust(origin, 12, 0, component)
+
+
+def emit_xor(origin: Vec3, component: str) -> Iterator[Placement]:
+    yield from _parity(origin, component, invert=False)
+
+
+def emit_xnor(origin: Vec3, component: str) -> Iterator[Placement]:
+    yield from _parity(origin, component, invert=True)
+
+
+def emit_mux(origin: Vec3, component: str) -> Iterator[Placement]:
+    """Select A for S=0 or B for S=1 with balanced six-tick paths."""
+    # Invert A and B at tick three. The select wire forks through two
+    # diodes, delivering S and its inverse at that same tick.
+    for x in (0,12):
+        yield from _dust(origin, x, 0, component)
+        yield from _repeater(origin, x, -1, "north", component, delay=2)
+        yield _place(origin, x, 1, -2, SUPPORT, component)
+        yield _place(origin, x, 1, -3, WALL_TORCH_N, component)
+    yield from _dust(origin, 6, 0, component)
+    yield from _repeater(origin, 6, -1, "north", component)
+    yield from _dust(origin, 6, -2, component)
+    yield from _repeater(origin, 5, -2, "west", component, delay=2)
+    yield from _dust(origin, 4, -2, component)
+    yield from _dust(origin, 4, -3, component)
+    yield from _repeater(origin, 7, -2, "east", component)
+    yield _place(origin, 8, 1, -2, SUPPORT, component)
+    yield _place(origin, 8, 1, -3, WALL_TORCH_N, component)
+
+    # The two NOR outputs are A & !S and B & S. Join them on the rear
+    # bus and restore signal strength before returning to the front.
+    for x in (2,10):
+        for p in range(x-2, x+3):
+            yield from _dust(origin, p, -4, component)
+        yield from _repeater(origin, x, -5, "north", component)
+        yield _place(origin, x, 1, -6, SUPPORT, component)
+        yield _place(origin, x, 1, -7, WALL_TORCH_N, component)
+    for x in range(2,13):
+        yield from _dust(origin, x, -8, component)
+    yield from _repeater(origin, 13, -8, "east", component)
+    for x in range(14,17):
+        yield from _dust(origin, x, -8, component)
+    for z in range(-7,1):
+        yield from _dust(origin, 16, z, component)
 
 
 def emit_write_guard(origin: Vec3, component: str) -> Iterator[Placement]:
@@ -315,6 +402,8 @@ TEMPLATES: dict[str, LogicTemplate] = {
     "NOR": LogicTemplate("NOR", 17, 4, {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(16, 1, 0)}, emit_nor),
     "CLOCK_OR": LogicTemplate("CLOCK_OR", 17, 4,
         {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(16, 1, 0)}, emit_clock_or),
+    "MUX": LogicTemplate("MUX", 17, 9,
+        {"A": Vec3(0,1,0), "S": Vec3(6,1,0), "B": Vec3(12,1,0), "Y": Vec3(16,1,0)}, emit_mux),
     "AND": LogicTemplate("AND", 22, 6, {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(21, 1, 0)}, emit_and),
     "CLOCK_GUARD_ACK": LogicTemplate("CLOCK_GUARD_ACK", 15, 16,
         {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(14, 1, 0), "Q": Vec3(11, 1, 0)}, emit_clock_guard_ack),
@@ -332,6 +421,10 @@ TEMPLATES["DFF_CLOCK_RECEIPT"] = replace(
     TEMPLATES["DFF"], cell_type="DFF_CLOCK_RECEIPT",
     pins={**TEMPLATES["DFF"].pins, "Y": Vec3(10, 1, 0)}, emitter=emit_dff_clock_receipt,
 )
+TEMPLATES["OR"] = replace(TEMPLATES["CLOCK_OR"], cell_type="OR")
+for _kind, _emit in (("XOR", emit_xor), ("XNOR", emit_xnor)):
+    TEMPLATES[_kind] = LogicTemplate(_kind, 13, 11,
+        {"A": Vec3(0,1,0), "B": Vec3(8,1,0), "Y": Vec3(12,1,0)}, _emit)
 
 
 def normalize_cell_type(cell_type: str) -> str:
@@ -339,6 +432,7 @@ def normalize_cell_type(cell_type: str) -> str:
     aliases = {
         "$_BUF_": "BUF", "$_NOT_": "NOT", "$_NAND_": "NAND",
         "$_NOR_": "NOR", "$_AND_": "AND", "$_DFF_P_": "DFF",
+        "$_OR_": "OR", "$_XOR_": "XOR", "$_XNOR_": "XNOR", "$_MUX_": "MUX",
     }
     # Negative clocks/resets/enables must be semantically lowered before use.
     return aliases.get(key, key)
@@ -349,7 +443,8 @@ NARROW_TEMPLATES = {
                   pins={"A": Vec3(0, 1, 0), "B": Vec3(4, 1, 0), "Y": Vec3(8, 1, 0)},
                   emitter=emit)
     for kind, emit in (("NOR", emit_narrow_nor), ("NAND", emit_narrow_nand), ("AND", emit_narrow_and),
-                       ("WRITE_GUARD", emit_narrow_write_guard), ("CLOCK_OR", emit_narrow_or))
+                       ("WRITE_GUARD", emit_narrow_write_guard), ("CLOCK_OR", emit_narrow_or),
+                       ("OR", emit_narrow_or))
 }
 NARROW_TEMPLATES["DFF"] = replace(
     TEMPLATES["DFF"], width=9, depth=9, emitter=emit_narrow_dff,
