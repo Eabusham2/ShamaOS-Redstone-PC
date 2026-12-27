@@ -170,8 +170,11 @@ def test_every_declared_compact_pin_has_a_device(tmp_path, command_defaults):
 
 
 @pytest.mark.skipif(not shutil.which("iverilog"), reason="source elaboration needs Icarus")
-def test_compact_headers_and_actual_modules_elaborate_as_one_unit():
-    sources = system._flash_os_sources([ROOT / path for path in system.SOC_RTL_FILES], ROOT)
+@pytest.mark.parametrize("compact", (True, False))
+def test_compact_headers_and_actual_modules_elaborate_as_one_unit(compact):
+    sources = system._flash_os_sources([ROOT / path for path in system.SOC_RTL_FILES], ROOT, compact=compact)
+    assert not {source.stem for source in sources} & system.RETIRED_OS_MODULES
+    assert {source.name for source in sources}.isdisjoint({"sha256_fixed64.sv","bitcoin_dsha256.sv"})
     result = subprocess.run(["iverilog","-g2012","-tnull","-I","rtl","-s","shama_soc",*sources],
                             cwd=ROOT,capture_output=True,text=True,timeout=30)
     assert result.returncode == 0, result.stderr[-1800:]

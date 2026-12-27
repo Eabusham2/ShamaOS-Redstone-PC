@@ -339,6 +339,45 @@ def test_second_row_keeps_real_pin_vectors_and_reduces_wires(shell_case):
     assert compare_layouts(*cases) is cases[1]
 
 
+@pytest.mark.parametrize("spacing", [0, 110])
+def test_cluster_trial_keeps_tight_layout_and_reduces_a_spread_bus(shell_case, spacing):
+    from shamaos.cluster_placement import cluster_components
+    from shamaos.compact_placement import native_extent
+    from shamaos.hardware.shell_clock import check_clock_arrivals
+    from shamaos.machine_timing import external_clock_requirements
+
+    mapped, original, provisional, origin = shell_case
+    left, right, north = native_extent(provisional, origin)
+    parts = {name: part.translated(Vec3(spacing*(len(original)-i), 0, 0))
+             for i,(name,part) in enumerate(original.items())}
+    cluster = cluster_components(parts, provisional=provisional, shell_origin=origin,
+                                 left=left, right=right, north=north)
+    assert cluster and cluster.keys() == parts.keys()
+    circuits = []
+    for label, group in (("row", parts), ("cluster", cluster)):
+        circuit = prepare_bounded_logic(
+            mapped, shell_top=TOP, partitions=group, shell_origin=origin,
+            branch_y=301, trunk_y=305, front_clearance=16, compact_routes=True, compact_links=True)
+        circuit.shell.source["layout"] = label
+        circuits.append(circuit)
+        wiring = circuit.shell.wiring
+        timings = check_clock_arrivals(wiring.tile, wiring.loads)
+        assert timings["registers"] == 8
+        assert all(len(set(t["arrivals"].values())) == 1 for t in timings["domains"])
+        states = _literal_states(circuit.iter_placements())
+        assert min(p.y for p in states) == -60 and max(p.y for p in states) <= 305
+    winner = compare_layouts(*circuits, previous_count=1, qualify=external_clock_requirements)
+    before, after = winner.shell.source["layout_comparison"]["trials"]
+    assert after["wire_placements"] < before["wire_placements"]
+    if spacing:
+        assert winner is circuits[1] and after["chunks"] < before["chunks"]
+        assert after["width"]*after["depth"] <= before["width"]*before["depth"]
+        assert max(d["minimum_period_ticks"] for d in after["checked_handoffs"]) <= max(
+            d["minimum_period_ticks"] for d in before["checked_handoffs"])
+    else:
+        assert winner is circuits[0] and after["chunks"] > before["chunks"]
+
+
 def test_tight_row_compares_real_wires_and_positions_under_the_io_strip(shell_case, monkeypatch):
     from shamaos import compact_placement
     from shamaos.machine_build import connect_components
