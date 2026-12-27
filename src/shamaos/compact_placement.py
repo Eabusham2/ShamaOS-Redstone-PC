@@ -213,12 +213,11 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
                                  native_width=right-left, gate_edge=(left,north))
         if folded is not None:
             yield "tight-folded", folded
-        from .cluster_placement import cluster_components
-        clustered = cluster_components(nearest, provisional=provisional, shell_origin=shell_origin,
-                                       left=left, right=right, north=north)
-        if clustered is not None and (folded is None or any(
-                part.bounds != folded[name].bounds for name, part in clustered.items())):
-            yield "tight-clustered", clustered
+        from .cluster_placement import cluster_trials
+        for label,group in cluster_trials(nearest, provisional=provisional, shell_origin=shell_origin,
+                                          left=left, right=right, north=north):
+            if folded is None or any(p.bounds != folded[name].bounds for name,p in group.items()):
+                yield label, group
         from .clock_placement import share_counter_space
         overhead = share_counter_space(nearest, provisional=provisional, shell_origin=shell_origin,
                                        left=left, right=right, north=north, roof=roof)

@@ -3,7 +3,7 @@ from itertools import combinations
 
 import pytest
 
-from shamaos.cluster_placement import pack_columns
+from shamaos.cluster_placement import pack_columns, tighten_columns
 from shamaos.fold_placement import _distance
 
 
@@ -39,3 +39,39 @@ def test_packing_cannot_expand_a_previously_tight_row():
     assert pack_columns([], (0,0,0), 0, ()) is None
     columns = [(-6,-5,0,12),(5,6,0,12)]
     assert pack_columns(columns, (0,0,0), 0, ()) is None
+
+
+def test_neighbor_pass_preserves_all_clearances_for_asymmetric_fanout():
+    from random import Random
+
+    rng = Random(1528)
+    improvements = 0
+    for _ in range(40):
+        gate = (-30, 30, -15)
+        columns = [(i*400+100, i*400+rng.randrange(150,451), -rng.randrange(14,135),
+                    rng.choice((12,15,21,33))) for i in range(10)]
+        nets = []
+        for _ in range(40):
+            contacts = []
+            for owner in rng.sample(range(-1,len(columns)),rng.randrange(2,6)):
+                a,b,top = gate if owner==-1 else columns[owner][:3]
+                pins = [(rng.randint(a,b),rng.randint(top,0)) for _ in range(rng.randrange(1,5))]
+                x,z = zip(*pins)
+                contacts.append((owner,min(x),max(x),min(z),sum(z),len(z)))
+            nets.append(contacts)
+        initial = pack_columns(columns,gate,0,nets) or ((0,0),)*(len(columns)+1)
+        after = tighten_columns(columns,gate,0,nets,initial,clock=3)
+        assert after[-1] == (0,0)
+        assert _distance(nets,after) <= _distance(nets,initial)
+        improvements += _distance(nets,after) < _distance(nets,initial)
+
+        def bounds(moves):
+            return [(*gate,0,0), *((a+dx,b+dx,north+dz,dz,escape)
+                    for (a,b,north,escape),(dx,dz) in zip(columns,moves[:-1],strict=True))]
+        before, actual = bounds(initial), bounds(after)
+        for column,stat in enumerate((min,max,min,max)):
+            old = stat(box[column] for box in before)
+            assert stat([old, *(box[column] for box in actual)]) == old
+        for (a,b,c,d,e),(p,q,r,s,t) in combinations(actual,2):
+            assert b+4 < p or q+4 < a or d+e <= r or s+t <= c
+    assert improvements > 0

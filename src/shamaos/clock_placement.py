@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from itertools import combinations
 
-from .cluster_placement import pack_columns
+from .cluster_placement import pack_columns, tighten_columns
 from .compact_placement import SIDE_GAP, _translate
 from .fold_placement import _distance, _groups, _spans
 from .model import Vec3
@@ -70,7 +70,8 @@ def counter_offsets(columns, heights, gate, south, spans, clock, low):
             compact, nets, indices = _bundle(columns, spans, clock, fixed)
             shifts = pack_columns(compact, gate, south, nets)
             if shifts is None:
-                continue
+                shifts = ((0, 0),)*(len(compact)+1)
+            shifts = tighten_columns(compact, gate, south, nets, shifts, clock=indices[clock])
             result = []
             for i in range(len(columns)):
                 dx, dz = shifts[indices[clock if i in fixed else i]]

@@ -117,8 +117,88 @@ def pack_columns(columns, gate, south, spans):
     return best[-1] if best is not None else None
 
 
-def cluster_components(parts, *, provisional, shell_origin, left, right, north):
-    """Offer one more rigid layout to the existing routing and timing checks."""
+def tighten_columns(columns, gate, south, spans, initial, *, clock=None):
+    """Revisit each stack once its neighbors are known, without growing either axis.
+
+    The wire cost separates into convex X and Z terms. Their minima and
+    the boundaries of the forbidden rectangles suffice, even for a very
+    long bus. Coordinates refer to the original unshifted columns.
+    """
+    moves = list(initial)
+    incident = [[] for _ in columns]
+    for net in spans:
+        for end in net:
+            if end[0] != -1:
+                incident[end[0]].append((end, net))
+
+    def box(i):
+        a,b,north,escape = columns[i]
+        dx,dz = moves[i]
+        return a+dx,b+dx,north+dz,south+dz,escape
+
+    def adjust(i):
+        old = moves[i]
+        a,b,north,escape = columns[i]
+        bounds = [(*gate,south,0), *(box(j) for j in range(len(columns)))]
+        west = min(r[0] for r in bounds)-a
+        east = max(r[1] for r in bounds)-b
+        rear = min(r[2] for r in bounds)-north
+        del bounds[i+1]
+        moves[i] = None
+        contacts = _attached(incident[i], moves)
+        moves[i] = old
+        if not contacts:
+            return
+        anchors, changes = [], []
+        target = 0
+        for x,y,z,_,count,left,right,front,pins in contacts:
+            anchors.extend((left-x,right-y))
+            changes.append((front-z,pins+count))
+            target += pins
+        for dz,weight in sorted(changes):
+            target -= weight
+            if target <= 0:
+                break
+        xs = {old[0], west, east, median_low(anchors)}
+        zs = {old[1], rear, 0, dz}
+        for left,right,top,face,gap in bounds:
+            xs.update((left-b-SIDE_GAP-1, right-a+SIDE_GAP+1))
+            zs.update((top-south-escape, face+gap-north))
+
+        def horizontal(dx):
+            return sum(max(0,left-x-dx)+max(0,y+dx-right)
+                       for x,y,_,_,_,left,right,_,_ in contacts)
+
+        def vertical(dz):
+            return sum(total+count*(dz-front)+(pins+count)*max(0,front-z-dz)
+                       for _,_,z,total,count,_,_,front,pins in contacts)
+
+        z_order = sorted((vertical(v),abs(v-old[1]),v) for v in zs if rear <= v <= 0)
+        best = horizontal(old[0])+vertical(old[1]),0,*old
+        for dx in sorted(x for x in xs if west <= x <= east):
+            cost = horizontal(dx)
+            blockers = [(top-south-escape,face+gap-north) for left,right,top,face,gap in bounds
+                        if a+dx <= right+SIDE_GAP and b+dx >= left-SIDE_GAP]
+            for z_cost,shift,v in z_order:
+                if cost+z_cost >= best[0]:
+                    break
+                if not any(low < v < high for low,high in blockers):
+                    best = (cost+z_cost,abs(dx-old[0])+shift,dx,v)
+                    break
+        moves[i] = best[2:]
+
+    # Prioritize the counter and broad buses on the first pass. A short
+    # reverse pass can reclaim the gap freed by a later insertion.
+    order = sorted(range(len(columns)), key=lambda i:(i != clock, -len(incident[i]), i))
+    for i in (*order,*reversed(order)):
+        adjust(i)
+    if _distance(spans, moves) > _distance(spans, initial):
+        raise ValueError("stack refinement lengthened the pin paths")
+    return tuple(moves)
+
+
+def cluster_trials(parts, *, provisional, shell_origin, left, right, north):
+    """Keep the first packing available if moving neighboring stacks hurts timing."""
     gate = Vec3(left, shell_origin.y, shell_origin.z)
     stacks = _groups(parts, gate, right-left)
     owner = {name: i for i, (_, _, names) in enumerate(stacks) for name in names}
@@ -132,6 +212,16 @@ def cluster_components(parts, *, provisional, shell_origin, left, right, north):
         columns.append((a, b, min(parts[name].bounds.min.z for name in names), clearance))
     offsets = pack_columns(columns, (left, right, north), shell_origin.z, spans)
     if offsets is None:
-        return None
-    shifts = {name: Vec3(offsets[i][0], 0, offsets[i][1]) for name, i in owner.items()}
-    return _translate(parts, shifts)
+        return
+    def move(steps):
+        return _translate(parts, {name: Vec3(steps[i][0], 0, steps[i][1]) for name,i in owner.items()})
+    yield "tight-clustered", move(offsets)
+    adjusted = tighten_columns(columns, (left,right,north), shell_origin.z, spans, offsets,
+                               clock=owner.get("u_clock_control"))
+    if adjusted != offsets:
+        yield "tight-neighbors", move(adjusted)
+
+
+def cluster_components(parts, **geometry):
+    """Return the initial rigid packing without the secondary wire trial."""
+    return next((group for _,group in cluster_trials(parts, **geometry)), None)
