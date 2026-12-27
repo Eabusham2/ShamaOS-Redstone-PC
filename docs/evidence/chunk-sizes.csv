@@ -1,0 +1,35 @@
+﻿Group,Component,X chunks,Z chunks,Occupied chunks,Basis,Previous X,Previous Z,Previous occupied,Key
+Processing and display,CPU and shared hash engine,3751,1094,2475628,Model,4050,1181,2885648,u_cpu
+Processing and display,GPU,3686,1075,2390142,Model,4864,1419,4163100,u_gpu
+Processing and display,Display bridge,808,236,114895,Model,808,236,114895,u_display_bridge
+Processing and display,Clock controller,1495,429,30000,Clock allowance,1495,429,30000,u_clock_control
+Input,Input queue,1492,435,391573,Model,1492,435,391573,u_input
+Input,Input capture,1395,407,342203,Model,1395,407,342203,u_input_capture
+Input,Control sampler,58,30,951,Model,58,30,951,u_panel_sample
+Input,Input latches,1,1,1,Aligned template,1,1,1,u_panel_pulse
+Memory controllers,Cache controller,313,162,27461,Model,313,162,27461,u_cache
+Memory controllers,RAM controller,350,181,34380,Model,350,181,34380,u_ram
+Memory controllers,VRAM controller,319,165,28507,Model,319,165,28507,u_vram
+Memory controllers,Flash controller,391,202,42860,Model,391,202,42860,u_flash
+Private storage,CPU call stack,18,98,1662,Aligned template,18,98,1662,u_call_stack
+Private storage,CPU data stack,18,98,1662,Aligned template,18,98,1662,u_data_stack
+Private storage,GPU queue bank 1,18,98,1662,Aligned template,18,98,1662,u_gpu_queue_0
+Private storage,GPU queue bank 2,18,98,1662,Aligned template,18,98,1662,u_gpu_queue_1
+Private storage,GPU queue bank 3,18,98,1662,Aligned template,18,98,1662,u_gpu_queue_2
+Private storage,GPU queue bank 4,18,98,1662,Aligned template,18,98,1662,u_gpu_queue_3
+Storage and devices,96 KiB RAM,386,18,6558,Geometry,18,386,6558,ram
+Storage and devices,200 KiB flash,387,37,13116,Geometry,37,387,13116,flash
+Storage and devices,4 KiB cache,386,20,7328,Geometry,20,386,7328,cache
+Storage and devices,16 KiB VRAM,386,19,6943,Geometry,19,386,6943,vram
+Storage and devices,320 × 180 screen,84,2,108,Geometry,84,2,108,screen
+Storage and devices,Keyboard and controller,14,9,47,Geometry,14,9,47,controls
+Storage and devices,Debug lamps,9,1,9,Geometry,9,1,9,debug_panel
+Storage and devices,Oscillator,7,4,17,Geometry,7,4,17,clock
+Connections,Connecting logic,667,195,78340,Model,667,195,78340,u_shell_logic
+Connections,Between hardware modules,2055,1963,453857,Model,2487,3362,607554,internal_routes
+Connections,To fixed devices,480,402,69711,Model,480,675,85315,external_routes
+Combined footprints,"Cache, RAM and VRAM together",386,20,7330,Geometry,20,386,7330,shared_memory
+Combined footprints,All four memory fabrics,388,58,20446,Geometry,58,388,20446,all_memory
+Combined footprints,All fixed devices,388,134,20627,Geometry,147,402,20627,union
+Combined footprints,Logic with internal routes,3751,3036,6171521,Model,4864,3775,8432025,logic_with_routes
+Combined footprints,Whole PC,3751,3201,6258959,Model,4864,4181,8530425,whole_pc

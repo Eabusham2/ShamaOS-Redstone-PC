@@ -20,8 +20,8 @@ DataVersion 3700, with all physical computation performed by emitted redstone.
 
 ## Regular fabrics
 
-The default image reserves 2 cache, 24 RAM, 50 flash and 4 VRAM bank modules.
-All 80 banks contain exactly 1,024 words / 4 KiB. Flash is initialized from
+The default image reserves 1 cache, 24 RAM, 50 flash and 4 VRAM bank modules.
+All 79 banks contain exactly 1,024 words / 4 KiB. Flash is initialized from
 the assembled 200 KiB ShamaFS image. Compact
 memory cells use locked repeaters and isolated read/write buses; see
 [MEMORY.md](MEMORY.md) for counts, stacking work and initialization details.
@@ -47,24 +47,19 @@ power/reset/pause/step, clock and architectural debug lamps form the interface.
 
 ## Logic mapping
 
-CPU/native SHA, GPU, display bridge, input, OS services, GUI kernel, ShamaFS,
-in-world assembler and each memory adapter are separate synthesis partitions.
-The black-boxed `shama_soc` shell is mapped separately and connects their actual
-port positions. This retains the integrated hierarchy while avoiding a single
-monolithic flatten/ABC pass.
+The CPU and SHA unit, GPU, display bridge, input stages, clock controller
+and memory adapters connect through the separately mapped `shama_soc` shell.
+The CPU executes the [flash supervisor](FLASH_OS.md), including its GUI,
+filesystem and assembler routines. The old accelerator circuits remain
+available as reference implementations.
 
-The mapper emits the supported BUF/NOT/AND/NAND/NOR/DFF technology cells and
-lowers supported clock enables and synchronous-reset variants with their exact
-polarities/reset/enable priority. It probes installed ABC options and explicitly
-rejects unsupported sequential semantics rather than guessing.
-
-The assembler computes numeric values incrementally during the existing source
-reads. Its eight-byte prefix store serves register/quoted-byte decoding; the
-full token still feeds the symbol hash, and a separate last-character register
-preserves label/quote termination. Sharing this arithmetic reduces the matched
-mapped logic by 24.26% without adding assembly cycles. See
-[implementation status](IMPLEMENTATION_STATUS.md) for the measured baseline,
-regression scope and remaining full-routing gates.
+The compact data mapper can implement a selector, parity operation or
+three- or four-input compound function as a single redstone cell. The
+register timing graph follows every data pin, including the selector and
+the third and fourth operands. Reset and enable priority and polarity
+are preserved. The clock controller keeps its separate mapping policy.
+See [the small circuit measurements](CHUNK_ESTIMATE.md#measured-circuits)
+for comparable cell, block and chunk counts.
 
 ## Routing and timing
 

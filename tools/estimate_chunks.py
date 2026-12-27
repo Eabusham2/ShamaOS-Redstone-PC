@@ -473,6 +473,8 @@ def estimate(hierarchy, modules):
             "Operator weights use the original 10882-cell FIFO divided by its fixed reference weight of 10409.",
             "Each abstract memory is charged once per live instance. Explicit register logic is already counted.",
             "Component sizes depend on assumed layout density, height, terminal positions and clock clearance.",
+            "No savings from isolated native gate mapping or local wire tests are extrapolated to the full machine.",
+            "Empty positions inside a component outline are a fill estimate. Individual gaps may be needed for wiring.",
             "The projected internal and device routes overlap components. The component rows cannot be added.",
             "The three scenarios measure sensitivity to assumptions. Actual sizes can fall outside the range.",
         ],

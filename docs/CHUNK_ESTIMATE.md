@@ -1,51 +1,77 @@
 # Whole computer size estimate
 
-The current planning estimate is **4,864 × 4,181 chunks** and **8.53 million
-occupied horizontal chunks**. The enclosing rectangle includes gaps. A chunk
-containing several vertical layers counts once. Final dimensions depend on
-the connected placement, routing and timing checks. A completed generator
-run writes actual counts to `wired-footprint.json`.
+[Interactive map](evidence/chunk-map.html) · [All 34 rows as CSV](evidence/chunk-sizes.csv)
+
+Download the HTML and open it locally to compare the layouts at the same
+scale. Select any component for dimensions or search the table by name.
+
+The current central estimate is **3,751 × 3,201 chunks** with **6.26 million
+occupied horizontal chunks**. The enclosing rectangle is **41.0% smaller** than
+the prior flash design at [e142f99](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/e142f997a2546e13324461a794f40b6378d9581b).
+Projected occupancy falls **26.6%**. The estimate keeps the earlier
+logic density assumptions. It gives no additional discount for the
+[smaller routed examples](#measured-circuits) below.
+
+## Where the space goes
+
+The model puts **77.7% of occupied chunks** in the CPU, SHA engine and GPU,
+including their local wires. The GPU shares raster arithmetic and reads its
+command tags in groups. The CPU loads the shared SHA schedule directly.
+The two processors keep the full register, address, command and display
+interfaces. See [the hardware changes](COMPACT_WIRING.md).
+
+The model fits complete stacks into rows using real connectivity and
+estimated pin positions. The current layout fits the width of the CPU
+and routes 2,153 of 3,047 inter-component trunks between landing rows.
+Turning the memory banks puts them behind the console. The planning model
+includes 27 extra rows for their northern stair approaches.
+
+| Rectangle breakdown | Horizontal chunk positions |
+|---|---:|
+| Component bodies and local wires, counting stacked tiers once | 5,962,149 |
+| Additional positions used by inter-component wires | 209,372 |
+| Fixed devices | 20,627 |
+| Additional positions used by device wires | 64,891 |
+| External contact strip allowance | 1,920 |
+| **Estimated occupied positions** | **6,258,959** |
+| Unoccupied inside component outlines | 4,348,638 |
+| Unoccupied between component outlines | 867,877 |
+| Unoccupied alongside the devices and their approach corridors | 531,477 |
+| **Entire rectangle** | **12,006,951** |
+
+Interior gaps are estimated from historical fill ratios. Their individual
+locations are unknown. Some space is necessary for electrical isolation,
+the steps above rising dust, clock matching, contact access and the
+operator's view. A chunk with several active layers counts once.
 
 ## Comparable estimates
 
 | Component | Previous X × Z | Current X × Z | Previous occupied | Current occupied | Reduction |
 |---|---:|---:|---:|---:|---:|
-| CPU and shared hash engine | 4,886 × 1,425 | 4,050 × 1,181 | 4,200,220 | 2,885,648 | 31.3% |
-| Display bridge | 1,401 × 409 | 808 × 236 | 345,605 | 114,895 | 66.8% |
-| Clock controller | 1,495 × 429 | 1,495 × 429 | 30,000 | 30,000 | 0.0% |
-| Input queue | 1,663 × 485 | 1,492 × 435 | 486,481 | 391,573 | 19.5% |
-| Input capture | 1,562 × 456 | 1,395 × 407 | 429,502 | 342,203 | 20.3% |
-| Connecting logic | 846 × 247 | 667 × 195 | 125,866 | 78,340 | 37.8% |
-| Between hardware modules | 3,211 × 3,930 | 2,487 × 3,362 | 944,637 | 607,554 | 35.7% |
-| Whole PC | 4,886 × 4,799 | 4,864 × 4,181 | 10,445,319 | 8,530,425 | 18.3% |
+| CPU and shared hash engine | 4,050 × 1,181 | 3,751 × 1,094 | 2,885,648 | 2,475,628 | 14.2% |
+| GPU | 4,864 × 1,419 | 3,686 × 1,075 | 4,163,100 | 2,390,142 | 42.6% |
+| Between hardware modules | 2,487 × 3,362 | 2,055 × 1,963 | 607,554 | 453,857 | 25.3% |
+| To fixed devices | 480 × 675 | 480 × 402 | 85,315 | 69,711 | 18.3% |
+| All fixed devices | 147 × 402 | 388 × 134 | 20,627 | 20,627 | 0.0% |
+| Whole PC | 4,864 × 4,181 | 3,751 × 3,201 | 8,530,425 | 6,258,959 | 26.6% |
 
-The previous figures above use the RTL from `f6f73ac` and the corrected
-memory accounting. The old report estimated 11.03 million occupied chunks.
-It charged the CPU for two SHA workspaces after the second engine was
-removed. Charging the actual single engine gives a comparable baseline of
-**10.45 million**. The new design reduces projected occupancy by **18.3%**
-and enclosing area by **13.3%** from that corrected baseline.
-
-The current model selects the tighter neighbor layout and routes across
-rows. It leaves the clock body intact. The alternate layout that fits
-controllers above the low counter saves depth but needs more occupied
-chunks in the central scenario. The production generator makes its own
-decision from actual signals, physical wiring and timing. See
-[the wiring changes and measurements](COMPACT_WIRING.md).
+The model's signal paths between modules drop from 44,477,292 to
+37,136,750 horizontal steps. The paths share positions with logic.
+Their added footprint drops from 286,831 to 209,372 chunks.
+The physical generator compares complete routed alternatives, including
+register timing, before selecting a floorplan.
 
 ## Component breakdown
 
-Model rows show the calculation to whole chunks for reproducibility.
-They are approximate. The six private banks and the latch use aligned
-templates. The clock uses an allowance for the clock island. Geometry
-rows count the fixed device footprints, including local wiring. Internal
-and external routes overlap other components, so adding these rows would
-overcount the machine.
+Model values are rounded to whole chunks for reproducibility. The clock
+uses an allowance, and the private stores and input latches use aligned
+templates. Geometry rows count fixed devices with local wiring. Components
+and routes overlap, so the individual rows cannot be added together.
 
 | Group | Component | X × Z chunks | Occupied chunks | Basis |
-|---|---|---:|---:|---:|
-| Processing and display | CPU and shared hash engine | 4,050 × 1,181 | 2,885,648 | Model |
-| Processing and display | GPU | 4,864 × 1,419 | 4,163,100 | Model |
+|---|---|---:|---:|---|
+| Processing and display | CPU and shared hash engine | 3,751 × 1,094 | 2,475,628 | Model |
+| Processing and display | GPU | 3,686 × 1,075 | 2,390,142 | Model |
 | Processing and display | Display bridge | 808 × 236 | 114,895 | Model |
 | Processing and display | Clock controller | 1,495 × 429 | 30,000 | Clock allowance |
 | Input | Input queue | 1,492 × 435 | 391,573 | Model |
@@ -62,79 +88,77 @@ overcount the machine.
 | Private storage | GPU queue bank 2 | 18 × 98 | 1,662 | Aligned template |
 | Private storage | GPU queue bank 3 | 18 × 98 | 1,662 | Aligned template |
 | Private storage | GPU queue bank 4 | 18 × 98 | 1,662 | Aligned template |
-| Storage and devices | 96 KiB RAM | 18 × 386 | 6,558 | Geometry |
-| Storage and devices | 200 KiB flash | 37 × 387 | 13,116 | Geometry |
-| Storage and devices | 4 KiB cache | 20 × 386 | 7,328 | Geometry |
-| Storage and devices | 16 KiB VRAM | 19 × 386 | 6,943 | Geometry |
+| Storage and devices | 96 KiB RAM | 386 × 18 | 6,558 | Geometry |
+| Storage and devices | 200 KiB flash | 387 × 37 | 13,116 | Geometry |
+| Storage and devices | 4 KiB cache | 386 × 20 | 7,328 | Geometry |
+| Storage and devices | 16 KiB VRAM | 386 × 19 | 6,943 | Geometry |
 | Storage and devices | 320 × 180 screen | 84 × 2 | 108 | Geometry |
 | Storage and devices | Keyboard and controller | 14 × 9 | 47 | Geometry |
 | Storage and devices | Debug lamps | 9 × 1 | 9 | Geometry |
 | Storage and devices | Oscillator | 7 × 4 | 17 | Geometry |
 | Connections | Connecting logic | 667 × 195 | 78,340 | Model |
-| Connections | Between hardware modules | 2,487 × 3,362 | 607,554 | Model |
-| Connections | To fixed devices | 480 × 675 | 85,315 | Model |
-| Combined footprints | Cache, RAM and VRAM together | 20 × 386 | 7,330 | Geometry |
-| Combined footprints | All four memory fabrics | 58 × 388 | 20,446 | Geometry |
-| Combined footprints | All fixed devices | 147 × 402 | 20,627 | Geometry |
-| Combined footprints | Logic with internal routes | 4,864 × 3,775 | 8,432,025 | Model |
-| Combined footprints | Whole PC | 4,864 × 4,181 | 8,530,425 | Model |
+| Connections | Between hardware modules | 2,055 × 1,963 | 453,857 | Model |
+| Connections | To fixed devices | 480 × 402 | 69,711 | Model |
+| Combined footprints | Cache, RAM and VRAM together | 386 × 20 | 7,330 | Geometry |
+| Combined footprints | All four memory fabrics | 388 × 58 | 20,446 | Geometry |
+| Combined footprints | All fixed devices | 388 × 134 | 20,627 | Geometry |
+| Combined footprints | Logic with internal routes | 3,751 × 3,036 | 6,171,521 | Model |
+| Combined footprints | Whole PC | 3,751 × 3,201 | 6,258,959 | Model |
 
-Boot and lifecycle services, GUI routines, ShamaFS and the assembler are
-programs within [the same flash system file](FLASH_OS.md). They require
-no additional hardware footprints. The assembler uses the RAM under cache
-in place of two private banks. All 18 hardware modules retain the casing
-and support color pass.
+The CPU runs the supervisor, GUI, ShamaFS and assembler from the same
+[flash image](FLASH_OS.md). They add no separate hardware rectangles. The
+six private storage banks, the 18 hardware modules' case frames and the
+colored supports remain in the generator. Actual frame placement and
+final route extents depend on the selected physical layout.
 
-## How to reproduce the estimate
+## Measured circuits
 
-Install the project and Yosys 0.33, then run the following from the
-checkout. The first command reports the fixed devices. The second reads
-the full source hierarchy and computes the whole-machine estimate. Both
-stop before technology mapping, physical placement and world generation.
+Each row starts from the same small RTL function for all three layouts.
+The new wiring column uses the new placer with the prior data gates. The
+last layout uses the compact gate set as well. Block and timing columns
+compare the first and last layouts. Minimum register intervals come from
+the static directed paths. The tests use Yosys 0.33 and no game engine.
+
+| Routed circuit | Registers | Prior chunks | New routing only | New routing and gates | Unique blocks | Minimum register period in ticks |
+|---|---:|---:|---:|---:|---:|---:|
+| 4-bit adder | 13 | 528 | 304 | 137 | 66,666 → 22,292 | 441 → 153 |
+| 8-bit XOR | 24 | 547 | 234 | 162 | 85,334 → 23,704 | 117 → 53 |
+| 8-bit selector | 25 | 482 | 249 | 166 | 74,744 → 25,454 | 188 → 83 |
+| 8-bit enabled register | 8 | 260 | 142 | 100 | 40,808 → 14,234 | 67 → 38 |
+| 4-bit mixed logic | 11 | 183 | 104 | 97 | 28,894 → 17,890 | 112 → 107 |
+
+The [measurement records](evidence/data-gate-sizing.json) include separate
+32-bit mapping examples, register counts and hold margins. The measured
+reductions are specific to these circuits.
+
+## Reproduction
+
+Run these commands in the installed project. The first two produce
+planning reports without mapping the computer. The third maps and routes
+only the small examples above. All three leave the world untouched.
 
 ```sh
 shamaos plan --chunks --manifest build/plan.json
 python tools/estimate_chunks.py --report build/chunk-estimate.json
+python tools/measure_density.py --report build/data-gate-sizing.json
 ```
 
-The [recorded JSON](evidence/flash-chunk-estimate.json) includes the RTL
-source digest, hardware inventory, operator weights, layouts and assumptions.
-The [estimator](../tools/estimate_chunks.py) counts variable operand bits and
-estimates the relative costs of switches, registers, arithmetic and memories.
-It fixes the scale at 10,882 cells per 10,409 weight units, calibrated to
-the original FIFO. A change to the FIFO cannot rescale unrelated components.
-Each inferred memory counts once per instance. Explicit flip-flops and
-switches count directly.
-It uses about 35 occupied chunks per modeled controller cell and about 45
-per larger logic cell, based on earlier isolated layout trials. The actual
-CPU and GPU can map very differently. In particular, later gate optimization
-may simplify constant inputs and wide selection networks.
+The [recorded estimate](evidence/flash-chunk-estimate.json) binds the
+[calculator](../tools/estimate_chunks.py) to its hardware source digest.
+Its scale is fixed at 10,882 original FIFO cells per 10,409 weight units.
+It uses approximately 35 occupied chunks per modeled controller cell and
+45 per modeled larger logic cell. A memory counts once per instance. The
+mapper can simplify or replace multiple operations in a single cell.
+The scenarios vary area, aspect ratio and assumed height.
 
-The estimator uses the generator's owner ordering and vertical stacker,
-then fits stacks around bus connections. It compares a second pass using
-known neighbor positions, an upper tier above the counter and interior
-data tracks between module rows. It assumes central contact
-strips and four-block pitch, unions estimated route rows, discounts overlaps
-using assumed logic density, and includes the 1,919 external connections.
-It assumes this candidate will pass physical checks. In the real generator,
-a longer critical path or an increase in occupied chunks can disqualify it.
-
-| Scenario | Assumption about logic area | Enclosing X × Z chunks | Occupied chunks |
+| Scenario | Relative logic area | Enclosing X × Z chunks | Occupied chunks |
 |---|---:|---:|---:|
-| Dense | 65% | 3,396 × 3,669 | 5.51 million |
-| Central | 100% | 4,864 × 4,181 | 8.53 million |
-| Spread | 140% | 6,567 × 4,088 | 11.82 million |
+| Dense | 65% | 2,619 × 3,406 | 4,078,107 |
+| Central | 100% | 3,751 × 3,201 | 6,258,959 |
+| Spread | 140% | 4,962 × 3,354 | 8,665,696 |
 
-The scenarios also vary aspect ratio and height. They illustrate sensitivity
-to the assumptions. Actual placement may fall outside this range.
-
-## Routed comparison on a small circuit
-
-The [four-component regression](../tests/test_shell_placement.py) routes
-the same eight registers and checks every clock arrival. With 110 extra
-blocks of initial spacing per component, the new trial reduces occupied
-chunks from 1,020 to 913 and wire placements from 46,280 to 34,832.
-The calculated minimum register period falls from 591 to 561 ticks.
-With the original spacing, the trial would increase occupancy from 856 to
-913 despite using less wire, so the generator rejects it. These checks
-exercise the choice between layouts. They do not measure the full PC.
+Actual size can fall outside these scenarios. The fixed devices and the
+two stored clock templates alone require at least 49,438 occupied chunks
+and an enclosure at least 1,494 × 562 chunks at the default origin.
+A complete connected placement produces `wired-footprint.json` and
+`wired-timing.json`. In-game timing and a full boot remain unverified.

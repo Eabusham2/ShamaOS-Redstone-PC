@@ -30,14 +30,20 @@ boot parameters, checks the memory and screen contract and reports free space.
 The ordinary command runs these stages when invoked.
 
 1. Map the hardware and the shell, preserving the four named children of
-   clock control. Each map has a `.folds.json` receipt with its input
-   and output digests and removed gate count. For a large shell, place its ordinary
+   clock control. Data partitions have native parity, selector and compound
+   gates. The capture reader uses a gate set that reduced its measured
+   logic depth from 38 to 37 redstone ticks on the isolated reader.
+   The mapper records the input and output digests in the map index.
+   For a large shell, place its ordinary
    combinational gates as an internal group. Flattening that group must
    reproduce every original bit, cell and connection. The sequential cells,
    owner clock receipt, STEP ticket and clock island stay in the shell.
 2. Place complete groups from one block above grass through Y287. Try
    nine-column AND, NAND, NOR, OR, write guard and register cells, raised terminals, adjacent
-   I/O pairs and stacked gates. A short transition reserves six blocks to
+   I/O pairs and stacked gates. Group connected gates using the number
+   of actual boundary signals. Aligned data contacts may share a short
+   wire with a repeater at each end. Clock branches retain their own
+   programmable tracks. A short transition to a shared track reserves six blocks to
    turn, two for a private repeater run and four to reach the trunk.
    Check the register timing of each candidate before accepting it. Retry
    a failed compact layout with the original spacing. For the cache, RAM,
@@ -55,7 +61,10 @@ The ordinary command runs these stages when invoked.
    against occupied edges, keeps the front escape lanes clear, and reuses
    the same physical routing and timing checks before selection. After all
    neighbors have positions, the next trial moves whole stacks into open
-   gaps. An alternate trial uses the space above the low end of the clock
+   gaps. The row search then moves whole stacks between rows. It sends
+   one additional candidate to the router only if the bounding area
+   decreases without increasing the total pin distance.
+   An alternate trial uses the space above the low end of the clock
    counter while leaving the control towers and terminal strip clear.
 4. Use Y301 and Y305 as upper limits for shell wiring. Lower both planes
    together when the tallest component leaves room, preserving 14 blocks
@@ -78,7 +87,11 @@ The ordinary command runs these stages when invoked.
    The clock can then use freed lanes with the original delay at every tap.
    Both trials reuse the component projections and repeat the selection
    and timing checks. See [the fixture measurements](COMPACT_WIRING.md).
-6. Move the assembled logic toward the devices using their actual pin
+6. Place the memory banks across the back of the console, turning the
+   storage cells, controls, return wires and decoder ports together. Use
+   the original north/south arrangement if the new device routes or memory
+   and display timing fail. Both layouts reuse the same sealed logic.
+   Move the assembled logic toward the devices using their actual pin
    positions. Compare a nearby alignment that minimizes the stored clock
    footprint and try closing the remaining gap. Recompute the routes
    and repeater delays before scoring the complete machine.
@@ -152,16 +165,19 @@ for the whole PC. The default origin and grass level give these results.
 | Walkable controls and pulse circuits | 14 × 9 | 47 |
 | Debug wall | 9 × 1 | 9 |
 | Oscillator | 7 × 4 | 17 |
-| Cache | 20 × 386 | 7,328 |
-| Main RAM | 18 × 386 | 6,558 |
-| Flash | 37 × 387 | 13,116 |
-| VRAM | 19 × 386 | 6,943 |
-| **Fixed device union** | **147 × 402** | **20,627** |
+| Cache | 386 × 20 | 7,328 |
+| Main RAM | 386 × 18 | 6,558 |
+| Flash | 387 × 37 | 13,116 |
+| VRAM | 386 × 19 | 6,943 |
+| **Fixed device union** | **388 × 134** | **20,627** |
 
 Cache, VRAM and RAM have separate data and address lines but share horizontal
 space at different heights. The two flash tile groups are offset by one
-chunk in Z to separate their read turns. Adding individual counts would
-count some columns more than once.
+chunk in X to separate their read turns. Adding individual counts would
+count some columns more than once. The default plan starts with 448
+blocks for the approach from the logic to the transverse bus. The router
+checks the actual stair positions. Setting `memory_across = false` in
+`[generator]` selects the 147 × 402 north/south layout directly.
 
 The separate clock controller has a 23,901 × 6,837 block X/Z envelope.
 The planner unions its two stored layouts at all 256 possible chunk
@@ -169,7 +185,7 @@ alignments. They occupy at least 28,811 chunks. A chunk boundary and
 at least four clear blocks separate the logic envelope from the devices
 in Z. Longer approaches are allowed when the wiring requires them. At the default
 origin that gives **a minimum of 49,438 occupied chunks** and **a minimum
-enclosing rectangle of 1,494 × 830 chunks**. The rectangle includes empty
+enclosing rectangle of 1,494 × 562 chunks**. The rectangle includes empty
 space. Actual placement of the remaining hardware and wiring determines
 the final size. The compiler compares complete projected footprints
 before accepting a different alignment.

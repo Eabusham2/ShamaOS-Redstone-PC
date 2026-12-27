@@ -165,10 +165,13 @@ corrects alternating row polarity. Rectangular physical pitch widens the image;
 the standing-view projection and obstruction checks are distinct from actual
 Minecraft-client legibility and complete-world routing.
 
-The 64 occupied region files require at least 88,166,400 bytes for Anvil
-sectors and headers. The regular envelope spans X=489..3819 and Z=-235..6152.
-It measures 3,331×6,388 blocks, or 209×400 chunks, and has a perimeter of
-19,438 blocks.
+At the default origin the compact layout spans X = −2,685 through 3,519
+and Z = −1,616 through 513. Its 6,205 × 2,130 blocks span 388 × 134 chunks.
+The fixed devices touch 46 regions and require at least 84,865,024 bytes
+of Anvil sectors and headers. The generator turns the whole storage area
+about a chunk corner. Every address retains the same bank, word and bit
+order. The flash and RAM readers use the recorded orientation when locating
+the locked repeaters. Older saves default to north/south storage.
 
 | Checkpoint | Regular occupied chunks | Envelope chunks | Regular placement operations |
 |---|---:|---:|---:|
@@ -180,14 +183,15 @@ It measures 3,331×6,388 blocks, or 209×400 chunks, and has a perimeter of
 | Same memory/screen layout with 4 KiB cache, before clock interlock | 23,328 | 86,000 | 200,066,290 |
 | 4 KiB cache with the stopped-clock interlock | 23,328 | 86,000 | 200,067,009 |
 | Four-block memory pitch with isolated write taps | 21,397 | 83,600 | 190,035,905 |
-| **Chunk-aligned decoders, staggered flash, display and input probes** | **20,627** | **59,094** | **190,035,965** |
+| Chunk-aligned decoders, staggered flash, display and input probes | 20,627 | 59,094 | 190,035,965 |
+| **Storage across the back of the console** | **20,627** | **51,992** | **190,035,965** |
 
 The [four-block-pitch preflight](evidence/four-block-memory-preflight.json)
 records the 1,931 fewer occupied chunks and 2,400 fewer envelope chunks at the
 same capacity as the [previous layout](evidence/clock-interlock-preflight-2026-11-24.json).
 Counts come from the real geometry and exact X/Z chunk union, including overlaps
-between independent fabrics. **Synthesized CPU/GPU/assembler/OS logic and their
-internal/global routes remain additional.** A complete-machine chunk total and
+between independent fabrics. **The CPU, GPU, controllers, private storage and
+connecting wires are additional.** A complete-machine chunk total and
 verified running world remain open release gates. The console's 79 actuators fit
 a connected, walkable 16×16 area, with a nearby viewing lip. Geometry tests see
 every screen lamp past the native console and its 30 export routes. In-client

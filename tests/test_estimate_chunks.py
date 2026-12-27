@@ -33,6 +33,9 @@ def test_higher_and_lower_routes_use_the_same_coordinate_scale():
     assert after["wire_steps"] < before["wire_steps"] and after["interior_trunks"] == 4
     assert 0 < extra <= wire.occupied < combined.occupied
     assert combined.occupied == 38 + extra
+    assert after["component_envelopes"] == 12*4 + 8*3
+    assert after["unused_inside_envelopes"] == (
+        after["component_envelopes"] - combined.occupied + after["wires_outside_envelopes"])
 
 
 def test_shared_signals_and_opaque_banks_count_once(monkeypatch):
@@ -66,9 +69,12 @@ def test_projected_overlap_does_not_double_count_two_tiers_and_a_bus():
     sizes = {None:model.Estimate(2,4,0), "cpu":model.Estimate(10,2,10),
              "stack":model.Estimate(10,2,20)}
     net = [("cpu","stack",None)]
-    total, wire, extra = model._project(sizes, {k:(0,0) for k in sizes}, net)
+    details = {}
+    total, wire, extra = model._project(sizes, {k:(0,0) for k in sizes}, net, metrics=details)
     # One full 20-chunk rectangle plus the trunk's exposed endpoint.
     assert total.occupied == 21 and wire.occupied == 2 and extra == 1
+    assert details["component_envelopes"] == 20 and details["unused_inside_envelopes"] == 0
+    assert details["wires_outside_envelopes"] == 1
     assert "assumed_height_blocks" not in total.report()
     separate, _, outside = model._project(sizes, {"cpu":(-4,0), "stack":(7,-2), None:(0,0)}, net)
     assert separate.occupied == 30 + outside > total.occupied
@@ -87,3 +93,38 @@ def test_all_three_size_profiles_keep_all_generated_hardware():
         assert all(0 < values[k].occupied <= values[k].x*values[k].z for k in names if k)
         assert list(values.values()).count(model.PRIVATE_STORE) == 6
         assert values["u_panel_pulse"] == model.PULSE_BANK
+
+
+def test_recorded_space_breakdown_and_offline_component_table_match():
+    import base64
+    import csv
+    import json
+    from pathlib import Path
+    import re
+
+    evidence = Path(__file__).resolve().parents[1] / "docs/evidence"
+    report = json.loads((evidence/"flash-chunk-estimate.json").read_bytes())
+    assert not report["measured_complete_machine"] and not report["native_timing_verified"]
+    for sample in report["scenarios"].values():
+        space, total = sample["space"], sample["whole_pc"]
+        empty = sum(value for k,value in space.items() if k.startswith("unused_"))
+        assert all(v >= 0 for v in space.values())
+        assert space["bounding_rectangle"] == total["x"]*total["z"] == total["occupied"] + empty
+        assert sum(value for k,value in space.items() if k!="bounding_rectangle") == space["bounding_rectangle"]
+    csv_file = evidence/"chunk-sizes.csv"
+    board = (evidence/"chunk-map.html").read_text()
+    embedded, = re.findall(r'data:text/csv;base64,([^"]+)', board)
+    assert base64.b64decode(embedded, validate=True) == csv_file.read_bytes()
+    core = report["scenarios"]["central"]
+    with csv_file.open(encoding="utf-8-sig") as source:
+        entries = list(csv.DictReader(source))
+    table = {row["Key"]:row for row in entries}
+    assert len(table) == len(entries)
+    expected = {**core["modules"], **report["fixed_devices"],
+                "internal_routes":core["internal_routes"], "external_routes":report["external_routes"],
+                "logic_with_routes":core["logic_with_routes"], "whole_pc":core["whole_pc"]}
+    assert table.keys() == expected.keys()
+    for key, dimensions in expected.items():
+        row = table[key]
+        assert tuple(int(row[label]) for label in ("X chunks","Z chunks","Occupied chunks")) == (
+            dimensions["x"],dimensions["z"],dimensions["occupied"])

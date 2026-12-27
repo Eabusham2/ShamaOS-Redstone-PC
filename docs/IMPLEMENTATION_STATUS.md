@@ -24,6 +24,13 @@ separate estimates from the full routing and run-time acceptance checks.
 
 ### Generator wiring and compaction
 
+The current layout groups logic by shared signals and allows direct
+gate-to-gate links. The [five registered examples](CHUNK_ESTIMATE.md#measured-circuits)
+compare the previous design, the new routing alone and the combination
+of the new gates and routing. The [whole-PC estimate](CHUNK_ESTIMATE.md)
+keeps the old density scale. The measured examples are too small to
+establish a reliable scale factor for a full processor.
+
 The generator now tries fitting whole stacks behind the external contacts
 and lowering the shared wiring over shorter components. These measurements
 come from [small mapped circuits](../tests/test_shell_placement.py) in memory.
@@ -61,7 +68,7 @@ exercises both pre-emission rejection and the final placement streams. The
 real PC still needs these checks on its own placement.
 
 At the standard grass height, the fixed devices occupy 20,627 horizontal
-chunks inside a 147 × 402 rectangle. This includes all 79 memory banks
+chunks inside a 388 × 134 rectangle. This includes all 79 memory banks
 across RAM, cache, VRAM and flash. The six private stores and all other
 logic and system routes are additional. Use `shamaos plan --chunks` for the
 table or the connected `wired-footprint.json` for the full-machine result.

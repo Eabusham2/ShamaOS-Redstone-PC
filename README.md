@@ -25,10 +25,12 @@ The first command checks the configuration, firmware, Yosys libraries and
 destination. The second writes a planning manifest with component X and Z
 spans and occupied chunks. Neither creates a world. The compact default
 storage, screen, controls, diagnostic wall and oscillator share **20,627
-occupied chunks in a 147 × 402 chunk rectangle**. Including the separate
+occupied chunks in a 388 × 134 chunk rectangle**. Including the separate
 clock circuits raises the lower bound to **49,438 occupied chunks** and
-**1,494 × 830 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
-is **4,864 × 4,181 chunks** and **about 8.53 million occupied**.
+**1,494 × 562 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
+is **3,751 × 3,201 chunks** and **about 6.26 million occupied**. That is
+41% less enclosing area and 26.6% fewer occupied chunks than the previous
+flash design under the same density assumptions.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
@@ -38,8 +40,9 @@ shamaos generate --world build/ShamaOS
 ```
 
 This command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
-It stacks complete components, moves neighbors closer together, and tries
-routing data between rows. The clock can reuse freed lanes if every
+It groups gates by shared signals, connects aligned pins directly and
+fits whole stacks into rows around their busiest connections. The clock
+can reuse freed lanes if every
 receiver retains its original arrival time. The
 [logic and wiring measurements](docs/COMPACT_WIRING.md) cover the CPU,
 shared SHA, input, display, memory buses and STEP circuit.
@@ -225,9 +228,10 @@ The default superflat layout starts one block above grass. A shared column
 stacks cache's 1 bank, VRAM's 4 and RAM's 24; flash uses two more columns.
 The top regular-component geometry reaches Y=304 in the grass-at-Y=-61 world.
 All local bank selectors, binary row decoders and read-return wiring are counted.
-The compact regular layout spans **2,329 × 6,424 blocks** in the geometry
-model, before adding the logic and connecting wires. The figures below include the
-new input busy lamp and staggered flash groups.
+The compact regular layout spans **6,205 × 2,130 blocks** before adding
+the logic and connecting wires. The storage banks run across the back
+of the console. The figures below include the input busy lamp and both
+staggered flash groups.
 
 | Component | Physical capacity | Bank modules | Occupied X/Z chunks |
 |---|---:|---:|---:|
