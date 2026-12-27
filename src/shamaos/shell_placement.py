@@ -396,16 +396,26 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
         raise PlacementError(f"no connected layout meets the interface timing: {reasons}")
     if cross_rows and qualify is not None:
         from .hardware.shell_clock import shorten_data_trunks
-        logic = circuits[selected]
-        shell = logic.shell
-        wiring = shorten_data_trunks(shell.wiring, shell.routing, maximum_y=shell.maximum_y)
-        if wiring is not shell.wiring:
-            source = dict(shell.source, layout=shell.source["layout"]+"-interior")
+        from .hardware.short_clock import reclaim_clock_rows
+        bare = projected[selected]
+        for operation in ("interior", "clock"):
+            logic = circuits[selected]
+            shell = logic.shell
+            if operation == "interior":
+                wiring = shorten_data_trunks(shell.wiring, shell.routing, maximum_y=shell.maximum_y)
+            else:
+                wiring = reclaim_clock_rows(shell.wiring, shell.routing)
+            if wiring is shell.wiring:
+                continue
+            source = dict(shell.source, layout=shell.source["layout"]+"-"+operation)
             candidate = replace(logic, shell=replace(shell, source=source, wiring=wiring))
             trial_index = len(circuits)
             circuits = (*circuits, candidate)
-            values = score(projected[selected], candidate)
-            measures[-1]["interior_trunks"] = wiring.resources["interior_trunks"]
+            values = score(bare, candidate)
+            scores.append(values)
+            for key in ("interior_trunks", "shortened_clock_trunks"):
+                if key in wiring.resources:
+                    measures[-1][key] = wiring.resources[key]
             if all(x <= y for x,y in zip(values, scores[selected], strict=True)):
                 reference = periods(selected)
                 trial = periods(trial_index)
