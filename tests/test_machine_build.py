@@ -252,14 +252,14 @@ def test_routing_failure_keeps_all_native_pins_under_ordinary_spacing(tmp_path, 
     attempts = []
     def reject_compact(*args, **kwargs):
         attempts.append(kwargs["port_budget"])
-        if len(attempts) == 1:
+        if len(attempts) <= 2:
             raise machine.PlacementError("blocked parent")
         return place(*args, **kwargs)
     monkeypatch.setattr(machine, "place_component", reject_compact)
     with ExitStack() as stack:
         p = machine._place_one("u_cpu", "pipeline", CHILD, tmp_path/"work", tmp_path/"scratch",
             stack, surface=-61, roof=287, reserve=0, progress=lambda *a, **kw: None)
-        assert attempts == [120, 64]
+        assert attempts == [120, 120, 64]
         assert p.native_cell_counts()["cells"] == 3
         assert p.input_clock_loads()[("clk", 0)][1] == 2
 
@@ -295,10 +295,10 @@ def test_unsafe_component_timing_cannot_win_compaction(name, fault, tmp_path, mo
         if fault == "all":
             with pytest.raises(machine.PlacementError, match="u_ram"):
                 place()
-            assert rejected == ["original", "stack", "compact"]
+            assert rejected == ["original", "stack", "dense", "compact"]
         else:
             result = place()
-            assert rejected == ["compact" if name == "u_cpu" else "original"]
+            assert rejected == ["dense" if name == "u_cpu" else "original"]
             assert any(result is candidate for candidate in trials[1:])
             assert all(c._proof.index.connection is None for c in trials if c is not result)
             assert result.input_clock_loads()[("clk", 0)][1] == 2
@@ -315,7 +315,7 @@ def test_controller_keeps_the_smallest_valid_layout_and_reuses_it(name, tmp_path
                 stack, surface=-61, roof=287, reserve=0,
                 progress=lambda stage, **fields: selected.append(fields["layout"]) if stage == "selected" else None)
             record = json.loads((working / name / "selection.json").read_text())
-            assert set(record["candidates"]) == {"compact", "original", "stack"}
+            assert set(record["candidates"]) == {"dense", "compact", "original", "stack"}
             selected_row = record["candidates"][record["selected"]]
             assert selected_row["circuit_blocks"] == part.circuit_blocks
             assert selected_row["occupied_horizontal_chunks"] == min(

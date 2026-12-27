@@ -303,6 +303,11 @@ def _variants(name):
         # chunks. Keep the original controller available for comparison.
         yield "original", original
         yield "stack", dict(port_budget=_CONTROLLER_GROUPS[name], stacked_logic=True, low_profile=True)
+    # Try short local connections and stacked gate groups inside every
+    # processor and controller. An unsafe timing or routing result must
+    # fall back to the older compact profile before ordinary spacing.
+    yield "dense", dict(port_budget=_CONTROLLER_GROUPS.get(name, 120), stacked_logic=True,
+                        dense_logic=True, low_profile=True)
     yield "compact", dict(port_budget=_CONTROLLER_GROUPS.get(name, 120), stacked_logic=False, low_profile=True)
     if name not in _CONTROLLER_GROUPS:
         # Local compaction can leave insufficient space at a later parent.

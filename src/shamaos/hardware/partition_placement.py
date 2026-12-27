@@ -216,10 +216,13 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
             tight = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True,
                                 group_port_nets=getattr(context, "group_port_nets", False),
                                 low_profile=True)
-            tight.packing["low_profile"] = True
-            return tight
         except ValueError as error:
             rejection = str(error)
+        else:
+            tight.packing["low_profile"] = True
+            if getattr(context, "dense_leaves", False) and getattr(context, "compact_routes", False):
+                return _dense_leaf(context, cluster_id, finalize_tracks, tight)
+            return tight
     if getattr(context, "group_port_nets", False) and not context.clusters[cluster_id]["cell_ids"]:
         try:
             return _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=False,
@@ -239,8 +242,49 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
     return placed
 
 
+def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
+                baseline: PlacedCluster) -> PlacedCluster:
+    """Compare actual wiring and each receiver's delay before changing a row."""
+    from ..placement_footprint import ChunkFootprint
+    from .route_timing import delay_reader
+
+    key = ("leaf", cluster_id)
+    old = baseline.modules[key]
+    if not old.physical.nets:
+        return baseline
+    try:
+        trial = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True,
+                           group_port_nets=getattr(context, "group_port_nets", False),
+                           low_profile=True, dense_leaf=True)
+    except ValueError:
+        return baseline
+    a, b = baseline.bounds.size, trial.bounds.size
+    if (b.x > a.x or b.y > a.y or b.z > a.z or trial.unique_blocks >= baseline.unique_blocks):
+        return baseline
+    new = trial.modules[key]
+    footprints = []
+    for tile in (old, new):
+        fp = ChunkFootprint()
+        fp.add_tile(tile)
+        footprints.append(fp.report()["occupied_horizontal_chunks"])
+    if footprints[1] > footprints[0]:
+        return baseline
+    before, after = delay_reader(old), delay_reader(new)
+    for original, candidate in zip(old.physical.nets, new.physical.nets, strict=True):
+        for first, last in zip(before(original), after(candidate), strict=True):
+            if (first.bit, first.source.name, first.source.pin, first.sink.name, first.sink.pin) != (
+                    last.bit, last.source.name, last.source.pin, last.sink.name, last.sink.pin):
+                raise PlacementError("dense leaf changed a signal endpoint")
+            if last.ticks > first.ticks:
+                return baseline
+    trial.packing.update(low_profile=True, dense_leaf=True, previous_blocks=baseline.unique_blocks,
+                         previous_chunks=footprints[0], occupied_chunks=footprints[1])
+    return trial
+
+
 def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool,
-                group_port_nets: bool = False, low_profile: bool = False) -> PlacedCluster:
+                group_port_nets: bool = False, low_profile: bool = False,
+                dense_leaf: bool = False) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -315,7 +359,8 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
     if nets or compact_cell_pitch:
         tile = compact_tile(physical, max_cells=context.plan["budgets"]["native_cells_per_leaf"],
                             compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,
-                            low_profile=low_profile)
+                            low_profile=low_profile, dense_leaf=dense_leaf,
+                            clock_bits=getattr(context, "clock_signals", ()))
     else:
         # An unused original port or a cell driven exclusively by constants is
         # still physical hardware. It must not disappear merely for lacking a net.
@@ -340,6 +385,22 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                 tile.overrides, tile.clock_delays, tile._balanced_positions = saved
                 if "private branch capacity" not in str(error) or padding >= 512:
                     raise PlacementError(f"leaf {cluster_id}, real clock reservation: {error}") from error
+                if dense_leaf:
+                    from .local_router import ClockCapacityError
+                    from .shell_clock import _move_track
+
+                    if not isinstance(error, ClockCapacityError):
+                        raise
+                    # A shortfall on one clock need not stretch every data
+                    # branch. Move just that trunk to a free row and repeat
+                    # matching on the actual, newly routed repeater positions.
+                    net = next(net for net in tile.physical.nets if net.bit == error.bit)
+                    old_row = tile.track_base_z + 4 * tile.tracks[net.bit]
+                    _move_track(tile, net, error.remaining_delay)
+                    padding += old_row - (tile.track_base_z + 4 * tile.tracks[net.bit])
+                    if padding > 512:
+                        raise PlacementError(f"leaf {cluster_id} exhausted its clock reserve") from error
+                    continue
                 # Extend the complete track group before literal geometry is
                 # emitted. Padding is real wire and support, never virtual delay.
                 tile.track_base_z -= 32

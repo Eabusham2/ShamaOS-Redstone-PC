@@ -126,6 +126,16 @@ class ChunkFootprint:
             if p.block.name != "minecraft:air":
                 self.point(p.pos.x + dx, p.pos.z + dz)
         for net in tile.physical.nets:
+            if net.bit not in tile.tracks:
+                a, b = net.source.pos, net.sinks[0].pos
+                if a.z == b.z:
+                    turn = a.z - 2 + dz
+                    self.vertical(a.x + dx, a.z + dz, turn)
+                    self.vertical(b.x + dx, b.z + dz, turn)
+                    self.horizontal(turn, a.x + dx, b.x + dx)
+                else:
+                    self.vertical(a.x + dx, a.z + dz, b.z + dz)
+                continue
             track = tile.track_base_z + tile.tracks[net.bit] * 4 + dz
             columns = []
             for endpoint in (net.source, *net.sinks):

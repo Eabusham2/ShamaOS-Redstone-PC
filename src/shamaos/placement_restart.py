@@ -112,8 +112,11 @@ def _writer_lock(directory):
         yield
 
 
-def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30, port_budget=None):
+def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30, port_budget=None,
+                 dense_groups=False):
     """Save a separate complete plan with the production facade budgets."""
+    if type(dense_groups) is not bool:
+        raise ValueError("dense_groups must be a boolean")
     directory = Path(directory).resolve()
     bundle = directory / "graph-plan.pickle"
     metadata = directory / "plan.json"
@@ -127,14 +130,16 @@ def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30
             raise ValueError("map changed during graph construction")
         plan = build_plan(graph, cell_budget=64, boundary_budget=128, domain_budget=128,
                           arity=4, shared_prefix_budget=4096, prefix_banks=None,
-                          ports_at_root=True, facade=True, port_budget=port_budget)
+                          ports_at_root=True, facade=True, port_budget=port_budget,
+                          dense_groups=dense_groups)
         audit_plan(graph, plan)
         _publish(bundle, lambda out: pickle.dump((graph, plan), out, protocol=5), reserve_bytes)
         checkpoint.verify_files(checkpoint.BOOT_SOURCES)
         checkpoint.verify_files({str(mapped): mapped_sha256})
         record = {"map_sha256": mapped_sha256, "plan_sha256": checkpoint.sha(bundle),
                   "top": top, "summary": plan["summary"], "budgets": plan["budgets"],
-                  "emitter_pins": checkpoint.emitter_source_pins(), "port_budget": port_budget}
+                  "emitter_pins": checkpoint.emitter_source_pins(), "port_budget": port_budget,
+                  "dense_groups": dense_groups}
         _save_json(metadata, record, reserve_bytes)
         return record
 
@@ -259,7 +264,7 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
                      resume_sha256=None, seeds=None, shorter_row=False, stacked_logic=False,
                      clock_only_padding=False, group_port_nets=False, compact_wiring=False,
                      compact_io=False, surface_y=-61, maximum_y=285, packed_geometry=False,
-                     low_profile=False):
+                     low_profile=False, dense_logic=False):
     """Place one full trusted map. Retain siblings on disk until their parent needs them.
 
     A caller importing prior producer data must authenticate its source,
@@ -272,20 +277,20 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
             or not -64 <= surface_y < maximum_y <= 319
             or any(type(flag) is not bool for flag in (shorter_row, stacked_logic, clock_only_padding,
                                                         group_port_nets, compact_wiring, compact_io,
-                                                        packed_geometry, low_profile))):
+                                                        packed_geometry, low_profile, dense_logic))):
         raise ValueError("invalid checkpoint policy")
     directory = Path(directory).resolve()
     with checkpoint.serial_lease(), _writer_lock(directory):
         return _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                       checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
                       stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
-                      surface_y, maximum_y, packed_geometry, low_profile)
+                      surface_y, maximum_y, packed_geometry, low_profile or dense_logic, dense_logic)
 
 
 def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
            checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
            stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
-           surface_y, maximum_y, packed_geometry, low_profile):
+           surface_y, maximum_y, packed_geometry, low_profile, dense_logic):
     index = directory / "frontier.json"
     if (directory / "complete.json").exists():
         raise FileExistsError("complete result already exists")
@@ -307,6 +312,8 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
         identity["packed_geometry"] = True
     if low_profile:
         identity["low_profile"] = True
+    if dense_logic:
+        identity["dense_logic"] = True
     _check_space(directory, reserve_bytes)
     if resume_sha256 is not None:
         if seeds is not None:
@@ -338,6 +345,8 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
     context = facade._Context(plan, surface_y, maximum_y)
     context.compact_routes = True
     context.low_profile = low_profile
+    context.dense_leaves = dense_logic
+    context.dense_logic = dense_logic
     context.compact_io = compact_io
     context.compact_wiring = compact_wiring
     context.clock_only_padding = clock_only_padding
@@ -463,13 +472,16 @@ def main(argv=None):
     parser.add_argument("--compact-wiring", action="store_true", help="Reuse data tracks without moving clocks")
     parser.add_argument("--compact-io", action="store_true", help="Compare pin-aligned I/O and ordinary layouts")
     parser.add_argument("--low-profile", action="store_true", help="Use raised contacts and twelve-block routing levels")
+    parser.add_argument("--dense-logic", action="store_true",
+                        help="Group by connected signals in plan and use compact leaves and parent routes in place")
     args = parser.parse_args(argv)
     if args.operation == "plan":
         if (args.plan_sha256 or args.resume_sha256 or args.shorter_row or args.stacked_logic
                 or args.clock_only_padding or args.group_port_nets or args.compact_wiring or args.compact_io
                 or args.low_profile):
             parser.error("plan does not take placement options")
-        report = prepare_plan(args.mapped, args.map_sha256, args.top, args.directory, port_budget=args.port_budget)
+        report = prepare_plan(args.mapped, args.map_sha256, args.top, args.directory, port_budget=args.port_budget,
+                              dense_groups=args.dense_logic)
     else:
         if args.port_budget is not None:
             parser.error("the plan already fixes the I/O grouping")
@@ -486,7 +498,8 @@ def main(argv=None):
             resume_sha256=args.resume_sha256, shorter_row=args.shorter_row,
             stacked_logic=args.stacked_logic, clock_only_padding=args.clock_only_padding,
             group_port_nets=args.group_port_nets, compact_io=args.compact_io,
-            compact_wiring=args.compact_wiring, low_profile=args.low_profile)
+            compact_wiring=args.compact_wiring, low_profile=args.low_profile,
+            dense_logic=args.dense_logic)
     print(json.dumps(report, sort_keys=True))
 
 

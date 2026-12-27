@@ -143,7 +143,30 @@ def test_interruption_between_file_publication_and_receipt(component, monkeypatc
 
 def test_invalid_settings_cannot_create_a_receipt(component):
     for settings in (dict(maximum_y=True), dict(surface_y=285), dict(port_budget=0), dict(port_budget=129),
-                     dict(compact_io=1), dict(reserve_bytes=-1)):
+                     dict(compact_io=1), dict(dense_logic=1), dict(reserve_bytes=-1)):
         with pytest.raises(ValueError, match="invalid component"):
             place_component(**{**component, **settings})
     assert not component["directory"].exists()
+
+
+def test_dense_logic_receipt_resumes_only_with_identical_grouping_and_wiring(component, tmp_path):
+    component.update(dense_logic=True, stacked_logic=True, packed_geometry=True)
+    with pytest.raises(InterruptedError):
+        place_component(**component, progress=_stop)
+    directory = component["directory"]
+    assert json.loads((directory / "plan/plan.json").read_bytes())["dense_groups"] is True
+    assert json.loads((directory / "placement/frontier.json").read_bytes())["identity"]["dense_logic"] is True
+    with pytest.raises(ValueError, match="source, map or policy"):
+        place_component(**{**component, "dense_logic": False})
+    stages = []
+    inputs = place_component(**component, progress=lambda stage, **kw: stages.append(stage))
+    assert "restored" in stages
+    part = checkpoint.seal_placement(**inputs, cache=tmp_path / "dense-seal", reuse_geometry=True,
+                                     period_ticks=512)
+    try:
+        timing = part.register_timing()
+        assert timing["complete"] and timing["hold_ok"] and timing["registers"] == 2
+        assert timing["setup_ok"] and timing["clock_period_ok"]
+        assert part.bounds.min.y == -60 and part.bounds.max.y <= 285
+    finally:
+        part.close()

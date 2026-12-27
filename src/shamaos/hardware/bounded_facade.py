@@ -61,6 +61,7 @@ class _Context(base._Context):
         self.compact_routes = False
         self.clock_only_padding = False
         self.low_profile = False
+        self.dense_logic = False
         self.finalize_tracks = None
         self.clock_sinks_by_leaf = defaultdict(lambda: defaultdict(list))
         self.clock_signals = {}
@@ -254,6 +255,19 @@ def _parent(context, cluster_id, children, maximum_y):
 
 
 def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_padding=0):
+    if getattr(context, "dense_logic", False) and context.compact_routes and context.low_profile:
+        for mode in ("direct", "columns"):
+            try:
+                return _route_apron(context, cluster_id, children, maximum_y, dict(packing),
+                                     clock_padding, dense=mode)
+            except base.PlacementError as error:
+                # A straight handoff can obstruct a crossing stair. Keep
+                # both the nearby columns and the ordinary row as backups.
+                packing[mode + "_rejection"] = str(error)
+    return _route_apron(context, cluster_id, children, maximum_y, packing, clock_padding)
+
+
+def _route_apron(context, cluster_id, children, maximum_y, packing, clock_padding, *, dense=False):
     child_ids = {child.cluster_id for child in children}
     external = [link for link in context.links_by_cluster[cluster_id]
                 if (link["source"]["cluster"] == cluster_id and link["sink"]["cluster"] not in child_ids)
@@ -279,12 +293,17 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_
             # Exterior contacts now stay up next to the routing planes.
             # Let the actual stair reservations dictate additional width.
             required = 24 if common_row else 48
+            if dense:
+                required = 18 if common_row else 24
         apron = min(apron, required)
     attempts = []
     remaining = 8
     while remaining:
+        if dense and len(attempts) >= 3:
+            raise base.PlacementError(f"compact front row obstructed: {attempts[-1]}")
         try:
-            placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, clock_padding)
+            placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron,
+                                      clock_padding, dense=dense)
         except base.PlacementError as error:
             if apron >= conservative_apron:
                 raise
@@ -345,7 +364,7 @@ def _check_clock_data_isolation(tile, clocks, minimum_y, maximum_y):
     isolation.finish(minimum_y=minimum_y, maximum_y=maximum_y)
 
 
-def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, clock_padding=0):
+def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, clock_padding=0, *, dense=False):
     child_by_id = {child.cluster_id: child for child in children}
     boxes = [child.bounds for child in children]
     roof = max(box.max.y for box in boxes)
@@ -381,6 +400,10 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             median = (xs[(len(xs)-1)//2] + xs[len(xs)//2]) // 2
             requests.append((median, link[end]["terminal_id"]))
         requests.extend((point.x, entity) for entity, (_, point) in child_ports.items())
+        if dense:
+            from .parent_density import export_columns
+            export_x = export_columns(requests)
+            requests = []
         occupied = set()
         for target, identity in sorted(requests, key=lambda request: (request[0], str(request[1]))):
             origin = ((target + pitch//2) // pitch) * pitch
@@ -466,9 +489,15 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             obstacles=(block for physical in physicals for block in physical._iter_local_placements("domain-native")),
             access=access, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
             max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"],
-            compact_prefixes=context.compact_routes, tiered_prefixes=raised, **context.prefix_options(cluster_id))
+            compact_prefixes=context.compact_routes, tiered_prefixes=raised, dense_prefixes=bool(dense),
+            direct_runs=dense == "direct",
+            clock_bits=context.clock_signals, clock_port_entities=context.clock_port_entities,
+            **context.prefix_options(cluster_id))
     except ValueError as error:
         raise base.PlacementError(f"cluster {cluster_id}, shared graph/facade escape prefixes: {error}") from error
+    if dense:
+        packing.update(dense_prefixes=True, direct_data_runs=sum(
+            len(tile.physical.nets) - len(tile.tracks) for tile in tiles))
     if context.finalize_tracks is not None:
         options = context.prefix_options(cluster_id)
         if context.compact_routes and options.get("prefix_banks", 1) > 1:
@@ -477,9 +506,14 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             for bank in range(len(loads)):
                 group = [tile for tile, owner in zip(tiles, assigned, strict=True) if owner == bank]
                 context.finalize_tracks(group, maximum_z=previous_north)
-                previous_north = min(tile.track_base_z for tile in group) - 8
+                if any(tile.tracks for tile in group):
+                    previous_north = min(tile.track_base_z for tile in group if tile.tracks) - 8
         else:
             context.finalize_tracks(tiles)
+        if dense and not clock_padding and options.get("prefix_banks", 1) == 1:
+            from .parent_density import interior_tracks
+            tiles, packing["interior_data_tracks"] = interior_tracks(
+                tiles, access, boxes, endpoint_bounds, context.clock_signals, context.clock_port_entities)
     expected_shared = {record["position"]: DUST for record in (*shared.values(), *facade_shared.values())}
     expected_shared.update({point.offset(dy=-1): SUPPORT for point in tuple(expected_shared)})
 

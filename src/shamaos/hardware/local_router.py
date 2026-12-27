@@ -19,9 +19,9 @@ from itertools import chain
 from operator import index
 from typing import Iterable, Iterator, Mapping, Sequence
 
-from .external_router import _Escape, _PrefixReservations, _endpoint_path, _plan_escapes, _trunk
+from .external_router import _Escape, _PrefixReservations, _endpoint_path, _plan_escapes, _trunk, _wire_z
 from .logic import template_for
-from .memory import DUST, repeater
+from .memory import DUST, SUPPORT, repeater
 from .routing import iter_stair
 from ..model import BlockState, Box, Placement, Vec3
 from ..synthesis import Endpoint, PhysicalNetlist, RoutedNet, _assign_tracks
@@ -135,6 +135,47 @@ def connected_order(physical: PhysicalNetlist) -> list[str]:
     return order
 
 
+def _direct_escapes(a, b):
+    if a.z == b.z:
+        return {p: _Escape(p, p.z - 2, q.x, branch_direction=0) for p, q in ((a, b), (b, a))}
+    return {p: _Escape(p, q.z, p.x, branch_direction=0) for p, q in ((a, b), (b, a))}
+
+
+def _direct_blocks(net: RoutedNet) -> Iterator[Placement]:
+    """Drive facing data terminals along Z, with a diode next to each tap.
+
+    Start the stair at the outer contact so the flat part stays low by
+    the child, leaving room above it for adjacent rising signal wires.
+    Two level steps at each end preserve ordinary shared dust and put each
+    diode on a flat run. The stair refreshes every twelve steps or sooner.
+    """
+    (sink,) = net.sinks
+    component = f"local-tile:net-{net.bit}"
+    a, b = net.source.pos, sink.pos
+    if a.z == b.z:
+        # A port-only leaf already has the two terminals side by side.
+        # Turn behind them on the same level. Each end keeps a diode
+        # and the four intervening dust points need no further refresh.
+        if a.y != b.y or abs(a.x-b.x) != 3:
+            raise ValueError("short port turns require adjacent equal-height pins")
+        left, right = a.offset(dz=-2), b.offset(dz=-2)
+        yield from _wire_z(a, left, signal_forward=True, component=component, include_end=False)
+        for x in range(min(a.x, b.x), max(a.x, b.x) + 1):
+            p = Vec3(x, left.y, left.z)
+            yield Placement(p.offset(dy=-1), SUPPORT, component)
+            yield Placement(p, DUST, component)
+        yield from _wire_z(right, b, signal_forward=True, component=component, include_start=False)
+        return
+    north, south = sorted((net.source.pos, sink.pos), key=lambda p: p.z)
+    if north.x != south.x or not 6 <= south.z - north.z <= 512:
+        raise ValueError("direct data contacts require a clear aligned Z run")
+    forward = net.source.pos == north
+    start, end = north.offset(dz=2), south.offset(dz=-2)
+    yield from _wire_z(north, start, signal_forward=forward, component=component, include_end=False)
+    yield from iter_stair(end, start, axis="z", signal_forward=not forward, component=component)
+    yield from _wire_z(end, south, signal_forward=forward, component=component, include_start=False)
+
+
 @dataclass
 class LocalTile:
     physical: PhysicalNetlist
@@ -147,7 +188,18 @@ class LocalTile:
     clock_delays: dict[int, dict] = field(default_factory=dict)
     _balanced_positions: dict[int, set[Vec3]] = field(default_factory=dict, repr=False)
 
+    def direct_run(self, net: RoutedNet) -> Iterator[Placement]:
+        """Trackless pairs point at each other in the ordinary escape table."""
+        if net.bit in self.tracks or len(net.sinks) != 1:
+            raise ValueError("direct data routes need a single trackless sink")
+        a, b = net.source.pos, net.sinks[0].pos
+        if any(self.escapes.get(p) != e for p, e in _direct_escapes(a, b).items()):
+            raise ValueError("missing or inconsistent direct data escapes")
+        return _direct_blocks(net)
+
     def _endpoint_operations(self, net: RoutedNet, endpoint: Endpoint, path):
+        if net.bit not in self.tracks:
+            raise ValueError("a direct data wire has no private clock branch")
         track_z=self.track_base_z+self.tracks[net.bit]*4
         escape=self.escapes[endpoint.pos]
         source=endpoint==net.source
@@ -273,6 +325,9 @@ class LocalTile:
 
     def iter_routes(self) -> Iterator[Placement]:
         for net in self.physical.nets:
+            if net.bit not in self.tracks:
+                yield from self.direct_run(net)
+                continue
             track_z=self.track_base_z+self.tracks[net.bit]*4
             comp=f"local-tile:net-{net.bit}"
             source_trunk=Vec3(self.escapes[net.source.pos].branch_x,self.trunk_y,track_z)
@@ -344,6 +399,10 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
             raise ValueError("data branches must be shortened before clock matching")
         clocks = clock_port_entities if tile.physical.top.startswith("original-io-") else clock_bits
         for net in tile.physical.nets:
+            if net.bit not in tile.tracks:
+                if net.bit in clocks:
+                    raise ValueError("a clock requires a dedicated routing track")
+                continue
             endpoints = [tile.escapes[e.pos] for e in (net.source, *net.sinks)]
             columns = [escape.branch_x for escape in endpoints]
             z = tile.track_base_z + 4 * tile.tracks[net.bit]
@@ -373,10 +432,13 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
 
 
 def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False,
-                 group_port_nets: bool = False, low_profile: bool = False, front_clearance=None) -> LocalTile:
+                 group_port_nets: bool = False, low_profile: bool = False, front_clearance=None,
+                 dense_leaf: bool = False, clock_bits=()) -> LocalTile:
     """Plan a bounded native row. With per-cell spacing, cell_stride is its maximum pitch."""
     if max_cells<1:
         raise ValueError("tile cell budget must be positive")
+    if type(dense_leaf) is not bool or (dense_leaf and not (low_profile and compact_cell_pitch)):
+        raise ValueError("dense leaves require compact low-profile cells")
     if len(physical.cell_types)>max_cells:
         raise ValueError("experimental tile exceeds its bounded cell budget")
     if any(endpoint.name.startswith("macro:") for net in physical.nets
@@ -389,7 +451,8 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     gap = 3 if low_profile else 8
     dense = low_profile and any(physical.cell_template(name).width == 9 for name in order)
     all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
-    front = front_clearance or (28 if all_storage else 20 if low_profile else 48)
+    register_front = 26 if dense_leaf else 28
+    front = front_clearance or (register_front if all_storage else 20 if low_profile else 48)
     pitches = {name: physical.cell_template(name).width + gap for name in physical.cell_types}
     stride = max(pitches.values(), default=32)
     if not compact_cell_pitch:
@@ -429,7 +492,11 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         pins = dict.fromkeys(chain(connected, all_ports))
         if pins.keys() != set(all_ports):
             raise ValueError("I/O-only leaf contains an undeclared contact")
-        positions.update({p: origin.offset(4*i, 1, front) for i, p in enumerate(pins)})
+        # A port-only row has no gates sharing its landing columns. Three
+        # blocks is the router's minimum independent column pitch. Each
+        # complete interface and all external pins retain their bus order.
+        port_pitch = 3 if dense_leaf else 4
+        positions.update({p: origin.offset(port_pitch*i, 1, front) for i, p in enumerate(pins)})
         all_ports = []
     for pin in dict.fromkeys(all_ports):
         xs=sorted(pin_cells[pin]);target=xs[len(xs)//2] if xs else origin.x
@@ -447,19 +514,38 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         north_constant_high=tuple(positions.get(p,p) for p in physical.north_constant_high))
     native=list(updated._iter_local_placements("local-tile"))
     roof=max((p.pos.y for p in native),default=origin.y+1)
-    branch_y=roof+(8 if low_profile else 14);trunk_y=branch_y+4
+    # Dense leaves keep the four-block cross-plane rise. The lower
+    # landing is two blocks above the highest component instead of four.
+    branch_y=roof+(6 if dense_leaf else 8 if low_profile else 14);trunk_y=branch_y+4
     if trunk_y>319:
         raise ValueError("tile-local planes exceed world build height")
     if compact_cell_pitch and not updated.nets:
         return LocalTile(updated, {}, {}, 0, branch_y, trunk_y)
     access={p:("north",) for p in positions.values() if p.z==origin.z+front}
+    if dense_leaf and group_port_nets and not order:
+        direct, remaining = {}, []
+        for net in updated.nets:
+            if len(net.sinks) != 1 or net.bit in clock_bits:
+                remaining.append(net)
+                continue
+            a, b = net.source.pos, net.sinks[0].pos
+            if a in direct or b in direct or abs(a.x-b.x) != 3:
+                raise ValueError("adjacent port turns require exclusive pairs")
+            native.extend(_direct_blocks(net))
+            direct.update(_direct_escapes(a, b))
+        if not remaining:
+            return LocalTile(updated, direct, {}, 0, branch_y, trunk_y)
+        if direct:
+            tile = plan_existing_layout(replace(updated, nets=tuple(remaining)), branch_y=branch_y,
+                trunk_y=trunk_y, obstacles=native, access=access, dense_columns=True)
+            return replace(tile, physical=updated, escapes={**tile.escapes, **direct})
     try:
         return plan_existing_layout(updated,branch_y=branch_y,trunk_y=trunk_y,
                                     obstacles=native,access=access, dense_columns=dense)
     except ValueError as error:
         # Shift the two opposing faces out of phase with the six-block
         # stair lanes before adding a whole pair of access corridors.
-        if not dense or front >= 48 or "cannot isolate physical endpoint" not in str(error):
+        if dense_leaf or not dense or front >= 48 or "cannot isolate physical endpoint" not in str(error):
             raise
         new_front = 28 if front == 20 else front+12
         return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=compact_cell_pitch,
@@ -561,7 +647,9 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
                          max_shared_terminals: int = DEFAULT_SHARED_TERMINALS,
                          north_lane_limit: int | None = None,
                          prefix_banks: int = 1, planned_bank_allocation=None,
-                         compact_prefixes: bool = False, tiered_prefixes: bool = False) -> tuple[LocalTile,...]:
+                         compact_prefixes: bool = False, tiered_prefixes: bool = False,
+                         dense_prefixes: bool = False, direct_runs: bool = True,
+                         clock_bits=(), clock_port_entities=()) -> tuple[LocalTile,...]:
     """Allocate parent escape prefixes in height order, then route bounded domains.
 
     Prefix scheduling must respect *all* higher terminals before any lower one:
@@ -611,9 +699,17 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
     tiered = tiered_prefixes and access is not None and all(
         access.get(p) in (("north",), ("south",)) and p.y <= branch_y - 4 for p in points)
     local_columns = compact_prefixes and (horizontal_contacts or tiered)
+    if dense_prefixes and not (local_columns and tiered):
+        raise ValueError("dense parent routes need tiered North/South contacts")
+    direct = {}
     if len(bank_loads) > 1 and not (common_rows or local_columns):
         raise ValueError("horizontal prefix banks need explicit common-height North/South contact rows")
-    if len(bank_loads) > 1 or local_columns:
+    if dense_prefixes:
+        from .parent_density import parent_escapes
+        escapes, direct = parent_escapes(physicals, access, tuple(obstacle_bounds), branch_y,
+            _PrefixReservations(points, obstacles), clock_bits, clock_port_entities, minimum_y,
+            endpoint_bounds, north_lane_limit, bank_ids, direct_runs)
+    elif len(bank_loads) > 1 or local_columns:
         modes = {point: access[point] for point in points}
         boxes = tuple(obstacle_bounds)
         reservations = _PrefixReservations(points, obstacles)
@@ -652,20 +748,28 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
         indices = [i for i in range(len(physicals)) if bank_ids[i] == bank]
         if local_columns:
             intervals, identities = [], []
-            landing_z = min(escapes[p].escape_z for i in indices for p in owned[i])
+            landing_z = min((escapes[p].escape_z for i in indices for p in owned[i] if p not in direct),
+                            default=None)
             for i in indices:
                 for net in physicals[i].nets:
+                    if net.source.pos in direct:
+                        continue
                     xs = [escapes[e.pos].branch_x for e in (net.source, *net.sinks)]
                     intervals.append((min(xs), max(xs), len(identities)))
                     identities.append((i, net.bit))
             tracks = {identities[key]: track for key, track in _assign_tracks(intervals).items()}
-            last_z = landing_z - 16 if maximum_z is None else min(landing_z - 16, maximum_z)
-            base_z = last_z - 4 * max(tracks.values())
+            # An entirely direct bank consumes no upper track or separation
+            # band. It still counts against the original terminal budget.
+            base_z = 0 if maximum_z is None else maximum_z + 8
+            if landing_z is not None:
+                last_z = landing_z - 16 if maximum_z is None else min(landing_z - 16, maximum_z)
+                base_z = last_z - 4 * max(tracks.values())
+                maximum_z = base_z - 8
             for i in indices:
-                tile_tracks = {net.bit: tracks[i, net.bit] for net in physicals[i].nets}
+                tile_tracks = {net.bit: tracks[i, net.bit] for net in physicals[i].nets
+                               if net.source.pos not in direct}
                 tiles[i] = LocalTile(physicals[i], {p: escapes[p] for p in owned[i]},
                                      tile_tracks, base_z, branch_y, trunk_y)
-            maximum_z = base_z - 8
         else:
             maximum_z = None
             for i in indices:

@@ -279,6 +279,7 @@ def _plan_escapes(
     branch_columns: Mapping[Vec3,int] | None = None,
     delivery_runs: Mapping[Vec3,int] | None = None,
     compact_faces: bool = False,
+    half_pitch: bool = False,
 ) -> dict[Vec3,_Escape]:
     if isinstance(north_lane_limit,bool) or not isinstance(north_lane_limit,int) or north_lane_limit<1:
         raise ValueError("North escape search budget must be a positive integer")
@@ -333,6 +334,12 @@ def _plan_escapes(
         if p.y-1 < minimum_y or p.y > maximum_y:
             raise ValueError(f"endpoint {p} support would violate build height {minimum_y}..{maximum_y}")
         modes=(access or {}).get(p,("south","north","west"))
+        # On a fixed N/S face, try the middle of each six-block gap
+        # before advancing to the next lane. Keep the same first landing,
+        # search distance, wire halo, stair headroom and branch clearance.
+        paired = half_pitch and modes in (("north",), ("south",))
+        pitch = 3 if paired else 6
+        lanes = 2 if paired else 1
         if not modes or any(mode not in ("south","north","west","east","wall-south","wall-north") for mode in modes):
             raise ValueError(f"invalid access directions for endpoint {p}: {modes}")
         vertical=abs(branch_y-4-p.y)
@@ -364,15 +371,16 @@ def _plan_escapes(
             (p.z+(1 if mode=="wall-south" else -1)*(wall_runs[p]+6*lane)-vertical-plateaus*2,
              None,p.z+(1 if mode=="wall-south" else -1)*(wall_runs[p]+6*lane))
             if mode in ("wall-south","wall-north") else
-            (p.z+(1 if mode == "south" else -1)*(clearance(mode)+6*lane),None,None)
+            (p.z+(1 if mode == "south" else -1)*(clearance(mode)+pitch*lane),None,None)
             # West-facing stacked terminals can have incompatible stair
             # plateau phases at the same landing Z. Move the landing north
             # as well as the riser west when searching another corridor.
             if mode not in ("west","east") else
             (p.z-vertical-plateaus*2-6*lane,p.x+(1 if mode=="east" else -1)*(clearance(mode)+6*lane),None)
-            for lane in range(max(south_lane_limit,north_lane_limit)) for mode in modes
-            if lane<(south_lane_limit if mode in ("south","wall-south")
+            for lane in range(lanes*(max(south_lane_limit,north_lane_limit)-1)+1) for mode in modes
+            if lane<=lanes*((south_lane_limit if mode in ("south","wall-south")
                      else north_lane_limit if mode in ("north","wall-north") else 128)
+                     -1)
         )
         fixed_face = len(modes) == 1 and modes[0] in ("north", "south")
         checked_z = p.z

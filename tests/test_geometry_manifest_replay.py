@@ -180,3 +180,35 @@ def test_mac_process_measurement_converts_bytes_to_kib(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", mac_resource)
     monkeypatch.setattr(REPLAY.sys, "platform", "darwin")
     assert REPLAY._peak_rss()["peak_rss_kib"] == 5
+
+
+def test_manifest_accepts_only_complete_cell_layouts_and_preserves_direct_turns(tmp_path):
+    from collections import Counter
+    from shamaos.hardware import partition_placement as placement
+    from test_leaf_density import _bank, _row
+
+    leaf = _row(_bank(tmp_path, 6), dense=True, ports=True)
+    path = tmp_path / "direct.json.gz"
+    write_manifest(path, leaf, provenance={"scope": "tiny direct I/O"})
+    document = REPLAY.read_manifest(path, hashlib.sha256(path.read_bytes()).hexdigest())
+    restored = REPLAY.restore_manifest(document)
+    # Sorted JSON keys may change port iteration order. Preserve the exact
+    # operation multiset as well as the literal union.
+    assert Counter(restored.iter_placements()) == Counter(leaf.iter_placements())
+    assert len(placement._literal_states(restored.iter_placements())) == leaf.unique_blocks
+    record, = document["modules"]
+    assert len(record["tracks"]) < len(record["physical"]["nets"])
+    for key in ("narrow_drivers", "narrow_registers", "narrow_gates"):
+        for altered in (None, 1):
+            broken = deepcopy(document)
+            fields = broken["modules"][0]["physical"]
+            if altered is None:
+                del fields[key]
+            else:
+                fields[key] = altered
+            with pytest.raises(ValueError, match="complete physical netlist"):
+                REPLAY.restore_manifest(broken)
+    direct = next(e for e in record["escapes"] if e["branch_direction"] == 0)
+    direct["branch_x"] += 1
+    with pytest.raises(ValueError, match="direct data"):
+        REPLAY.restore_manifest(document)

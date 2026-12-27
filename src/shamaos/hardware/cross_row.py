@@ -41,7 +41,7 @@ def _between(landings, original, phase, free):
     return best[1]
 
 
-def _positions(spans, original, fixed):
+def _positions(spans, original, fixed, *, separation=4):
     """Move longer detours first. Free intervals on an existing row are reusable."""
     if not original:
         return tuple(original)
@@ -54,7 +54,7 @@ def _positions(spans, original, fixed):
         occupied[original[i]].append((left, right))
     for intervals in occupied.values():
         intervals.sort()
-        if any(a[1]+4 > b[0] for a,b in zip(intervals, intervals[1:])):
+        if any(a[1]+separation > b[0] for a,b in zip(intervals, intervals[1:])):
             raise ValueError("overlapping original data trunks")
     order = sorted((i for i in range(len(spans)) if i not in fixed),
                    key=lambda i: (original[i]-min(spans[i][2]), -len(spans[i][2]), i))
@@ -63,8 +63,8 @@ def _positions(spans, original, fixed):
         def free(z):
             intervals = occupied.get(z, ())
             p = bisect_left(intervals, (left,))
-            return ((p == 0 or intervals[p-1][1]+4 <= left) and
-                    (p == len(intervals) or intervals[p][0] >= right+4))
+            return ((p == 0 or intervals[p-1][1]+separation <= left) and
+                    (p == len(intervals) or intervals[p][0] >= right+separation))
         new = _between(landings, original[i], phase, free)
         if new != original[i]:
             occupied[original[i]].remove((left, right))

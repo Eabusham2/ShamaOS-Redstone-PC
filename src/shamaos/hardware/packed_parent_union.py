@@ -255,6 +255,11 @@ def _tile_inventory(tile: LocalTile):
     yield from tile.physical._iter_local_placements('local-tile')
     overrides = _RouteOverrides(tile.overrides)
     for net in tile.physical.nets:
+        if net.bit not in tile.tracks:
+            for operation in tile.direct_run(net):
+                state = tile.overrides.get(operation.pos)
+                yield operation if state is None else replace(operation, block=state)
+            continue
         track_z = tile.track_base_z + tile.tracks[net.bit] * 4
         component = f'local-tile:net-{net.bit}'
         source_trunk = Vec3(tile.escapes[net.source.pos].branch_x, tile.trunk_y, track_z)

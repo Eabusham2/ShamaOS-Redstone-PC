@@ -139,6 +139,11 @@ class _TileTiming:
         return delays
 
     def delays(self, net: RoutedNet) -> Iterator[LocalDelay]:
+        if net.bit not in self.tile.tracks:
+            ticks = sum(_ticks(self.tile.overrides.get(op.pos, op.block))
+                        for op in self.tile.direct_run(net) if op.block != SUPPORT)
+            yield LocalDelay(net.bit, net.source, net.sinks[0], 0, ticks, 0)
+            return
         source, source_ticks = self._endpoint(net, net.source)
         sinks = [self._endpoint(net, sink) for sink in net.sinks]
         trunk = self._trunk(source, tuple(tap for tap, _ in sinks))

@@ -52,7 +52,7 @@ def _span(nets, left):
     return total
 
 
-def _fit_order(core, order, widths, nets):
+def _fit_order(core, order, widths, nets, gap=_GAP):
     """Minimize actual terminal X spans for one fixed order of rigid groups.
 
     Subtracting the widths and gaps to the left turns non-overlap into
@@ -64,8 +64,8 @@ def _fit_order(core, order, widths, nets):
     cursor = 0
     for cid in order:
         left[cid] = cursor
-        cursor += widths[cid] + _GAP
-    slack = widths[core] - (cursor - _GAP)
+        cursor += widths[cid] + gap
+    slack = widths[core] - (cursor - gap)
     lo, hi = min(0, slack), max(0, slack)
     ranks = dict.fromkeys(order, 0)
     knots = {cid: [] for cid in order}
@@ -102,7 +102,7 @@ def _fit_order(core, order, widths, nets):
     return left
 
 
-def _front_offsets(core, ports, widths, nets):
+def _front_offsets(core, ports, widths, nets, gap=_GAP):
     # The production arity gives at most three port subtrees. Bound the
     # permutation search for unusual higher arities using median centers.
     if len(ports) <= 4:
@@ -115,7 +115,7 @@ def _front_offsets(core, ports, widths, nets):
         orders = [tuple(sorted(ports, key=center))]
     choices = []
     for order in orders:
-        left = _fit_order(core, order, widths, nets)
+        left = _fit_order(core, order, widths, nets, gap)
         choices.append((_span(nets, left), order, left))
     return min(choices)
 
@@ -164,6 +164,62 @@ def _check_inventories(context, node, clocks):
     if (ports != node.ports.keys() or ports != node.exposed_ports.keys()
             or any(p.z != node.bounds.max.z for p in node.exposed_ports.values())):
         raise PlacementError("compacted root lost an original I/O contact")
+
+
+def _io_shelf(context, cid, children, maximum_y):
+    """Place a single strip of port groups over one or more logic groups.
+
+    Each original port can now emerge straight out of the front face. Keep
+    the logic groups side by side, with their roofs at the same height, so
+    a short group does not need a long stair to the shared routing plane.
+    """
+    ports = tuple(c.cluster_id for c in children if c.exposed_ports)
+    logic = tuple(c.cluster_id for c in children if not c.exposed_ports)
+    if not ports or not logic or len(children) > 4:
+        return None
+    sizes = {c.cluster_id: c.bounds.size for c in children}
+    top = max(sizes[key].y for key in logic)
+    ceiling = top + 2 + max(sizes[key].y for key in ports)
+    if context.minimum_y + ceiling - 1 + context.route_height(cid) > maximum_y:
+        return None
+    nets = _contacts(context, cid, children)
+    # Only ranking uses the center of a multi-logic fanout. Evaluate the
+    # total span with every real tap before selecting a routing trial.
+    choices = []
+    widths = {key: sizes[key].x for key in ports}
+    for order in permutations(logic):
+        left, x = {}, 0
+        for key in order:
+            left[key] = x
+            x += sizes[key].x + 4
+        widths[None] = x - 4
+        grouped = []
+        for pins in nets:
+            io = {k: p for k, p in pins.items() if k in ports}
+            if io:
+                xs = [p + left[k] for k, p in pins.items() if k in left]
+                if xs:
+                    io[None] = (min(xs) + max(xs)) // 2
+                grouped.append(io)
+        _, port_order, starts = _front_offsets(None, ports, widths, grouped, gap=4)
+        left.update({k: starts[k] for k in ports})
+        choices.append((_span(nets, left), order, port_order, left))
+    span, order, port_order, left = min(choices)
+    packed = []
+    for child in children:
+        key = child.cluster_id
+        height = ceiling if key in ports else top
+        packed.append(child.translated(Vec3(left[key] - child.bounds.min.x,
+            context.minimum_y + height - 1 - child.bounds.max.y, -child.bounds.max.z)))
+    packing = dict(horizontal_layout="stacked-io", vertical_gap=2, horizontal_gap=4,
+                   io_group_order=list(port_order), logic_group_order=list(order), io_terminal_x_span=span)
+    try:
+        node = facade._connect_parent(context, cid, tuple(packed), maximum_y, packing)
+        clocks = facade._match_subtree(context, node)
+    except (PlacementError, ClockCapacityError):
+        return None
+    _check_inventories(context, node, clocks)
+    return node
 
 
 def _route(context, cid, children, maximum_y, clearances):
@@ -245,6 +301,11 @@ def try_compact_io(context, cid, children, maximum_y, *, clearances=None, baseli
             sorted(c.cluster_id for c in baseline.children) != sorted(c.cluster_id for c in children)):
         raise PlacementError("baseline does not belong to the same root and children")
     candidate = _route(context, cid, children, maximum_y, clearances)
+    if (getattr(context, "dense_logic", False) and context.compact_routes
+            and cid == context.plan["root_cluster"] and clearances is None):
+        shelf = _io_shelf(context, cid, children, maximum_y)
+        if shelf is not None and (candidate is None or _measure(shelf) < _measure(candidate)):
+            candidate = shelf
     if candidate is None:
         return None if fallback is None else fallback(context, cid, children, maximum_y)
     if baseline is None:

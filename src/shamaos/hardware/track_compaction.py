@@ -107,6 +107,10 @@ def compact_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
             raise ValueError("data branches must be shortened before clock matching")
         clocks = clock_port_entities if tile.physical.top.startswith("original-io-") else clock_bits
         for net in tile.physical.nets:
+            if net.bit not in tile.tracks:
+                if net.bit in clocks:
+                    raise ValueError("a clock requires a dedicated routing track")
+                continue
             endpoints = [tile.escapes[e.pos] for e in (net.source, *net.sinks)]
             left = min(e.branch_x for e in endpoints)
             right = max(e.branch_x for e in endpoints)

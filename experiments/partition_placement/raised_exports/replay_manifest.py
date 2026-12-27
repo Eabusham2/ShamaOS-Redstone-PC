@@ -85,7 +85,13 @@ def _endpoint(record):
 
 
 def _physical(record):
-    if set(record) != {field.name for field in fields(PhysicalNetlist)}:
+    layout = {"narrow_gates", "narrow_registers", "narrow_drivers"}
+    expected = {field.name for field in fields(PhysicalNetlist)}
+    # The original retained pipeline predates all three cell variants.
+    # Preserve its exact pin layout. Partial declarations are ambiguous.
+    if set(record) == expected - layout:
+        record = {**record, **dict.fromkeys(layout, False)}
+    if set(record) != expected or any(type(record[k]) is not bool for k in layout):
         raise ValueError("manifest does not preserve the complete physical netlist")
     value = dict(record)
     value["origin"] = _vector(value["origin"])
@@ -149,7 +155,8 @@ def _tile(record):
     if set(escapes) != endpoints:
         raise ValueError("retained escapes differ from the exact routed endpoint inventory")
     tracks = {bit: _integer(track) for bit, track in _indices(record["tracks"]).items()}
-    if set(tracks) != {net.bit for net in physical.nets}:
+    routed = {net.bit for net in physical.nets if escapes[net.source.pos].branch_direction}
+    if set(tracks) != routed:
         raise ValueError("retained track inventory differs from the routed nets")
     overrides = {}
     for item in record["overrides"]:
@@ -170,8 +177,19 @@ def _tile(record):
         raise ValueError("retained clock data refers to an absent net")
     if not set().union(*balanced.values()).issubset(overrides):
         raise ValueError("balanced clock positions are missing their exact state overrides")
-    return LocalTile(physical, escapes, tracks, _integer(record["track_base_z"]),
+    tile = LocalTile(physical, escapes, tracks, _integer(record["track_base_z"]),
                      _integer(record["branch_y"]), _integer(record["trunk_y"]), overrides, delays, balanced)
+    for net in physical.nets:
+        if net.bit in tracks:
+            if any(escapes[e.pos].branch_direction not in (-1, 1) for e in (net.source, *net.sinks)):
+                raise ValueError("invalid retained branch direction")
+        else:
+            if "narrow_gates" not in record["physical"]:
+                raise ValueError("a legacy route requires a track")
+            # Validate the recorded pair without allocating a replacement.
+            for _ in tile.direct_run(net):
+                pass
+    return tile
 
 
 def restore_manifest(document):

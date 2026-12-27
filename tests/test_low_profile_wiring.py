@@ -14,14 +14,16 @@ from shamaos.placement_footprint import ChunkFootprint
 from test_io_compaction import _registers
 
 
-def _routed(graph, *, low, budget=4, limit=4096, short_landings=None):
+def _routed(graph, *, low, budget=4, limit=4096, short_landings=None, dense=False):
     plan = build_plan(graph, cell_budget=budget, boundary_budget=128, domain_budget=min(limit, 64),
                       arity=4, shared_prefix_budget=limit, prefix_banks=None,
-                      ports_at_root=True, facade=True, port_budget=8)
+                      ports_at_root=True, facade=True, port_budget=8, dense_groups=dense)
     ctx = facade._Context(plan, -61, 287)
     ctx.compact_routes = ctx.group_port_nets = ctx.clock_only_padding = True
     ctx.compact_wiring = ctx.compact_io = True
     ctx.low_profile = low
+    if dense:
+        ctx.dense_logic = ctx.dense_leaves = True
     ctx.finalize_tracks = partial(compact_data_branches, clock_bits={2},
                                   short_landings=low if short_landings is None else short_landings,
                                   clock_port_entities=ctx.clock_port_entities)
@@ -31,7 +33,7 @@ def _routed(graph, *, low, budget=4, limit=4096, short_landings=None):
         if not group:
             return restart._leaf(ctx, cid, ceiling)
         children = tuple(visit(child, ceiling-ctx.route_height(cid)) for child in group)
-        return restart._join(ctx, cid, children, ceiling, shorter_row=True, stacked_logic=False)
+        return restart._join(ctx, cid, children, ceiling, shorter_row=True, stacked_logic=dense)
 
     tree = visit(plan["root_cluster"], 287)
     part = BoundedPartition(graph, plan, tree, -61, 287)
