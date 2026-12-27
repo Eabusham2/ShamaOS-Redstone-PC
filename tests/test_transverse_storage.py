@@ -113,6 +113,23 @@ def test_all_memory_contact_prefixes_exit_with_real_stairs_at_full_scale():
         else:
             assert (escape.escape_x < p.x) == (c.access[p] == ("edge-west",))
 
+    # Include a full-height, uninterrupted logic keepout five blocks
+    # behind the banks. Only use the retained terminal geometry here.
+    from shamaos.hardware.external_router import folded_memory_stairs
+    from shamaos.model import Box
+    front = min(b.min.z for b in c.obstacle_bounds)-5
+    box = Box(Vec3(-40_000,-60,front-8192), Vec3(40_000,305,front))
+    turns = folded_memory_stairs(c.access,315,front)
+    near = _plan_escapes(pins,315,c.obstacles,access=c.access,minimum_y=c.minimum_y,
+        endpoint_bounds=c.endpoint_bounds,obstacle_bounds=(*c.obstacle_bounds,box),
+        north_lane_limit=len(pins),folded=turns)
+    assert len(turns) == 235
+    assert near.keys() == escapes.keys() and min(e.escape_z-6 for e in near.values()) > front
+    xs = sorted(e.branch_x for e in near.values())
+    assert all(b-a>=3 for a,b in zip(xs,xs[1:]))
+    assert turns == {p for p,e in near.items() if e.escape_z > p.z}
+    assert all(abs(near[p].escape_x-near[p].branch_x)>=3 for p in turns)
+
 
 @pytest.mark.parametrize("origin", [Vec3(-517, 12, 13), Vec3(511, -47, -31)])
 def test_tiny_storage_control_and_decoder_rotation_preserves_bits_and_facing(origin):
@@ -190,10 +207,12 @@ def test_storage_retry_reuses_logic_and_never_bypasses_unrelated_failures(tmp_pa
     assert timing["static_violations"] == (["register"] if problem=="register" else [])
 
 
-def test_turned_bus_drives_all_sampled_bits_in_their_declared_direction():
+@pytest.mark.parametrize("fold", [False,True])
+def test_turned_bus_drives_all_sampled_bits_in_their_declared_direction(fold):
     from shamaos.hardware.external_router import ExternalNet
     from shamaos.hardware.fabric_routes import plan_fabric_routes
     from test_fabric_routes import _check_emission
+    from test_wall_routes import _check_isolation
 
     fabric = StackedMemoryFabricSpec(32, bank=MemoryBankSpec(words=4), layers=2,
                                     layer_pitch=12, binary_rows=True, across=True)
@@ -209,6 +228,9 @@ def test_turned_bus_drives_all_sampled_bits_in_their_declared_direction():
         nets.append(ExternalNet(str(i),outer,(p,),wired_or=i>=4))
     plan = plan_fabric_routes(nets, branch_y=35, trunk_y=39, access=access,
         obstacles=local.obstacles, endpoint_bounds=local.endpoint_bounds,
-        obstacle_bounds=local.obstacle_bounds, minimum_y=-60, short_landings=True)
+        obstacle_bounds=local.obstacle_bounds, minimum_y=-60, short_landings=True,
+        folded=frozenset(taps) if fold else frozenset())
     _check_emission(plan)
+    _check_isolation(plan,local.obstacles)
     assert all(plan.escapes[p].escape_x is not None for p in taps)
+    assert all((plan.escapes[p].escape_z > p.z) == fold for p in taps)

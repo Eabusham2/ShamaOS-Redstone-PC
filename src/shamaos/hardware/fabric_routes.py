@@ -308,7 +308,7 @@ def _west_pins(points, access, owners, obstacles):
 
 
 def _split_escapes(points, west, branch_y, obstacles, boxes, access, owners, minimum_y, maximum_y,
-                   *, branch_columns=None):
+                   *, branch_columns=None, folded=frozenset()):
     """Search west in reflected coordinates so the east-only prefix test sees
     the *entire* horizontal wall leg. The emitter handles either X direction.
     """
@@ -341,7 +341,7 @@ def _split_escapes(points, west, branch_y, obstacles, boxes, access, owners, min
     escapes.update(_plan_escapes((p for p in points if p not in west), branch_y,
         reservations=native, access=access, endpoint_bounds=owners, obstacle_bounds=boxes,
         minimum_y=minimum_y, maximum_y=maximum_y, north_lane_limit=max(128, len(points)),
-        branch_columns=branch_columns))
+        branch_columns=branch_columns, folded=folded))
     return escapes
 
 
@@ -382,6 +382,7 @@ def plan_fabric_routes(
     track_base_z: int | None = None,
     compact_walls: bool = False,
     short_landings: bool = False,
+    folded=frozenset(),
 ) -> FabricRoutes:
     """Plan all escapes jointly before choosing any automatic track.
 
@@ -405,6 +406,9 @@ def plan_fabric_routes(
         raise ValueError("an explicit route track base must be an integer")
     nets = tuple(nets)
     points = [p for net in nets for p in (net.source, *net.sinks)]
+    if folded and (not set(folded).issubset(points) or any(
+            (access or {}).get(p) not in (("edge-east",), ("edge-west",)) for p in folded)):
+        raise ValueError("only connected memory edges can fold beside the banks")
     if len(set(points)) != len(points):
         raise ValueError("repeated endpoint in external tracks; combine its fanout explicitly")
     for p in points:
@@ -449,7 +453,7 @@ def plan_fabric_routes(
     try:
         original = finish(_plan_escapes(points, branch_y, capture(), access=access, minimum_y=minimum_y,
             maximum_y=maximum_y, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
-            track_targets=targets, transition_run=4, north_lane_limit=max(128, len(points))))
+            track_targets=targets, transition_run=4, north_lane_limit=max(128, len(points)),folded=folded))
     except (ValueError, WorldWriteError):
         if not west:
             raise
@@ -458,7 +462,7 @@ def plan_fabric_routes(
         return original
     try:
         candidate = finish(_split_escapes(points, west, branch_y, obstacles, boxes, access,
-                                          endpoint_bounds, minimum_y, maximum_y))
+                                          endpoint_bounds, minimum_y, maximum_y,folded=folded))
     except (ValueError, WorldWriteError):
         if original is None:
             raise

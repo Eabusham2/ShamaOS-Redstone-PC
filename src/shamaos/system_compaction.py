@@ -75,8 +75,8 @@ def align_devices(prepared, *, adjustment=None):
                + [block.pos.z for block in regular.obstacles]
                + [point.z for point in regular.access])
     dx = _alignment(prepared.nets, pins) if adjustment is None else adjustment.x
-    # Reserve enough room to run the real stair search, including the
-    # backwards-facing pins on the display. Short clearances are tried first.
+    # Keep the north-facing approach as a measured reference. The
+    # alignment pass can turn low storage stairs back alongside the banks.
     minimum = _minimum_gap(zmin)
     gap = 16 if adjustment is None else zmin-bounds.max.z-adjustment.z
     if adjustment is None and getattr(prepared.device_geometry, "memory_across", False):
@@ -84,6 +84,7 @@ def align_devices(prepared, *, adjustment=None):
         gap = memory_approach(prepared.device_geometry)
     if gap < minimum or (adjustment is not None and adjustment.y):
         raise ValueError("a chunk alignment must retain device clearance and the protected grass plane")
+    from .hardware.external_router import folded_memory_stairs
     while True:
         offset = Vec3(dx, 0, zmin - gap - bounds.max.z)
         shifted = move_contract(contract, offset)
@@ -94,10 +95,12 @@ def align_devices(prepared, *, adjustment=None):
         def move(p):
             return p.offset(offset.x, 0, offset.z) if p in pins else p
         nets = tuple(_shift_net(net, move) for net in prepared.nets)
+        turns = folded_memory_stairs(merged.access,315,box.max.z)
         try:
             routes = plan_fabric_routes(nets, access=merged.access, obstacles=merged.obstacles,
                 endpoint_bounds=merged.endpoint_bounds, obstacle_bounds=merged.obstacle_bounds,
-                minimum_y=merged.minimum_y, branch_y=315, trunk_y=319, compact_walls=True, short_landings=True)
+                minimum_y=merged.minimum_y, branch_y=315, trunk_y=319, compact_walls=True, short_landings=True,
+                folded=turns)
         except ValueError as exc:
             if (adjustment is not None or "cannot isolate physical endpoint" not in str(exc)
                     or gap >= 6*len(merged.access) + 512):
@@ -117,6 +120,7 @@ def align_devices(prepared, *, adjustment=None):
         nets=nets, fabric_routes=routes,
         metadata={**prepared.metadata, "logic": moved.manifest(),
                   "device_clearance_blocks": gap, "device_approach_slack": gap-minimum,
+                  "folded_memory_stairs":len(turns),
                   "external_wiring": routes.report()})
 
 
@@ -180,6 +184,7 @@ def machine_footprint(prepared, geometry, *, component_masks=None):
                 runtime_verified=False)
     if "device_clearance_blocks" in getattr(prepared, "metadata", {}):
         report["device_clearance_blocks"] = prepared.metadata["device_clearance_blocks"]
+        report["folded_memory_stairs"] = prepared.metadata.get("folded_memory_stairs",0)
     if comparison := getattr(prepared.logic.shell, "source", {}).get("layout_comparison"):
         report["layout_comparison"] = comparison
     return report
@@ -328,7 +333,12 @@ def _chunk_alignments(prepared, geometry):
     # its nearest copy toward the devices, and also try closing the full
     # unused gap without changing the median X alignment.
     near = dz + 16*((slack-dz)//16)
-    shifts = dict.fromkeys((Vec3(dx,0,near), Vec3(0,0,slack), Vec3(dx,0,dz)))
+    aligned_gap = max(0,prepared.metadata.get("device_clearance_blocks",0)-16)
+    offsets = [Vec3(dx,0,near),Vec3(0,0,slack)]
+    if (aligned_gap and aligned_gap <= slack and
+            getattr(getattr(prepared,"device_geometry",None),"memory_across",False)):
+        offsets.append(Vec3(0,0,aligned_gap))
+    shifts = dict.fromkeys((*offsets,Vec3(dx,0,dz)))
     shifted = []
     baseline_wires = prepared.metadata["external_wiring"]["emitted_route_placements"]
     for delta in shifts:

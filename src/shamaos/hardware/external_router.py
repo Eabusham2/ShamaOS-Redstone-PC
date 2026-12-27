@@ -264,12 +264,26 @@ class _VolumeIndex:
         return False
 
 
-def _edge_approaches(points, access, bounds, taken, fixed, runs):
+def folded_memory_stairs(access, branch_y, south_face):
+    """Turn only the bank-edge climbs that would enter the logic behind them."""
+    folded = set()
+    for p,modes in access.items():
+        if modes not in (("edge-east",), ("edge-west",)):
+            continue
+        rise = abs(branch_y-4-p.y)
+        landing = p.z-rise-2*max(0,(rise-1)//10)
+        if landing < south_face+8:
+            folded.add(p)
+    return frozenset(folded)
+
+
+def _edge_approaches(points, access, bounds, taken, fixed, runs, folded=()):
     """Give transverse storage buses successive X exits beyond their edge.
 
-    Each stair rises north along its own column. Higher pins get the inner
-    lanes first so lower leads can pass beneath them. A slot may move to
-    clear a neighboring support in the usual shared prefix checks.
+    Higher pins get the inner lanes so lower leads can pass beneath them.
+    A folded stair rises south alongside the bank and turns across X before
+    returning north four blocks above the landing. Its branch still gets
+    a private X column. The joint planner checks the entire lower path.
     """
     faces, columns, distances = {}, {}, {}
     for direction, sign in (("east", 1), ("west", -1)):
@@ -279,7 +293,8 @@ def _edge_approaches(points, access, bounds, taken, fixed, runs):
         edge = max((bounds[p].max.x if sign == 1 else -bounds[p].min.x) for p in row)
         for p in sorted(row, key=lambda p: (-p.y, p.z, p.x)):
             faces[p] = (direction,)
-            edge = max(edge + 3, sign*p.x + 6)
+            bend = 3 if p in folded else 0
+            edge = max(edge + 3, sign*p.x + 6 + bend)
             if fixed is None:
                 while any(sign*edge + d in taken for d in range(-2, 3)):
                     edge += 3
@@ -289,7 +304,7 @@ def _edge_approaches(points, access, bounds, taken, fixed, runs):
                 if sign*(x-p.x) < 6:
                     raise ValueError("memory branch points into its bank")
             columns[p] = x
-            distances[p] = max(abs(x-p.x), (runs or {}).get(p, 0))
+            distances[p] = max(abs(x-p.x)-bend, (runs or {}).get(p, 0))
     return faces, columns, distances
 
 
@@ -309,6 +324,7 @@ def _plan_escapes(
     delivery_runs: Mapping[Vec3,int] | None = None,
     compact_faces: bool = False,
     half_pitch: bool = False,
+    folded=frozenset(),
 ) -> dict[Vec3,_Escape]:
     if isinstance(north_lane_limit,bool) or not isinstance(north_lane_limit,int) or north_lane_limit<1:
         raise ValueError("North escape search budget must be a positive integer")
@@ -331,13 +347,24 @@ def _plan_escapes(
         if not endpoint_bounds or any(p not in endpoint_bounds for p in edge):
             raise ValueError("memory bus exits require a physical bank envelope")
         obstacle_bounds = tuple(obstacle_bounds)
+        if folded:
+            # A read enable goes north through a narrow gap between two
+            # physical banks. Reserve its flat lead and stair before the
+            # side runs, which can move farther out if they conflict.
+            owners = {endpoint_bounds[p] for p in edge}
+            reads = [p for p in points if access.get(p) == ("north",)
+                     and endpoint_bounds.get(p) in owners]
+            result.update(_plan_escapes(reads,branch_y,access=access,minimum_y=minimum_y,
+                maximum_y=maximum_y,endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
+                track_targets=track_targets,transition_run=transition_run,north_lane_limit=north_lane_limit,
+                reservations=reservations,branch_columns=branch_columns,delivery_runs=delivery_runs))
         faces, columns, runs = _edge_approaches(edge, access, endpoint_bounds, used_branch_x,
-                                                branch_columns, delivery_runs)
+                                                branch_columns, delivery_runs, folded)
         result.update(_plan_escapes(edge, branch_y, access=faces, minimum_y=minimum_y, maximum_y=maximum_y,
             endpoint_bounds=endpoint_bounds, obstacle_bounds=obstacle_bounds, track_targets=track_targets,
             transition_run=transition_run, north_lane_limit=north_lane_limit, reservations=reservations,
-            branch_columns=columns, delivery_runs=runs))
-        points = [p for p in points if p not in faces]
+            branch_columns=columns, delivery_runs=runs, folded=folded))
+        points = [p for p in points if p not in result]
     volumes=_VolumeIndex(obstacle_bounds)
     # A vertical wall must not greedily put a few lower-row stairs into
     # every higher row's corridor. Reserve successively deeper Z escapes
@@ -417,7 +444,8 @@ def _plan_escapes(
             # plateau phases at the same landing Z. Move the landing north
             # as well as the riser west when searching another corridor.
             if mode not in ("west","east") else
-            (p.z-vertical-plateaus*2-6*lane,p.x+(1 if mode=="east" else -1)*(clearance(mode)+6*lane),None)
+            (p.z+(1 if p in folded else -1)*(vertical+plateaus*2+6*lane),
+             p.x+(1 if mode=="east" else -1)*(clearance(mode)+6*lane),None)
             for lane in range(lanes*(max(south_lane_limit,north_lane_limit)-1)+1) for mode in modes
             if lane<=lanes*((south_lane_limit if mode in ("south","wall-south")
                      else north_lane_limit if mode in ("north","wall-north") else 128)
@@ -430,6 +458,8 @@ def _plan_escapes(
         failure = (f"cannot isolate physical endpoint {p}; dense endpoint placement "
                    "needs a wider access corridor or a different placement")
         for escape_z,escape_x,wall_lead_z in alternatives:
+            if p in folded and (escape_x is None or abs(escape_x-candidate)<3):
+                continue
             branch_direction=-1
             if track_targets is not None:
                 distance=track_targets[p]-escape_z

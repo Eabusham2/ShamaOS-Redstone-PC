@@ -182,16 +182,18 @@ def shorter_links(plan, routing, *, maximum_y=319):
             # Rebuild the mirrored half of a debug wall first so its
             # entire horizontal leg and stair headroom remain reserved.
             west = {p for p,e in plan.escapes.items() if e.wall_lead_z is not None and e.branch_x < p.x}
+            folded = frozenset(p for p,e in plan.escapes.items() if e.escape_z > p.z
+                               and routing.access.get(p) in (("edge-west",),("edge-east",)))
             if west:
                 escapes = _split_escapes(plan.escapes, west, plan.branch_y, routing.obstacles,
                     routing.obstacle_bounds, routing.access, routing.endpoint_bounds, routing.minimum_y,
-                    maximum_y, branch_columns=columns)
+                    maximum_y, branch_columns=columns,folded=folded)
             else:
                 escapes = _plan_escapes(plan.escapes, plan.branch_y, routing.obstacles, access=routing.access,
                     endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds,
                     minimum_y=routing.minimum_y, maximum_y=maximum_y, branch_columns=columns,
                     north_lane_limit=max(128,len(columns)),compact_faces=True,
-                    delivery_runs=_approach_runs(columns, routing.access))
+                    delivery_runs=_approach_runs(columns, routing.access),folded=folded)
             offer(escapes)
         except (ValueError, WorldWriteError):
             # A new step may run into the front of a neighboring stack.
