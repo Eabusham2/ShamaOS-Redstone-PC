@@ -1,0 +1,498 @@
+{
+  "after": {
+    "central_model": {
+      "internal_routes": {
+        "occupied": 607554,
+        "x": 2487,
+        "z": 3362
+      },
+      "layout": "neighbors-interior",
+      "modules": {
+        "u_cache": {
+          "assumed_height_blocks": 278,
+          "occupied": 27461,
+          "x": 313,
+          "z": 162
+        },
+        "u_call_stack": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_clock_control": {
+          "assumed_height_blocks": 213,
+          "occupied": 30000,
+          "x": 1495,
+          "z": 429
+        },
+        "u_cpu": {
+          "assumed_height_blocks": 266,
+          "occupied": 2885648,
+          "x": 4050,
+          "z": 1181
+        },
+        "u_data_stack": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_display_bridge": {
+          "assumed_height_blocks": 266,
+          "occupied": 114895,
+          "x": 808,
+          "z": 236
+        },
+        "u_flash": {
+          "assumed_height_blocks": 278,
+          "occupied": 42860,
+          "x": 391,
+          "z": 202
+        },
+        "u_gpu": {
+          "assumed_height_blocks": 266,
+          "occupied": 4163100,
+          "x": 4864,
+          "z": 1419
+        },
+        "u_gpu_queue_0": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_gpu_queue_1": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_gpu_queue_2": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_gpu_queue_3": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_input": {
+          "assumed_height_blocks": 266,
+          "occupied": 391573,
+          "x": 1492,
+          "z": 435
+        },
+        "u_input_capture": {
+          "assumed_height_blocks": 266,
+          "occupied": 342203,
+          "x": 1395,
+          "z": 407
+        },
+        "u_panel_pulse": {
+          "assumed_height_blocks": 106,
+          "occupied": 1,
+          "x": 1,
+          "z": 1
+        },
+        "u_panel_sample": {
+          "assumed_height_blocks": 110,
+          "occupied": 951,
+          "x": 58,
+          "z": 30
+        },
+        "u_ram": {
+          "assumed_height_blocks": 278,
+          "occupied": 34380,
+          "x": 350,
+          "z": 181
+        },
+        "u_shell_logic": {
+          "assumed_height_blocks": 266,
+          "occupied": 78340,
+          "x": 667,
+          "z": 195
+        },
+        "u_vram": {
+          "assumed_height_blocks": 278,
+          "occupied": 28507,
+          "x": 319,
+          "z": 165
+        }
+      },
+      "whole_pc": {
+        "occupied": 8530425,
+        "x": 4864,
+        "z": 4181
+      },
+      "wire_steps": 44477292
+    },
+    "compression_after_memory_map": {
+      "dff_bits": 1288,
+      "mux_bits": 3556,
+      "operators": 165
+    },
+    "internal_address_terminals": {
+      "u_cache": 10,
+      "u_flash": 16,
+      "u_ram": 15,
+      "u_vram": 13
+    },
+    "isolated_shell": {
+      "cell_counts": {
+        "$_NAND_": 767,
+        "$_NOR_": 278,
+        "$_NOT_": 126
+      },
+      "combinational_cells": 1171,
+      "registers": 141,
+      "step_receipts": 1
+    },
+    "operators": {
+      "sha256_compress": {
+        "dff_bits": 1288,
+        "inferred_memory_bits": 2048,
+        "input_loads": 6236,
+        "operators": 106,
+        "peak_fanout": 23
+      },
+      "shama_cpu": {
+        "dff_bits": 1728,
+        "inferred_memory_bits": 0,
+        "input_loads": 30960,
+        "operators": 1603,
+        "peak_fanout": 517
+      },
+      "shama_display_bridge": {
+        "dff_bits": 331,
+        "inferred_memory_bits": 0,
+        "input_loads": 3070,
+        "operators": 353,
+        "peak_fanout": 36
+      },
+      "shama_input": {
+        "dff_bits": 344,
+        "inferred_memory_bits": 0,
+        "input_loads": 9858,
+        "operators": 1897,
+        "peak_fanout": 222
+      },
+      "shama_input_capture": {
+        "dff_bits": 1234,
+        "inferred_memory_bits": 0,
+        "input_loads": 5291,
+        "operators": 1395,
+        "peak_fanout": 141
+      },
+      "shama_soc": {
+        "dff_bits": 141,
+        "inferred_memory_bits": 0,
+        "input_loads": 3280,
+        "operators": 171,
+        "peak_fanout": 35
+      }
+    },
+    "reader_only": {
+      "cell_counts": {
+        "$_NAND_": 467,
+        "$_NOR_": 1078,
+        "$_NOT_": 162,
+        "DFF": 127,
+        "WRITE_GUARD": 832
+      },
+      "cells": 2666,
+      "longest_logic_only_ticks": 38,
+      "slots": 32,
+      "word_bits": 26
+    },
+    "rtl_source_digest": "39014f08b5ea6e375d0d842a2ac623399f79f8c363dbba52d8dc701666779400"
+  },
+  "before": {
+    "central_model": {
+      "internal_routes": {
+        "occupied": 944637,
+        "x": 3211,
+        "z": 3930
+      },
+      "layout": "cluster",
+      "modules": {
+        "u_cache": {
+          "assumed_height_blocks": 278,
+          "occupied": 27461,
+          "x": 313,
+          "z": 162
+        },
+        "u_call_stack": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_clock_control": {
+          "assumed_height_blocks": 213,
+          "occupied": 30000,
+          "x": 1495,
+          "z": 429
+        },
+        "u_cpu": {
+          "assumed_height_blocks": 266,
+          "occupied": 4200220,
+          "x": 4886,
+          "z": 1425
+        },
+        "u_data_stack": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_display_bridge": {
+          "assumed_height_blocks": 266,
+          "occupied": 345605,
+          "x": 1401,
+          "z": 409
+        },
+        "u_flash": {
+          "assumed_height_blocks": 278,
+          "occupied": 42860,
+          "x": 391,
+          "z": 202
+        },
+        "u_gpu": {
+          "assumed_height_blocks": 266,
+          "occupied": 4163100,
+          "x": 4864,
+          "z": 1419
+        },
+        "u_gpu_queue_0": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_gpu_queue_1": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_gpu_queue_2": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_gpu_queue_3": {
+          "assumed_height_blocks": 89,
+          "occupied": 1662,
+          "x": 18,
+          "z": 98
+        },
+        "u_input": {
+          "assumed_height_blocks": 266,
+          "occupied": 486481,
+          "x": 1663,
+          "z": 485
+        },
+        "u_input_capture": {
+          "assumed_height_blocks": 266,
+          "occupied": 429502,
+          "x": 1562,
+          "z": 456
+        },
+        "u_panel_pulse": {
+          "assumed_height_blocks": 106,
+          "occupied": 1,
+          "x": 1,
+          "z": 1
+        },
+        "u_panel_sample": {
+          "assumed_height_blocks": 110,
+          "occupied": 951,
+          "x": 58,
+          "z": 30
+        },
+        "u_ram": {
+          "assumed_height_blocks": 278,
+          "occupied": 34380,
+          "x": 350,
+          "z": 181
+        },
+        "u_shell_logic": {
+          "assumed_height_blocks": 266,
+          "occupied": 125866,
+          "x": 846,
+          "z": 247
+        },
+        "u_vram": {
+          "assumed_height_blocks": 278,
+          "occupied": 28507,
+          "x": 319,
+          "z": 165
+        }
+      },
+      "whole_pc": {
+        "occupied": 10445319,
+        "x": 4886,
+        "z": 4799
+      },
+      "wire_steps": 64305430
+    },
+    "compression_after_memory_map": {
+      "dff_bits": 1289,
+      "mux_bits": 7195,
+      "operators": 398
+    },
+    "internal_address_terminals": {
+      "u_cache": 32,
+      "u_flash": 32,
+      "u_ram": 32,
+      "u_vram": 32
+    },
+    "isolated_shell": {
+      "cell_counts": {
+        "$_NAND_": 630,
+        "$_NOR_": 983,
+        "$_NOT_": 368
+      },
+      "combinational_cells": 1981,
+      "registers": 141,
+      "step_receipts": 1
+    },
+    "operators": {
+      "sha256_compress": {
+        "dff_bits": 777,
+        "inferred_memory_bits": 2560,
+        "input_loads": 8278,
+        "operators": 228,
+        "peak_fanout": 67
+      },
+      "shama_cpu": {
+        "dff_bits": 1252,
+        "inferred_memory_bits": 512,
+        "input_loads": 166232,
+        "operators": 6969,
+        "peak_fanout": 1216
+      },
+      "shama_display_bridge": {
+        "dff_bits": 619,
+        "inferred_memory_bits": 0,
+        "input_loads": 7531,
+        "operators": 535,
+        "peak_fanout": 320
+      },
+      "shama_input": {
+        "dff_bits": 488,
+        "inferred_memory_bits": 0,
+        "input_loads": 13025,
+        "operators": 2306,
+        "peak_fanout": 222
+      },
+      "shama_input_capture": {
+        "dff_bits": 1234,
+        "inferred_memory_bits": 0,
+        "input_loads": 3866,
+        "operators": 412,
+        "peak_fanout": 141
+      },
+      "shama_soc": {
+        "dff_bits": 141,
+        "inferred_memory_bits": 0,
+        "input_loads": 2739,
+        "operators": 132,
+        "peak_fanout": 23
+      }
+    },
+    "reader_only": {
+      "cell_counts": {
+        "$_NAND_": 1511,
+        "$_NOR_": 1002,
+        "$_NOT_": 173,
+        "DFF": 127
+      },
+      "cells": 2813,
+      "longest_logic_only_ticks": 65,
+      "slots": 32,
+      "word_bits": 26
+    },
+    "rtl_source_digest": "68f54f988d54115af36f019ae65ef5d2f1d7cbccd016ccb2c1c4659f73b09e0e"
+  },
+  "isolated_clock": {
+    "branch_tails": [
+      0,
+      20
+    ],
+    "clock_wire_positions": [
+      1456,
+      760
+    ],
+    "receiver_arrivals": [
+      82,
+      82
+    ],
+    "test": "tests/test_short_clock.py",
+    "total_registers": 17,
+    "wire_delays_after": [
+      82,
+      62
+    ],
+    "wire_delays_before": [
+      82,
+      62
+    ]
+  },
+  "isolated_data": {
+    "destinations_each": 2,
+    "maximum_ticks": [
+      226,
+      143
+    ],
+    "occupied_chunks": [
+      1166,
+      682
+    ],
+    "reverse_alternate": true,
+    "route_placements": [
+      150304,
+      88968
+    ],
+    "signals": 32,
+    "test": "tests/test_cross_row_routes.py"
+  },
+  "method": "Yosys 0.33 proc and opt -fast hierarchy, black-box interconnect only with synth/redstone.ys, calibrated source size model. Physical machine was not mapped or placed.",
+  "notes": [
+    "The original model assigned two schedule and constant-memory allowances even after SHA sharing. The comparable baseline assigns one.",
+    "The fixed input calibration ratio is 10882/10409 in both models. Only instantiated arrays that remain abstract receive a memory allowance.",
+    "The isolated reader contains the 32 x 26-bit bus, selector and receiving clock domain with the two-stage token synchronizer. The producer is outside the fixture.",
+    "The controller template is unchanged. The model does not assume successful clock compensation or pulse qualification.",
+    "Operators are before technology mapping. The explicit CPU registers and SHA pipeline replace previously inferred storage. Only the isolated shell and the reader were lowered to the gate library for the gate totals shown here."
+  ],
+  "optimized_rtl_revision": "d3d62799e35aaa894639271fa857435da2ddc4f9",
+  "original_reference": "f6f73ac38d98113992f5cc01f9659a93525bbf74",
+  "scope": "Source-level comparison and in-memory wiring fixtures. No generation of a full PC or Minecraft save.",
+  "step_tests": [
+    {
+      "original_c_and_d": 172,
+      "placements": [
+        2924,
+        2516
+      ],
+      "receiver_tail": 17,
+      "repacked_c_and_d": 172,
+      "return_ticks": 28
+    },
+    {
+      "original_c_and_d": 1269,
+      "placements": [
+        6828,
+        6004
+      ],
+      "receiver_tail": 1703,
+      "repacked_c_and_d": 1269,
+      "return_ticks": 28
+    }
+  ]
+}

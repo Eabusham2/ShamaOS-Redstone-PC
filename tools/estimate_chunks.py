@@ -16,10 +16,12 @@ from types import SimpleNamespace
 
 from shamaos import system_build as system
 from shamaos.cli import _use_compact_geometry
-from shamaos.cluster_placement import pack_columns
+from shamaos.cluster_placement import pack_columns, tighten_columns
+from shamaos.clock_placement import counter_offsets
 from shamaos.compact_placement import _stacks
 from shamaos.generator import geometry_from_config, load_config
 from shamaos.hardware.fabric_routes import _assign
+from shamaos.hardware.cross_row import _positions
 from shamaos.model import Box, Vec3
 from shamaos.physical_resources import regular_fabric_resources
 from shamaos.shell_placement import _owner_order
@@ -52,15 +54,26 @@ LOGIC_RATE = math.sqrt(CONTROLLER_RATE * 57.12388116807737)
 CONTROLLER_SHAPE = 1.9360703812316715, 0.5435512115869576  # aspect, fill
 LOGIC_SHAPE = 3.428733459357278, 0.6033285040748022
 FIFO_CELLS = 10_882
+# Normalize against the previously measured FIFO, even as its RTL changes.
+REFERENCE_FIFO_WEIGHT = 10_409
 PRIVATE_STORE = Estimate(18, 98, 1662, 89)
 PULSE_BANK = Estimate(1, 1, 1, 106)
 CLOCK_ALLOWANCE = Estimate(1495, 429, 30000, 213)
-# Explicit allowances for registers and queue control that survive proc
-# as memory operators with no per-bit implementation in the input graph.
-MEMORY_WEIGHTS = {
-    "u_cpu": 3*512*4 + 2*(4*512 + 5*3*512 + 1.3*2048),
-    "u_gpu": 0.45*4480,
-}
+
+def _memory_cost(module):
+    """Charge only storage still abstract in this particular elaborated instance."""
+    cost = 0
+    for name, memory in module.get("memories", {}).items():
+        bits = memory["width"] * memory["size"]
+        if name == "regs":  # Legacy three-port CPU register array
+            cost += 3 * bits * 4
+        elif name == "w":  # Legacy indexed schedule with five read paths
+            cost += (4 + 5*3) * bits
+        elif name.startswith("$auto$proc_rom"):
+            cost += (0.45 if memory["width"] == 35 else 1.3) * bits
+        else:
+            raise ValueError(f"unmodeled storage in compact hierarchy: {name}")
+    return cost
 
 
 def _weight(cell):
@@ -109,20 +122,17 @@ def _weight(cell):
 def _graph(modules):
     top = modules["shama_soc"]
 
-    def operations(module, descend=True):
+    def total(module, descend=True):
+        costs = Counter()
+        costs["memory"] = _memory_cost(module)
         for cell in module["cells"].values():
             kind = cell["type"]
             if kind in modules and modules[kind]["cells"]:
                 if descend:
-                    yield from operations(modules[kind])
+                    costs[kind] += total(modules[kind])
             elif ((kind.startswith("$") and not kind.startswith("$paramod")) or
                   kind in ("WRITE_GUARD", "CLOCK_OR", "DFF_CLOCK_RECEIPT")):
-                yield cell
-
-    def total(module, descend=True):
-        costs = Counter()
-        for cell in operations(module, descend):
-            costs[cell["type"]] += _weight(cell)
+                costs[kind] += _weight(cell)
         return sum(costs.values())
 
     names, weights = [], {}
@@ -130,31 +140,38 @@ def _graph(modules):
         names.append(name)
         names.extend(system.PRIVATE_BANKS.get(name, ()))
         if name != "u_clock_control":
-            weights[name] = total(modules[top["cells"][name]["type"]]) + MEMORY_WEIGHTS.get(name, 0)
+            weights[name] = total(modules[top["cells"][name]["type"]])
     weights["u_shell_logic"] = total(top, False)
     names.extend(("u_shell_logic", "u_panel_pulse", None))
     # Keep one route per signal bit. A broadcast has one trunk and a
     # branch to every owner. Constant and single-owner signals are local.
     links = defaultdict(set)
+    drivers = {}
     for name, cell in top["cells"].items():
         owner = name
         if name not in names:
             owner = None if cell["type"] in ("$dff", "$sdff", "DFF_CLOCK_RECEIPT") else "u_shell_logic"
-        for word in cell["connections"].values():
+        for pin,word in cell["connections"].items():
             for bit in word:
                 if type(bit) is int:
                     links[bit].add(owner)
+                    if cell.get("port_directions", {}).get(pin) == "output":
+                        drivers[bit] = owner
     for port in top["ports"].values():
         for bit in port["bits"]:
             if type(bit) is int:
                 links[bit].add(None)
+                if port.get("direction") == "input":
+                    drivers[bit] = None
     index = {k: i for i,k in enumerate(names)}
-    nets = [tuple(sorted(group, key=index.get)) for group in links.values() if len(group) > 1]
+    # Preserve the source for checking the distance to every fanout.
+    nets = [tuple(sorted(group, key=lambda n: -1 if n == drivers.get(bit, "") else index[n]))
+            for bit,group in links.items() if len(group) > 1]
     return names, weights, nets
 
 
 def _sizes(names, weights, pins, scale, aspect, levels):
-    unit = FIFO_CELLS / weights["u_input"]
+    unit = FIFO_CELLS / REFERENCE_FIFO_WEIGHT
     values = {None: Estimate(math.ceil(pins/4), 4, 0, 20),
               "u_panel_pulse": PULSE_BANK, "u_clock_control": CLOCK_ALLOWANCE}
     for group in system.PRIVATE_BANKS.values():
@@ -174,7 +191,7 @@ def _sizes(names, weights, pins, scale, aspect, levels):
     return values
 
 
-def _layout(names, nets, sizes):
+def _layouts(names, nets, sizes):
     """Use the generator's owner order, vertical stacker and packing search."""
     index = {name: i for i,name in enumerate(names)}
     widths = [sizes[key].x * 16 - 1 for key in names]
@@ -219,12 +236,35 @@ def _layout(names, nets, sizes):
         columns.append((center-col.width//2, center+col.width//2-1, 1-extent,
                         max(12, 6*len(col.members)+3)))
     offsets = pack_columns(columns, (-96, 95, -64), 0, spans)
+    clock = owner["u_clock_control"]
     if offsets is None:
-        return "row", straight
-    return "cluster", {
-        name: (round(cx + offsets[owner[name]][0]/16), round(offsets[owner[name]][1]/16))
-        for name,(cx, _) in straight.items()
-    }
+        yield "row", straight, []
+    else:
+        adjusted = tighten_columns(columns, (-96,95,-64), 0, spans, offsets, clock=clock)
+        for label, shifts in (("cluster", offsets), ("neighbors", adjusted)):
+            if label == "neighbors" and shifts == offsets:
+                continue
+            yield label, {
+                name: (round(cx + shifts[owner[name]][0]/16), round(shifts[owner[name]][1]/16))
+                for name,(cx, _) in straight.items()
+            }, []
+    # Keep a conservative 1,024 chunks of the eastern counter in the
+    # model. Actual terminal bands and the controller extents are checked
+    # by the generator against the measured clock templates.
+    east = columns[clock][1]
+    low = Box(Vec3(east-1024*16+1,-60,-6836), Vec3(east,1,-2312))
+    heights = [(-60, -61+sum(sizes[n].height for n in s.members)+2*(len(s.members)-1), 287)
+               for s in stacks]
+    moves = counter_offsets(columns, heights, (-96,95,-64), 0, spans, clock, low)
+    if moves is not None:
+        packed = {None:(0,0)}
+        raised = []
+        for name in ordered:
+            move = moves[owner[name]]
+            packed[name] = (round(straight[name][0]+move.x/16), round(move.z/16))
+            if move.y:
+                raised.append(name)
+        yield "counter", packed, raised
 
 
 def _trunks(contact_groups):
@@ -236,7 +276,7 @@ def _trunks(contact_groups):
             zip(spans, _assign(spans, 4), strict=True)]
 
 
-def _project(sizes, position, nets):
+def _project(sizes, position, nets, *, interior=False, metrics=None):
     """Union trunk/branch chunk rows with the estimated stack densities."""
     counts = Counter(n for net in nets for n in net)
     ranks = Counter()
@@ -260,6 +300,17 @@ def _project(sizes, position, nets):
 
     points = [[terminal(n) for n in net] for net in nets]
     tracks = _trunks(points)
+    if interior:
+        protected = {"u_clock_control", "u_panel_pulse", "u_panel_sample", "u_input_capture", "u_input"}
+        keep = {i for i, n in enumerate(nets) if protected.intersection(n)}
+        spans = [(a, b, [z for _,z in ends]) for (a,b,_),ends in zip(tracks,points,strict=True)]
+        rows = _positions(spans, [z for _,_,z in tracks], keep)
+        tracks = [(a,b,row) for (a,b,_),row in zip(tracks,rows,strict=True)]
+    if metrics is not None:
+        metrics["wire_steps"] = sum(b-a+sum(abs(z-row) for _,z in ends)
+                                    for (a,b,row),ends in zip(tracks,points,strict=True))
+        metrics["interior_trunks"] = sum(any(z<row for _,z in ends)
+                                         for (_,_,row),ends in zip(tracks,points,strict=True))
     north = min(z for _,_,z,_,_ in rects.values())
     trunks = defaultdict(int)
     events = defaultdict(Counter)
@@ -267,8 +318,9 @@ def _project(sizes, position, nets):
         z = track//16
         trunks[z] |= mask(lo//16, hi//16+1)
         for x, end in ends:
-            events[z][x//16] += 1
-            events[end//16+1][x//16] -= 1
+            start, stop = sorted((z, end//16))
+            events[start][x//16] += 1
+            events[stop+1][x//16] -= 1
 
     # A column occupied at several heights counts only once. In a logic
     # envelope assume independent fill, discounting wires over that logic.
@@ -355,8 +407,19 @@ def estimate(hierarchy, modules):
     scenarios = {}
     for profile, (scale, ratio, heights) in profiles.items():
         sizes = _sizes(names, weights, hierarchy["external_bits"], scale, ratio, heights)
-        kind, positions = _layout(names, nets, sizes)
-        logic, connections, added_internal = _project(sizes, positions, nets)
+        selected, trials = None, {}
+        for layout, placement, elevated in _layouts(names, nets, sizes):
+            for interior in (False, True):
+                trial = layout + ("-interior" if interior else "")
+                metrics = {}
+                projection = _project(sizes, placement, nets, interior=interior, metrics=metrics)
+                area = projection[0].x * projection[0].z
+                rank = (projection[0].occupied, metrics["wire_steps"], area)
+                trials[trial] = dict(**metrics, **projection[0].report(), raised=elevated)
+                if selected is None or (rank < selected and all(
+                        x <= y for x,y in zip(rank,selected,strict=True))):
+                    selected, kind, positions = rank, trial, placement
+                    logic, connections, added_internal = projection
         fixed = devices["union"]
         # Reserve the gap at the contact strip. Count only new device-wire
         # chunks outside the fixed bodies. Actual crossings may overlap more.
@@ -366,6 +429,7 @@ def estimate(hierarchy, modules):
                          logic.occupied + fixed.occupied + added + strip.x*strip.z)
         scenarios[profile] = {
             "area_scale": scale, "aspect_scale": ratio, "layout": kind,
+            "layout_trials": trials,
             "modules": {key: sizes[key].report() for key in names if key is not None},
             "estimated_centers_x_and_fronts_z": {k: list(v) for k,v in positions.items() if k is not None},
             "internal_routes": connections.report(), "internal_routes_outside_logic": added_internal,
@@ -376,7 +440,8 @@ def estimate(hierarchy, modules):
         "measured_complete_machine": False, "native_timing_verified": False,
         "units": {"x": "chunks", "z": "chunks", "occupied": "horizontal chunks"},
         "notes": [
-            "Logic costs are operator-width estimates normalized to the isolated 10882-cell input FIFO.",
+            "Operator weights use the original 10882-cell FIFO divided by its fixed reference weight of 10409.",
+            "Each abstract memory is charged once per live instance. Explicit register logic is already counted.",
             "Component sizes depend on assumed layout density, height, terminal positions and clock clearance.",
             "The projected internal and device routes overlap components. The component rows cannot be added.",
             "The three scenarios measure sensitivity to assumptions. Actual sizes can fall outside the range.",

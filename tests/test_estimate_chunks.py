@@ -2,6 +2,39 @@
 from tools import estimate_chunks as model
 
 
+def test_making_the_fifo_smaller_cannot_scale_unrelated_hardware():
+    modules = model.system.PARTITION_SPECS + model.system.INPUT_HELPERS
+    weights = {key:10000 for key,_ in modules if key!="u_clock_control"}
+    weights.update(u_shell_logic=1900, u_input=model.REFERENCE_FIFO_WEIGHT)
+    names = [key for key,_ in modules] + ["u_shell_logic", "u_panel_pulse", None]
+    names += [bank for banks in model.system.PRIVATE_BANKS.values() for bank in banks]
+    before = model._sizes(names, weights, 1919, 1, 1, (266,278,110))
+    after = model._sizes(names, dict(weights,u_input=8000), 1919, 1, 1, (266,278,110))
+    assert after.pop("u_input").occupied < before.pop("u_input").occupied
+    assert after == before
+
+
+def test_only_live_abstract_arrays_need_memory_allowances():
+    rom = {"$auto$proc_rom.cc:150:do_switch$1": {"size":64,"width":32}}
+    indexed = dict(rom, w={"size":16,"width":32})
+    assert model._memory_cost({}) == 0
+    assert model._memory_cost({"memories":rom}) == 1.3*2048
+    assert model._memory_cost({"memories":indexed}) == 1.3*2048 + 19*512
+
+
+def test_higher_and_lower_routes_use_the_same_coordinate_scale():
+    sizes = {None:model.Estimate(2,4,0), "cpu":model.Estimate(12,4,30),
+             "cache":model.Estimate(8,3,8)}
+    nets = [("cpu", "cache", None)]*4
+    placement = {"cpu":(0,-48), "cache":(6,0), None:(0,0)}
+    before, after = {}, {}
+    model._project(sizes, placement, nets, metrics=before)
+    combined, wire, extra = model._project(sizes, placement, nets, interior=True, metrics=after)
+    assert after["wire_steps"] < before["wire_steps"] and after["interior_trunks"] == 4
+    assert 0 < extra <= wire.occupied < combined.occupied
+    assert combined.occupied == 38 + extra
+
+
 def test_shared_signals_and_opaque_banks_count_once(monkeypatch):
     monkeypatch.setattr(model.system, "PARTITION_SPECS", (("u_cpu","cpu"), ("u_input","input")))
     monkeypatch.setattr(model.system, "INPUT_HELPERS", ())

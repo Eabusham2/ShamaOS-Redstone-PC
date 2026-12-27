@@ -66,6 +66,12 @@
     "core_divider_bit": 17,
     "display_links": 510,
     "external_bits": 1919,
+    "internal_word_address_bits": {
+      "u_cache": 10,
+      "u_flash": 16,
+      "u_ram": 15,
+      "u_vram": 13
+    },
     "memory_links": 383,
     "physical_macro_interfaces": [
       "u_call_stack",
@@ -99,34 +105,35 @@
       "u_vram"
     ],
     "scope": "RTL hierarchy, drivers, control and bus bindings before physical placement",
-    "source_digest": "68f54f988d54115af36f019ae65ef5d2f1d7cbccd016ccb2c1c4659f73b09e0e",
+    "source_digest": "39014f08b5ea6e375d0d842a2ac623399f79f8c363dbba52d8dc701666779400",
     "warnings": [
       "Warning: Replacing memory \\arg_reg with list of registers. See rtl/shama_gpu.sv:664",
-      "Warning: Replacing memory \\fifo with list of registers. See rtl/shama_input.sv:544",
-      "Warning: Replacing memory \\payload with list of registers. See rtl/shama_input_capture.sv:97"
+      "Warning: Replacing memory \\compact_fifo with list of registers. See rtl/shama_input.sv:594",
+      "Warning: Replacing memory \\payload with list of registers. See rtl/shama_input_capture.sv:98"
     ],
     "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
   },
-  "internal_nets": 2975,
+  "internal_nets": 3047,
   "measured_complete_machine": false,
   "native_timing_verified": false,
   "notes": [
-    "Logic costs are operator-width estimates normalized to the isolated 10882-cell input FIFO.",
+    "Operator weights use the original 10882-cell FIFO divided by its fixed reference weight of 10409.",
+    "Each abstract memory is charged once per live instance. Explicit register logic is already counted.",
     "Component sizes depend on assumed layout density, height, terminal positions and clock clearance.",
     "The projected internal and device routes overlap components. The component rows cannot be added.",
     "The three scenarios measure sensitivity to assumptions. Actual sizes can fall outside the range."
   ],
   "operator_weights": {
     "u_cache": 750.8,
-    "u_cpu": 102260.54999999999,
-    "u_display_bridge": 7394.75,
+    "u_cpu": 61742.850000000006,
+    "u_display_bridge": 2458.3499999999995,
     "u_flash": 1171.8,
     "u_gpu": 89075.90000000002,
-    "u_input": 10409.000000000016,
-    "u_input_capture": 9189.85,
+    "u_input": 8378.300000000012,
+    "u_input_capture": 7321.95,
     "u_panel_sample": 26,
     "u_ram": 939.95,
-    "u_shell_logic": 2693.1000000000004,
+    "u_shell_logic": 1676.1999999999998,
     "u_vram": 779.4
   },
   "scenarios": {
@@ -136,23 +143,23 @@
       "estimated_centers_x_and_fronts_z": {
         "u_cache": [
           352,
-          -2282
+          -1718
         ],
         "u_call_stack": [
-          0,
-          -1935
+          -413,
+          -143
         ],
         "u_clock_control": [
-          1579,
-          -3904
+          -1262,
+          -1423
         ],
         "u_cpu": [
           0,
-          -414
+          -241
         ],
         "u_data_stack": [
-          0,
-          -1935
+          -413,
+          -143
         ],
         "u_display_bridge": [
           0,
@@ -160,68 +167,134 @@
         ],
         "u_flash": [
           0,
-          -2282
+          -1718
         ],
         "u_gpu": [
           0,
-          -2484
+          -1920
         ],
         "u_gpu_queue_0": [
-          0,
-          -3904
+          -18,
+          -1423
         ],
         "u_gpu_queue_1": [
-          0,
-          -3904
+          -18,
+          -1423
         ],
         "u_gpu_queue_2": [
-          -18,
-          -3904
+          0,
+          -1423
         ],
         "u_gpu_queue_3": [
-          -18,
-          -3904
+          0,
+          -1423
         ],
         "u_input": [
           0,
-          -4003
+          -3340
         ],
         "u_input_capture": [
-          -1613,
-          -3904
+          1206,
+          -1454
         ],
         "u_panel_pulse": [
-          -575,
-          -1966
+          1206,
+          -1452
         ],
         "u_panel_sample": [
-          -575,
-          -1935
+          56,
+          -1452
         ],
         "u_ram": [
-          -371,
-          -2282
+          579,
+          0
         ],
         "u_shell_logic": [
           0,
-          -2034
+          -1522
         ],
         "u_vram": [
-          668,
-          -1935
+          -355,
+          -1755
         ]
       },
       "internal_routes": {
-        "occupied": 967247,
-        "x": 3211,
-        "z": 4025
+        "occupied": 607554,
+        "x": 2487,
+        "z": 3362
       },
-      "internal_routes_outside_logic": 435674,
-      "layout": "cluster",
+      "internal_routes_outside_logic": 286831,
+      "layout": "neighbors-interior",
+      "layout_trials": {
+        "cluster": {
+          "interior_trunks": 0,
+          "occupied": 8512762,
+          "raised": [],
+          "wire_steps": 58338050,
+          "x": 4864,
+          "z": 3874
+        },
+        "cluster-interior": {
+          "interior_trunks": 2287,
+          "occupied": 8505156,
+          "raised": [],
+          "wire_steps": 55050482,
+          "x": 4864,
+          "z": 3874
+        },
+        "counter": {
+          "interior_trunks": 0,
+          "occupied": 8467732,
+          "raised": [
+            "u_gpu_queue_0",
+            "u_gpu_queue_1",
+            "u_gpu_queue_2",
+            "u_gpu_queue_3",
+            "u_vram",
+            "u_cache",
+            "u_ram"
+          ],
+          "wire_steps": 55560502,
+          "x": 4864,
+          "z": 3707
+        },
+        "counter-interior": {
+          "interior_trunks": 2295,
+          "occupied": 8511315,
+          "raised": [
+            "u_gpu_queue_0",
+            "u_gpu_queue_1",
+            "u_gpu_queue_2",
+            "u_gpu_queue_3",
+            "u_vram",
+            "u_cache",
+            "u_ram"
+          ],
+          "wire_steps": 50829026,
+          "x": 4864,
+          "z": 3707
+        },
+        "neighbors": {
+          "interior_trunks": 0,
+          "occupied": 8433036,
+          "raised": [],
+          "wire_steps": 48346328,
+          "x": 4864,
+          "z": 3775
+        },
+        "neighbors-interior": {
+          "interior_trunks": 2195,
+          "occupied": 8432025,
+          "raised": [],
+          "wire_steps": 44477292,
+          "x": 4864,
+          "z": 3775
+        }
+      },
       "logic_with_routes": {
-        "occupied": 10934967,
-        "x": 5212,
-        "z": 4488
+        "occupied": 8432025,
+        "x": 4864,
+        "z": 3775
       },
       "modules": {
         "u_cache": {
@@ -244,9 +317,9 @@
         },
         "u_cpu": {
           "assumed_height_blocks": 266,
-          "occupied": 4779305,
-          "x": 5212,
-          "z": 1520
+          "occupied": 2885648,
+          "x": 4050,
+          "z": 1181
         },
         "u_data_stack": {
           "assumed_height_blocks": 89,
@@ -256,9 +329,9 @@
         },
         "u_display_bridge": {
           "assumed_height_blocks": 266,
-          "occupied": 345605,
-          "x": 1401,
-          "z": 409
+          "occupied": 114895,
+          "x": 808,
+          "z": 236
         },
         "u_flash": {
           "assumed_height_blocks": 278,
@@ -298,15 +371,15 @@
         },
         "u_input": {
           "assumed_height_blocks": 266,
-          "occupied": 486481,
-          "x": 1663,
-          "z": 485
+          "occupied": 391573,
+          "x": 1492,
+          "z": 435
         },
         "u_input_capture": {
           "assumed_height_blocks": 266,
-          "occupied": 429502,
-          "x": 1562,
-          "z": 456
+          "occupied": 342203,
+          "x": 1395,
+          "z": 407
         },
         "u_panel_pulse": {
           "assumed_height_blocks": 106,
@@ -328,9 +401,9 @@
         },
         "u_shell_logic": {
           "assumed_height_blocks": 266,
-          "occupied": 125866,
-          "x": 846,
-          "z": 247
+          "occupied": 78340,
+          "x": 667,
+          "z": 195
         },
         "u_vram": {
           "assumed_height_blocks": 278,
@@ -340,9 +413,9 @@
         }
       },
       "whole_pc": {
-        "occupied": 11033367,
-        "x": 5212,
-        "z": 4894
+        "occupied": 8530425,
+        "x": 4864,
+        "z": 4181
       }
     },
     "dense": {
@@ -350,24 +423,24 @@
       "aspect_scale": 0.75,
       "estimated_centers_x_and_fronts_z": {
         "u_cache": [
-          0,
-          -1610
+          -233,
+          -1295
         ],
         "u_call_stack": [
-          -2400,
-          0
+          754,
+          -1106
         ],
         "u_clock_control": [
-          -2567,
-          -877
+          0,
+          -2834
         ],
         "u_cpu": [
           0,
           -5
         ],
         "u_data_stack": [
-          -2400,
-          0
+          754,
+          -1106
         ],
         "u_display_bridge": [
           0,
@@ -375,68 +448,124 @@
         ],
         "u_flash": [
           0,
-          -1421
+          -1106
         ],
         "u_gpu": [
-          -122,
-          -1841
+          0,
+          -1512
         ],
         "u_gpu_queue_0": [
-          -122,
-          -1841
+          0,
+          -1512
         ],
         "u_gpu_queue_1": [
-          -122,
-          -1841
+          0,
+          -1512
         ],
         "u_gpu_queue_2": [
-          -407,
-          -1421
+          0,
+          -1358
         ],
         "u_gpu_queue_3": [
-          -407,
-          -1421
+          0,
+          -1358
         ],
         "u_input": [
-          -2400,
-          0
+          754,
+          -1106
         ],
         "u_input_capture": [
-          -2365,
-          -452
+          -842,
+          -1106
         ],
         "u_panel_pulse": [
-          -2365,
-          -452
+          -842,
+          -1106
         ],
         "u_panel_sample": [
-          -2365,
-          -452
+          -842,
+          -1106
         ],
         "u_ram": [
-          0,
-          -1421
+          -233,
+          -1295
         ],
         "u_shell_logic": [
           0,
-          -1610
+          -1106
         ],
         "u_vram": [
-          -407,
-          -1421
+          0,
+          -1358
         ]
       },
       "internal_routes": {
-        "occupied": 599068,
-        "x": 2815,
-        "z": 1949
+        "occupied": 491965,
+        "x": 1619,
+        "z": 2850
       },
-      "internal_routes_outside_logic": 230417,
-      "layout": "cluster",
+      "internal_routes_outside_logic": 181422,
+      "layout": "neighbors-interior",
+      "layout_trials": {
+        "cluster": {
+          "interior_trunks": 0,
+          "occupied": 5437006,
+          "raised": [],
+          "wire_steps": 41319802,
+          "x": 3681,
+          "z": 3263
+        },
+        "cluster-interior": {
+          "interior_trunks": 1215,
+          "occupied": 5430699,
+          "raised": [],
+          "wire_steps": 37978454,
+          "x": 3681,
+          "z": 3263
+        },
+        "counter": {
+          "interior_trunks": 0,
+          "occupied": 5442224,
+          "raised": [
+            "u_flash",
+            "u_shell_logic"
+          ],
+          "wire_steps": 40362700,
+          "x": 3396,
+          "z": 3237
+        },
+        "counter-interior": {
+          "interior_trunks": 1284,
+          "occupied": 5450773,
+          "raised": [
+            "u_flash",
+            "u_shell_logic"
+          ],
+          "wire_steps": 37899316,
+          "x": 3396,
+          "z": 3237
+        },
+        "neighbors": {
+          "interior_trunks": 0,
+          "occupied": 5422151,
+          "raised": [],
+          "wire_steps": 38861086,
+          "x": 3396,
+          "z": 3263
+        },
+        "neighbors-interior": {
+          "interior_trunks": 1288,
+          "occupied": 5413721,
+          "raised": [],
+          "wire_steps": 36341874,
+          "x": 3396,
+          "z": 3263
+        }
+      },
       "logic_with_routes": {
-        "occupied": 6905446,
-        "x": 5134,
-        "z": 3162
+        "occupied": 5413721,
+        "x": 3396,
+        "z": 3263
       },
       "modules": {
         "u_cache": {
@@ -459,9 +588,9 @@
         },
         "u_cpu": {
           "assumed_height_blocks": 128,
-          "occupied": 3106548,
-          "x": 3639,
-          "z": 1415
+          "occupied": 1875671,
+          "x": 2827,
+          "z": 1100
         },
         "u_data_stack": {
           "assumed_height_blocks": 89,
@@ -471,9 +600,9 @@
         },
         "u_display_bridge": {
           "assumed_height_blocks": 128,
-          "occupied": 224643,
-          "x": 979,
-          "z": 381
+          "occupied": 74682,
+          "x": 564,
+          "z": 219
         },
         "u_flash": {
           "assumed_height_blocks": 128,
@@ -513,15 +642,15 @@
         },
         "u_input": {
           "assumed_height_blocks": 128,
-          "occupied": 316212,
-          "x": 1161,
-          "z": 451
+          "occupied": 254522,
+          "x": 1042,
+          "z": 405
         },
         "u_input_capture": {
           "assumed_height_blocks": 128,
-          "occupied": 279176,
-          "x": 1091,
-          "z": 424
+          "occupied": 222432,
+          "x": 974,
+          "z": 379
         },
         "u_panel_pulse": {
           "assumed_height_blocks": 106,
@@ -543,9 +672,9 @@
         },
         "u_shell_logic": {
           "assumed_height_blocks": 128,
-          "occupied": 81813,
-          "x": 591,
-          "z": 230
+          "occupied": 50921,
+          "x": 466,
+          "z": 181
         },
         "u_vram": {
           "assumed_height_blocks": 128,
@@ -555,9 +684,9 @@
         }
       },
       "whole_pc": {
-        "occupied": 7003846,
-        "x": 5134,
-        "z": 3568
+        "occupied": 5512121,
+        "x": 3396,
+        "z": 3669
       }
     },
     "spread": {
@@ -565,93 +694,161 @@
       "aspect_scale": 1.25,
       "estimated_centers_x_and_fronts_z": {
         "u_cache": [
-          466,
-          -2409
+          -742,
+          -83
         ],
         "u_call_stack": [
-          0,
-          -2048
+          -958,
+          -156
         ],
         "u_clock_control": [
           757,
-          -4125
+          -3222
         ],
         "u_cpu": [
           0,
-          -438
+          -254
         ],
         "u_data_stack": [
-          0,
-          -2048
+          -958,
+          -156
         ],
         "u_display_bridge": [
           0,
           -5
         ],
         "u_flash": [
-          0,
-          -2409
+          793,
+          0
         ],
         "u_gpu": [
           0,
-          -2623
+          -1720
         ],
         "u_gpu_queue_0": [
-          -18,
-          -4125
+          -451,
+          -1522
         ],
         "u_gpu_queue_1": [
-          0,
-          -4126
+          -451,
+          -1621
         ],
         "u_gpu_queue_2": [
-          0,
-          -4126
+          -451,
+          -1621
         ],
         "u_gpu_queue_3": [
-          0,
-          -4126
+          -451,
+          -1621
         ],
         "u_input": [
-          -1128,
-          -4125
+          -978,
+          -3222
         ],
         "u_input_capture": [
-          -760,
-          -4639
+          2427,
+          -3222
         ],
         "u_panel_pulse": [
-          -760,
-          -2081
+          2427,
+          -3652
         ],
         "u_panel_sample": [
-          -760,
-          -2048
+          944,
+          -1687
         ],
         "u_ram": [
-          -490,
-          -2409
+          673,
+          -1505
         ],
         "u_shell_logic": [
           0,
-          -2147
+          -1505
         ],
         "u_vram": [
-          884,
-          -2048
+          -671,
+          -1545
         ]
       },
       "internal_routes": {
-        "occupied": 1021324,
-        "x": 2045,
-        "z": 4652
+        "occupied": 745062,
+        "x": 3428,
+        "z": 3671
       },
-      "internal_routes_outside_logic": 449838,
-      "layout": "cluster",
+      "internal_routes_outside_logic": 333159,
+      "layout": "neighbors-interior",
+      "layout_trials": {
+        "cluster": {
+          "interior_trunks": 0,
+          "occupied": 11820505,
+          "raised": [],
+          "wire_steps": 68749764,
+          "x": 6567,
+          "z": 3682
+        },
+        "cluster-interior": {
+          "interior_trunks": 2173,
+          "occupied": 11860636,
+          "raised": [],
+          "wire_steps": 64055076,
+          "x": 6567,
+          "z": 3682
+        },
+        "counter": {
+          "interior_trunks": 0,
+          "occupied": 11750792,
+          "raised": [
+            "u_gpu_queue_0",
+            "u_gpu_queue_1",
+            "u_gpu_queue_2",
+            "u_gpu_queue_3",
+            "u_call_stack",
+            "u_data_stack",
+            "u_panel_sample",
+            "u_panel_pulse"
+          ],
+          "wire_steps": 55356230,
+          "x": 6435,
+          "z": 3857
+        },
+        "counter-interior": {
+          "interior_trunks": 2195,
+          "occupied": 11727140,
+          "raised": [
+            "u_gpu_queue_0",
+            "u_gpu_queue_1",
+            "u_gpu_queue_2",
+            "u_gpu_queue_3",
+            "u_call_stack",
+            "u_data_stack",
+            "u_panel_sample",
+            "u_panel_pulse"
+          ],
+          "wire_steps": 50284614,
+          "x": 6435,
+          "z": 3857
+        },
+        "neighbors": {
+          "interior_trunks": 0,
+          "occupied": 11730739,
+          "raised": [],
+          "wire_steps": 55194960,
+          "x": 6567,
+          "z": 3682
+        },
+        "neighbors-interior": {
+          "interior_trunks": 2135,
+          "occupied": 11722228,
+          "raised": [],
+          "wire_steps": 51242688,
+          "x": 6567,
+          "z": 3682
+        }
+      },
       "logic_with_routes": {
-        "occupied": 15134648,
-        "x": 6894,
-        "z": 5121
+        "occupied": 11722228,
+        "x": 6567,
+        "z": 3682
       },
       "modules": {
         "u_cache": {
@@ -674,9 +871,9 @@
         },
         "u_cpu": {
           "assumed_height_blocks": 334,
-          "occupied": 6691027,
-          "x": 6894,
-          "z": 1609
+          "occupied": 4039907,
+          "x": 5357,
+          "z": 1250
         },
         "u_data_stack": {
           "assumed_height_blocks": 89,
@@ -686,9 +883,9 @@
         },
         "u_display_bridge": {
           "assumed_height_blocks": 334,
-          "occupied": 483847,
-          "x": 1854,
-          "z": 433
+          "occupied": 160853,
+          "x": 1069,
+          "z": 249
         },
         "u_flash": {
           "assumed_height_blocks": 334,
@@ -728,15 +925,15 @@
         },
         "u_input": {
           "assumed_height_blocks": 334,
-          "occupied": 681073,
-          "x": 2200,
-          "z": 513
+          "occupied": 548202,
+          "x": 1973,
+          "z": 460
         },
         "u_input_capture": {
           "assumed_height_blocks": 334,
-          "occupied": 601303,
-          "x": 2067,
-          "z": 482
+          "occupied": 479084,
+          "x": 1845,
+          "z": 430
         },
         "u_panel_pulse": {
           "assumed_height_blocks": 106,
@@ -758,9 +955,9 @@
         },
         "u_shell_logic": {
           "assumed_height_blocks": 334,
-          "occupied": 176213,
-          "x": 1119,
-          "z": 261
+          "occupied": 109676,
+          "x": 883,
+          "z": 206
         },
         "u_vram": {
           "assumed_height_blocks": 334,
@@ -770,9 +967,9 @@
         }
       },
       "whole_pc": {
-        "occupied": 15233048,
-        "x": 6894,
-        "z": 5527
+        "occupied": 11820628,
+        "x": 6567,
+        "z": 4088
       }
     }
   },
