@@ -1,11 +1,50 @@
 {
-  "additional_approach_chunks": 27,
-  "external_routes": {
-    "occupied": 69711,
-    "x": 480,
-    "z": 402
+  "additional_approach_chunks": 0,
+  "device_fixture": {
+    "approach_blocks": 16,
+    "connections": {
+      "device_contacts": 1996,
+      "external_nets": 1919,
+      "shell_bits": 1919,
+      "unwired_shell_bits": 0
+    },
+    "contact_y": 291,
+    "direct_columns": 1503,
+    "emitted_route_placements": 13175688,
+    "endpoints": 3915,
+    "folded_memory_stairs": 232,
+    "full_logic_present": false,
+    "keepout_chunks": [
+      3751,
+      2843
+    ],
+    "matched_groups": 23,
+    "maximum_wire_ticks": 858,
+    "native_timing_verified": false,
+    "receiver_paths": 1996,
+    "reference": {
+      "extra": 38005,
+      "occupied": 54034,
+      "steps": 6669975,
+      "x": 477,
+      "z": 199
+    },
+    "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+    "selected": {
+      "extra": 33716,
+      "occupied": 49745,
+      "steps": 6585016,
+      "x": 477,
+      "z": 183
+    },
+    "track_pitch": 3
   },
-  "external_routes_outside_devices": 64891,
+  "external_routes": {
+    "occupied": 49745,
+    "x": 477,
+    "z": 183
+  },
+  "external_routes_outside_devices": 33716,
   "fixed_devices": {
     "all_memory": {
       "occupied": 20446,
@@ -122,6 +161,9 @@
     "Each abstract memory is charged once per live instance. Explicit register logic is already counted.",
     "Component sizes depend on assumed layout density, height, terminal positions and clock clearance.",
     "No savings from isolated native gate mapping or local wire tests are extrapolated to the full machine.",
+    "The counter deck includes its extended lower leads. Internal module pins use estimated center strips.",
+    "I/O columns use the device pin order. All three profiles reuse the central connector fixture.",
+    "The fixture has no synthesized logic. Device wiring may overlap the logic further in a real layout.",
     "Empty positions inside a component outline are a fill estimate. Individual gaps may be needed for wiring.",
     "The projected internal and device routes overlap components. The component rows cannot be added.",
     "The three scenarios measure sensitivity to assumptions. Actual sizes can fall outside the range."
@@ -139,144 +181,213 @@
     "u_shell_logic": 1676.1999999999998,
     "u_vram": 779.4
   },
+  "planning_digest": "c03c2ac0677c01239ecd1677ac323320abf68372aa51528ce2e2e1e6edb1d345",
   "scenarios": {
     "central": {
       "area_scale": 1.0,
       "aspect_scale": 1.0,
+      "contact_pitch": 3,
       "estimated_centers_x_and_fronts_z": {
         "u_cache": [
-          0,
-          -1562
+          -1217,
+          0
         ],
         "u_call_stack": [
-          -15,
+          -384,
           -138
         ],
         "u_clock_control": [
-          -904,
-          -1531
+          536,
+          -1331
         ],
         "u_cpu": [
-          20,
-          -436
+          0,
+          -237
         ],
         "u_data_stack": [
-          -15,
+          -384,
           -138
         ],
         "u_display_bridge": [
-          -428,
+          29,
           0
         ],
         "u_flash": [
-          190,
-          -5
+          629,
+          0
         ],
         "u_gpu": [
-          0,
-          -1961
+          -27,
+          -1768
         ],
         "u_gpu_queue_0": [
-          -141,
-          -1862
+          -23,
+          -1660
         ],
         "u_gpu_queue_1": [
-          -141,
-          -1862
+          -23,
+          -1660
         ],
         "u_gpu_queue_2": [
-          197,
-          -1862
+          -5,
+          -1660
         ],
         "u_gpu_queue_3": [
-          197,
-          -1862
+          -5,
+          -1660
         ],
         "u_input": [
-          1131,
-          -1
+          1006,
+          -1332
         ],
         "u_input_capture": [
-          903,
-          -1533
+          -968,
+          -1333
         ],
         "u_panel_pulse": [
-          433,
-          -1531
+          -961,
+          -1331
         ],
         "u_panel_sample": [
-          0,
-          -1531
+          -241,
+          -1331
         ],
         "u_ram": [
-          -509,
-          -237
+          1000,
+          0
         ],
         "u_shell_logic": [
-          0,
-          -237
+          -727,
+          0
         ],
         "u_vram": [
-          28,
-          -1795
+          -14,
+          -1477
         ]
       },
-      "internal_routes": {
-        "occupied": 453857,
-        "x": 2055,
-        "z": 1963
+      "external_routes": {
+        "occupied": 49745,
+        "x": 477,
+        "z": 183
       },
-      "internal_routes_outside_logic": 209372,
-      "layout": "bands-interior",
+      "external_routes_outside_devices": 33716,
+      "internal_routes": {
+        "occupied": 420706,
+        "x": 2450,
+        "z": 1777
+      },
+      "internal_routes_outside_logic": 185906,
+      "layout": "counter-shelf-bundled",
       "layout_trials": {
         "bands": {
           "component_envelopes": 10497441,
           "interior_trunks": 0,
-          "occupied": 6207393,
+          "occupied": 6214576,
           "raised": [],
-          "unused_inside_envelopes": 4313013,
-          "wire_steps": 43791490,
-          "wires_outside_envelopes": 22965,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 4305835,
+          "wire_chunks": 554941,
+          "wire_depth": 2032,
+          "wire_steps": 42775413,
+          "wire_width": 2055,
+          "wires_outside_envelopes": 22970,
+          "x": 3751,
+          "z": 3036
+        },
+        "bands-close": {
+          "component_envelopes": 10497441,
+          "interior_trunks": 0,
+          "occupied": 6184362,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 4334982,
+          "wire_chunks": 486661,
+          "wire_depth": 2015,
+          "wire_steps": 41201067,
+          "wire_width": 2055,
+          "wires_outside_envelopes": 21903,
+          "x": 3751,
+          "z": 3036
+        },
+        "bands-close-bundled": {
+          "component_envelopes": 10497441,
+          "interior_trunks": 2139,
+          "occupied": 6142859,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 4374353,
+          "wire_chunks": 398496,
+          "wire_depth": 1963,
+          "wire_steps": 35509310,
+          "wire_width": 2055,
+          "wires_outside_envelopes": 19771,
+          "x": 3751,
+          "z": 3036
+        },
+        "bands-close-interior": {
+          "component_envelopes": 10497441,
+          "interior_trunks": 2139,
+          "occupied": 6153974,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 4364051,
+          "wire_chunks": 416503,
+          "wire_depth": 1963,
+          "wire_steps": 35509310,
+          "wire_width": 2055,
+          "wires_outside_envelopes": 20584,
           "x": 3751,
           "z": 3036
         },
         "bands-interior": {
           "component_envelopes": 10497441,
-          "interior_trunks": 2153,
-          "occupied": 6171521,
+          "interior_trunks": 2196,
+          "occupied": 6181579,
           "raised": [],
-          "unused_inside_envelopes": 4348638,
-          "wire_steps": 37136750,
-          "wires_outside_envelopes": 22718,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 4338572,
+          "wire_chunks": 476155,
+          "wire_depth": 1963,
+          "wire_steps": 36631137,
+          "wire_width": 2055,
+          "wires_outside_envelopes": 22710,
           "x": 3751,
           "z": 3036
         },
         "cluster": {
           "component_envelopes": 10497643,
           "interior_trunks": 0,
-          "occupied": 6328823,
+          "occupied": 6323694,
           "raised": [],
-          "unused_inside_envelopes": 4188587,
-          "wire_steps": 61625674,
-          "wires_outside_envelopes": 19767,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 4193853,
+          "wire_chunks": 860988,
+          "wire_depth": 2638,
+          "wire_steps": 60782493,
+          "wire_width": 3755,
+          "wires_outside_envelopes": 19904,
           "x": 4383,
           "z": 3049
         },
         "cluster-interior": {
           "component_envelopes": 10497643,
-          "interior_trunks": 2152,
-          "occupied": 6385510,
+          "interior_trunks": 2139,
+          "occupied": 6387493,
           "raised": [],
-          "unused_inside_envelopes": 4252336,
-          "wire_steps": 56421482,
-          "wires_outside_envelopes": 140203,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 4250484,
+          "wire_chunks": 836501,
+          "wire_depth": 2638,
+          "wire_steps": 55873413,
+          "wire_width": 3755,
+          "wires_outside_envelopes": 140334,
           "x": 4383,
           "z": 3049
         },
         "counter": {
           "component_envelopes": 10329188,
           "interior_trunks": 0,
-          "occupied": 6254109,
+          "occupied": 6247227,
           "raised": [
             "u_gpu_queue_2",
             "u_gpu_queue_3",
@@ -284,16 +395,74 @@
             "u_cache",
             "u_ram"
           ],
-          "unused_inside_envelopes": 4093573,
-          "wire_steps": 50822342,
-          "wires_outside_envelopes": 18494,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 4099521,
+          "wire_chunks": 668272,
+          "wire_depth": 2864,
+          "wire_steps": 49674091,
+          "wire_width": 2477,
+          "wires_outside_envelopes": 17560,
           "x": 3751,
           "z": 3277
         },
+        "counter-deck": {
+          "component_envelopes": 10080875,
+          "interior_trunks": 0,
+          "occupied": 6168758,
+          "raised": [
+            "u_input_capture"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 3929959,
+          "wire_chunks": 518494,
+          "wire_depth": 1798,
+          "wire_steps": 40794739,
+          "wire_width": 2461,
+          "wires_outside_envelopes": 17842,
+          "x": 3751,
+          "z": 2842
+        },
+        "counter-deck-bundled": {
+          "component_envelopes": 10080875,
+          "interior_trunks": 1700,
+          "occupied": 6143578,
+          "raised": [
+            "u_input_capture"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 3967827,
+          "wire_chunks": 433153,
+          "wire_depth": 1776,
+          "wire_steps": 34589198,
+          "wire_width": 2461,
+          "wires_outside_envelopes": 30530,
+          "x": 3751,
+          "z": 2842
+        },
+        "counter-deck-interior": {
+          "component_envelopes": 10080875,
+          "interior_trunks": 1700,
+          "occupied": 6145911,
+          "raised": [
+            "u_input_capture"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 3965295,
+          "wire_chunks": 439102,
+          "wire_depth": 1776,
+          "wire_steps": 34589198,
+          "wire_width": 2461,
+          "wires_outside_envelopes": 30331,
+          "x": 3751,
+          "z": 2842
+        },
         "counter-interior": {
           "component_envelopes": 10329188,
-          "interior_trunks": 2295,
-          "occupied": 6295481,
+          "interior_trunks": 2296,
+          "occupied": 6290321,
           "raised": [
             "u_gpu_queue_2",
             "u_gpu_queue_3",
@@ -301,39 +470,120 @@
             "u_cache",
             "u_ram"
           ],
-          "unused_inside_envelopes": 4056834,
-          "wire_steps": 46331562,
-          "wires_outside_envelopes": 23127,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 4061245,
+          "wire_chunks": 636708,
+          "wire_depth": 2864,
+          "wire_steps": 45555571,
+          "wire_width": 2477,
+          "wires_outside_envelopes": 22378,
           "x": 3751,
           "z": 3277
+        },
+        "counter-shelf": {
+          "component_envelopes": 10003208,
+          "interior_trunks": 0,
+          "occupied": 6164468,
+          "raised": [
+            "u_gpu_queue_0",
+            "u_gpu_queue_1",
+            "u_gpu_queue_2",
+            "u_gpu_queue_3",
+            "u_vram",
+            "u_input"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 3848516,
+          "wire_chunks": 501743,
+          "wire_depth": 1817,
+          "wire_steps": 39523320,
+          "wire_width": 2450,
+          "wires_outside_envelopes": 9776,
+          "x": 3751,
+          "z": 2843
+        },
+        "counter-shelf-bundled": {
+          "component_envelopes": 10003208,
+          "interior_trunks": 1596,
+          "occupied": 6134255,
+          "raised": [
+            "u_gpu_queue_0",
+            "u_gpu_queue_1",
+            "u_gpu_queue_2",
+            "u_gpu_queue_3",
+            "u_vram",
+            "u_input"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 3877637,
+          "wire_chunks": 420706,
+          "wire_depth": 1777,
+          "wire_steps": 33417913,
+          "wire_width": 2450,
+          "wires_outside_envelopes": 8684,
+          "x": 3751,
+          "z": 2843
+        },
+        "counter-shelf-interior": {
+          "component_envelopes": 10003208,
+          "interior_trunks": 1596,
+          "occupied": 6140130,
+          "raised": [
+            "u_gpu_queue_0",
+            "u_gpu_queue_1",
+            "u_gpu_queue_2",
+            "u_gpu_queue_3",
+            "u_vram",
+            "u_input"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 3880505,
+          "wire_chunks": 424120,
+          "wire_depth": 1777,
+          "wire_steps": 33417913,
+          "wire_width": 2450,
+          "wires_outside_envelopes": 17427,
+          "x": 3751,
+          "z": 2843
         },
         "neighbors": {
           "component_envelopes": 10497643,
           "interior_trunks": 0,
-          "occupied": 6221989,
+          "occupied": 6217693,
           "raised": [],
-          "unused_inside_envelopes": 4284992,
-          "wire_steps": 45740544,
-          "wires_outside_envelopes": 9338,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 4289280,
+          "wire_chunks": 612193,
+          "wire_depth": 2638,
+          "wire_steps": 45358705,
+          "wire_width": 2957,
+          "wires_outside_envelopes": 9330,
           "x": 4383,
           "z": 3049
         },
         "neighbors-interior": {
           "component_envelopes": 10497643,
-          "interior_trunks": 2091,
-          "occupied": 6212304,
+          "interior_trunks": 2076,
+          "occupied": 6210602,
           "raised": [],
-          "unused_inside_envelopes": 4300078,
-          "wire_steps": 41679124,
-          "wires_outside_envelopes": 14739,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 4302104,
+          "wire_chunks": 582000,
+          "wire_depth": 2638,
+          "wire_steps": 41619533,
+          "wire_width": 2957,
+          "wires_outside_envelopes": 15063,
           "x": 4383,
           "z": 3049
         }
       },
       "logic_with_routes": {
-        "occupied": 6171521,
+        "occupied": 6134255,
         "x": 3751,
-        "z": 3036
+        "z": 2843
       },
       "modules": {
         "u_cache": {
@@ -452,25 +702,27 @@
         }
       },
       "space": {
-        "bounding_rectangle": 12006951,
-        "component_bodies_with_internal_wiring": 5962149,
-        "contact_strip_allowance": 1920,
-        "extra_device_routes": 64891,
-        "extra_inter_component_routes": 209372,
+        "bounding_rectangle": 11181731,
+        "component_bodies_with_internal_wiring": 5948349,
+        "contact_strip_allowance": 1480,
+        "extra_device_routes": 33716,
+        "extra_inter_component_routes": 185906,
         "fixed_devices": 20627,
-        "unused_between_logic_components": 867877,
-        "unused_in_device_and_clearance_rows": 531477,
-        "unused_inside_component_envelopes": 4348638
+        "unused_between_logic_components": 652201,
+        "unused_in_device_and_clearance_rows": 461815,
+        "unused_inside_component_envelopes": 3877637
       },
       "whole_pc": {
-        "occupied": 6258959,
+        "occupied": 6190078,
         "x": 3751,
-        "z": 3201
-      }
+        "z": 2981
+      },
+      "wiring_reference": "bands-interior"
     },
     "dense": {
       "area_scale": 0.65,
       "aspect_scale": 0.75,
+      "contact_pitch": 3,
       "estimated_centers_x_and_fronts_z": {
         "u_cache": [
           -355,
@@ -549,93 +801,225 @@
           -1213
         ]
       },
-      "internal_routes": {
-        "occupied": 477200,
-        "x": 1145,
-        "z": 2828
+      "external_routes": {
+        "occupied": 49745,
+        "x": 477,
+        "z": 183
       },
-      "internal_routes_outside_logic": 177334,
-      "layout": "cluster-interior",
+      "external_routes_outside_devices": 33716,
+      "internal_routes": {
+        "occupied": 367705,
+        "x": 1145,
+        "z": 2825
+      },
+      "internal_routes_outside_logic": 137994,
+      "layout": "cluster-close-bundled",
       "layout_trials": {
         "cluster": {
           "component_envelopes": 6835441,
           "interior_trunks": 0,
-          "occupied": 3997028,
+          "occupied": 3990806,
           "raised": [],
-          "unused_inside_envelopes": 2863871,
-          "wire_steps": 38529926,
-          "wires_outside_envelopes": 25458,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 2869635,
+          "wire_chunks": 481946,
+          "wire_depth": 2828,
+          "wire_steps": 37353345,
+          "wire_width": 1145,
+          "wires_outside_envelopes": 25000,
+          "x": 2619,
+          "z": 3241
+        },
+        "cluster-close": {
+          "component_envelopes": 6835441,
+          "interior_trunks": 0,
+          "occupied": 3961918,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 2894515,
+          "wire_chunks": 396708,
+          "wire_depth": 2825,
+          "wire_steps": 34920606,
+          "wire_width": 1145,
+          "wires_outside_envelopes": 20992,
+          "x": 2619,
+          "z": 3241
+        },
+        "cluster-close-bundled": {
+          "component_envelopes": 6835441,
+          "interior_trunks": 1397,
+          "occupied": 3951329,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 2900484,
+          "wire_chunks": 367705,
+          "wire_depth": 2825,
+          "wire_steps": 31969258,
+          "wire_width": 1145,
+          "wires_outside_envelopes": 16372,
+          "x": 2619,
+          "z": 3241
+        },
+        "cluster-close-interior": {
+          "component_envelopes": 6835441,
+          "interior_trunks": 1397,
+          "occupied": 3957139,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 2894067,
+          "wire_chunks": 381682,
+          "wire_depth": 2825,
+          "wire_steps": 31969258,
+          "wire_width": 1145,
+          "wires_outside_envelopes": 15765,
           "x": 2619,
           "z": 3241
         },
         "cluster-interior": {
           "component_envelopes": 6835441,
-          "interior_trunks": 1215,
-          "occupied": 3990669,
+          "interior_trunks": 1216,
+          "occupied": 3985289,
           "raised": [],
-          "unused_inside_envelopes": 2864571,
-          "wire_steps": 35189890,
-          "wires_outside_envelopes": 19799,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 2869338,
+          "wire_chunks": 463167,
+          "wire_depth": 2828,
+          "wire_steps": 34375021,
+          "wire_width": 1145,
+          "wires_outside_envelopes": 19186,
           "x": 2619,
           "z": 3241
         },
         "counter": {
           "component_envelopes": 6708039,
           "interior_trunks": 0,
-          "occupied": 4018349,
+          "occupied": 4013884,
           "raised": [
             "u_cache",
             "u_ram",
             "u_flash",
             "u_shell_logic"
           ],
-          "unused_inside_envelopes": 2710876,
-          "wire_steps": 38846844,
-          "wires_outside_envelopes": 21186,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 2715581,
+          "wire_chunks": 491301,
+          "wire_depth": 2489,
+          "wire_steps": 38086863,
+          "wire_width": 1511,
+          "wires_outside_envelopes": 21426,
           "x": 2807,
           "z": 2835
         },
+        "counter-deck": {
+          "component_envelopes": 6749184,
+          "interior_trunks": 0,
+          "occupied": 4032184,
+          "raised": [
+            "u_flash",
+            "u_shell_logic"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 2745173,
+          "wire_chunks": 444590,
+          "wire_depth": 1892,
+          "wire_steps": 38537411,
+          "wire_width": 1571,
+          "wires_outside_envelopes": 28173,
+          "x": 2619,
+          "z": 2861
+        },
+        "counter-deck-bundled": {
+          "component_envelopes": 6749184,
+          "interior_trunks": 1962,
+          "occupied": 3993549,
+          "raised": [
+            "u_flash",
+            "u_shell_logic"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 2784208,
+          "wire_chunks": 354998,
+          "wire_depth": 1888,
+          "wire_steps": 32027896,
+          "wire_width": 1571,
+          "wires_outside_envelopes": 28573,
+          "x": 2619,
+          "z": 2861
+        },
+        "counter-deck-interior": {
+          "component_envelopes": 6749184,
+          "interior_trunks": 1962,
+          "occupied": 4012969,
+          "raised": [
+            "u_flash",
+            "u_shell_logic"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 2763376,
+          "wire_chunks": 382975,
+          "wire_depth": 1888,
+          "wire_steps": 32027896,
+          "wire_width": 1571,
+          "wires_outside_envelopes": 27161,
+          "x": 2619,
+          "z": 2861
+        },
         "counter-interior": {
           "component_envelopes": 6708039,
-          "interior_trunks": 1211,
-          "occupied": 4029829,
+          "interior_trunks": 1212,
+          "occupied": 4023509,
           "raised": [
             "u_cache",
             "u_ram",
             "u_flash",
             "u_shell_logic"
           ],
-          "unused_inside_envelopes": 2696329,
-          "wire_steps": 36271736,
-          "wires_outside_envelopes": 18119,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 2703352,
+          "wire_chunks": 479882,
+          "wire_depth": 2489,
+          "wire_steps": 35772715,
+          "wire_width": 1511,
+          "wires_outside_envelopes": 18822,
           "x": 2807,
           "z": 2835
         },
         "neighbors": {
           "component_envelopes": 6835441,
           "interior_trunks": 0,
-          "occupied": 3998799,
+          "occupied": 3990565,
           "raised": [],
-          "unused_inside_envelopes": 2868065,
-          "wire_steps": 37592114,
-          "wires_outside_envelopes": 31423,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 2870911,
+          "wire_chunks": 478545,
+          "wire_depth": 2828,
+          "wire_steps": 36751289,
+          "wire_width": 1023,
+          "wires_outside_envelopes": 26035,
           "x": 2619,
           "z": 3241
         },
         "neighbors-interior": {
           "component_envelopes": 6835441,
-          "interior_trunks": 1288,
-          "occupied": 3990379,
+          "interior_trunks": 1289,
+          "occupied": 3985204,
           "raised": [],
-          "unused_inside_envelopes": 2866994,
-          "wire_steps": 35324262,
-          "wires_outside_envelopes": 21932,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 2870118,
+          "wire_chunks": 465448,
+          "wire_depth": 2828,
+          "wire_steps": 34611041,
+          "wire_width": 1023,
+          "wires_outside_envelopes": 19881,
           "x": 2619,
           "z": 3241
         }
       },
       "logic_with_routes": {
-        "occupied": 3990669,
+        "occupied": 3951329,
         "x": 2619,
         "z": 3241
       },
@@ -756,25 +1140,27 @@
         }
       },
       "space": {
-        "bounding_rectangle": 8920314,
+        "bounding_rectangle": 8849601,
         "component_bodies_with_internal_wiring": 3813335,
-        "contact_strip_allowance": 1920,
-        "extra_device_routes": 64891,
-        "extra_inter_component_routes": 177334,
+        "contact_strip_allowance": 1480,
+        "extra_device_routes": 33716,
+        "extra_inter_component_routes": 137994,
         "fixed_devices": 20627,
-        "unused_between_logic_components": 1632939,
-        "unused_in_device_and_clearance_rows": 344697,
-        "unused_inside_component_envelopes": 2864571
+        "unused_between_logic_components": 1636366,
+        "unused_in_device_and_clearance_rows": 305599,
+        "unused_inside_component_envelopes": 2900484
       },
       "whole_pc": {
-        "occupied": 4078107,
+        "occupied": 4007152,
         "x": 2619,
-        "z": 3406
-      }
+        "z": 3379
+      },
+      "wiring_reference": "cluster-interior"
     },
     "spread": {
       "area_scale": 1.4,
       "aspect_scale": 1.25,
+      "contact_pitch": 3,
       "estimated_centers_x_and_fronts_z": {
         "u_cache": [
           -1096,
@@ -853,62 +1239,129 @@
           -1777
         ]
       },
-      "internal_routes": {
-        "occupied": 518520,
-        "x": 2728,
-        "z": 2062
+      "external_routes": {
+        "occupied": 49745,
+        "x": 477,
+        "z": 183
       },
-      "internal_routes_outside_logic": 245405,
-      "layout": "bands-interior",
+      "external_routes_outside_devices": 33716,
+      "internal_routes": {
+        "occupied": 434936,
+        "x": 2728,
+        "z": 2060
+      },
+      "internal_routes_outside_logic": 203332,
+      "layout": "bands-close-bundled",
       "layout_trials": {
         "bands": {
           "component_envelopes": 14436211,
           "interior_trunks": 0,
-          "occupied": 8623189,
+          "occupied": 8634045,
           "raised": [],
-          "unused_inside_envelopes": 5840813,
-          "wire_steps": 46069554,
-          "wires_outside_envelopes": 27791,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 5831328,
+          "wire_chunks": 665070,
+          "wire_depth": 2118,
+          "wire_steps": 46386643,
+          "wire_width": 2728,
+          "wires_outside_envelopes": 29162,
+          "x": 4962,
+          "z": 3189
+        },
+        "bands-close": {
+          "component_envelopes": 14436211,
+          "interior_trunks": 0,
+          "occupied": 8588031,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 5874346,
+          "wire_chunks": 565589,
+          "wire_depth": 2102,
+          "wire_steps": 44746056,
+          "wire_width": 2728,
+          "wires_outside_envelopes": 26166,
+          "x": 4962,
+          "z": 3189
+        },
+        "bands-close-bundled": {
+          "component_envelopes": 14436211,
+          "interior_trunks": 2294,
+          "occupied": 8536184,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 5930937,
+          "wire_chunks": 434936,
+          "wire_depth": 2060,
+          "wire_steps": 37521236,
+          "wire_width": 2728,
+          "wires_outside_envelopes": 30910,
+          "x": 4962,
+          "z": 3189
+        },
+        "bands-close-interior": {
+          "component_envelopes": 14436211,
+          "interior_trunks": 2294,
+          "occupied": 8546903,
+          "raised": [],
+          "track_pitch": 3,
+          "unused_inside_envelopes": 5922223,
+          "wire_chunks": 460735,
+          "wire_depth": 2060,
+          "wire_steps": 37521236,
+          "wire_width": 2728,
+          "wires_outside_envelopes": 32915,
           "x": 4962,
           "z": 3189
         },
         "bands-interior": {
           "component_envelopes": 14436211,
-          "interior_trunks": 2181,
-          "occupied": 8578258,
+          "interior_trunks": 2198,
+          "occupied": 8591599,
           "raised": [],
-          "unused_inside_envelopes": 5896996,
-          "wire_steps": 37571570,
-          "wires_outside_envelopes": 39043,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 5884570,
+          "wire_chunks": 550561,
+          "wire_depth": 2062,
+          "wire_steps": 38058147,
+          "wire_width": 2728,
+          "wires_outside_envelopes": 39958,
           "x": 4962,
           "z": 3189
         },
         "cluster": {
           "component_envelopes": 14436298,
           "interior_trunks": 0,
-          "occupied": 8707577,
+          "occupied": 8703236,
           "raised": [],
-          "unused_inside_envelopes": 5808240,
-          "wire_steps": 58860328,
-          "wires_outside_envelopes": 79519,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 5814689,
+          "wire_chunks": 786479,
+          "wire_depth": 3548,
+          "wire_steps": 58357739,
+          "wire_width": 3041,
+          "wires_outside_envelopes": 81627,
           "x": 5202,
           "z": 3963
         },
         "cluster-interior": {
           "component_envelopes": 14436298,
-          "interior_trunks": 2286,
-          "occupied": 8700593,
+          "interior_trunks": 2271,
+          "occupied": 8695123,
           "raised": [],
-          "unused_inside_envelopes": 5830034,
-          "wire_steps": 55761056,
-          "wires_outside_envelopes": 94329,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 5831828,
+          "wire_chunks": 757707,
+          "wire_depth": 3548,
+          "wire_steps": 55589131,
+          "wire_width": 3041,
+          "wires_outside_envelopes": 90653,
           "x": 5202,
           "z": 3963
         },
         "counter": {
           "component_envelopes": 14428367,
           "interior_trunks": 0,
-          "occupied": 8649271,
+          "occupied": 8643767,
           "raised": [
             "u_gpu_queue_0",
             "u_gpu_queue_1",
@@ -919,16 +1372,74 @@
             "u_panel_sample",
             "u_panel_pulse"
           ],
-          "unused_inside_envelopes": 5797479,
-          "wire_steps": 55220742,
-          "wires_outside_envelopes": 18383,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 5802975,
+          "wire_chunks": 722074,
+          "wire_depth": 3007,
+          "wire_steps": 54359952,
+          "wire_width": 2180,
+          "wires_outside_envelopes": 18375,
           "x": 4962,
           "z": 3442
         },
+        "counter-deck": {
+          "component_envelopes": 14433660,
+          "interior_trunks": 0,
+          "occupied": 8598109,
+          "raised": [
+            "u_panel_sample"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 5870682,
+          "wire_chunks": 582248,
+          "wire_depth": 2110,
+          "wire_steps": 45779338,
+          "wire_width": 3761,
+          "wires_outside_envelopes": 35131,
+          "x": 4963,
+          "z": 3187
+        },
+        "counter-deck-bundled": {
+          "component_envelopes": 14433660,
+          "interior_trunks": 2026,
+          "occupied": 8562147,
+          "raised": [
+            "u_panel_sample"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 5912397,
+          "wire_chunks": 485351,
+          "wire_depth": 2051,
+          "wire_steps": 38725920,
+          "wire_width": 3761,
+          "wires_outside_envelopes": 40884,
+          "x": 4963,
+          "z": 3187
+        },
+        "counter-deck-interior": {
+          "component_envelopes": 14433660,
+          "interior_trunks": 2026,
+          "occupied": 8568115,
+          "raised": [
+            "u_panel_sample"
+          ],
+          "track_pitch": 3,
+          "underpass_steps": 96052,
+          "unused_inside_envelopes": 5910457,
+          "wire_chunks": 493840,
+          "wire_depth": 2051,
+          "wire_steps": 38725920,
+          "wire_width": 3761,
+          "wires_outside_envelopes": 44912,
+          "x": 4963,
+          "z": 3187
+        },
         "counter-interior": {
           "component_envelopes": 14428367,
-          "interior_trunks": 2248,
-          "occupied": 8639301,
+          "interior_trunks": 2249,
+          "occupied": 8636570,
           "raised": [
             "u_gpu_queue_0",
             "u_gpu_queue_1",
@@ -939,37 +1450,49 @@
             "u_panel_sample",
             "u_panel_pulse"
           ],
-          "unused_inside_envelopes": 5816606,
-          "wire_steps": 50887914,
-          "wires_outside_envelopes": 27540,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 5819661,
+          "wire_chunks": 680325,
+          "wire_depth": 3007,
+          "wire_steps": 50277292,
+          "wire_width": 2180,
+          "wires_outside_envelopes": 27864,
           "x": 4962,
           "z": 3442
         },
         "neighbors": {
           "component_envelopes": 14436215,
           "interior_trunks": 0,
-          "occupied": 8642125,
+          "occupied": 8636879,
           "raised": [],
-          "unused_inside_envelopes": 5843358,
-          "wire_steps": 51347148,
-          "wires_outside_envelopes": 49268,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 5847895,
+          "wire_chunks": 669573,
+          "wire_depth": 3084,
+          "wire_steps": 50685547,
+          "wire_width": 3245,
+          "wires_outside_envelopes": 48559,
           "x": 5202,
           "z": 3502
         },
         "neighbors-interior": {
           "component_envelopes": 14436215,
-          "interior_trunks": 2195,
-          "occupied": 8643071,
+          "interior_trunks": 2180,
+          "occupied": 8634926,
           "raised": [],
-          "unused_inside_envelopes": 5865135,
-          "wire_steps": 47129848,
-          "wires_outside_envelopes": 71991,
+          "track_pitch": 4,
+          "unused_inside_envelopes": 5868773,
+          "wire_chunks": 636329,
+          "wire_depth": 3084,
+          "wire_steps": 46855219,
+          "wire_width": 3245,
+          "wires_outside_envelopes": 67484,
           "x": 5202,
           "z": 3502
         }
       },
       "logic_with_routes": {
-        "occupied": 8578258,
+        "occupied": 8536184,
         "x": 4962,
         "z": 3189
       },
@@ -1090,21 +1613,22 @@
         }
       },
       "space": {
-        "bounding_rectangle": 16642548,
-        "component_bodies_with_internal_wiring": 8332853,
-        "contact_strip_allowance": 1920,
-        "extra_device_routes": 64891,
-        "extra_inter_component_routes": 245405,
+        "bounding_rectangle": 16508574,
+        "component_bodies_with_internal_wiring": 8332852,
+        "contact_strip_allowance": 1480,
+        "extra_device_routes": 33716,
+        "extra_inter_component_routes": 203332,
         "fixed_devices": 20627,
-        "unused_between_logic_components": 1348564,
-        "unused_in_device_and_clearance_rows": 731292,
-        "unused_inside_component_envelopes": 5896996
+        "unused_between_logic_components": 1356697,
+        "unused_in_device_and_clearance_rows": 628933,
+        "unused_inside_component_envelopes": 5930937
       },
       "whole_pc": {
-        "occupied": 8665696,
+        "occupied": 8592007,
         "x": 4962,
-        "z": 3354
-      }
+        "z": 3327
+      },
+      "wiring_reference": "bands-interior"
     }
   },
   "scope": "Source-based planning estimate using approximate logic sizes and contacts.",

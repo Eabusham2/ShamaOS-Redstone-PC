@@ -30,7 +30,7 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("--config", default="configs/default.toml")
     plan.add_argument("--manifest", default="build/plan.json")
     plan.add_argument("--chunks", action="store_true",
-                      help="show fixed device chunk spans and occupancy without mapping logic or writing a save")
+                      help="show fixed device spans and matching whole-PC estimates without building a save")
 
     fs = sub.add_parser("flash-image", help="build preloaded ShamaOS flash image")
     fs.add_argument("-o", "--output", default="build/shamaos-flash.img")
@@ -136,13 +136,28 @@ def main(argv: list[str] | None = None) -> int:
                       f"{item['occupied_horizontal_chunks']:>17,}")
             print(report["scope"])
             if config.get("generator",{}).get("compact_regular_layout"):
-                from .size_floor import minimum_machine_size
+                from .size_floor import current_estimate, minimum_machine_size
                 floor = minimum_machine_size(report["devices"])
                 summary["machine_lower_bound"] = floor
                 print(f"Current design needs at least {floor['minimum_chunk_width']:,} × "
                       f"{floor['minimum_chunk_depth']:,} enclosing chunks and "
                       f"{floor['minimum_occupied_chunks']:,} occupied chunks.")
                 print(floor["scope"])
+                forecast = current_estimate(geometry_from_config(config))
+                if forecast:
+                    summary["planning_estimate"] = forecast
+                    print("\nEstimated horizontal chunks. Components and wiring overlap.")
+                    print(f"{'Module or route':<26} {'X':>7} {'Z':>7} {'Occupied':>12}")
+                    for key,row in forecast["components"].items():
+                        name = key.removeprefix("u_").replace("_"," ")
+                        name = {"cpu":"CPU + SHA","gpu":"GPU","vram":"VRAM controller",
+                                "cache":"Cache controller","ram":"RAM controller",
+                                "flash":"Flash controller","internal routes":"Between modules",
+                                "external routes":"To devices","whole pc":"Whole PC"}.get(name,name)
+                        print(f"{name:<26} {row['x']:>7,} {row['z']:>7,} {row['occupied']:>12,}")
+                    print("Planning estimates only. Final placement, timing and world size are unverified.")
+                else:
+                    print("No saved estimate matches this checkout and geometry.")
         write_manifest(args.manifest, summary)
         return 0
 

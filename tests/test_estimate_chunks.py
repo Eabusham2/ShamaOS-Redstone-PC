@@ -128,3 +128,51 @@ def test_recorded_space_breakdown_and_offline_component_table_match():
         row = table[key]
         assert tuple(int(row[label]) for label in ("X chunks","Z chunks","Occupied chunks")) == (
             dimensions["x"],dimensions["z"],dimensions["occupied"])
+
+
+def test_saved_table_uses_config_and_planner_digest_and_never_claims_measurement(tmp_path,monkeypatch):
+    from shamaos import size_floor,system_build
+    import json
+    key = "matching geometry and code"
+    point = dict(x=8,z=3,occupied=12)
+    example = dict(scope="example",planning_digest=key,measured_complete_machine=False,
+        native_timing_verified=False,external_routes=point,scenarios={"central":dict(
+            layout="test",modules={"u_cpu":point},internal_routes=point,whole_pc=point,space={})})
+    monkeypatch.setattr(size_floor,"planning_digest",lambda root,g:g)
+    monkeypatch.setattr(system_build,"_repo_root",lambda:tmp_path)
+    f = tmp_path/"docs/evidence/flash-chunk-estimate.json"
+    f.parent.mkdir(parents=True)
+    assert size_floor.current_estimate(key) is None
+    f.write_text(json.dumps(example))
+    data = size_floor.current_estimate(key)
+    assert data["components"]["whole_pc"] == point
+    assert data["components"]["u_cpu"] == point
+    assert size_floor.current_estimate("edited placement") is None
+    for field in ("native_timing_verified","measured_complete_machine"):
+        f.write_text(json.dumps({**example,field:True}))
+        assert size_floor.current_estimate(key) is None
+
+
+def test_recorded_device_handoff_and_routing_savings_have_distinct_scopes():
+    from pathlib import Path
+    import json
+
+    estimate = json.loads((Path(__file__).resolve().parents[1]/"docs/evidence/flash-chunk-estimate.json").read_bytes())
+    demo = estimate["device_fixture"]
+    assert demo["full_logic_present"] is False and demo["native_timing_verified"] is False
+    assert demo["connections"]["unwired_shell_bits"] == 0
+    assert demo["connections"]["external_nets"] == demo["connections"]["shell_bits"] == 1919
+    assert demo["connections"]["device_contacts"] + 1919 == demo["endpoints"] == 3915
+    assert demo["direct_columns"] == 1503 and demo["matched_groups"] == 23
+    assert demo["approach_blocks"] == 16 and demo["folded_memory_stairs"] > 0
+    assert demo["selected"]["steps"] < demo["reference"]["steps"]
+    assert demo["selected"]["extra"] < demo["reference"]["extra"]
+    assert all(demo["selected"][k]==v for k,v in estimate["external_routes"].items())
+    for profile in estimate["scenarios"].values():
+        w = profile["layout_trials"]
+        ref,chosen = w[profile["wiring_reference"]],w[profile["layout"]]
+        assert chosen["x"]*chosen["z"] <= ref["x"]*ref["z"]
+        assert chosen["occupied"] <= ref["occupied"]
+        assert chosen["wire_steps"] <= ref["wire_steps"]
+        assert chosen["wire_chunks"] <= ref["wire_chunks"]
+        assert profile["internal_routes"]["occupied"] == chosen["wire_chunks"]

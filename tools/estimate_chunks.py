@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 import json
 import math
+from statistics import median_low
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,17 +23,22 @@ from shamaos.clock_placement import counter_offsets
 from shamaos.compact_placement import _stacks
 from shamaos.generator import geometry_from_config, load_config
 from shamaos.hardware.fabric_routes import _assign
+from shamaos.hardware.bundle_routes import bundled_rows
+from shamaos.hardware.compact_links import _nearest_rows
+from shamaos.infill_placement import gpu_shelf, overpass_offsets
+from shamaos.hardware.device_columns import device_columns
 from shamaos.hardware.cross_row import _positions
-from shamaos.layout import memory_approach
 from shamaos.model import Box, Vec3
 from shamaos.physical_resources import regular_fabric_resources
 from shamaos.shell_placement import _owner_order
-from shamaos.system_compaction import _alignment
+from shamaos.size_floor import planning_digest
 
 if __package__:
     from .check_compact_rtl import ROOT, read_hierarchy
+    from .device_floorplan import port_positions, measure_devices
 else:
     from check_compact_rtl import ROOT, read_hierarchy
+    from device_floorplan import port_positions, measure_devices
 
 
 @dataclass(frozen=True)
@@ -121,7 +127,7 @@ def _weight(cell):
     return 1
 
 
-def _graph(modules):
+def _graph(modules, *, signals=None):
     top = modules["shama_soc"]
 
     def total(module, descend=True):
@@ -169,6 +175,8 @@ def _graph(modules):
     # Preserve the source for checking the distance to every fanout.
     nets = [tuple(sorted(group, key=lambda n: -1 if n == drivers.get(bit, "") else index[n]))
             for bit,group in links.items() if len(group) > 1]
+    if signals is not None:
+        signals.extend(bit for bit,group in links.items() if len(group)>1)
     return names, weights, nets
 
 
@@ -193,7 +201,78 @@ def _sizes(names, weights, pins, scale, aspect, levels):
     return values
 
 
-def _layouts(names, nets, sizes):
+def _pin_columns(geometry,ports,signals):
+    """Use the actual top-level vector order for the old and direct strips."""
+    inputs,outputs = port_positions(ports)
+    slots = device_columns(geometry,inputs,outputs)
+    plain, aligned = {},{}
+    for bank in (inputs,outputs):
+        for name,points in bank.items():
+            for p,bit in zip(points,ports[name]["bits"],strict=True):
+                if type(bit) is int:
+                    plain[bit],aligned[bit] = p.x,slots[p]
+    def pins(order):
+        center = (max(order.values())+min(order.values()))//2
+        return tuple(order[s]-center if s in order else None for s in signals)
+    return {4:pins(plain),3:pins(aligned)}
+
+
+def _contacts(sizes, position, nets, pitch, port_x=None, *, align=True):
+    counts = Counter(n for net in nets for n in net)
+    ranks = Counter()
+    def terminal(owner):
+        x, z = position[owner]
+        a = x - sizes[owner].x//2
+        b = a + sizes[owner].x
+        spacing = pitch if owner is None else 4
+        dx = spacing*(2*ranks[owner]-counts[owner]+1)//2
+        ranks[owner] += 1
+        return max(16*a+2, min(16*b-2, 16*x+dx)), z*16
+    points = [[terminal(n) for n in net] for net in nets]
+    if port_x is None:
+        return points
+    # Local wrapper cells share the shell owner with the actual I/O
+    # bank. They stay at the gate row when its external pins shift.
+    anchors, external = [],[]
+    for net,group,slot in zip(nets,points,port_x,strict=True):
+        if None not in net:
+            continue
+        index = net.index(None)
+        if slot is None:
+            group[index] = (0,0)
+            continue
+        xs = [x for j,(x,z) in enumerate(group) if j != index]
+        anchors.extend((min(xs)-slot,max(xs)-slot))
+        external.append((group,index,slot))
+    if external:
+        offset = median_low(anchors) if align else 0
+        half = sizes[None].x*8
+        left = -half-min(slot for _,_,slot in external)
+        right = half-1-max(slot for _,_,slot in external)
+        offset = max(left,min(right,offset))
+        for group,index,slot in external:
+            group[index] = slot+offset,0
+    return points
+
+
+def _counter_leads(module):
+    """Charge the added delivery runs to all live eastern counter outputs."""
+    from shamaos.hardware import clock_control
+    import lzma
+    with lzma.open(clock_control.TEMPLATE) as stream:
+        header = json.loads(stream.readline())
+    edge = clock_control._east_edge(clock_control.TEMPLATE.read_bytes()) + 16
+    pins = header["outputs"]["time_counter"]
+    used = {v for n, cell in module["cells"].items() if n != "u_clock_control"
+            for bus in cell["connections"].values() for v in bus if type(v) is int}
+    used.update(v for bus in module["ports"].values() for v in bus["bits"] if type(v) is int)
+    bits = module["cells"]["u_clock_control"]["connections"]["time_counter"]
+    right, _, south = header["max"]
+    return tuple((x-right, south-z) for bit,(x,_,z) in zip(bits,pins,strict=True)
+                 if x > edge and bit in used)
+
+
+def _layouts(names, nets, sizes, port_x=None):
     """Use the generator's owner order, vertical stacker and packing search."""
     index = {name: i for i,name in enumerate(names)}
     widths = [sizes[key].x * 16 - 1 for key in names]
@@ -270,19 +349,52 @@ def _layouts(names, nets, sizes):
         yield "counter", packed, raised
 
 
-def _trunks(contact_groups):
+    # With the flat time outputs extended, the raised stack can reach
+    # the south edge of the counter. Use the same conservative width.
+    low = Box(low.min, low.max.offset(dz=-low.max.z))
+    contacts = _contacts(sizes,straight,nets,3,port_x,align=False)
+    pin_spans = []
+    for net,points in zip(nets,contacts,strict=True):
+        grouped = defaultdict(list)
+        for n,(x,z) in zip(net,points,strict=True):
+            grouped[owner[n]].append(x)
+        if len(grouped) > 1:
+            pin_spans.append(tuple((i,min(xs),max(xs),0,0,len(xs)) for i,xs in grouped.items()))
+    # Use only 368 of the measured western chunks to allow for the
+    # reset path and for phase rounding. The generator uses exact boxes.
+    start = columns[clock][0]+14*16
+    shelf = Box(Vec3(start,-60,-6836),Vec3(start+368*16-1,1,-2312))
+    fixed = gpu_shelf(columns,heights,0,shelf,owner)
+    for label,shelves in (("counter-deck",None),("counter-shelf",fixed)):
+        if label == "counter-shelf" and not shelves:
+            continue
+        moves = overpass_offsets(columns, heights, (-96,95,-64), 0, pin_spans, clock, low,
+                                 shelf_moves=shelves)
+        if moves is None:
+            continue
+        packed = {None:(0,0)}
+        raised = []
+        for name in ordered:
+            move = moves[owner[name]]
+            packed[name] = (round(straight[name][0]+move.x/16), round(move.z/16))
+            if move.y:
+                raised.append(name)
+        yield label, packed, raised
+
+
+def _trunks(contact_groups, *, pitch=4):
     spans = []
     for i, group in enumerate(contact_groups):
         xs, zs = zip(*group)
         spans.append((min(xs), max(xs), min(zs)-12, i))
-    return [(left, right, track) for (left,right,_,_),track in
-            zip(spans, _assign(spans, 4), strict=True)]
+    rows = (_assign(spans,4) if pitch == 4 else
+            _nearest_rows(spans,[len(points) for points in contact_groups],pitch))
+    return [(left, right, track) for (left,right,_,_),track in zip(spans,rows,strict=True)]
 
 
-def _project(sizes, position, nets, *, interior=False, metrics=None):
+def _project(sizes, position, nets, *, interior=False, metrics=None, pitch=4, bundle=False,
+             counter_leads=(), port_x=None):
     """Union trunk/branch chunk rows with the estimated stack densities."""
-    counts = Counter(n for net in nets for n in net)
-    ranks = Counter()
     rects = {}
     for n,(x,z) in position.items():
         v = sizes[n]
@@ -291,29 +403,28 @@ def _project(sizes, position, nets, *, interior=False, metrics=None):
     west = min(a for a, *_ in rects.values())
     east = max(b for _, b, *_ in rects.values())
 
-    def terminal(owner):
-        x, z = position[owner]
-        a, b, *_ = rects[owner]
-        dx = 4*ranks[owner] - 2*(counts[owner]-1)
-        ranks[owner] += 1
-        return max(16*a+2, min(16*b-2, 16*x+dx)), z*16
-
     def mask(a, b):
         return ((1 << (b-a))-1) << (a-west)
 
-    points = [[terminal(n) for n in net] for net in nets]
-    tracks = _trunks(points)
+    points = _contacts(sizes,position,nets,pitch,port_x)
+    tracks = _trunks(points,pitch=pitch)
     if interior:
         protected = {"u_clock_control", "u_panel_pulse", "u_panel_sample", "u_input_capture", "u_input"}
         keep = {i for i, n in enumerate(nets) if protected.intersection(n)}
         spans = [(a, b, [z for _,z in ends]) for (a,b,_),ends in zip(tracks,points,strict=True)]
-        rows = _positions(spans, [z for _,_,z in tracks], keep)
+        original = [z for _,_,z in tracks]
+        rows = _positions(spans,original,keep,pitch=pitch)
+        if bundle:
+            rows = bundled_rows(points,rows,keep,pitch=pitch,prior=original)
         tracks = [(a,b,row) for (a,b,_),row in zip(tracks,rows,strict=True)]
     if metrics is not None:
         metrics["wire_steps"] = sum(b-a+sum(abs(z-row) for _,z in ends)
                                     for (a,b,row),ends in zip(tracks,points,strict=True))
         metrics["interior_trunks"] = sum(any(z<row for _,z in ends)
                                          for (_,_,row),ends in zip(tracks,points,strict=True))
+        if counter_leads:
+            metrics["underpass_steps"] = sum(length for dx,length in counter_leads)
+            metrics["wire_steps"] += metrics["underpass_steps"]
     north = min(z for _,_,z,_,_ in rects.values())
     trunks = defaultdict(int)
     events = defaultdict(Counter)
@@ -324,6 +435,13 @@ def _project(sizes, position, nets, *, interior=False, metrics=None):
             start, stop = sorted((z, end//16))
             events[start][x//16] += 1
             events[stop+1][x//16] -= 1
+
+    if counter_leads:
+        _,right,_,front,_ = rects["u_clock_control"]
+        for dx,length in counter_leads:
+            column = (right*16-1+dx)//16
+            events[front-math.ceil(length/16)][column] += 1
+            events[front+1][column] -= 1
 
     # A column occupied at several heights counts only once. In a logic
     # envelope assume independent fill, discounting wires over that logic.
@@ -358,8 +476,14 @@ def _project(sizes, position, nets, *, interior=False, metrics=None):
         metrics.update(component_envelopes=component_area,
                        wires_outside_envelopes=wiring-inside_wires,
                        unused_inside_envelopes=component_area-round(bodies+extra)+wiring-inside_wires)
-    bridge = Estimate(max(hi for _,hi,_ in tracks)//16 - min(lo for lo,_,_ in tracks)//16 + 1,
-                      1-min(trunks), wiring)
+    first_x = min(lo for lo,_,_ in tracks)//16
+    last_x = max(hi for _,hi,_ in tracks)//16
+    first_z = min(trunks)
+    if counter_leads:
+        first_x = min(first_x, (right*16-1+min(dx for dx,_ in counter_leads))//16)
+        last_x = max(last_x, (right*16-1+max(dx for dx,_ in counter_leads))//16)
+        first_z = min(first_z,front-math.ceil(max(length for _,length in counter_leads)/16))
+    bridge = Estimate(last_x-first_x+1,1-first_z,wiring)
     return Estimate(east-west, -min(north, min(trunks)), round(bodies+extra)), bridge, round(extra)
 
 
@@ -368,52 +492,68 @@ def _bounds(points):
     return Estimate(max(xs)-min(xs)+1, max(zs)-min(zs)+1, len(points))
 
 
-def _devices(geometry, ports):
-    footprints = {}
-    regular_fabric_resources(geometry, footprints=footprints)
+def _devices(footprints):
     devices = {name: _bounds(points) for name,points in footprints.items()}
     all_points = set().union(*footprints.values())
     devices["union"] = _bounds(all_points)
     devices["shared_memory"] = _bounds(set().union(*(footprints[n] for n in ("cache", "ram", "vram"))))
     devices["all_memory"] = _bounds(set().union(*(footprints[n] for n in ("cache", "ram", "vram", "flash"))))
+    return devices
 
-    # Use every declared bit and the regular device contacts. The starting
-    # logic strip, alignment and four-block-pitch routes remain forecasts.
-    signals = []
-    pins = set()
-    i = 0
-    terminal_z = (min(z for x,z in all_points)*16 - memory_approach(geometry)
-                  if geometry.memory_across else -251)
-    for direction in ("input", "output"):
-        bank = {}
-        for name,port in sorted(ports.items()):
-            if port["direction"] == direction:
-                bank[name] = tuple(Vec3((i+j)*4, 295, terminal_z) for j in range(len(port["bits"])))
-                pins.update(bank[name])
-                i += len(bank[name])
-        signals.append(bank)
-    nets = system._device_netlist(geometry, *signals)[0]
-    delta = _alignment(nets, pins)
-    shifted = [{k: tuple(v.offset(delta) for v in values) for k,values in bank.items()} for bank in signals]
-    nets = system._device_netlist(geometry, *shifted)[0]
-    if len(nets) != i or len(pins) != i:
-        raise ValueError("missing external connections in size estimate")
-    groups = [[(p.x,p.z) for p in (net.source, *net.sinks)] for net in nets]
-    routes = set()
-    for (left,right,track),ends in zip(_trunks(groups), groups, strict=True):
-        routes.update((x, track//16) for x in range(left//16, right//16+1))
-        for x,end in ends:
-            routes.update((x//16, z) for z in range(track//16, end//16+1))
-    return devices, _bounds(routes), len(routes-all_points)
+
+def _choose_layout(names,nets,sizes,leads,pin_orders):
+    """Keep the old selection reproducible and compare complete alternatives to it."""
+    trials = {}
+    def score(label,placement,elevated,interior,pitch,bundle=False):
+        metrics = {}
+        trial = label + ("-bundled" if bundle else "-interior" if interior else "")
+        projection = _project(sizes, placement, nets, interior=interior, metrics=metrics,
+                              pitch=pitch, bundle=bundle, port_x=pin_orders[pitch],
+                              counter_leads=leads if label.startswith("counter-") else ())
+        logic,wiring,_ = projection
+        trials[trial] = dict(**metrics,**logic.report(),raised=elevated,track_pitch=pitch,
+                             wire_chunks=wiring.occupied,wire_width=wiring.x,wire_depth=wiring.z)
+        costs = (logic.occupied,metrics["wire_steps"],logic.x*logic.z,wiring.occupied)
+        return costs,trial,placement,projection
+
+    chosen, decks = None, []
+    for layout,placement,elevated in _layouts(names,nets,sizes,pin_orders[3]):
+        if layout in ("counter-deck","counter-shelf"):
+            decks.append((layout,placement,elevated))
+            continue
+        for interior in (False,True):
+            option = score(layout,placement,elevated,interior,4)
+            if chosen is None or (option[0][:3] < chosen[0][:3] and
+                    all(x <= y for x,y in zip(option[0][:3],chosen[0][:3],strict=True))):
+                chosen = option
+    reference,kind,positions,_ = chosen
+    candidates = [(kind.removesuffix("-interior")+"-close",positions,trials[kind]["raised"])]
+    candidates.extend(decks)
+    def rank(cost):
+        occupied,length,area,wires = cost
+        return max(1,wires)*max(1,length)*area,occupied,wires,length,area
+    for layout,placement,elevated in candidates:
+        for interior,bundle in ((False,False),(True,False),(True,True)):
+            option = score(layout,placement,elevated,interior,3,bundle)
+            if (all(x<=y for x,y in zip(option[0],reference,strict=True))
+                    and rank(option[0]) < rank(chosen[0])):
+                chosen = option
+    return trials,kind,chosen[1],chosen[2],chosen[3]
 
 
 def estimate(hierarchy, modules):
     config = load_config(ROOT / "configs/default.toml")
     _use_compact_geometry(config)
     geometry = geometry_from_config(config)
-    devices, external, added = _devices(geometry, modules["shama_soc"]["ports"])
-    extra_clearance = (memory_approach(geometry) - 16) // 16
-    names, weights, nets = _graph(modules)
+    source = planning_digest(ROOT,geometry)
+    footprints = {}
+    regular_fabric_resources(geometry, footprints=footprints)
+    devices = _devices(footprints)
+    leads = _counter_leads(modules["shama_soc"])
+    device_fixture = None
+    signals = []
+    names, weights, nets = _graph(modules,signals=signals)
+    pin_orders = _pin_columns(geometry,modules['shama_soc']['ports'],signals)
     profiles = {
         "central": (1.0, 1.0, (266, 278, 110)),
         "dense": (0.65, 0.75, (128, 128, 96)),
@@ -422,23 +562,24 @@ def estimate(hierarchy, modules):
     scenarios = {}
     for profile, (scale, ratio, heights) in profiles.items():
         sizes = _sizes(names, weights, hierarchy["external_bits"], scale, ratio, heights)
-        selected, trials = None, {}
-        for layout, placement, elevated in _layouts(names, nets, sizes):
-            for interior in (False, True):
-                trial = layout + ("-interior" if interior else "")
-                metrics = {}
-                projection = _project(sizes, placement, nets, interior=interior, metrics=metrics)
-                area = projection[0].x * projection[0].z
-                rank = (projection[0].occupied, metrics["wire_steps"], area)
-                trials[trial] = dict(**metrics, **projection[0].report(), raised=elevated)
-                if selected is None or (rank < selected and all(
-                        x <= y for x,y in zip(rank,selected,strict=True))):
-                    selected, kind, positions = rank, trial, placement
-                    logic, connections, added_internal = projection
+        trials,reference,kind,positions,(logic,connections,added_internal) = _choose_layout(
+            names,nets,sizes,leads,pin_orders)
+        if device_fixture is None:
+            # Keep one calibrated connector layout across all density
+            # scenarios. The device capacity and ABI are invariant.
+            high = max(sizes[n].height + (6 if n in trials[kind]["raised"] else -60) - 1
+                       for n in names if n is not None)
+            device_fixture = measure_devices(geometry,modules["shama_soc"]["ports"],footprints,
+                contact_y=high+8,width=logic.x,depth=logic.z)
+            routed = device_fixture["selected"]
+            external = Estimate(routed["x"],routed["z"],routed["occupied"])
+            added = routed["extra"]
+            extra_clearance = max(0,math.ceil((device_fixture["approach_blocks"]-16)/16))
         fixed = devices["union"]
         # Reserve the gap at the contact strip. Count only new device-wire
         # chunks outside the fixed bodies. Actual crossings may overlap more.
-        strip = sizes[None]
+        slots = [x for x in pin_orders[3] if x is not None]
+        strip = Estimate(math.ceil((max(slots)-min(slots)+1)/16),sizes[None].z,0)
         total = Estimate(max(logic.x, fixed.x, external.x),
                          max(logic.z + strip.z + fixed.z + extra_clearance, external.z),
                          logic.occupied + fixed.occupied + added + strip.x*strip.z)
@@ -448,7 +589,8 @@ def estimate(hierarchy, modules):
         area = total.x*total.z
         scenarios[profile] = {
             "area_scale": scale, "aspect_scale": ratio, "layout": kind,
-            "layout_trials": trials,
+            "layout_trials": trials, "wiring_reference": reference, "contact_pitch": 3,
+            "external_routes": external.report(), "external_routes_outside_devices": added,
             "modules": {key: sizes[key].report() for key in names if key is not None},
             "estimated_centers_x_and_fronts_z": {k: list(v) for k,v in positions.items() if k is not None},
             "internal_routes": connections.report(), "internal_routes_outside_logic": added_internal,
@@ -465,7 +607,10 @@ def estimate(hierarchy, modules):
                 "unused_in_device_and_clearance_rows": area - total.occupied - inside - logic_gaps,
             },
         }
+    if source != planning_digest(ROOT,geometry):
+        raise ValueError("geometry or planner changed during estimation")
     return {
+        "planning_digest":source,
         "scope": "Source-based planning estimate using approximate logic sizes and contacts.",
         "measured_complete_machine": False, "native_timing_verified": False,
         "units": {"x": "chunks", "z": "chunks", "occupied": "horizontal chunks"},
@@ -474,6 +619,9 @@ def estimate(hierarchy, modules):
             "Each abstract memory is charged once per live instance. Explicit register logic is already counted.",
             "Component sizes depend on assumed layout density, height, terminal positions and clock clearance.",
             "No savings from isolated native gate mapping or local wire tests are extrapolated to the full machine.",
+            "The counter deck includes its extended lower leads. Internal module pins use estimated center strips.",
+            "I/O columns use the device pin order. All three profiles reuse the central connector fixture.",
+            "The fixture has no synthesized logic. Device wiring may overlap the logic further in a real layout.",
             "Empty positions inside a component outline are a fill estimate. Individual gaps may be needed for wiring.",
             "The projected internal and device routes overlap components. The component rows cannot be added.",
             "The three scenarios measure sensitivity to assumptions. Actual sizes can fall outside the range.",
@@ -482,6 +630,7 @@ def estimate(hierarchy, modules):
         "fixed_devices": {key: v.report() for key,v in devices.items()},
         "external_routes": external.report(), "external_routes_outside_devices": added,
         "storage_turned": geometry.memory_across, "additional_approach_chunks": extra_clearance,
+        "device_fixture": device_fixture,
         "scenarios": scenarios,
     }
 

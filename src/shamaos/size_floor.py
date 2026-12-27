@@ -105,3 +105,43 @@ def minimum_machine_size(devices):
         scope="Lower bounds for the current layout. Occupancy includes the fixed devices and the two "
               "stored clock templates. Other logic, auxiliary clock blocks and system wiring are excluded.",
         measured_complete_machine=False)
+
+
+def planning_digest(root, geometry):
+    """Bind a source-checkout estimate to its circuits, planner and configuration."""
+    from dataclasses import asdict
+    from .machine_build import _sources
+
+    package = root / "src/shamaos"
+    files = [*package.rglob("*.py"),*(package / "hardware/data").glob("*.blocks.xz"),
+             *(root / "tools" / f for f in ("estimate_chunks.py","device_floorplan.py","check_compact_rtl.py"))]
+    hashes = _sources(root)
+    for path in files:
+        hashes[path.relative_to(root).as_posix()] = sha256(path.read_bytes()).hexdigest()
+    payload = dict(geometry=asdict(geometry),files=hashes)
+    return sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+
+def current_estimate(geometry):
+    """Read the matching planning table without launching Yosys or the router."""
+    from .system_build import _repo_root
+
+    root = _repo_root()
+    source = root / "docs/evidence/flash-chunk-estimate.json"
+    try:
+        data = json.loads(source.read_bytes())
+        if (data.get("measured_complete_machine") is not False or data.get("native_timing_verified") is not False
+                or data.get("planning_digest") != planning_digest(root,geometry)):
+            return None
+        central = data["scenarios"]["central"]
+        items = dict(central["modules"],internal_routes=central["internal_routes"],
+                     external_routes=data["external_routes"],whole_pc=central["whole_pc"])
+        if not all(type(row[k]) is int and row[k] > 0 for row in items.values() for k in ("x","z","occupied")):
+            return None
+        return dict(scope=data["scope"],planning_digest=data["planning_digest"],
+                    layout=central["layout"],components=items,space=central["space"],
+                    measured_complete_machine=False,native_timing_verified=False)
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        # A standalone installation or edited checkout can still report
+        # the fixed geometry and the independent lower bound.
+        return None
