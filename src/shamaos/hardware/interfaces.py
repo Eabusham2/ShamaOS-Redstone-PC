@@ -32,6 +32,46 @@ def iter_constant_high(point: Vec3, component: str = "system-constant-high") -> 
     yield Placement(point, DUST, component)
 
 
+def memory_interfaces(origin, fabric, minimum_y):
+    """Keep each rotated bank's taps and decoder obstacles in the same frame."""
+    if fabric.across:
+        from .memory_frame import across, across_blocks, across_box
+        regular = memory_interfaces(*fabric.local_frame(origin), minimum_y)
+        faces = {"north": "edge-east", "south": "edge-west", "west": "north"}
+        return RoutingInterfaces(
+            {across(p): tuple(faces[direction] for direction in modes)
+             for p, modes in regular.access.items()},
+            tuple(across_blocks(regular.obstacles)),
+            {across(p): across_box(box) for p, box in regular.endpoint_bounds.items()},
+            tuple(map(across_box, regular.obstacle_bounds)), minimum_y)
+    access, endpoint_bounds = {}, {}
+    obstacles, obstacle_bounds = [], []
+    for group,pins in enumerate(fabric_tile_ports(origin,fabric)):
+        tile_origin=fabric.group_origin(origin,group)
+        tile=fabric.tile_spec(group)
+        bounds=stacked_tile_bounds(tile_origin,tile)
+        obstacle_bounds.append(bounds)
+        obstacles.extend(iter_stacked_tile_terminal_keepouts(tile_origin,tile))
+        if fabric.binary_rows:
+            groups=(((*pins.bank_select,pins.write_enable),"north"),((pins.read_enable,),"west"),
+                    (pins.write_data,"north"),(pins.selected_word,"south"))
+            decoder_x=tile_origin.x+fabric.decoder_x_offset
+            decoder_boxes=binary_row_obstacle_bounds(tile_origin,tile,decoder_x=decoder_x)
+            obstacle_bounds.extend(decoder_boxes)
+            obstacles.extend(iter_binary_row_terminal_keepouts(tile_origin,tile,decoder_x=decoder_x))
+            for pin,box in zip(pins.row_address,decoder_boxes[1:]):
+                access[pin]=("north",)
+                endpoint_bounds[pin]=box
+        else:
+            groups=(((*pins.bank_select,*pins.row_select,pins.read_enable,pins.write_enable),"west"),
+                    (pins.write_data,"north"),(pins.selected_word,"south"))
+        for terminals,direction in groups:
+            for pin in terminals:
+                access[pin]=(direction,)
+                endpoint_bounds[pin]=bounds
+    return RoutingInterfaces(access, tuple(obstacles), endpoint_bounds, tuple(obstacle_bounds), minimum_y)
+
+
 def system_routing_interfaces(
     geometry: MachineGeometry,
     inputs: Mapping[str,tuple[Vec3,...]],
@@ -70,29 +110,11 @@ def system_routing_interfaces(
     obstacle_bounds=[control_envelope]
     fabrics=(*memory_specs(geometry),vram_spec(geometry))
     for origin,fabric in zip((origins.cache,origins.ram,origins.flash,origins.vram),fabrics):
-        for group,pins in enumerate(fabric_tile_ports(origin,fabric)):
-            tile_origin=fabric.group_origin(origin,group)
-            tile=fabric.tile_spec(group)
-            bounds=stacked_tile_bounds(tile_origin,tile)
-            obstacle_bounds.append(bounds)
-            obstacles.extend(iter_stacked_tile_terminal_keepouts(tile_origin,tile))
-            if fabric.binary_rows:
-                groups=(((*pins.bank_select,pins.write_enable),"north"),((pins.read_enable,),"west"),
-                        (pins.write_data,"north"),(pins.selected_word,"south"))
-                decoder_x=tile_origin.x+fabric.decoder_x_offset
-                decoder_boxes=binary_row_obstacle_bounds(tile_origin,tile,decoder_x=decoder_x)
-                obstacle_bounds.extend(decoder_boxes)
-                obstacles.extend(iter_binary_row_terminal_keepouts(tile_origin,tile,decoder_x=decoder_x))
-                for pin,box in zip(pins.row_address,decoder_boxes[1:]):
-                    access[pin]=("north",)
-                    endpoint_bounds[pin]=box
-            else:
-                groups=(((*pins.bank_select,*pins.row_select,pins.read_enable,pins.write_enable),"west"),
-                        (pins.write_data,"north"),(pins.selected_word,"south"))
-            for terminals,direction in groups:
-                for pin in terminals:
-                    access[pin]=(direction,)
-                    endpoint_bounds[pin]=bounds
+        bank = memory_interfaces(origin, fabric, geometry.minimum_build_y)
+        access.update(bank.access)
+        endpoint_bounds.update(bank.endpoint_bounds)
+        obstacle_bounds.extend(bank.obstacle_bounds)
+        obstacles.extend(bank.obstacles)
     panel=LampPanelSpec(geometry.display_width,geometry.display_height,
                        geometry.pixel_pitch_x,geometry.pixel_pitch_y,
                        orientation=geometry.display_orientation)

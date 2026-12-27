@@ -264,6 +264,35 @@ class _VolumeIndex:
         return False
 
 
+def _edge_approaches(points, access, bounds, taken, fixed, runs):
+    """Give transverse storage buses successive X exits beyond their edge.
+
+    Each stair rises north along its own column. Higher pins get the inner
+    lanes first so lower leads can pass beneath them. A slot may move to
+    clear a neighboring support in the usual shared prefix checks.
+    """
+    faces, columns, distances = {}, {}, {}
+    for direction, sign in (("east", 1), ("west", -1)):
+        row = [p for p in points if access[p] == (f"edge-{direction}",)]
+        if not row:
+            continue
+        edge = max((bounds[p].max.x if sign == 1 else -bounds[p].min.x) for p in row)
+        for p in sorted(row, key=lambda p: (-p.y, p.z, p.x)):
+            faces[p] = (direction,)
+            edge = max(edge + 3, sign*p.x + 6)
+            if fixed is None:
+                while any(sign*edge + d in taken for d in range(-2, 3)):
+                    edge += 3
+                x = sign*edge
+            else:
+                x = fixed[p]
+                if sign*(x-p.x) < 6:
+                    raise ValueError("memory branch points into its bank")
+            columns[p] = x
+            distances[p] = max(abs(x-p.x), (runs or {}).get(p, 0))
+    return faces, columns, distances
+
+
 def _plan_escapes(
     points: Iterable[Vec3], branch_y: int, obstacles: Iterable[Placement] = (), *,
     access: Mapping[Vec3,tuple[str,...]] | None = None,
@@ -297,6 +326,18 @@ def _plan_escapes(
     used_branch_x = reservations.branch_x
     used_branch_x.update(reserved_branch_x)
     result={}
+    edge = [p for p in points if access and access.get(p) in (("edge-east",), ("edge-west",))]
+    if edge:
+        if not endpoint_bounds or any(p not in endpoint_bounds for p in edge):
+            raise ValueError("memory bus exits require a physical bank envelope")
+        obstacle_bounds = tuple(obstacle_bounds)
+        faces, columns, runs = _edge_approaches(edge, access, endpoint_bounds, used_branch_x,
+                                                branch_columns, delivery_runs)
+        result.update(_plan_escapes(edge, branch_y, access=faces, minimum_y=minimum_y, maximum_y=maximum_y,
+            endpoint_bounds=endpoint_bounds, obstacle_bounds=obstacle_bounds, track_targets=track_targets,
+            transition_run=transition_run, north_lane_limit=north_lane_limit, reservations=reservations,
+            branch_columns=columns, delivery_runs=runs))
+        points = [p for p in points if p not in faces]
     volumes=_VolumeIndex(obstacle_bounds)
     # A vertical wall must not greedily put a few lower-row stairs into
     # every higher row's corridor. Reserve successively deeper Z escapes

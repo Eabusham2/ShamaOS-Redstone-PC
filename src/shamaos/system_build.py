@@ -617,6 +617,10 @@ def _prepare_partitioned_logic(
     )
 
 
+class DeviceRoutingError(ValueError):
+    """An exterior stair or bus could not be routed at this placement."""
+
+
 def prepare_system(
     config: dict,
     *,
@@ -663,7 +667,13 @@ def prepare_system(
     )
     if getattr(getattr(logic, "shell", None), "wiring", None) is not None:
         from .system_compaction import align_devices
-        prepared = align_devices(prepared)
+        from .worldio import WorldWriteError
+        try:
+            prepared = align_devices(prepared)
+        except (ValueError, WorldWriteError) as error:
+            if not g.memory_across:
+                raise
+            raise DeviceRoutingError(str(error)) from error
         if g.compact_regular_layout or "input_capture_busy" in outputs:
             connections = check_device_connections(prepared)
             prepared = replace(prepared, metadata={**prepared.metadata, "device_connections": connections})

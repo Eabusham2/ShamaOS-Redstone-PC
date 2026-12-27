@@ -16,6 +16,7 @@ from .memory import (
     repeater,
 )
 from .memory_streaming import iter_memory_bank_ordered
+from .memory_frame import across_blocks, across_box, across_ports, longitudinal
 
 
 BINARY_ROW_X_OFFSET = -138
@@ -100,9 +101,12 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
     binary_rows: bool = False
     decoder_x_offset: int = BINARY_ROW_X_OFFSET
     column_stagger_z: int = 0
+    across: bool = False
 
     def __post_init__(self) -> None:
         StackedMemoryTileSpec(self.bank, self.layers, self.layer_pitch)
+        if type(self.across) is not bool:
+            raise ValueError("memory orientation must be a boolean")
         if self.total_bytes <= 0 or self.banks_per_row <= 0:
             raise ValueError("a memory fabric needs positive capacity and columns")
         if self.bank_gap_x < 128 or self.bank_gap_z < 32:
@@ -141,7 +145,14 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
     def group_origin(self, origin: Vec3, group: int) -> Vec3:
         self.tile_spec(group)
         row, col = divmod(group, self.banks_per_row)
-        return origin.offset(col*self.group_stride_x, 0, row*self.group_stride_z + col*self.column_stagger_z)
+        dx, dz = col*self.group_stride_x, row*self.group_stride_z + col*self.column_stagger_z
+        return origin.offset(-dz, 0, dx) if self.across else origin.offset(dx, 0, dz)
+
+    def local_frame(self, origin: Vec3):
+        """Return the original North/South descriptor for the literal emitters."""
+        if self.across:
+            return longitudinal(origin), replace(self, across=False)
+        return origin, self
 
     def bank_origin(self, origin: Vec3, bank: int) -> Vec3:
         if not 0 <= bank < self.bank_count:
@@ -150,6 +161,9 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
         return self.group_origin(origin, group).offset(dy=layer * self.layer_pitch)
 
     def bounds(self, origin: Vec3, *, local_controls: bool = True) -> Box:
+        if self.across:
+            base, fabric = self.local_frame(origin)
+            return across_box(fabric.bounds(base, local_controls=local_controls))
         boxes = [stacked_tile_bounds(self.group_origin(origin, group), self.tile_spec(group), local_controls=local_controls)
                  for group in range(self.group_count)]
         if local_controls and self.binary_rows:
@@ -162,6 +176,9 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
 
     def collision_bounds(self, origin: Vec3) -> tuple[Box, ...]:
         """Conservative occupied volumes, preserving empty decoder headroom."""
+        if self.across:
+            base, fabric = self.local_frame(origin)
+            return tuple(map(across_box, fabric.collision_bounds(base)))
         from .binary_row_decoder import binary_row_collision_bounds
         boxes = []
         for group in range(self.group_count):
@@ -635,6 +652,8 @@ def backbone_ports(
 def fabric_tile_ports(origin: Vec3, fabric: MemoryFabricSpec) -> tuple[MemoryBackbonePorts | StackedMemoryTilePorts, ...]:
     """Terminals in logical bank order, with one broadcast/return set per tile."""
     if isinstance(fabric, StackedMemoryFabricSpec):
+        if fabric.across:
+            return tuple(map(across_ports, fabric_tile_ports(*fabric.local_frame(origin))))
         tiles = []
         for group in range(fabric.group_count):
             tile_origin, tile = fabric.group_origin(origin, group), fabric.tile_spec(group)
@@ -668,6 +687,10 @@ def iter_memory_backbone(
           read  = bank_select & row_select & read_enable
     """
     if isinstance(fabric, StackedMemoryFabricSpec):
+        if fabric.across:
+            base, local = fabric.local_frame(origin)
+            yield from across_blocks(iter_memory_backbone(base, fabric=local, component=component))
+            return
         for group in range(fabric.group_count):
             tile_origin, tile = fabric.group_origin(origin, group), fabric.tile_spec(group)
             yield from iter_stacked_memory_tile(tile_origin, tile=tile,

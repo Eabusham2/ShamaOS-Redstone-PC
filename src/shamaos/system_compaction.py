@@ -79,6 +79,9 @@ def align_devices(prepared, *, adjustment=None):
     # backwards-facing pins on the display. Short clearances are tried first.
     minimum = _minimum_gap(zmin)
     gap = 16 if adjustment is None else zmin-bounds.max.z-adjustment.z
+    if adjustment is None and getattr(prepared.device_geometry, "memory_across", False):
+        from .layout import memory_approach
+        gap = memory_approach(prepared.device_geometry)
     if gap < minimum or (adjustment is not None and adjustment.y):
         raise ValueError("a chunk alignment must retain device clearance and the protected grass plane")
     while True:

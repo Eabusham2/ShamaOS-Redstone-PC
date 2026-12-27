@@ -23,6 +23,7 @@ from shamaos.compact_placement import _stacks
 from shamaos.generator import geometry_from_config, load_config
 from shamaos.hardware.fabric_routes import _assign
 from shamaos.hardware.cross_row import _positions
+from shamaos.layout import memory_approach
 from shamaos.model import Box, Vec3
 from shamaos.physical_resources import regular_fabric_resources
 from shamaos.shell_placement import _owner_order
@@ -330,7 +331,7 @@ def _project(sizes, position, nets, *, interior=False, metrics=None):
     xs = sorted({x for a,b,*_ in rects.values() for x in (a,b)})
     zs = sorted({z for _,_,a,b,_ in rects.values() for z in (a,b)} | {min(trunks), 0, 1})
     active = Counter()
-    vertical = wiring = 0
+    vertical = wiring = component_area = inside_wires = 0
     bodies = extra = 0.0
     for low, high in zip(zs, zs[1:]):
         strips = []
@@ -340,6 +341,7 @@ def _project(sizes, position, nets, *, interior=False, metrics=None):
             if fill:
                 strips.append((mask(a,b), fill))
                 bodies += (high-low)*(b-a)*fill
+                component_area += (high-low)*(b-a)
         for z in range(low, high):
             for x, delta in events[z].items():
                 active[x] += delta
@@ -347,7 +349,15 @@ def _project(sizes, position, nets, *, interior=False, metrics=None):
                 vertical = vertical | bit if active[x] else vertical & ~bit
             row = trunks.get(z, 0) | vertical
             wiring += row.bit_count()
-            extra += row.bit_count()-sum((row & cover).bit_count()*p for cover,p in strips)
+            extra += row.bit_count()
+            for cover,p in strips:
+                hits = (row & cover).bit_count()
+                inside_wires += hits
+                extra -= hits*p
+    if metrics is not None:
+        metrics.update(component_envelopes=component_area,
+                       wires_outside_envelopes=wiring-inside_wires,
+                       unused_inside_envelopes=component_area-round(bodies+extra)+wiring-inside_wires)
     bridge = Estimate(max(hi for _,hi,_ in tracks)//16 - min(lo for lo,_,_ in tracks)//16 + 1,
                       1-min(trunks), wiring)
     return Estimate(east-west, -min(north, min(trunks)), round(bodies+extra)), bridge, round(extra)
@@ -372,11 +382,13 @@ def _devices(geometry, ports):
     signals = []
     pins = set()
     i = 0
+    terminal_z = (min(z for x,z in all_points)*16 - memory_approach(geometry)
+                  if geometry.memory_across else -251)
     for direction in ("input", "output"):
         bank = {}
         for name,port in sorted(ports.items()):
             if port["direction"] == direction:
-                bank[name] = tuple(Vec3((i+j)*4, 295, -251) for j in range(len(port["bits"])))
+                bank[name] = tuple(Vec3((i+j)*4, 295, terminal_z) for j in range(len(port["bits"])))
                 pins.update(bank[name])
                 i += len(bank[name])
         signals.append(bank)
@@ -400,6 +412,7 @@ def estimate(hierarchy, modules):
     _use_compact_geometry(config)
     geometry = geometry_from_config(config)
     devices, external, added = _devices(geometry, modules["shama_soc"]["ports"])
+    extra_clearance = (memory_approach(geometry) - 16) // 16
     names, weights, nets = _graph(modules)
     profiles = {
         "central": (1.0, 1.0, (266, 278, 110)),
@@ -427,8 +440,12 @@ def estimate(hierarchy, modules):
         # chunks outside the fixed bodies. Actual crossings may overlap more.
         strip = sizes[None]
         total = Estimate(max(logic.x, fixed.x, external.x),
-                         max(logic.z + strip.z + fixed.z, external.z),
+                         max(logic.z + strip.z + fixed.z + extra_clearance, external.z),
                          logic.occupied + fixed.occupied + added + strip.x*strip.z)
+        covered = trials[kind]
+        inside = covered["unused_inside_envelopes"]
+        logic_gaps = logic.x*logic.z - logic.occupied - inside
+        area = total.x*total.z
         scenarios[profile] = {
             "area_scale": scale, "aspect_scale": ratio, "layout": kind,
             "layout_trials": trials,
@@ -436,6 +453,17 @@ def estimate(hierarchy, modules):
             "estimated_centers_x_and_fronts_z": {k: list(v) for k,v in positions.items() if k is not None},
             "internal_routes": connections.report(), "internal_routes_outside_logic": added_internal,
             "logic_with_routes": logic.report(), "whole_pc": total.report(),
+            "space": {
+                "bounding_rectangle": area,
+                "component_bodies_with_internal_wiring": logic.occupied - added_internal,
+                "extra_inter_component_routes": added_internal,
+                "fixed_devices": fixed.occupied,
+                "extra_device_routes": added,
+                "contact_strip_allowance": strip.x*strip.z,
+                "unused_inside_component_envelopes": inside,
+                "unused_between_logic_components": logic_gaps,
+                "unused_in_device_and_clearance_rows": area - total.occupied - inside - logic_gaps,
+            },
         }
     return {
         "scope": "Source-based planning estimate using approximate logic sizes and contacts.",
@@ -451,6 +479,7 @@ def estimate(hierarchy, modules):
         "hierarchy": hierarchy, "operator_weights": weights, "internal_nets": len(nets),
         "fixed_devices": {key: v.report() for key,v in devices.items()},
         "external_routes": external.report(), "external_routes_outside_devices": added,
+        "storage_turned": geometry.memory_across, "additional_approach_chunks": extra_clearance,
         "scenarios": scenarios,
     }
 

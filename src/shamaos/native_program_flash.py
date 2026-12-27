@@ -7,6 +7,7 @@ import struct
 from .flashfs import FileType, JOURNAL_OFFSET, ShamaFS
 from .hardware.memory import MemoryBankSpec, repeater
 from .hardware.memory_backbone import StackedMemoryTileSpec, stacked_bank_origin
+from .hardware.memory_frame import cell_position
 from .machine_spec import BANK_BYTES, FLASH_BYTES
 from .model import BlockState, Vec3
 from .worldio import JAVA_DATA_VERSION, NativeWorldReader, WorldWriteError, _Region, _unpack_indices, validate_position
@@ -71,8 +72,18 @@ class _FlashReader:
             raise WorldWriteError("The world changed during physical flash readback.")
 
 
+def storage_turned(manifest, name):
+    """Older saves always used north/south banks. Reject mixed axes."""
+    turns = [s.get("quarter_turns", 0) for s in manifest["physical_sections"]
+             if s["name"].startswith(name + "-tile-")]
+    if any(type(i) is not int or i not in (0, 1) for i in turns) or len(set(turns)) > 1:
+        raise WorldWriteError(f"Invalid or inconsistent {name} storage orientation.")
+    return bool(turns and turns[0])
+
+
 def _flash_banks(manifest):
     bank = MemoryBankSpec()
+    turned = storage_turned(manifest, "flash")
     banks = {}
     for section in manifest["physical_sections"]:
         if not section["name"].startswith("flash-tile-"):
@@ -97,21 +108,23 @@ def _flash_banks(manifest):
     for i, left in enumerate(ordered):
         for right in ordered[i + 1:]:
             dx, dz = abs(left.x - right.x), abs(left.z - right.z)
+            if turned:
+                dx, dz = dz, dx
             if (left.y == right.y and dx % bank.bit_pitch == 0 and dz % bank.word_pitch == 0
                     and dx <= (bank.word_bits - 1) * bank.bit_pitch and dz <= (bank.words - 1) * bank.word_pitch):
                 raise WorldWriteError("Flash bank mappings alias saved storage repeaters.")
     return ordered
 
 
-def _read_flash_bank(reader, origin, bank):
-    """Sample the actual locked east-output storage repeaters in address order."""
-    low, high = repeater("east", locked=True), repeater("east", locked=True, powered=True)
+def _read_flash_bank(reader, origin, bank, *, turned=False):
+    """Sample the locked storage repeaters in logical row and bit order."""
+    face = "south" if turned else "east"
+    low, high = repeater(face, locked=True), repeater(face, locked=True, powered=True)
     contents = bytearray()
     for row in range(bank.words):
-        start = origin.offset(2, bank.cell_y, 3 + row * bank.word_pitch)
         word = 0
         for bit in range(bank.word_bits):
-            at = start.offset(dx=bit * bank.bit_pitch)
+            at = cell_position(origin, bank, row, bit, turned=turned)
             state = reader.get_block(at)
             if state == high:
                 word |= 1 << bit
@@ -127,7 +140,8 @@ def _program_flash(world, manifest, power):
     if switch.name != "minecraft:lever" or dict(switch.properties).get("powered") != "false":
         raise WorldWriteError("Read the program files from an unpowered saved machine.")
     bank = MemoryBankSpec()
-    image = b"".join(_read_flash_bank(reader, origin, bank) for origin in _flash_banks(manifest))
+    turned = storage_turned(manifest, "flash")
+    image = b"".join(_read_flash_bank(reader, origin, bank, turned=turned) for origin in _flash_banks(manifest))
     if int.from_bytes(image[JOURNAL_OFFSET:JOURNAL_OFFSET + 4], "little"):
         raise WorldWriteError("Saved flash still contains a pending transaction.")
     reader.check_files()

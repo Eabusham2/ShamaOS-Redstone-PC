@@ -99,6 +99,7 @@ def _use_compact_geometry(config):
             and (settings.get("checkpoint_dir") or defaults.get("checkpoint_dir"))
             and not settings.get("bounded_logic")):
         settings["compact_regular_layout"] = True
+        settings.setdefault("memory_across", True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -193,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
             if directory:
                 settings["checkpoint_dir"] = directory
                 settings["compact_regular_layout"] = True
+                settings.setdefault("memory_across", True)
                 settings["validate_after_write"] = True
         else:
             settings.pop("checkpoint_dir", None)

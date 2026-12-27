@@ -12,6 +12,7 @@ from .hardware.debug import iter_debug_panel
 from .hardware.display import LampPanelSpec, panel_bounds
 from .hardware.memory import MemoryBankSpec, bank_ports
 from .hardware.memory_backbone import StackedMemoryTileSpec, iter_stacked_memory_tile
+from .hardware.memory_frame import across_chunks
 from .layout import MachineGeometry, PhysicalOrigins, default_origins, memory_specs, vram_spec
 from .model import Box, Vec3
 
@@ -192,8 +193,9 @@ def _regular_fabric_resources(geometry, origins):
         fabric_chunks: set[tuple[int, int]] = set()
         controls = 0
         decoders = 0
-        for group in range(fabric.group_count):
-            origin, tile = fabric.group_origin(base, group), fabric.tile_spec(group)
+        native, local = fabric.local_frame(base)
+        for group in range(local.group_count):
+            origin, tile = local.group_origin(native, group), local.tile_spec(group)
             fabric_chunks.update((origin.x // 16 + x, origin.z // 16 + z)
                                  for x, z in _bank_chunk_footprint(tile.common_bank, origin.x & 15, origin.z & 15))
             fabric_chunks.update(tile_control_chunks(origin, tile))
@@ -202,6 +204,8 @@ def _regular_fabric_resources(geometry, origins):
                 decoder_count, decoder_chunks = binary_row_resources(origin, tile, decoder_x=origin.x + fabric.decoder_x_offset)
                 fabric_chunks.update(decoder_chunks)
                 decoders += decoder_count
+        if fabric.across:
+            fabric_chunks = across_chunks(fabric_chunks)
         box = fabric.bounds(base)
         boxes.append(box)
         memory_details[name] = {"local_control_and_return_placements": controls,

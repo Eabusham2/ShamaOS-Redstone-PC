@@ -36,10 +36,13 @@ class MachineGeometry:
     pixel_pitch_y: int = 4
     display_orientation: str = "horizontal"
     compact_regular_layout: bool = False
+    memory_across: bool = False
 
     def __post_init__(self) -> None:
         if type(self.compact_regular_layout) is not bool:
             raise ValueError("generator.compact_regular_layout must be a boolean")
+        if type(self.memory_across) is not bool:
+            raise ValueError("generator.memory_across must be a boolean")
         if not -64 <= self.surface_y <= 314:
             raise ValueError("surface_y leaves no valid above-ground Java build area")
         if self.origin.y - 3 < self.minimum_build_y:
@@ -111,7 +114,8 @@ def memory_placement_options(config: dict) -> dict[str, int | None]:
             "memory_control_ceiling": memory.get("control_ceiling_y", 307),
             "memory_binary_rows": memory.get("row_decoder", "binary") == "binary",
             "memory_share_small_tile": memory.get("share_small_memory_tile", True),
-            "compact_regular_layout": config.get("generator", {}).get("compact_regular_layout", False)}
+            "compact_regular_layout": config.get("generator", {}).get("compact_regular_layout", False),
+            "memory_across": config.get("generator", {}).get("memory_across", False)}
 
 @dataclass(frozen=True)
 class PhysicalOrigins:
@@ -155,6 +159,8 @@ class StackedBankPacking:
 
 
 def default_origins(g: MachineGeometry) -> PhysicalOrigins:
+    if g.memory_across:
+        return _across_origins(replace(g, memory_across=False))
     ox, oy, oz = g.origin.x, g.origin.y, g.origin.z
     cache, ram, flash = memory_specs(g)
     memory_origins: dict[str, Vec3] = {}
@@ -196,6 +202,23 @@ def default_origins(g: MachineGeometry) -> PhysicalOrigins:
     if not g.compact_regular_layout:
         return original
     return _compact_regular(g, original, fabrics, shared)
+
+
+def _across_origins(longitudinal):
+    """Turn storage behind the controls and leave the viewing side open."""
+    from .hardware.memory_frame import across
+    origins = default_origins(longitudinal)
+    names = ("cache", "ram", "flash", "vram")
+    fabrics = (*memory_specs(longitudinal), vram_spec(longitudinal))
+    boxes = [f.bounds(getattr(origins, key)) for key, f in zip(names, fabrics, strict=True)]
+    # Preserve the exact chunk phase of every bank. The west and east
+    # terminals flank the screen. The debug wall's northernmost turn has
+    # room for a full climb to the external Y311 landing and its halo.
+    center = (min(b.min.z for b in boxes) + max(b.max.z for b in boxes)) // 2
+    dx = ((origins.input.x + center + 8) // 16) * 16
+    clearance = _stair_run(longitudinal.minimum_build_y - 1) + 16
+    dz = ((origins.input.z - 224 - clearance - max(b.max.x for b in boxes)) // 16) * 16
+    return replace(origins, **{key: across(getattr(origins, key)).offset(dx=dx, dz=dz) for key in names})
 
 
 def _first_aligned(start: int, lower: int) -> int:
@@ -343,7 +366,7 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
     fabric = StackedMemoryFabricSpec(total_bytes=total_bytes, bank=bank,
                                   banks_per_row=min(g.banks_per_row, max(1, math.ceil(banks / max(1, layers)))),
                                   layers=layers, layer_pitch=g.memory_layer_pitch, binary_rows=g.memory_binary_rows,
-                                  decoder_x_offset=decoder_x_offset)
+                                  decoder_x_offset=decoder_x_offset, across=g.memory_across)
     if g.compact_regular_layout and fabric.banks_per_row > 1:
         if (fabric.group_count == fabric.banks_per_row == 2 and fabric.binary_rows
                 and fabric.tile_spec(1).words == bank.words and decoder_x_offset == BINARY_ROW_X_OFFSET):
@@ -369,6 +392,23 @@ def memory_specs(g: MachineGeometry) -> tuple[StackedMemoryFabricSpec, StackedMe
 
 def vram_spec(g: MachineGeometry) -> StackedMemoryFabricSpec:
     return _stacked_fabric(g, g.vram_bytes, decoder_x_offset=shared_memory_tile(g).get("vram", (0, BINARY_ROW_X_OFFSET))[1])
+
+
+def memory_approach(g: MachineGeometry) -> int:
+    """Start the shell outside the northernmost transverse bus stair."""
+    if not g.memory_across:
+        return 16
+    from .hardware.memory_backbone import fabric_tile_ports
+    origins = default_origins(g)
+    bodies, landings = [], []
+    for key, fabric in zip(("cache","ram","flash","vram"), (*memory_specs(g), vram_spec(g)), strict=True):
+        base = getattr(origins, key)
+        bodies.append(fabric.bounds(base).min.z)
+        for pins in fabric_tile_ports(base, fabric):
+            taps = (*pins.bank_select, *pins.write_data, pins.write_enable, *pins.row_address, *pins.selected_word)
+            # _stair_run measures a Y310 landing. The compact bus lands at Y311.
+            landings.extend(p.z - _stair_run(p.y-1) for p in taps)
+    return max(16, ((min(bodies) - min(landings) + 8 + 15) // 16) * 16)
 
 
 def plan_machine(g: MachineGeometry, *, origins: PhysicalOrigins | None = None) -> BuildPlan:

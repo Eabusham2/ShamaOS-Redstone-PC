@@ -102,12 +102,16 @@ def test_compare_only_actual_parsed_flash_files(tmp_path, monkeypatch, bad):
 
     monkeypatch.setattr(probe, "_FlashReader", Reader)
     monkeypatch.setattr(probe, "_flash_banks", lambda _: range(50))
-    monkeypatch.setattr(probe, "_read_flash_bank", lambda reader, i, bank: images[reader.world][i*4096:(i+1)*4096])
+    def read_bank(reader, i, bank, *, turned):
+        assert not turned
+        return images[reader.world][i*4096:(i+1)*4096]
+    monkeypatch.setattr(probe, "_read_flash_bank", read_bank)
+    metadata = {"physical_sections": [{"name": "flash-tile-000"}]}
     if bad:
         with pytest.raises(WorldWriteError):
-            probe.inspect_saved_program(before, after, {}, Vec3(0, 0, 0))
+            probe.inspect_saved_program(before, after, metadata, Vec3(0, 0, 0))
     else:
-        result = probe.inspect_saved_program(before, after, {}, Vec3(0, 0, 0))
+        result = probe.inspect_saved_program(before, after, metadata, Vec3(0, 0, 0))
         assert result["complete_machine_runtime_verified"] is False
         assert result["original_flash_sha256"] == hashlib.sha256(original).hexdigest()
         assert result["saved_flash_sha256"] == hashlib.sha256(actual).hexdigest()

@@ -182,6 +182,7 @@ def _bank_chunk_footprint(spec: MemoryBankSpec, x_mod: int, z_mod: int) -> froze
 
 @lru_cache(maxsize=16)
 def _storage_layout_cost(g: MachineGeometry) -> dict[str, object]:
+    from .hardware.memory_frame import across_chunks
     origins = default_origins(g)
     cache, ram, flash = memory_specs(g)
     from .layout import vram_spec
@@ -192,11 +193,14 @@ def _storage_layout_cost(g: MachineGeometry) -> dict[str, object]:
     details = {}
     for name, origin, fabric in fabrics:
         chunks: set[tuple[int, int]] = set()
-        for group in range(fabric.group_count):
-            base = fabric.group_origin(origin, group)
+        native, local = fabric.local_frame(origin)
+        for group in range(local.group_count):
+            base = local.group_origin(native, group)
             footprint = _bank_chunk_footprint(fabric.tile_spec(group).common_bank, base.x & 15, base.z & 15)
             chunks.update((base.x // 16 + cx, base.z // 16 + cz) for cx, cz in footprint)
             horizontal_tiles.add((base.x, base.z))
+        if fabric.across:
+            chunks = across_chunks(chunks)
         box = fabric.bounds(origin)
         details[name] = {
             "bytes": fabric.total_bytes, "banks": fabric.bank_count, "layers": fabric.layers,
@@ -407,8 +411,11 @@ def _memory_sections(
             tile_data = None if initial is None else initial[start:start + tile.bytes]
 
             def factory(tile=tile, tile_origin=tile_origin, tile_data=tile_data, group=group):
-                yield from iter_stacked_memory_tile(tile_origin, tile=tile, initial=tile_data,
-                                                    component=f"{name}-tile-{group:03d}", include_backbone=False)
+                from .hardware.memory_frame import across_blocks, longitudinal
+                base = longitudinal(tile_origin) if fabric.across else tile_origin
+                blocks = iter_stacked_memory_tile(base, tile=tile, initial=tile_data,
+                    component=f"{name}-tile-{group:03d}", include_backbone=False)
+                yield from (across_blocks(blocks) if fabric.across else blocks)
 
             yield PhysicalSection(f"{name}-tile-{group:03d}", factory, {
                 "kind": "stacked-memory-tile", "tile_index": group,
@@ -416,7 +423,9 @@ def _memory_sections(
                 "bank_words": [tile.bank_spec(index).words for index in range(tile.banks)],
                 "bytes": tile.bytes, "layer_pitch": tile.layer_pitch,
                 "origin": vars(tile_origin), "preloaded": tile_data is not None,
-                "emission_order": "ascending-z-slabs-interleaved-layers",
+                "quarter_turns": int(fabric.across),
+                "emission_order": ("descending-x-slabs-interleaved-layers" if fabric.across
+                                   else "ascending-z-slabs-interleaved-layers"),
             })
         return
     for bank_index in range(fabric.bank_count):
@@ -732,8 +741,8 @@ def write_available_placements(
     """Generate and write the complete physical ShamaOS topology.
 
     Large regular storage/display/input fabrics are emitted directly. The
-    stateful CPU/SHA/GPU/kernel/filesystem/assembler/control logic is synthesized
-    from RTL into real redstone cells. A crossing-safe router then joins the
+    CPU, GPU and controller logic is synthesized from RTL into redstone
+    cells. The OS lives in flash. A crossing-safe router then joins the
     named SoC ports to every physical fabric.
     """
     options = config.get("generator", {})
@@ -744,8 +753,54 @@ def write_available_placements(
         directory = Path(options["checkpoint_dir"]).resolve()
         check_inputs(config, world_path)
         with machine_factory(directory) as factory:
-            return _generate_machine(world_path, config, plan, logic_factory=factory)
+            result = _generate_machine(world_path, config, plan, logic_factory=factory)
+        # Keep the caller's subsequent manifest in the exact frame written.
+        if result.system_metadata.get("storage_layout_rejection"):
+            options["memory_across"] = False
+        return result
     return _generate_machine(world_path, config, plan)
+
+
+def _connect_devices(config, build_dir, logic_factory):
+    """Try the transverse banks, reusing the same sealed logic for a fallback."""
+    from .system_build import DeviceRoutingError, prepare_system
+    from .system_compaction import choose_timed_alignment
+
+    settings = config.get("generator", {})
+    logic = None
+    def reuse(**kwargs):
+        nonlocal logic
+        if logic is None:
+            logic = logic_factory(**kwargs)
+        return logic
+
+    def route(current):
+        extra = {"logic_factory": reuse} if logic_factory is not None else {}
+        if settings.get("yosys"):
+            extra["yosys"] = settings["yosys"]
+        prepared = prepare_system(current, build_dir=build_dir, **extra)
+        if getattr(prepared, "fabric_routes", None) is None:
+            return prepared, None, None
+        return choose_timed_alignment(prepared, geometry_from_config(current))
+
+    if not settings.get("memory_across") or logic_factory is None:
+        return config, *route(config)
+    try:
+        prepared, footprint, timing = route(config)
+    except DeviceRoutingError as error:
+        if logic is None:
+            raise
+        rejection = str(error)
+    else:
+        problems = timing["static_violations"] if timing is not None else ()
+        if not problems or not all(p.startswith("memory-") or p == "display-latches" for p in problems):
+            return config, prepared, footprint, timing
+        rejection = ", ".join(problems)
+        del prepared, footprint, timing
+    fallback = dict(config, generator=dict(settings, memory_across=False))
+    prepared, footprint, timing = route(fallback)
+    prepared = replace(prepared, metadata={**prepared.metadata, "storage_layout_rejection": rejection})
+    return fallback, prepared, footprint, timing
 
 
 def _generate_machine(world_path, config, plan, *, logic_factory=None):
@@ -754,7 +809,6 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
         iter_interconnect,
         iter_logic,
         iter_system_infrastructure,
-        prepare_system,
     )
 
     config = resolve_world_surface(config, world_path)
@@ -773,16 +827,16 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
         raise WorldWriteError("full generation violates the literal capacity contract: " + "; ".join(preflight["capacity_contract"]["errors"]))
     if not preflight["storage_minimum_fits_available_disk"]:
         raise WorldWriteError("insufficient disk even for the storage-only Anvil lower bound; see generation-preflight.json")
+    selected, prepared, footprint, timing = _connect_devices(config, build_dir, logic_factory)
+    if selected is not config:
+        config = selected
+        plan.components[:] = build_plan(config).components
+        preflight = generation_preflight(config, world_path=world_path)
+        write_manifest(build_dir / "generation-preflight.json", preflight)
+        if preflight["capacity_contract"]["status"] != "passed" or not preflight["storage_minimum_fits_available_disk"]:
+            raise WorldWriteError("alternate storage layout fails capacity or disk preflight")
     options = config.get("generator", {})
-    extra = {}
-    if logic_factory is not None:
-        extra["logic_factory"] = logic_factory
-    if options.get("yosys"):
-        extra["yosys"] = options["yosys"]
-    prepared = prepare_system(config, build_dir=build_dir, **extra)
     if getattr(prepared, "fabric_routes", None) is not None:
-        from .system_compaction import choose_timed_alignment
-        prepared, footprint, timing = choose_timed_alignment(prepared, geometry_from_config(config))
         bind_component_bounds(plan, prepared.logic)
         write_manifest(build_dir / "wired-footprint.json", footprint)
         write_manifest(build_dir / "wired-timing.json", timing)

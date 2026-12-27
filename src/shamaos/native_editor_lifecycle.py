@@ -10,11 +10,13 @@ from .hardware.controls import BUTTON_FLOOR, control_actuators, keyboard_buttons
 from .hardware.debug import debug_ports
 from .hardware.memory import MemoryBankSpec, repeater
 from .hardware.memory_backbone import StackedMemoryTileSpec, stacked_bank_origin
+from .hardware.memory_frame import cell_position
 from .machine_spec import BANK_BYTES, CACHE_BYTES, FLASH_BYTES
 from .memory_map import EDIT_BUF, EDIT_CTX, EDIT_NAME
 from .model import BlockState, Vec3
 from .native_console_scenario import _console_origin, _word_expect, build_program_scenario
-from .native_program_flash import PROGRAM_BINARY, PROGRAM_SOURCE, _FlashReader, _flash_banks, _read_flash_bank
+from .native_program_flash import (PROGRAM_BINARY, PROGRAM_SOURCE, _FlashReader, _flash_banks,
+                                   _read_flash_bank, storage_turned)
 from .native_title_crop import add_boot_title_observations
 from .os_image import APP_IDS, build_default_os_image
 from .worldio import NativeWorldReader, WorldWriteError
@@ -42,10 +44,12 @@ def bank_at(manifest, fabric, index):
 
 def observe_word(reader, manifest, outputs, name, address):
     origin = bank_at(manifest, "ram", address // BANK_BYTES)
+    turned = storage_turned(manifest, "ram")
+    initial = repeater("south" if turned else "east", locked=True)
     row = (address % BANK_BYTES) // 4
     for bit in range(32):
-        point = origin.offset(2 + bit * BANK.bit_pitch, BANK.cell_y, 3 + row * BANK.word_pitch)
-        if reader.get_block(point) != repeater("east", locked=True):
+        point = cell_position(origin, BANK, row, bit, turned=turned)
+        if reader.get_block(point) != initial:
             raise WorldWriteError(f"Expected initially clear RAM at {name}[{bit}]")
         outputs[f"{name}[{bit}]"] = _coords(point)
 
@@ -144,10 +148,12 @@ def inspect_closed_storage(saved, manifest, power, initial_flash_sha):
     sw = reader.get_block(power)
     if sw.name != "minecraft:lever" or dict(sw.properties).get("powered") != "false":
         raise WorldWriteError("Snapshot power lever remains on")
-    cache = _read_flash_bank(reader, bank_at(manifest, "cache", 0), BANK)
+    cache = _read_flash_bank(reader, bank_at(manifest, "cache", 0), BANK,
+                             turned=storage_turned(manifest, "cache"))
     if cache != bytes(CACHE_BYTES):
         raise WorldWriteError("Restored physical cache did not clear at shutdown")
-    flash = b"".join(_read_flash_bank(reader, p, BANK) for p in _flash_banks(manifest))
+    turned = storage_turned(manifest, "flash")
+    flash = b"".join(_read_flash_bank(reader, p, BANK, turned=turned) for p in _flash_banks(manifest))
     reader.check_files()
     return check_saved_files(flash, initial_flash_sha) | {"erased_cache_bytes": len(cache)}
 
