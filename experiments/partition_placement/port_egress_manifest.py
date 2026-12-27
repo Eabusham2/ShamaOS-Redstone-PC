@@ -251,4 +251,15 @@ def restore_egress_manifest(document, graph, plan):
 def read_egress_manifest(path, expected_sha256, graph, plan, *, source_root=REPOSITORY):
     document = original.read_manifest(path, expected_sha256)
     validate_egress_sources(document, graph, plan, source_root=source_root)
+    # The pinned v1 producer predated all three narrow templates. Its
+    # geometry always used the standard cells. Do this only after checking
+    # the archived source, complete graph, plan and compressed manifest.
+    geometry = document["original_geometry"]
+    source = geometry["provenance"]["source_hashes"]["src/shamaos/synthesis.py"]
+    if source == "231bc0ef03d810e6532029ec8910b37526c3304559ffc7156c03a65cac494274":
+        flags = {"narrow_gates": False, "narrow_registers": False, "narrow_drivers": False}
+        for tile in (*geometry["modules"], *document["facade_modules"]):
+            if flags.keys() & tile["physical"].keys():
+                raise ValueError("pre-narrow facade cannot declare narrow layout flags")
+            tile["physical"].update(flags)
     return restore_egress_manifest(document, graph, plan)

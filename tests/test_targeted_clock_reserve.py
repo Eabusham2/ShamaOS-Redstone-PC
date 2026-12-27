@@ -4,6 +4,8 @@ from functools import partial
 from pathlib import Path
 import hashlib
 import json
+import subprocess
+import sys
 import zipfile
 
 import pytest
@@ -15,7 +17,7 @@ from experiments.partition_placement.targeted_clock_reserve import parse_domain_
 from shamaos.bounded_system import BoundedPartition
 from shamaos.hardware import bounded_facade as facade, partition_placement as base
 from shamaos.hardware.local_router import shorten_data_branches
-from shamaos.hardware.partition_planner import Graph, build_plan
+from shamaos.hardware.partition_planner import Endpoint, Graph, Signal, build_plan
 from test_port_egress_placement import test_actual_exterior_io_pipeline_and_too_fast_negative as _actual_pipeline_case
 
 
@@ -247,6 +249,37 @@ def test_targeted_real_clock_routes_preserve_pipeline_and_reject_fast_input(targ
     _actual_pipeline_case(targeted_pipeline, half_period, should_pass, tmp_path)
 
 
+def _archived_cache_graph(folder):
+    """Rebuild the graph with the verified bundle's exact lowering source.
+
+    Its manifest pins the whole synthesis file, including unrelated later
+    edits. Compare every converted cell and connection against the live
+    loader before running the current timing matcher on archived geometry.
+    """
+    path = folder / "inputs/cache-controller-c331.json.gz"
+    script = """
+from dataclasses import asdict
+import json, sys
+from pathlib import Path
+sys.path.insert(0, str(Path('src').resolve()))
+from shamaos.hardware.partition_planner import Graph
+print(json.dumps(asdict(Graph.read(sys.argv[1], 'shama_cache_adapter'))))
+"""
+    data = json.loads(subprocess.check_output(
+        [sys.executable, "-I", "-B", "-c", script, str(path)],
+        cwd=folder, timeout=30))
+    signals = {int(key): Signal(s["bit"], Endpoint(**s["source"]), tuple(Endpoint(**p) for p in s["sinks"]))
+               for key,s in data["signals"].items()}
+    archived = Graph(data["entities"], data["cell_count"], signals,
+                     [(v,Endpoint(**end)) for v,end in data["constants"]], data["source"])
+    live = Graph.read(path, "shama_cache_adapter")
+    assert archived.source["lowering_source_sha256"] == hashlib.sha256(
+        (folder / "src/shamaos/synthesis.py").read_bytes()).hexdigest()
+    assert archived.entities == live.entities and archived.cell_count == live.cell_count
+    assert archived.signals == live.signals and archived.constants == live.constants
+    return archived
+
+
 def test_retained_full_shortfall_still_rejects_and_rolls_back_all_matches(tmp_path):
     from experiments.partition_placement.port_egress_manifest import read_egress_manifest
     evidence = Path(__file__).resolve().parents[1] / "experiments/partition_placement/evidence"
@@ -257,7 +290,7 @@ def test_retained_full_shortfall_still_rejects_and_rolls_back_all_matches(tmp_pa
     with zipfile.ZipFile(archive) as bundle:
         assert all(not Path(name).is_absolute() and ".." not in Path(name).parts for name in bundle.namelist())
         bundle.extractall(tmp_path)
-    graph = Graph.read(tmp_path / "inputs/cache-controller-c331.json.gz", "shama_cache_adapter")
+    graph = _archived_cache_graph(tmp_path)
     plan = json.loads((tmp_path / "inputs/plan.json").read_text())
     placed = read_egress_manifest(evidence / "cache-facade-packed-unbalanced-manifest.json.gz",
         report["unbalanced_manifest"]["sha256"], graph, plan, source_root=tmp_path)
