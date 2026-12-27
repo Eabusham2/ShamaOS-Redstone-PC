@@ -57,6 +57,9 @@ def verify_hierarchy(modules):
         "external_bits": sum(len(port["bits"]) for port in top["ports"].values()),
         "core_divider_bit": 17,
         "memory_links": verify_memory_links(top),
+        "internal_word_address_bits": {
+            name: len(cells[name]["connections"]["req_addr"]) for name in system_build.WORD_LINK_WIDTHS
+        },
         "display_links": verify_display_links(top),
         "private_storage": verify_stack_links(top, full=True),
         "scope": "RTL hierarchy, drivers, control and bus bindings before physical placement",

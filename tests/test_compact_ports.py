@@ -62,6 +62,15 @@ def test_compact_source_wiring(tmp_path):
     assert verify_stack_links(module, full=True)["private_signals"] == 379
     assert verify_panel_links(module) == InputSchedule(0)
     system.verify_flash_bus(module)
+    expected = {"u_cache": 10, "u_ram": 15, "u_flash": 16, "u_vram": 13}
+    assert expected == system.WORD_LINK_WIDTHS
+    for name, width in expected.items():
+        row = module["cells"][name]["connections"]["req_addr"]
+        assert len(row) == width
+        row[0], row[1] = row[1], row[0]
+        with pytest.raises(ValueError, match="compact word address"):
+            system.verify_flash_bus(module)
+        row[0], row[1] = row[1], row[0]
     assert verify_memory_links(module) == 383
     selected = InputSchedule(8)
     rebound = bind_panel_clocks(initial, tmp_path/"bound.json", selected)

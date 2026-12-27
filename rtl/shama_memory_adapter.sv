@@ -174,7 +174,12 @@ endmodule
 module shama_cache_adapter(
     input  logic clk,rst,
     input  logic req_valid,req_we,
-    input  logic [31:0] req_addr,req_wdata,
+`ifdef SHAMA_WORD_LINKS
+    input  logic [9:0] req_addr,
+`else
+    input  logic [31:0] req_addr,
+`endif
+    input  logic [31:0] req_wdata,
     input  logic [3:0] req_wstrb,
     output logic req_ready,
     output logic [31:0] req_rdata,
@@ -184,10 +189,15 @@ module shama_cache_adapter(
     output logic [31:0] write_data,
     input  logic [31:0] selected_word
 );
+`ifdef SHAMA_WORD_LINKS
+    wire [31:0] byte_address = {20'b0,req_addr,2'b00};
+`else
+    wire [31:0] byte_address = req_addr;
+`endif
     // Keep the bank field legal for a single physical bank. Capacity checking
     // guarantees its selected value is zero; synthesis can fold it away.
     shama_memory_adapter #(.BANK_BITS((`SHAMA_CACHE_BANKS > 1) ? $clog2(`SHAMA_CACHE_BANKS) : 1),.ROW_BITS(10),.BANK_COUNT(`SHAMA_CACHE_BANKS),.CAPACITY_BYTES(`SHAMA_CACHE_BYTES),.GUARDED_WRITE(1)) u(
-        .clk,.rst,.req_valid,.req_we,.req_addr,.req_wdata,.req_wstrb,
+        .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,
         .write_commit,.write_data,.selected_word
     );
@@ -197,7 +207,12 @@ endmodule
 module shama_ram_adapter(
     input  logic clk,rst,
     input  logic req_valid,req_we,
-    input  logic [31:0] req_addr,req_wdata,
+`ifdef SHAMA_WORD_LINKS
+    input  logic [14:0] req_addr,
+`else
+    input  logic [31:0] req_addr,
+`endif
+    input  logic [31:0] req_wdata,
     input  logic [3:0] req_wstrb,
     output logic req_ready,
     output logic [31:0] req_rdata,
@@ -207,8 +222,13 @@ module shama_ram_adapter(
     output logic [31:0] write_data,
     input  logic [31:0] selected_word
 );
+`ifdef SHAMA_WORD_LINKS
+    wire [31:0] byte_address = {15'b0,req_addr,2'b00};
+`else
+    wire [31:0] byte_address = req_addr;
+`endif
     shama_memory_adapter #(.BANK_BITS((`SHAMA_RAM_BANKS > 1) ? $clog2(`SHAMA_RAM_BANKS) : 1),.ROW_BITS(10),.BANK_COUNT(`SHAMA_RAM_BANKS),.CAPACITY_BYTES(`SHAMA_RAM_BYTES),.GUARDED_WRITE(1)) u(
-        .clk,.rst,.req_valid,.req_we,.req_addr,.req_wdata,.req_wstrb,
+        .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,
         .write_commit,.write_data,.selected_word
     );
@@ -218,7 +238,12 @@ endmodule
 module shama_flash_adapter(
     input  logic clk,rst,
     input  logic req_valid,req_we,
-    input  logic [31:0] req_addr,req_wdata,
+`ifdef SHAMA_WORD_LINKS
+    input  logic [15:0] req_addr,
+`else
+    input  logic [31:0] req_addr,
+`endif
+    input  logic [31:0] req_wdata,
     input  logic [3:0] req_wstrb,
     output logic req_ready,
     output logic [31:0] req_rdata,
@@ -228,8 +253,13 @@ module shama_flash_adapter(
     output logic [31:0] write_data,
     input  logic [31:0] selected_word
 );
+`ifdef SHAMA_WORD_LINKS
+    wire [31:0] byte_address = {14'b0,req_addr,2'b00};
+`else
+    wire [31:0] byte_address = req_addr;
+`endif
     shama_memory_adapter #(.BANK_BITS((`SHAMA_FLASH_BANKS > 1) ? $clog2(`SHAMA_FLASH_BANKS) : 1),.ROW_BITS(10),.BANK_COUNT(`SHAMA_FLASH_BANKS),.CAPACITY_BYTES(`SHAMA_FLASH_BYTES),.GUARDED_WRITE(1)) u(
-        .clk,.rst,.req_valid,.req_we,.req_addr,.req_wdata,.req_wstrb,
+        .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,
         .write_commit,.write_data,.selected_word
     );
@@ -239,7 +269,12 @@ endmodule
 module shama_vram_adapter(
     input  logic clk,rst,
     input  logic req_valid,req_we,
-    input  logic [31:0] req_addr,req_wdata,
+`ifdef SHAMA_WORD_LINKS
+    input  logic [12:0] req_addr,
+`else
+    input  logic [31:0] req_addr,
+`endif
+    input  logic [31:0] req_wdata,
     input  logic [3:0] req_wstrb,
     output logic req_ready,
     output logic [31:0] req_rdata,
@@ -249,8 +284,13 @@ module shama_vram_adapter(
     output logic [31:0] write_data,
     input  logic [31:0] selected_word
 );
+`ifdef SHAMA_WORD_LINKS
+    wire [31:0] byte_address = {17'b0,req_addr,2'b00};
+`else
+    wire [31:0] byte_address = req_addr;
+`endif
     shama_memory_adapter #(.BANK_BITS((`SHAMA_VRAM_BANKS > 1) ? $clog2(`SHAMA_VRAM_BANKS) : 1),.ROW_BITS(10),.BANK_COUNT(`SHAMA_VRAM_BANKS),.CAPACITY_BYTES(`SHAMA_VRAM_BYTES),.GUARDED_WRITE(1)) u(
-        .clk,.rst,.req_valid,.req_we,.req_addr,.req_wdata,.req_wstrb,
+        .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,
         .write_commit,.write_data,.selected_word
     );

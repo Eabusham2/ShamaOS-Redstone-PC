@@ -148,6 +148,7 @@ def check_inputs(config, world_path):
     required.update(f"rtl/{top}.sv" for _, top in system.INPUT_HELPERS)
     required.update(("rtl/shama_private_stacks.svh", "rtl/shama_compact_machine.svh", "rtl/shama_compact_memory.svh",
                      "rtl/shama_flash_machine.svh", "rtl/shama_flash_params.svh", "rtl/shama_flash_bus.svh",
+                     "rtl/shama_flash_memory.svh",
                      "rtl/shama_compact_input.svh", "rtl/shama_compact_display.svh",
                      "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
     missing = required - inputs.keys()

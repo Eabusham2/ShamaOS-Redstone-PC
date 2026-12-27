@@ -276,7 +276,12 @@ module shama_soc #(
     shama_vram_adapter u_vram(
         .clk(core_clk),.rst,
         .req_valid(gpu_vram_valid),.req_we(gpu_vram_we),
-        .req_addr({17'd0,gpu_vram_addr}),.req_wdata(gpu_vram_wdata),
+`ifdef SHAMA_WORD_LINKS
+        .req_addr(gpu_vram_addr[14:2]),
+`else
+        .req_addr({17'd0,gpu_vram_addr}),
+`endif
+        .req_wdata(gpu_vram_wdata),
         .req_wstrb(gpu_vram_wstrb),
         .req_ready(gpu_vram_ready),.req_rdata(gpu_vram_rdata),
         .bank_select(vram_bank_select),.row_address(vram_row_address),
@@ -417,7 +422,12 @@ module shama_soc #(
     shama_cache_adapter u_cache(
         .clk(core_clk),.rst,
         .req_valid(cache_req_valid),.req_we(cache_req_we),
-        .req_addr(cache_req_addr),.req_wdata(cache_req_wdata),.req_wstrb(cache_req_wstrb),
+`ifdef SHAMA_WORD_LINKS
+        .req_addr(cache_req_addr[11:2]),
+`else
+        .req_addr(cache_req_addr),
+`endif
+        .req_wdata(cache_req_wdata),.req_wstrb(cache_req_wstrb),
         .req_ready(cache_req_ready),.req_rdata(cache_req_rdata),
         .bank_select(cache_bank_select),.row_address(cache_row_address),
         .read_enable(cache_read_enable),.write_commit(cache_write_commit),
@@ -431,7 +441,12 @@ module shama_soc #(
     shama_ram_adapter u_ram(
         .clk(core_clk),.rst,
         .req_valid(ram_req_valid),.req_we(ram_req_we),
-        .req_addr(ram_req_addr),.req_wdata(ram_req_wdata),.req_wstrb(ram_req_wstrb),
+`ifdef SHAMA_WORD_LINKS
+        .req_addr(ram_req_addr[16:2]),
+`else
+        .req_addr(ram_req_addr),
+`endif
+        .req_wdata(ram_req_wdata),.req_wstrb(ram_req_wstrb),
         .req_ready(ram_req_ready),.req_rdata(ram_req_rdata),
         .bank_select(ram_bank_select),.row_address(ram_row_address),
         .read_enable(ram_read_enable),.write_commit(ram_write_commit),
@@ -445,7 +460,12 @@ module shama_soc #(
     shama_flash_adapter u_flash(
         .clk(core_clk),.rst,
         .req_valid(flash_req_valid),.req_we(flash_req_we),
-        .req_addr(flash_req_addr),.req_wdata(flash_req_wdata),.req_wstrb(flash_req_wstrb),
+`ifdef SHAMA_WORD_LINKS
+        .req_addr(flash_req_addr[17:2]),
+`else
+        .req_addr(flash_req_addr),
+`endif
+        .req_wdata(flash_req_wdata),.req_wstrb(flash_req_wstrb),
         .req_ready(flash_req_ready),.req_rdata(flash_req_rdata),
         .bank_select(flash_bank_select),.row_address(flash_row_address),
         .read_enable(flash_read_enable),.write_commit(flash_write_commit),

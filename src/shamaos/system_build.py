@@ -121,6 +121,9 @@ PRIVATE_BANKS = {
 }
 INPUT_HELPERS = (("u_panel_sample", "shama_panel_sample"), ("u_input_capture", "shama_input_capture"))
 MEMORY_ADAPTERS = {f"u_{key}": f"shama_{key}_adapter" for key in ("cache", "ram", "vram", "flash")}
+# The compact SoC routes local word numbers. VRAM retains its out-of-range
+# bit so a rejected GPU request cannot wrap into the front buffer.
+WORD_LINK_WIDTHS = {"u_cache": 10, "u_ram": 15, "u_vram": 13, "u_flash": 16}
 
 
 def _private_stack_sources(sources, root):
@@ -130,11 +133,11 @@ def _private_stack_sources(sources, root):
             if source != root / "rtl/shama_soc.sv"]
 
 
-def _compact_sources(sources, root, unit):
+def _compact_sources(sources, root, unit, *, memory="shama_compact_memory.svh"):
     replace_unit = {root / "rtl/shama_cpu.sv": unit,
                     root / "rtl/shama_input.sv": root / "rtl/shama_compact_input.svh",
                     root / "rtl/shama_display_bridge.sv": root / "rtl/shama_compact_display.svh",
-                    root / "rtl/shama_memory_adapter.sv": root / "rtl/shama_compact_memory.svh"}
+                    root / "rtl/shama_memory_adapter.sv": root / "rtl" / memory}
     return [replace_unit.get(source, source) for source in sources
             if source.name not in ("shama_gpu.sv", "shama_soc.sv", "shama_asm_accel.sv")]
 
@@ -152,7 +155,8 @@ def _flash_os_sources(sources, root, *, compact=True):
     """Select the flash OS before parsing either CPU or shell in all production paths."""
     sources = [source for source in sources if source.stem not in RETIRED_OS_MODULES]
     if compact:
-        return _compact_sources(sources, root, root / "rtl/shama_flash_machine.svh")
+        return _compact_sources(sources, root, root / "rtl/shama_flash_machine.svh",
+                                memory="shama_flash_memory.svh")
     return [root / "rtl/shama_flash_flat.svh" if source == root / "rtl/shama_cpu.sv" else source
             for source in sources if source != root / "rtl/shama_soc.sv"]
 
@@ -167,7 +171,7 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
         return synthesize_json([root / "rtl/shama_compact_input.svh"], top=module_type,
             output_json=output, yosys=yosys, repo_root=root)
     if private_stores and module_type in MEMORY_ADAPTERS.values():
-        return synthesize_json([root / "rtl/shama_compact_memory.svh"], top=module_type,
+        return synthesize_json([root / "rtl/shama_flash_memory.svh"], top=module_type,
             output_json=output, yosys=yosys, repo_root=root)
     if module_type in dict(INPUT_HELPERS).values():
         return synthesize_json([root / "rtl" / f"{module_type}.sv"], top=module_type,
@@ -285,6 +289,16 @@ def verify_flash_bus(module):
     if (gpu["capacity_fault"] != pins["gpu_capacity_fault"] or gpu["mmio_addr"] != pins["mem_addr"][:12]
             or gpu["mmio_we"] != pins["mem_we"]):
         raise ValueError("CPU/GPU firmware bus mismatch")
+    if "u_panel_pulse" in cells:
+        for name, width in WORD_LINK_WIDTHS.items():
+            row = cells[name]["connections"]["req_addr"]
+            source = gpu["vram_addr"] if name == "u_vram" else pins["mem_addr"]
+            # Supervisor flash fetches translate the block number. The six
+            # low word bits stay on the common address bus in both modes.
+            direct = 6 if name == "u_flash" else width
+            if (len(row) != width or len(set(row)) != width or any(type(b) is not int for b in row)
+                    or row[:direct] != source[2:2+direct]):
+                raise ValueError(f"invalid compact word address on {name}")
     for name in ("u_cache", "u_ram", "u_flash", "u_gpu"):
         device = cells[name]["connections"]
         prefix = "mmio" if name == "u_gpu" else "req"

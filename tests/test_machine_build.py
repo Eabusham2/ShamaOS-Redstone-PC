@@ -495,7 +495,7 @@ def test_preflight_only_parses_compact_source_without_elaboration(monkeypatch):
         read, = command[3].split(";")
         assert read.startswith("read_verilog -sv -defer -I rtl ")
         assert "shama_flash_machine.svh" in read and "shama_compact_display.svh" in read
-        assert "shama_compact_memory.svh" in read and "shama_compact_input.svh" in read
+        assert "shama_flash_memory.svh" in read and "shama_compact_input.svh" in read
         return SimpleNamespace(returncode=1,stderr="bad declaration")
     monkeypatch.setattr(machine.subprocess,"run",read)
     with pytest.raises(ValueError,match="bad declaration"):

@@ -2,14 +2,22 @@
 // path as normal data. The GPU retains its own independent VRAM adapter.
 // Only row/bank controllers, the STEP receipt and small MMIO latches remain.
 wire cpu_active = cpu_mem_valid && !shutdown_ready;
-wire is_cache = cpu_mem_addr <= CACHE_END;
-wire is_backing = supervisor && cpu_mem_addr[31:12] == 20'h00020;
-wire is_ram = (cpu_mem_addr <= RAM_END && !is_cache) || is_backing;
-wire is_flash = cpu_mem_addr >= FLASH_BASE && cpu_mem_addr <= FLASH_END;
+// The four physical capacities are whole 4 KiB banks. Decode the
+// original full address first, before reducing any local word address.
+wire [19:0] page = cpu_mem_addr[31:12];
+wire is_cache = page == 0;
+wire is_backing = supervisor && page == 20'h00020;
+wire is_ram = (page <= RAM_END[31:12] && !is_cache) || is_backing;
+wire is_flash = page[19:6] == FLASH_BASE[31:18] && page[5:0] <= FLASH_END[17:12];
 wire is_kernel = supervisor && cpu_mem_addr[31:16] == 16'h0004;
-wire is_gpu = cpu_mem_addr >= GPU_BASE && cpu_mem_addr <= GPU_END;
-wire [31:0] flash_offset = cpu_mem_addr - FLASH_BASE;
-wire [31:0] os_offset = `SHAMA_OS_FLASH + {16'd0,cpu_mem_addr[15:0]};
+wire is_gpu = page == GPU_BASE[31:12];
+wire is_input = page == INPUT_BASE[31:12];
+// The flash base is aligned to the 18-bit aperture. An extent starts
+// at a multiple of 256 bytes, so only its ten block bits need an adder.
+wire [17:0] flash_offset = cpu_mem_addr[17:0];
+localparam [9:0] OS_BLOCK = `SHAMA_OS_FLASH >> 8;
+wire [9:0] flash_block = is_kernel ? OS_BLOCK + {2'b0,cpu_mem_addr[15:8]} :
+                                   cpu_mem_addr[17:8];
 wire immutable = (flash_offset >= `SHAMA_OS_FLASH &&
                   flash_offset < `SHAMA_OS_FLASH + `SHAMA_OS_BYTES) ||
                  (flash_offset >= `SHAMA_BUNDLE_FLASH_OFFSET &&
@@ -27,13 +35,14 @@ assign cache_req_wstrb = cpu_mem_wstrb;
 
 assign ram_req_valid = cpu_active && is_ram;
 assign ram_req_we = cpu_mem_we;
-assign ram_req_addr = is_backing ? {20'd0,cpu_mem_addr[11:0]} : cpu_mem_addr;
+// The backing alias differs from the hidden page only at address bit 17.
+assign ram_req_addr = {15'd0,cpu_mem_addr[16:0]};
 assign ram_req_wdata = cpu_mem_wdata;
 assign ram_req_wstrb = cpu_mem_wstrb;
 
 assign flash_req_valid = cpu_active && (is_kernel || is_flash) && !raw_flash_write_blocked;
 assign flash_req_we = cpu_mem_we && !is_kernel;
-assign flash_req_addr = is_kernel ? os_offset : flash_offset;
+assign flash_req_addr = {14'd0,flash_block,cpu_mem_addr[7:0]};
 assign flash_req_wdata = cpu_mem_wdata;
 assign flash_req_wstrb = cpu_mem_wstrb;
 
@@ -43,15 +52,19 @@ assign gpu_mmio_addr = cpu_mem_addr[11:0];
 assign gpu_mmio_wdata = cpu_mem_wdata;
 assign gpu_mmio_wstrb = cpu_mem_wstrb;
 
-wire [31:0] io_value = cpu_mem_addr == INPUT_BASE + 16 ? debug_lifecycle :
-                       cpu_mem_addr == INPUT_BASE + 40 ? {28'd0,flash_notice,gpu_capacity_fault,
-                                                         shutdown_pending,power_switch} : 0;
-assign cpu_mem_ready = cpu_active &&
-    (is_cache ? cache_req_ready : is_ram ? ram_req_ready :
-     (is_kernel || is_flash) ? (raw_flash_write_blocked || flash_req_ready) :
-     is_gpu ? gpu_mmio_ready : 1'b1);
-assign cpu_mem_rdata = is_cache ? cache_req_rdata : is_ram ? ram_req_rdata :
-                       (is_kernel || is_flash) ? flash_req_rdata : is_gpu ? gpu_mmio_rdata : io_value;
+// All selects are mutually exclusive. Parallel responses avoid a priority
+// chain through every device, including for ordinary instruction fetches.
+wire flash_selected = is_kernel || is_flash;
+wire lifecycle_read = is_input && cpu_mem_addr[11:0] == 12'd16;
+wire status_read = is_input && cpu_mem_addr[11:0] == 12'd40;
+wire [3:0] status_word = {flash_notice,gpu_capacity_fault,shutdown_pending,power_switch};
+wire adapters_wait = (is_cache && !cache_req_ready) || (is_ram && !ram_req_ready) ||
+                     (flash_selected && !raw_flash_write_blocked && !flash_req_ready) ||
+                     (is_gpu && !gpu_mmio_ready);
+assign cpu_mem_ready = cpu_active && !adapters_wait;
+assign cpu_mem_rdata = (({32{is_cache}} & cache_req_rdata) | ({32{is_ram}} & ram_req_rdata)) |
+                       (({32{flash_selected}} & flash_req_rdata) | ({32{is_gpu}} & gpu_mmio_rdata)) |
+                       ({32{lifecycle_read}} & debug_lifecycle) | {28'd0,{4{status_read}} & status_word};
 
 // Preserve the real remote STEP receipt, now sampling whether the sole
 // master owns a transaction that must not be interrupted by a guard.
@@ -65,7 +78,27 @@ always_ff @(posedge core_clk_received)
 
 logic was_on;
 wire finished_store = cpu_mem_ready && cpu_mem_we && supervisor && (&cpu_mem_wstrb);
-wire control = finished_store && cpu_mem_addr == INPUT_BASE + 36;
+wire control = finished_store && is_input && cpu_mem_addr[11:0] == 12'd36;
+wire state_store = finished_store && cpu_mem_addr[31:5] == (32'h2100 >> 5);
+// Share write and hold enables across the 32 bits of each meter.
+// Reset suppresses both terms. Unaccepted stores never reach the panel.
+wire publish_flash_used = state_store && cpu_mem_addr[4:0] == 5'h04;
+always_ff @(posedge core_clk)
+    debug_flash_used <= ({32{!rst && publish_flash_used}} & cpu_mem_wdata) |
+                    ({32{!rst && !publish_flash_used}} & debug_flash_used);
+wire publish_ram_used = state_store && cpu_mem_addr[4:0] == 5'h0c;
+always_ff @(posedge core_clk)
+    debug_ram_used <= ({32{!rst && publish_ram_used}} & cpu_mem_wdata) |
+                    ({32{!rst && !publish_ram_used}} & debug_ram_used);
+wire publish_cache_used = state_store && cpu_mem_addr[4:0] == 5'h10;
+always_ff @(posedge core_clk)
+    debug_cache_used <= ({32{!rst && publish_cache_used}} & cpu_mem_wdata) |
+                    ({32{!rst && !publish_cache_used}} & debug_cache_used);
+wire publish_lifecycle = state_store && cpu_mem_addr[4:0] == 5'h14;
+always_ff @(posedge core_clk)
+    debug_lifecycle <= ({32{!rst && publish_lifecycle}} & cpu_mem_wdata) |
+                    ({32{!rst && !publish_lifecycle}} & debug_lifecycle);
+
 // One-shot requests survive an instruction, a stalled adapter and a
 // paused CPU. Only a completed supervisor store acknowledges them.
 always_ff @(posedge core_clk) begin
@@ -76,10 +109,6 @@ always_ff @(posedge core_clk) begin
         flash_notice <= 0;
         clear_gpu_capacity_fault <= 0;
         debug_app <= 0;
-        debug_lifecycle <= 0;
-        debug_ram_used <= 0;
-        debug_cache_used <= 0;
-        debug_flash_used <= 0;
         flash_write_protected <= 0;
     end else begin
         was_on <= power_switch;
@@ -91,13 +120,9 @@ always_ff @(posedge core_clk) begin
         else if (control && cpu_mem_wdata[3]) flash_notice <= 0;
         // The OS owns these RAM words. The panel mirrors completed
         // word stores, so it never displays an uncommitted request.
-        if (finished_store) case (cpu_mem_addr)
-            32'h2100: debug_app <= cpu_mem_wdata[3:0];
-            32'h2104: debug_flash_used <= cpu_mem_wdata;
-            32'h2108: flash_write_protected <= cpu_mem_wdata[0];
-            32'h210c: debug_ram_used <= cpu_mem_wdata;
-            32'h2110: debug_cache_used <= cpu_mem_wdata;
-            32'h2114: debug_lifecycle <= cpu_mem_wdata;
+        if (state_store) case (cpu_mem_addr[4:0])
+            5'h00: debug_app <= cpu_mem_wdata[3:0];
+            5'h08: flash_write_protected <= cpu_mem_wdata[0];
             default: begin end
         endcase
     end
