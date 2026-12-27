@@ -103,6 +103,8 @@ def compact_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
         raise ValueError("short_landings must be a boolean")
     spans = []
     for tile in tiles:
+        if tile.row_offsets or tile.row_pitch != 4:
+            raise ValueError("the four-block routing pass must precede final track packing")
         if tile.overrides or tile.clock_delays or tile._balanced_positions:
             raise ValueError("data branches must be shortened before clock matching")
         clocks = clock_port_entities if tile.physical.top.startswith("original-io-") else clock_bits

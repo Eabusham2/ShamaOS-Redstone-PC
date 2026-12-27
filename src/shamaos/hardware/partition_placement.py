@@ -62,7 +62,8 @@ def translate_tile(tile: LocalTile, delta: Vec3) -> LocalTile:
         tile.branch_y + delta.y, tile.trunk_y + delta.y,
         {move(point): state for point, state in tile.overrides.items()},
         {bit: dict(record) for bit, record in tile.clock_delays.items()},
-        {bit: set(map(move, points)) for bit, points in tile._balanced_positions.items()})
+        {bit: set(map(move, points)) for bit, points in tile._balanced_positions.items()},
+        dict(tile.row_offsets))
 
 
 @dataclass
@@ -436,6 +437,9 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                 # emitted. Padding is real wire and support, never virtual delay.
                 tile.track_base_z -= 32
                 padding += 32
+    if dense_leaf:
+        from .internal_routes import pack_bank
+        tile, = pack_bank((tile,),context.clock_signals)
     bounds, unique_blocks = _leaf_literal_summary(tile)
     terminals = {name: pins[0] for ports in (tile.physical.input_ports, tile.physical.output_ports)
                  for name, pins in ports.items() if name in boundary_names}

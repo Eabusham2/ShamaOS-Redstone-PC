@@ -214,6 +214,15 @@ def checked_dataclass(value, exact):
     if type(value) is not exact:
         raise ValueError(f"only ordinary {exact.__name__} data is supported")
     keys = {field.name for field in fields(exact)}
+    if exact is LocalTile:
+        if "row_offsets" not in vars(value):
+            value.row_offsets = {}
+        shifts = value.row_offsets
+        if (type(shifts) is not dict or any(
+                type(bit) is not int or bit not in value.tracks or type(d) is not int or d <= 0
+                or bit in value.clock_delays or bit in value._balanced_positions
+                for bit,d in shifts.items())):
+            raise ValueError("invalid local row adjustments")
     if exact is PhysicalNetlist:
         # Older archives had only the original gate shapes. An absent
         # selector means precisely that shape, never the current default.

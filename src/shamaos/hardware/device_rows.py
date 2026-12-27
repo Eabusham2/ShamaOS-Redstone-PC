@@ -9,18 +9,18 @@ from .local_router import _axis_ticks
 from ..worldio import WorldWriteError
 
 
-def _sweep(intervals, original, ceiling, *, pitch=3):
+def _sweep(intervals, original, ceiling, *, pitch=3, separation=4):
     """Slide rows south in order, only blocking their own X ranges.
 
-    Compress the two ends of each interval, including the three positions
-    of isolation at its right edge. Overlap now means a shared coordinate.
+    Compress both interval ends, including the isolation margin on
+    the right. Overlap now means a shared coordinate.
     The next limit can only move north within each affected range.
     """
-    spans = [(left,right+3) for left,right in intervals]
+    spans = [(left,right+separation-1) for left,right in intervals]
     indices = {x:i for i,x in enumerate(sorted(set(chain.from_iterable(spans))))}
     untouched = float("inf")
     available = [untouched]*len(indices)
-    if len(spans) != len(original) or pitch < 3:
+    if len(spans) != len(original) or pitch < 3 or separation < 3:
         raise ValueError("invalid device row reservations")
     result = list(original)
     for i in sorted(range(len(original)), key=lambda j: (-original[j],j)):

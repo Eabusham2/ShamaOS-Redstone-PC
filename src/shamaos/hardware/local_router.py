@@ -189,14 +189,18 @@ class LocalTile:
     clock_delays: dict[int, dict] = field(default_factory=dict)
     _balanced_positions: dict[int, set[Vec3]] = field(default_factory=dict, repr=False)
 
+    # Final southward moves are in blocks. Keeping the original track
+    # indices and moving only data preserves all programmed clock sites.
+    row_offsets: dict[int,int] = field(default_factory=dict)
+
     @property
     def row_pitch(self):
-        # The three-block pitch is reserved for the checked shell trial.
-        # Ordinary local and archived tiles keep their original grid.
+        # The external shell can start on the finer grid. Local banks
+        # can instead shorten a few independent branches after matching.
         return 3 if self.physical.track_pitch == 3 else 4
 
     def track_z(self, bit):
-        return self.track_base_z + self.row_pitch * self.tracks[bit]
+        return self.track_base_z + self.row_pitch * self.tracks[bit] + self.row_offsets.get(bit,0)
 
     def direct_run(self, net: RoutedNet) -> Iterator[Placement]:
         """Trackless pairs point at each other in the ordinary escape table."""
@@ -371,7 +375,7 @@ class LocalTile:
         lower={axis:min(getattr(p,axis) for p in points) for axis in ("x","y","z")}
         upper={axis:max(getattr(p,axis) for p in points) for axis in ("x","y","z")}
         counts=defaultdict(int)
-        for track in self.tracks.values(): counts[track]+=1
+        for bit in self.tracks: counts[self.track_z(bit)]+=1
         return {"scope":"one bounded experimental tile, not complete machine routing",
                 "cells":len(self.physical.cell_types),"nets":len(self.physical.nets),
                 "tracks":len(counts),"reused_tracks":sum(n>1 for n in counts.values()),
@@ -406,6 +410,8 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
     """
     spans = []
     for tile in tiles:
+        if tile.row_offsets or tile.row_pitch != 4:
+            raise ValueError("the four-block routing pass must precede final track packing")
         if tile.overrides or tile.clock_delays or tile._balanced_positions:
             raise ValueError("data branches must be shortened before clock matching")
         clocks = clock_port_entities if tile.physical.top.startswith("original-io-") else clock_bits

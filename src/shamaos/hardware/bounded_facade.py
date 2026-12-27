@@ -506,14 +506,25 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             for bank in range(len(loads)):
                 group = [tile for tile, owner in zip(tiles, assigned, strict=True) if owner == bank]
                 context.finalize_tracks(group, maximum_z=previous_north)
+                if dense and not clock_padding:
+                    from .internal_routes import pack_bank
+                    tighter = pack_bank(group,context.clock_signals,context.clock_port_entities,
+                                        maximum_z=previous_north)
+                    if tighter is not group:
+                        packed = iter(tighter)
+                        tiles = tuple(next(packed) if owner==bank else tile
+                                      for tile,owner in zip(tiles,assigned,strict=True))
+                        group = tighter
                 if any(tile.tracks for tile in group):
                     previous_north = min(tile.track_base_z for tile in group if tile.tracks) - 8
         else:
             context.finalize_tracks(tiles)
         if dense and not clock_padding and options.get("prefix_banks", 1) == 1:
             from .parent_density import interior_tracks
+            from .internal_routes import pack_bank
             tiles, packing["interior_data_tracks"] = interior_tracks(
                 tiles, access, boxes, endpoint_bounds, context.clock_signals, context.clock_port_entities)
+            tiles = pack_bank(tiles,context.clock_signals,context.clock_port_entities)
     expected_shared = {record["position"]: DUST for record in (*shared.values(), *facade_shared.values())}
     expected_shared.update({point.offset(dy=-1): SUPPORT for point in tuple(expected_shared)})
 

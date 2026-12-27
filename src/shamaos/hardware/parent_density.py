@@ -178,6 +178,8 @@ def interior_tracks(tiles, access, boxes, endpoint_bounds, clock_bits, clock_por
     from ..placement_footprint import ChunkFootprint
     spans, fixed, rows, signals, direct = [], set(), [], [], []
     for i, tile in enumerate(tiles):
+        if tile.row_offsets:
+            return tiles, 0
         clocks = clock_port_entities if tile.physical.top.startswith("original-io-") else clock_bits
         for net in tile.physical.nets:
             if net.bit not in tile.tracks:
@@ -190,9 +192,9 @@ def interior_tracks(tiles, access, boxes, endpoint_bounds, clock_bits, clock_por
                 fixed.add(len(rows))
             xs = [e.branch_x for e in ends]
             spans.append((min(xs), max(xs), tuple(e.escape_z for e in ends)))
-            rows.append(tile.track_base_z + tile.tracks[net.bit] * 4)
+            rows.append(tile.track_z(net.bit))
             signals.append((i, net))
-    proposed = _positions(spans, rows, fixed, separation=3)
+    proposed = _positions(spans, rows, fixed, separation=3, pitch=tiles[0].row_pitch if tiles else 4)
     moved = sum(a != b for a, b in zip(rows, proposed, strict=True))
     if not moved:
         return tiles, 0
@@ -224,7 +226,7 @@ def interior_tracks(tiles, access, boxes, endpoint_bounds, clock_bits, clock_por
     for (i, net), z, old in zip(signals, proposed, rows, strict=True):
         if z == old:
             continue
-        trial[i].tracks[net.bit] = (z - trial[i].track_base_z) // 4
+        trial[i].tracks[net.bit] = (z - trial[i].track_base_z) // trial[i].row_pitch
         before, after = delay_reader(tiles[i])(net), delay_reader(trial[i])(net)
         if any(y.ticks > x.ticks for x, y in zip(before, after, strict=True)):
             return tiles, 0
