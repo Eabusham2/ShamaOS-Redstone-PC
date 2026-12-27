@@ -44,6 +44,39 @@ module sha256_window (
     output logic [255:0] debug_state
 );
 
+    sha256_datapath engine (
+        .clk(clk), .rst(rst), .start(start), .state_in(state_in), .seed(seed), .block_in(block_in),
+        .preloaded(preloaded), .take_word(take_word), .word_in(word_in),
+        .manual(manual), .operands(operands), .next_a(next_a), .next_e(next_e),
+        .compare_word(compare_word), .busy(busy), .done(done), .state_out(state_out),
+        .debug_round(debug_round), .debug_state(debug_state),
+        .take_tail(1'b0), .first_block(1'b0), .chained(1'b0), .rehash(1'b0),
+        .long_message(1'b0), .read_index(3'b0), .read_word()
+    );
+endmodule
+
+module sha256_datapath #(
+    parameter CPU_STREAM = 0,
+    parameter [255:0] INITIAL = 0
+) (
+    input logic take_tail, first_block, chained, rehash, long_message,
+    input logic [2:0] read_index,
+    output logic [31:0] read_word,
+    input  logic         clk, rst, start,
+    input  logic [255:0] state_in, seed,
+    input  logic [511:0] block_in,
+    input  logic         preloaded, take_word,
+    input  logic [31:0]  word_in,
+    input  logic         manual,
+    input  logic [319:0] operands,
+    output logic [31:0]  next_a, next_e,
+    output logic [31:0]  compare_word,
+    output logic         busy, done,
+    output logic [255:0] state_out,
+    output logic [5:0]   debug_round,
+    output logic [255:0] debug_state
+);
+
     // A moving window presents the same four fixed word lanes each edge.
     // Load it once per block. No round-indexed read or write network.
     logic [511:0] schedule;
@@ -62,7 +95,7 @@ module sha256_window (
     assign {ra,rb,rc,rd,re,rf,rg,rh} = debug_state;
 
     wire [31:0] wt = schedule[511:480];
-    wire [31:0] new_w;
+    wire [31:0] new_w, lookahead;
     logic [31:0] t1, t2;
 
     function automatic logic [31:0] rotr(input logic [31:0] x, input integer n);
@@ -117,7 +150,7 @@ module sha256_window (
     // While consuming W[t], append W[t+16]. The final sixteen rounds
     // only drain the valid prefix. All lanes reload on the next start.
     assign new_w = (ssig1(schedule[63:32]) + schedule[223:192])
-                 + (ssig0(schedule[479:448]) + wt);
+                 + (ssig0(lookahead) + wt);
 
     always_comb begin
         t1 = rh + bsig1(re) + ch(re,rf,rg) +
@@ -128,37 +161,117 @@ module sha256_window (
         next_e = rd + t1;
     end
 
-    // Start takes priority over an idle loader. During compression only
-    // the recurrence may advance the window. A stall leaves every tap fixed.
-    always_ff @(posedge clk) begin
-        if (!rst) begin
-            if (busy || (take_word && !start))
-                schedule <= {schedule[479:0], busy ? new_w : word_in};
-            else if (start && !preloaded)
-                schedule <= block_in;
+    // The CPU has no consumer of state_out while a request is active.
+    // Its high four words first hold the input tail. Later they and
+    // the low four words hold the running digest. The standalone window
+    // still supports arbitrary blocks and a stable, public prior result.
+    if (CPU_STREAM) begin : stream
+        wire [2:0] index = rehash ? (start ? 3'd0 : round[2:0]+3'd1) : read_index;
+        always_comb begin
+            case (index)
+                0: read_word = state_out[255:224];
+                1: read_word = state_out[223:192];
+                2: read_word = state_out[191:160];
+                3: read_word = state_out[159:128];
+                4: read_word = state_out[127:96];
+                5: read_word = state_out[95:64];
+                6: read_word = state_out[63:32];
+                default: read_word = state_out[31:0];
+            endcase
+        end
+
+        // At t=48 all 64 words for this block have been generated.
+        // Supply the next block's padding in the vacated schedule tail.
+        // When hashing a digest, only W[8..15] can be prepared in advance.
+        // The common read port feeds W[0] at start, then W[t+1] on t=0..6.
+        wire drain = round[5:4]==2'b11;
+        wire first_tail = first_block && round[5:2]==4'b1100 && long_message;
+        wire second_word = rehash && round < 6'd7;
+        assign lookahead = second_word ? read_word : schedule[479:448];
+        logic [31:0] suffix;
+        always_comb begin
+            suffix = 0;
+            if (first_tail)
+                suffix = state_out[159:128];
+            else if (round[3:0]==4'd15)
+                suffix = first_block ? (long_message ? 32'd640 : 32'd512) : 32'd256;
+            else if (round[3:0]==(first_block ? (long_message ? 4'd4 : 4'd0) : 4'd8))
+                suffix = 32'h8000_0000;
+        end
+        always_ff @(posedge clk) begin
+            if (!rst) begin
+                if (busy || (take_word && !start))
+                    schedule <= {lookahead, schedule[447:0], busy ? (drain ? suffix : new_w) : word_in};
+                else if (start && rehash)
+                    schedule[511:480] <= read_word;
+            end
+        end
+
+        // Each new a becomes b, c and d on the next three edges. The
+        // same applies to e and f,g,h. Retire (d,h), (c,g), (b,f), (a,e)
+        // in that order on t=60..63, consuming each seed pair just
+        // before those two slots are overwritten. No extra cycles.
+        logic [31:0] upper_iv, lower_iv;
+        always_comb begin
+            case (round[1:0])
+                0: {upper_iv,lower_iv} = {INITIAL[159:128],INITIAL[31:0]};
+                1: {upper_iv,lower_iv} = {INITIAL[191:160],INITIAL[63:32]};
+                2: {upper_iv,lower_iv} = {INITIAL[223:192],INITIAL[95:64]};
+                3: {upper_iv,lower_iv} = {INITIAL[255:224],INITIAL[127:96]};
+            endcase
+        end
+        wire [31:0] upper = (chained ? state_out[159:128] : upper_iv) + next_a;
+        wire [31:0] lower = (chained ? state_out[31:0] : lower_iv) + next_e;
+        wire finish_pair = busy && (&round[5:2]);
+        always_ff @(posedge clk) begin
+            if (rst)
+                state_out <= '0;
+            else begin
+                if (finish_pair || (busy && first_tail) || (take_tail && !busy && !start))
+                    state_out[255:128] <= {finish_pair ? upper : word_in, state_out[255:160]};
+                if (finish_pair)
+                    state_out[127:0] <= {lower, state_out[127:32]};
+            end
+        end
+    end else begin : general_block
+        assign read_word = 0;
+        assign lookahead = schedule[479:448];
+        always_ff @(posedge clk) begin
+            if (!rst) begin
+                if (busy || (take_word && !start))
+                    schedule <= {schedule[479:0], busy ? new_w : word_in};
+                else if (start && !preloaded)
+                    schedule <= block_in;
+            end
+        end
+        always_ff @(posedge clk) begin
+            if (rst) state_out <= '0;
+            else if (busy && round==63)
+                state_out <= {h0+next_a, h1+a, h2+b, h3+c, h4+next_e, h5+e, h6+f, h7+g};
         end
     end
+
+    wire [255:0] initial_words = CPU_STREAM ? (chained ? state_out : INITIAL) : state_in;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             busy <= 1'b0;
             done <= 1'b0;
             round <= 6'd0;
-            state_out <= '0;
             a <= 0; b <= 0; c <= 0; d <= 0;
             e <= 0; f <= 0; g <= 0; h <= 0;
         end else begin
             done <= 1'b0;
 
             if (start && !busy) begin
-                a <= state_in[255:224];
-                b <= state_in[223:192];
-                c <= state_in[191:160];
-                d <= state_in[159:128];
-                e <= state_in[127:96];
-                f <= state_in[95:64];
-                g <= state_in[63:32];
-                h <= state_in[31:0];
+                a <= initial_words[255:224];
+                b <= initial_words[223:192];
+                c <= initial_words[191:160];
+                d <= initial_words[159:128];
+                e <= initial_words[127:96];
+                f <= initial_words[95:64];
+                g <= initial_words[63:32];
+                h <= initial_words[31:0];
 
                 round <= 0;
                 busy <= 1'b1;
@@ -173,16 +286,6 @@ module sha256_window (
                 a <= next_a;
 
                 if (round == 63) begin
-                    state_out <= {
-                        h0 + next_a,
-                        h1 + a,
-                        h2 + b,
-                        h3 + c,
-                        h4 + next_e,
-                        h5 + e,
-                        h6 + f,
-                        h7 + g
-                    };
                     busy <= 1'b0;
                     done <= 1'b1;
                 end else begin

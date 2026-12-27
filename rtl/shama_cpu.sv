@@ -200,9 +200,8 @@ module shama_cpu (
 `endif
     // These instructions are mutually exclusive. Every accepted read shifts
     // in one word. Stalls keep all lanes fixed. Sixteen reads replace the
-    // block completely, then the longer form takes four more words in tail.
+    // block completely. The longer form reuses four idle result slots.
     wire [31:0] compare_word;
-    logic [127:0] input_tail;
     logic [4:0] sha_word_index;
     // Bulk operations already own the load/store latches until retirement.
     // Validate the original full-width pointers in EXEC, then address the
@@ -225,34 +224,28 @@ module shama_cpu (
     logic [1:0] hash_phase;
     logic hash_start, core_start, hash_complete;
     wire core_done;
-    wire [255:0] core_result;
+    wire [31:0] hash_output;
     wire [31:0] round_a, round_e;
     wire [5:0] hash_debug_round;
     wire long_message = opcode == OP_DSHA256;
-    // The instruction and input registers are stable until all eight
-    // result stores finish. Reuse the core's result register between
-    // blocks and during output stalls, including a debug hold.
-    wire [255:0] hash_state = hash_phase == H_PAD ? core_result : HASH_IV;
-    wire [511:0] pad_block = long_message ?
-        {input_tail, 8'h80, 312'd0, 64'd640} : {8'h80, 440'd0, 64'd512};
-    // The first block is already in the schedule. The padding and final
-    // block are the only parallel loads. Neither requires a staging bank.
-    wire [511:0] hash_block = hash_phase == H_PAD ? pad_block :
-                              {core_result, 8'h80, 184'd0, 64'd256};
     wire accepting = mem_ready && !external_hold && !external_jump_valid;
     wire take_block = state==S_SHA64_LOAD || state==S_HASH_LOAD_HASH ||
                       state==S_HASH_LOAD_TARGET || (state==S_DSHA_LOAD && !sha_word_index[4]);
-    // The phase is fixed for all 64 rounds. During H_PAD, core_result
-    // still holds the first result through the final feed-forward edge.
-    sha256_window u_hash(
+    // A stalled memory bus never advances the loader. The engine keeps
+    // running across CPU holds and publishes only the fully retired words.
+    sha256_datapath #(.CPU_STREAM(1),.INITIAL(HASH_IV)) u_hash(
         .clk(clk), .rst(rst || external_jump_valid), .start(core_start),
-        .state_in(hash_state), .seed(hash_state), .block_in(hash_block),
-        .preloaded(hash_phase==H_FIRST), .take_word(accepting && take_block),
+        .state_in(256'b0), .seed(256'b0), .block_in(512'b0), .preloaded(1'b1),
+        .take_word(accepting && take_block),
+        .take_tail(accepting && state==S_DSHA_LOAD && sha_word_index[4]),
+        .first_block(hash_phase==H_FIRST), .chained(hash_phase==H_PAD),
+        .rehash(hash_phase==H_SECOND), .long_message(long_message),
+        .read_index(sha_word_index[2:0]), .read_word(hash_output),
         .manual(hash_phase==H_IDLE),
         .operands({regs[1],regs[2],regs[3],regs[4],regs[5],regs[6],regs[7],regs[8],regs[9],regs[10]}),
         .next_a(round_a), .next_e(round_e),
         .word_in(bswap32(mem_rdata)), .compare_word(compare_word), .busy(), .done(core_done),
-        .state_out(core_result), .debug_round(hash_debug_round), .debug_state(debug_sha_state)
+        .state_out(), .debug_round(hash_debug_round), .debug_state(debug_sha_state)
     );
 
     // Each request consumes its own completion. Never reuse a previous
@@ -366,13 +359,6 @@ module shama_cpu (
     function automatic logic [31:0] bswap32(input logic [31:0] x);
         bswap32 = {x[7:0],x[15:8],x[23:16],x[31:24]};
     endfunction
-
-    // Only the last four words of an 80-byte message have to survive
-    // alongside the first active block. Every use replaces all four.
-    always_ff @(posedge clk) begin
-        if (!rst && accepting && state==S_DSHA_LOAD && sha_word_index[4])
-            input_tail <= {input_tail[95:0], bswap32(mem_rdata)};
-    end
 
     function automatic logic [31:0] rotr(input logic [31:0] x, input integer n);
         rotr = (x >> n) | (x << (32-n));
@@ -532,16 +518,7 @@ module shama_cpu (
                 mem_we = 1;
                 mem_addr = hash_addr;
                 mem_wstrb = 4'b1111;
-                case (sha_word_index[2:0])
-                    3'd0: mem_wdata = bswap32(core_result[255:224]);
-                    3'd1: mem_wdata = bswap32(core_result[223:192]);
-                    3'd2: mem_wdata = bswap32(core_result[191:160]);
-                    3'd3: mem_wdata = bswap32(core_result[159:128]);
-                    3'd4: mem_wdata = bswap32(core_result[127:96]);
-                    3'd5: mem_wdata = bswap32(core_result[95:64]);
-                    3'd6: mem_wdata = bswap32(core_result[63:32]);
-                    3'd7: mem_wdata = bswap32(core_result[31:0]);
-                endcase
+                mem_wdata = bswap32(hash_output);
             end
             S_NONCE_WRITE: begin
                 mem_valid = 1;
