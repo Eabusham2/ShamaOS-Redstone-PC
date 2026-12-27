@@ -52,7 +52,7 @@ REFERENCE_SOC_RTL_FILES = (
 RETIRED_OS_MODULES = frozenset({
     "shama_services", "shama_kernel_accel", "shama_fs_accel", "shama_asm_accel",
 })
-# The CPU schedules both message lengths on one sha256_compress engine.
+# The CPU loads both message lengths into the same sha256_window.
 _REFERENCE_ONLY = RETIRED_OS_MODULES | {
     "shama_onehot_ring", "shama_ring_memctl", "sha256_fixed64", "bitcoin_dsha256",
 }

@@ -10,12 +10,43 @@ module sha256_compress (
     output logic [5:0]   debug_round,
     output logic [255:0] debug_state
 );
+    // The standalone interface permits both input buses to change while
+    // busy. Only this interface needs a private copy of the initial state.
+    logic [255:0] saved_state;
+    always_ff @(posedge clk)
+        if (!rst && start && !busy)
+            saved_state <= state_in;
+
+    sha256_window core(
+        .clk(clk), .rst(rst), .start(start), .state_in(state_in), .seed(saved_state),
+        .block_in(block_in), .preloaded(1'b0), .take_word(1'b0), .word_in(32'b0),
+        .compare_word(), .busy(busy), .done(done), .state_out(state_out),
+        .debug_round(debug_round), .debug_state(debug_state)
+    );
+endmodule
+
+// The CPU can load sixteen words directly into this same shift register.
+// The caller holds seed stable until the final addition on round 63.
+module sha256_window (
+    input  logic         clk, rst, start,
+    input  logic [255:0] state_in, seed,
+    input  logic [511:0] block_in,
+    input  logic         preloaded, take_word,
+    input  logic [31:0]  word_in,
+    output logic [31:0]  compare_word,
+    output logic         busy, done,
+    output logic [255:0] state_out,
+    output logic [5:0]   debug_round,
+    output logic [255:0] debug_state
+);
 
     // A moving window presents the same four fixed word lanes each edge.
     // Load it once per block. No round-indexed read or write network.
     logic [511:0] schedule;
     logic [31:0] a,b,c,d,e,f,g,h;
-    logic [31:0] h0,h1,h2,h3,h4,h5,h6,h7;
+    wire [31:0] h0,h1,h2,h3,h4,h5,h6,h7;
+    assign {h0,h1,h2,h3,h4,h5,h6,h7} = seed;
+    assign compare_word = schedule[255:224];
     logic [5:0] round;
     assign debug_round = round;
     assign debug_state = {a,b,c,d,e,f,g,h};
@@ -85,6 +116,17 @@ module sha256_compress (
         next_e = d + t1;
     end
 
+    // Start takes priority over an idle loader. During compression only
+    // the recurrence may advance the window. A stall leaves every tap fixed.
+    always_ff @(posedge clk) begin
+        if (!rst) begin
+            if (busy || (take_word && !start))
+                schedule <= {schedule[479:0], busy ? new_w : word_in};
+            else if (start && !preloaded)
+                schedule <= block_in;
+        end
+    end
+
     always_ff @(posedge clk) begin
         if (rst) begin
             busy <= 1'b0;
@@ -93,21 +135,10 @@ module sha256_compress (
             state_out <= '0;
             a <= 0; b <= 0; c <= 0; d <= 0;
             e <= 0; f <= 0; g <= 0; h <= 0;
-            h0 <= 0; h1 <= 0; h2 <= 0; h3 <= 0;
-            h4 <= 0; h5 <= 0; h6 <= 0; h7 <= 0;
         end else begin
             done <= 1'b0;
 
             if (start && !busy) begin
-                h0 <= state_in[255:224];
-                h1 <= state_in[223:192];
-                h2 <= state_in[191:160];
-                h3 <= state_in[159:128];
-                h4 <= state_in[127:96];
-                h5 <= state_in[95:64];
-                h6 <= state_in[63:32];
-                h7 <= state_in[31:0];
-
                 a <= state_in[255:224];
                 b <= state_in[223:192];
                 c <= state_in[191:160];
@@ -117,13 +148,9 @@ module sha256_compress (
                 g <= state_in[63:32];
                 h <= state_in[31:0];
 
-                schedule <= block_in;
-
                 round <= 0;
                 busy <= 1'b1;
             end else if (busy) begin
-                schedule <= {schedule[479:0], new_w};
-
                 h <= g;
                 g <= f;
                 f <= e;

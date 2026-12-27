@@ -201,7 +201,7 @@ module shama_cpu (
     // These instructions are mutually exclusive. Every accepted read shifts
     // in one word. Stalls keep all lanes fixed. Sixteen reads replace the
     // block completely, then the longer form takes four more words in tail.
-    logic [511:0] input_block;
+    wire [31:0] compare_word;
     logic [127:0] input_tail;
     logic [4:0] sha_word_index;
     // Bulk operations already own the load/store latches until retirement.
@@ -234,16 +234,20 @@ module shama_cpu (
     wire [255:0] hash_state = hash_phase == H_PAD ? core_result : HASH_IV;
     wire [511:0] pad_block = long_message ?
         {input_tail, 8'h80, 312'd0, 64'd640} : {8'h80, 440'd0, 64'd512};
-    // Gate each source once. Constant padding needs no wide data selector.
-    wire [511:0] hash_block =
-        ({512{hash_phase==H_FIRST}} & input_block) |
-        ({512{hash_phase==H_PAD}} & pad_block) |
-        ({512{hash_phase==H_SECOND || hash_phase==H_IDLE}} &
-         {core_result, 8'h80, 184'd0, 64'd256});
-
-    sha256_compress u_hash(
+    // The first block is already in the schedule. The padding and final
+    // block are the only parallel loads. Neither requires a staging bank.
+    wire [511:0] hash_block = hash_phase == H_PAD ? pad_block :
+                              {core_result, 8'h80, 184'd0, 64'd256};
+    wire accepting = mem_ready && !external_hold && !external_jump_valid;
+    wire take_block = state==S_SHA64_LOAD || state==S_HASH_LOAD_HASH ||
+                      state==S_HASH_LOAD_TARGET || (state==S_DSHA_LOAD && !sha_word_index[4]);
+    // The phase is fixed for all 64 rounds. During H_PAD, core_result
+    // still holds the first result through the final feed-forward edge.
+    sha256_window u_hash(
         .clk(clk), .rst(rst || external_jump_valid), .start(core_start),
-        .state_in(hash_state), .block_in(hash_block), .busy(), .done(core_done),
+        .state_in(hash_state), .seed(hash_state), .block_in(hash_block),
+        .preloaded(hash_phase==H_FIRST), .take_word(accepting && take_block),
+        .word_in(bswap32(mem_rdata)), .compare_word(compare_word), .busy(), .done(core_done),
         .state_out(core_result), .debug_round(hash_debug_round), .debug_state(hash_debug_state)
     );
 
@@ -361,21 +365,11 @@ module shama_cpu (
         bswap32 = {x[7:0],x[15:8],x[23:16],x[31:24]};
     endfunction
 
-    // All four bulk reads feed one fixed word lane. Decode the two
-    // shift enables outside the state machine so the data doesn't pass
-    // through multiple independent 512-bit selectors.
-    wire accepting = mem_ready && !external_hold && !external_jump_valid;
-    wire take_block = state==S_SHA64_LOAD || state==S_HASH_LOAD_HASH ||
-                      state==S_HASH_LOAD_TARGET || (state==S_DSHA_LOAD && !sha_word_index[4]);
+    // Only the last four words of an 80-byte message have to survive
+    // alongside the first active block. Every use replaces all four.
     always_ff @(posedge clk) begin
-        if (rst) begin
-            input_block <= 0;
-            input_tail <= 0;
-        end else if (accepting) begin
-            if (take_block) input_block <= {input_block[479:0], bswap32(mem_rdata)};
-            if (state==S_DSHA_LOAD && sha_word_index[4])
-                input_tail <= {input_tail[95:0], bswap32(mem_rdata)};
-        end
+        if (!rst && accepting && state==S_DSHA_LOAD && sha_word_index[4])
+            input_tail <= {input_tail[95:0], bswap32(mem_rdata)};
     end
 
     function automatic logic [31:0] rotr(input logic [31:0] x, input integer n);
@@ -1063,9 +1057,9 @@ module shama_cpu (
                 S_HASH_LOAD_TARGET: if(mem_ready) begin
                     // Most significant word first. Retain the first
                     // unequal word, reading all eight even on mismatch.
-                    if (!comparison_decided && input_block[255:224] != bswap32(mem_rdata)) begin
+                    if (!comparison_decided && compare_word != bswap32(mem_rdata)) begin
                         comparison_decided <= 1;
-                        comparison_less <= input_block[255:224] < bswap32(mem_rdata);
+                        comparison_less <= compare_word < bswap32(mem_rdata);
                     end
                     if(sha_word_index==7) begin sha_word_index<=0; state<=S_HASH_COMPARE; end
                     else sha_word_index<=sha_word_index+1'b1;
