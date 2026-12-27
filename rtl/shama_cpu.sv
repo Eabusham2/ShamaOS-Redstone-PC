@@ -225,7 +225,8 @@ module shama_cpu (
     logic [1:0] hash_phase;
     logic hash_start, core_start, hash_complete;
     wire core_done;
-    wire [255:0] core_result, hash_debug_state;
+    wire [255:0] core_result;
+    wire [31:0] round_a, round_e;
     wire [5:0] hash_debug_round;
     wire long_message = opcode == OP_DSHA256;
     // The instruction and input registers are stable until all eight
@@ -247,8 +248,11 @@ module shama_cpu (
         .clk(clk), .rst(rst || external_jump_valid), .start(core_start),
         .state_in(hash_state), .seed(hash_state), .block_in(hash_block),
         .preloaded(hash_phase==H_FIRST), .take_word(accepting && take_block),
+        .manual(hash_phase==H_IDLE),
+        .operands({regs[1],regs[2],regs[3],regs[4],regs[5],regs[6],regs[7],regs[8],regs[9],regs[10]}),
+        .next_a(round_a), .next_e(round_e),
         .word_in(bswap32(mem_rdata)), .compare_word(compare_word), .busy(), .done(core_done),
-        .state_out(core_result), .debug_round(hash_debug_round), .debug_state(hash_debug_state)
+        .state_out(core_result), .debug_round(hash_debug_round), .debug_state(debug_sha_state)
     );
 
     // Each request consumes its own completion. Never reuse a previous
@@ -284,8 +288,6 @@ module shama_cpu (
     assign debug_instruction = ir;
     assign debug_flags = {flag_valid,flag_v,flag_n,flag_c,flag_z};
     assign debug_sha_round = sha_busy ? hash_debug_round : round_counter;
-    assign debug_sha_state = sha_busy ? hash_debug_state :
-                             {regs[1],regs[2],regs[3],regs[4],regs[5],regs[6],regs[7],regs[8]};
     assign debug_state = state;
 `ifdef SHAMA_PRIVATE_STACKS
     // The pointers count live words. The separate row registers keep both
@@ -694,12 +696,10 @@ module shama_cpu (
     // Only SHAROUND replaces eight registers together. Its destinations
     // and shift paths are fixed. Returns and traps also have fixed lanes.
     wire round_write = state==S_EXEC && opcode==OP_SHAROUND;
-    wire [31:0] t1_dbg = regs[8]+f_bsig1(regs[5])+f_ch(regs[5],regs[6],regs[7])+regs[9]+regs[10];
-    wire [31:0] t2_dbg = f_bsig0(regs[1])+f_maj(regs[1],regs[2],regs[3]);
     for (genvar r = 1; r < 16; r++) begin : register_bank
         wire [31:0] round_value;
-        if (r==1) assign round_value = t1_dbg + t2_dbg;
-        else if (r==5) assign round_value = regs[4] + t1_dbg;
+        if (r==1) assign round_value = round_a;
+        else if (r==5) assign round_value = round_e;
         else assign round_value = regs[r-1];
         logic [31:0] value;
         assign regs[r] = value;

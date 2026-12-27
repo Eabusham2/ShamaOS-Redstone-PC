@@ -37,6 +37,7 @@ module stream;
     sha256_window serial(
         .clk(clk), .rst(rst), .start(start), .state_in(seed), .seed(seed),
         .block_in(~block_data), .preloaded(1'b1), .take_word(load), .word_in(word_in),
+        .manual(busy), .operands({320{1'bx}}), .next_a(), .next_e(),
         .compare_word(compare_word), .busy(busy), .done(done), .state_out(result),
         .debug_state(debug), .debug_round(round)
     );

@@ -20,6 +20,7 @@ module sha256_compress (
     sha256_window core(
         .clk(clk), .rst(rst), .start(start), .state_in(state_in), .seed(saved_state),
         .block_in(block_in), .preloaded(1'b0), .take_word(1'b0), .word_in(32'b0),
+        .manual(1'b0), .operands(320'b0), .next_a(), .next_e(),
         .compare_word(), .busy(busy), .done(done), .state_out(state_out),
         .debug_round(debug_round), .debug_state(debug_state)
     );
@@ -33,6 +34,9 @@ module sha256_window (
     input  logic [511:0] block_in,
     input  logic         preloaded, take_word,
     input  logic [31:0]  word_in,
+    input  logic         manual,
+    input  logic [319:0] operands,
+    output logic [31:0]  next_a, next_e,
     output logic [31:0]  compare_word,
     output logic         busy, done,
     output logic [255:0] state_out,
@@ -49,11 +53,17 @@ module sha256_window (
     assign compare_word = schedule[255:224];
     logic [5:0] round;
     assign debug_round = round;
-    assign debug_state = {a,b,c,d,e,f,g,h};
+    // The single-round CPU instruction uses the same round logic while
+    // the block engine is idle. Its eight operands are also the CPU's
+    // idle debug state. Busy rounds always read the private state.
+    wire from_registers = manual && !busy;
+    assign debug_state = from_registers ? operands[319:64] : {a,b,c,d,e,f,g,h};
+    wire [31:0] ra,rb,rc,rd,re,rf,rg,rh;
+    assign {ra,rb,rc,rd,re,rf,rg,rh} = debug_state;
 
     wire [31:0] wt = schedule[511:480];
     wire [31:0] new_w;
-    logic [31:0] t1, t2, next_a, next_e;
+    logic [31:0] t1, t2;
 
     function automatic logic [31:0] rotr(input logic [31:0] x, input integer n);
         rotr = (x >> n) | (x << (32-n));
@@ -110,10 +120,12 @@ module sha256_window (
                  + (ssig0(schedule[479:448]) + wt);
 
     always_comb begin
-        t1 = h + bsig1(e) + ch(e,f,g) + kval(round) + wt;
-        t2 = bsig0(a) + maj(a,b,c);
+        t1 = rh + bsig1(re) + ch(re,rf,rg) +
+             (from_registers ? operands[63:32] : kval(round)) +
+             (from_registers ? operands[31:0] : wt);
+        t2 = bsig0(ra) + maj(ra,rb,rc);
         next_a = t1 + t2;
-        next_e = d + t1;
+        next_e = rd + t1;
     end
 
     // Start takes priority over an idle loader. During compression only
