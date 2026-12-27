@@ -203,6 +203,9 @@ jobs:
       - name: Exercise the flash supervisor and the real CPU bus
         run: >-
           python -m pytest -q tests/test_flash_supervisor.py tests/test_flash_vectors.py
+          tests/test_word_links.py tests/test_compact_sha.py tests/test_cpu_compaction.py
+          tests/test_input_compaction.py tests/test_capture_reader.py tests/test_short_clock.py
+          tests/test_display_compaction.py::test_guarded_panel_uses_one_registered_row_and_two_levels_of_guards
           tests/test_flash_assembler.py::test_flash_assembler_executes_on_the_actual_cpu_with_stalled_reads_and_writes
           tests/test_flash_filesystem.py::test_live_cpu_runs_shamafs_from_its_own_flash_and_recovers_a_committed_write
           tests/test_flash_gui.py::test_real_cpu_executes_gui_from_flash_and_drives_the_gpu
