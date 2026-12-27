@@ -1,3 +1,4 @@
+`include "shama_native_cells.svh"
 // Cross complete input levels, including releases, into the slower shama_input.
 // A token represents one changed 26-bit sample. Holding a key generates no new
 // token. Replaying the original levels keeps Shift, chord validation, simultaneous
@@ -116,18 +117,19 @@ module shama_input_capture(
     (* keep *) reg [25:0] presented;
     assign {controller_out, cols_out, rows_out} = presented;
 
-    // Decode once on the slow side, next to the returned toggles. Each
-    // synchronized token gates only its own 26 data lines. A binary payload
-    // index otherwise selects each bit through five layers of 2:1 muxes.
+    // Preselect the address independently of the returning toggles. One
+    // shared active-low line per slot gates its data through native guards.
+    // Only a synchronized, unconsumed token can update the output register.
     wire [7:0] select_low;
     wire [3:0] select_high;
-    wire [31:0] take;
+    wire [31:0] take, inhibit;
     for (genvar low=0; low<8; low=low+1)
         assign select_low[low] = read_index[2:0]==low;
     for (genvar high=0; high<4; high=high+1)
         assign select_high[high] = read_index[4:3]==high;
     for (genvar slot=0; slot<32; slot=slot+1) begin : reader
         wire selected = select_low[slot%8] && select_high[slot/8];
+        assign inhibit[slot] = !selected;
         assign take[slot] = selected && (token_sync[slot] != received[slot]);
         always @(posedge queue_clk) begin
             if (queue_reset) received[slot] <= 0;
@@ -138,7 +140,7 @@ module shama_input_capture(
     for (genvar lane=0; lane<26; lane=lane+1) begin : sample_bit
         wire [31:0] terms;
         for (genvar slot=0; slot<32; slot=slot+1)
-            assign terms[slot] = take[slot] && payload[slot][lane];
+            WRITE_GUARD mask(.A(payload[slot][lane]),.B(inhibit[slot]),.Y(terms[slot]));
         assign next_sample[lane] = |terms;
     end
 
