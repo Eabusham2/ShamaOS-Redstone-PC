@@ -1,7 +1,7 @@
 # Compact bounded physical backend
 
-The compact generator connects 13 principal modules, two input modules,
-one physical latch bank and eight dedicated storage banks to the SoC shell.
+The compact generator connects nine principal modules, two input modules,
+one physical latch bank and six dedicated storage banks to the SoC shell.
 An additional internal group carries the shell's combinational logic.
 Each child exposes physical contacts in its original bus order. The four
 specialized clock circuits remain inside the clock-control module.
@@ -30,8 +30,7 @@ boot parameters, checks the memory and screen contract and reports free space.
 The ordinary command runs these stages when invoked.
 
 1. Map the hardware and the shell, preserving the four named children of
-   clock control. The filesystem and assembler can absorb private inversions
-   into adjacent gates. Each map has a `.folds.json` receipt with its input
+   clock control. Each map has a `.folds.json` receipt with its input
    and output digests and removed gate count. For a large shell, place its ordinary
    combinational gates as an internal group. Flattening that group must
    reproduce every original bit, cell and connection. The sequential cells,
@@ -51,7 +50,10 @@ The ordinary command runs these stages when invoked.
    The tighter stacks keep four empty blocks between columns and two
    between tiers. Narrow tiers can slide toward their connected pins.
    A second row reserves space for the outgoing stairs at each height.
-   The counter and startup circuits stay intact.
+   The counter and startup circuits stay intact. One additional candidate
+   groups whole stacks around the busiest connections. It fits smaller stacks
+   against occupied edges, keeps the front escape lanes clear, and reuses
+   the same physical routing and timing checks before selection.
 4. Use Y301 and Y305 as upper limits for shell wiring. Lower both planes
    together when the tallest component leaves room, preserving 14 blocks
    from its highest block to the first plane. Raise the local gate row
@@ -92,11 +94,11 @@ rechecking clock distribution, startup and STEP as well as data delivery.
 
 The CPU has separate 256 × 32-bit CALL and PUSH stores. Four banks hold
 the 128-bit GPU payload of each command. Its clip flag stays in the GPU.
-Two banks hold assembler symbol keys and values, with 128 label slots
-and 128 definition slots. These eight stores have 516 distinct private
-signals. They consume no application RAM or extra flash. The physical
-assembler and filesystem controllers are separate from the files they
-process on flash.
+These six stores use 379 distinct signals. The CPU runs the assembler from
+flash and uses a 4 KiB RAM page temporarily while the application prefix is
+in cache. The 128 label and 128 definition slots fit in that page, including
+token slices and the lookup index. The same CPU handles app switching,
+graphics requests and ShamaFS. See [the supervisor layout](FLASH_OS.md).
 
 The main memory adapters latch an address at edge 0, enable the read at
 edge 1 and sample the return at edge 3. A write merges bytes at edge 3,

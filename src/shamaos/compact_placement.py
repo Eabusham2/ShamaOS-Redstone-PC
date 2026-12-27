@@ -213,3 +213,9 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
                                  native_width=right-left, gate_edge=(left,north))
         if folded is not None:
             yield "tight-folded", folded
+        from .cluster_placement import cluster_components
+        clustered = cluster_components(nearest, provisional=provisional, shell_origin=shell_origin,
+                                       left=left, right=right, north=north)
+        if clustered is not None and (folded is None or any(
+                part.bounds != folded[name].bounds for name, part in clustered.items())):
+            yield "tight-clustered", clustered
