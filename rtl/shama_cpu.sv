@@ -179,7 +179,18 @@ module shama_cpu (
         (effective_addr[11:0]==12'h018 ||
         (effective_addr[11:0]==12'h01c && event_code==8'h01) ||
         (effective_addr[11:0]==12'h020 && universal));
-    wire valid_fetch = supervisor ? (pc[31:14]==18'h4) : pc < (`SHAMA_APP_BACKING_BYTES>>2);
+`ifdef SHAMA_OS_CODE_BYTES
+    // Only the linked instructions are executable. Neither the lookup
+    // tables nor the next ShamaFS extent is an extension of the kernel.
+    wire valid_kernel_pc = pc[31:14]==18'h4 && pc[13:0] < (`SHAMA_OS_CODE_BYTES >> 2);
+    wire invalid_vector = (pc == 32'h10000 && mem_rdata != `SHAMA_OS_RESET_VECTOR) ||
+                          (pc == 32'h10001 && mem_rdata != `SHAMA_OS_TRAP_VECTOR);
+`else
+    // Isolated CPU fixtures supply a different program in the same window.
+    wire valid_kernel_pc = pc[31:14]==18'h4;
+    wire invalid_vector = 0;
+`endif
+    wire valid_fetch = supervisor ? valid_kernel_pc : pc < (`SHAMA_APP_BACKING_BYTES>>2);
     logic [31:0] load_word;
     always_comb begin
         load_word = mem_rdata;
@@ -191,6 +202,8 @@ module shama_cpu (
                 12: load_word = {22'd0,keyboard_shift,input_overflow,input_queued_count};
                 20: load_word = event_valid ? {6'd0,payload} : 0;
                 24,28,32: load_word = take_event ? {6'd0,payload} : 0;
+                44: load_word = {31'd0,saved_halt};
+                48: load_word = {24'd0,fault_code};
                 default: load_word = mem_rdata;
             endcase
         end
@@ -352,11 +365,25 @@ module shama_cpu (
                  ||(op==OP_ADDI)||(op==OP_SUBI)||(op==OP_ANDI)||(op==OP_ORI)||(op==OP_XORI);
     endfunction
 
+    function automatic logic ram_range_ok(input logic [31:0] addr, input logic [6:0] size);
+        ram_range_ok = addr <= `SHAMA_RAM_BYTES - size;
+`ifdef SHAMA_FLASH_OS
+        if (!supervisor && ((addr < 32'h2400 && addr + size > 32'h2000) ||
+                            (addr < 32'h3000 && addr + size > 32'h2700)))
+            ram_range_ok = 0;
+`endif
+    endfunction
+
     function automatic logic data_address_ok(input logic [31:0] addr, input logic [2:0] size);
         data_address_ok = ((addr < `SHAMA_RAM_BYTES && {1'b0,addr}+size <= {1'b0,`SHAMA_RAM_BYTES})
 `ifdef SHAMA_FLASH_OS
                          ||(supervisor && addr >= 32'h20000 && addr < 32'h21000)
-                         ||(supervisor && addr >= 32'h40000 && addr < 32'h50000)
+                         ||(supervisor && addr >= 32'h40000
+`ifdef SHAMA_OS_BYTES
+                            && addr < 32'h40000 + `SHAMA_OS_BYTES)
+`else
+                            && addr < 32'h50000)
+`endif
 `endif
                          ||(addr >= 32'h01000000 && {1'b0,addr}+size <= 33'h01000000+{1'b0,`SHAMA_FLASH_BYTES})
                          ||(addr >= 32'h02000000 && {1'b0,addr}+size <= 33'h02010000));
@@ -591,6 +618,7 @@ module shama_cpu (
             // Always finish an accepted fetch. An asynchronous request
             // discards the fetched word and resumes at the same PC.
             if ((state==S_FETCH || state==S_FETCH_EXT) && !valid_fetch) fault(8'd8);
+            else if (supervisor && state==S_FETCH && mem_ready && invalid_vector) fault(8'd1);
             else if (!supervisor && irq!=0 && (state==S_HALTED ||
                     (state==S_FETCH && mem_ready && !resume_once))) enter_firmware(irq);
             else
@@ -775,6 +803,9 @@ module shama_cpu (
                             mem_size <= (opcode==OP_STB)?0:(opcode==OP_STH)?1:2;
                             result=alu_value;
                             if(!data_address_ok(result,(opcode==OP_STB)?1:(opcode==OP_STH)?2:4)) fault(8'd8);
+`ifdef SHAMA_FLASH_OS
+                            else if (result[31:16]==16'h0004) fault(8'd8);
+`endif
                             else if((opcode==OP_STH && result[0])||(opcode==OP_STW && |result[1:0])) fault(8'd7);
                             else state <= S_STORE;
                         end
@@ -828,22 +859,22 @@ module shama_cpu (
                         OP_SHA256: begin
                             sha_src_ptr<=rreg(ra); sha_dst_ptr<=rreg(rd); sha_word_index<=0;
                             if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
-                            else if(ra_value>`SHAMA_RAM_BYTES-64 || rd_value>`SHAMA_RAM_BYTES-32) fault(8'd8);
+                            else if(!ram_range_ok(ra_value,64) || !ram_range_ok(rd_value,32)) fault(8'd8);
                             else state<=S_SHA64_LOAD;
                         end
                         OP_DSHA256: begin
                             sha_src_ptr<=rreg(ra); sha_dst_ptr<=rreg(rd); sha_word_index<=0;
                             if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
-                            else if(ra_value>`SHAMA_RAM_BYTES-80 || rd_value>`SHAMA_RAM_BYTES-32) fault(8'd8);
+                            else if(!ram_range_ok(ra_value,80) || !ram_range_ok(rd_value,32)) fault(8'd8);
                             else state<=S_DSHA_LOAD;
                         end
                         OP_HASHCMP: begin
                             sha_src_ptr<=rreg(rd); sha_dst_ptr<=rreg(ra); hash_word_index<=0;
                             if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
-                            else if(ra_value>`SHAMA_RAM_BYTES-32 || rd_value>`SHAMA_RAM_BYTES-32) fault(8'd8);
+                            else if(!ram_range_ok(ra_value,32) || !ram_range_ok(rd_value,32)) fault(8'd8);
                             else state<=S_HASH_LOAD_HASH;
                         end
-                        OP_INCNONCE: begin sha_src_ptr<=rreg(rd); if(|rd_value[1:0]) fault(8'd7); else if(rd_value>`SHAMA_RAM_BYTES-80) fault(8'd8); else state<=S_NONCE_READ; end
+                        OP_INCNONCE: begin sha_src_ptr<=rreg(rd); if(|rd_value[1:0]) fault(8'd7); else if(!ram_range_ok(rd_value,80)) fault(8'd8); else state<=S_NONCE_READ; end
                         default: fault(8'd1);
                     endcase
                 end

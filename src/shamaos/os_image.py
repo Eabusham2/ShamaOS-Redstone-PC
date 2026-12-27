@@ -79,6 +79,7 @@ class OSImage:
     slot_flash_offsets: dict[str, int]
     slot_binary_lengths: dict[str, int]
     file_entry_indices: dict[str, int]
+    supervisor_code_bytes: int = 0
 
 
 def _firmware_source(filename: str) -> str:

@@ -12,10 +12,10 @@ from .memory_map import (
     APP_BACKING_BYTES, EDIT_NAME_BYTES, EDIT_CTX_BYTES, EDIT_BUFFER_BYTES,
     HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES, MINER_WORKSPACE_BYTES, app_heap_spans,
 )
-from .os_image import APP_IDS, APP_SLOT_BYTES, BUNDLE_ORDER, FIRMWARE, OSImage, build_default_os_image
+from .os_image import APP_IDS, APP_SLOT_BYTES, BUNDLE_ORDER, FIRMWARE, OSImage
 
 
-# The same fixed reservations are owned/cleared by shama_services.sv.
+# The supervisor receives these reservations through its app table.
 # Editor owns its complete editable source. Files uses only filenames and
 # its lifecycle context while viewing or launching a file from mapped flash.
 # These are additional to resident kernel and foreground code bytes.
@@ -40,6 +40,7 @@ def flash_resource_usage(image: OSImage) -> dict[str, object]:
     reports the final allocation padding separately. Metadata is shared, not
     charged again to every application.
     """
+    from .flash_os import OS_FILE
     fs = ShamaFS.deserialize(image.image)
     entries = {entry.name: entry for entry in fs.list_files()}
     source_names = {source for source, _, _ in FIRMWARE.values()}
@@ -49,6 +50,7 @@ def flash_resource_usage(image: OSImage) -> dict[str, object]:
         "sources": "Complete editable program sources",
         "executables": "Separate program executable files",
         "boot_bundle": "Packed boot and application loader bundle",
+        "supervisor": "Shared CPU firmware and read-only tables in os.sys",
         "miner_history": "Miner history: 256 complete records",
         "miner_state": "Miner saved state",
         "documents": "Welcome documents",
@@ -69,6 +71,7 @@ def flash_resource_usage(image: OSImage) -> dict[str, object]:
         category = ("sources" if entry.name in source_names else
                     "executables" if entry.name in executable_names else
                     "boot_bundle" if entry.name == "boot.bundle" else
+                    "supervisor" if entry.name == OS_FILE else
                     "miner_history" if entry.name == "miner-history.log" else
                     "miner_state" if entry.name == "miner-state.cfg" else
                     "documents" if entry.name in ("welcome.txt", "documents/welcome.txt") else
@@ -105,20 +108,22 @@ def flash_resource_usage(image: OSImage) -> dict[str, object]:
         "bundle_allocation_padding_bytes": entries["boot.bundle"].block_count * fs.block_size - image.bundle_bytes,
         "attribution_note": "Program shares include their complete editable source, separate executable, "
                             "exact packed loader record and installed persistent data. Shared metadata, "
-                            "documents and final bundle block padding are counted once separately.",
+                            "supervisor firmware, documents and final bundle block padding are counted once.",
     }
 
 
 def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
     """Account for the initial image and each built-in foreground app.
 
-    RAM follows the services' public counter: kernel bytes + app executable
-    backing + app workspace, with no extra SYS_ALLOC pages. The software-managed
+    RAM counts resident supervisor data, app executable backing and app
+    workspace, with no extra SYS_ALLOC pages. The software-managed
     fast memory holds its prefix and is counted in its separate pool. Any tail
     executes directly from the already counted RAM backing.
     A custom image must still match the owner's current physical flash size.
     """
-    image = image or build_default_os_image()
+    from .flash_os import OS_FILE, RESIDENT_BYTES, build_flash_os_image
+    if image is None:
+        image = build_flash_os_image()
     if len(image.image) != FLASH_BYTES:
         raise ValueError("software resource report requires the agreed flash capacity")
     fs = ShamaFS.deserialize(image.image)
@@ -127,14 +132,25 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
     frame_bytes = (320 * 180 + 7) // 8
     vram_reserved = 2 * frame_bytes + 256 + 1024
     combined_capacity = RAM_BYTES + FLASH_BYTES + CACHE_BYTES + VRAM_BYTES
-    kernel_bytes = image.slot_binary_lengths["kernel"]
+    supervisor = next((entry for entry in entries if entry.name == OS_FILE), None)
+    if supervisor is not None and (supervisor.file_type != FileType.SYS or not supervisor.data):
+        raise ValueError("the installed CPU supervisor must be a nonempty system file")
+    # Explicitly supplied accelerator images retain their original accounting.
+    # The production supervisor executes from flash, leaving only state in RAM.
+    kernel_bytes = RESIDENT_BYTES if supervisor else image.slot_binary_lengths["kernel"]
     rows = []
     for app in APP_IDS:
         executable = image.slot_binary_lengths[app]
         cached = min(executable, CACHE_BYTES)
         workspace = APP_WORKSPACE_BYTES[app]
         ram_used = kernel_bytes + executable + workspace
-        peak_ram = ram_used
+        # Editor is the only shipped SYS_ASSEMBLE caller. Its temporary
+        # symbol table occupies the first 4 KiB of physical RAM. The live
+        # code prefix still executes in cache, so subtract the part of
+        # this same RAM page already attributed to the program backing.
+        scratch = CACHE_BYTES if supervisor and app == "editor" else 0
+        additional = max(0, scratch - cached)
+        peak_ram = ram_used + additional
         heap_spans = app_heap_spans(app)
         heap_bytes = sum(size for _, size in heap_spans)
         if peak_ram + heap_bytes > RAM_BYTES or executable > APP_BACKING_BYTES:
@@ -146,7 +162,8 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
             "ram_kib": ram_used / 1024,
             "ram_percent": 100 * ram_used / RAM_BYTES,
             "workspace_bytes": workspace,
-            "conditional_assembly_staging_bytes": 0,
+            "assembly_scratch_bytes": scratch,
+            "conditional_assembly_staging_bytes": additional,
             "peak_ram_bytes_without_heap": peak_ram,
             "peak_ram_percent_without_heap": 100 * peak_ram / RAM_BYTES,
             "available_heap_bytes": heap_bytes,
@@ -163,15 +180,15 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
             "vram_shared_reserved_percent": 100 * vram_reserved / VRAM_BYTES,
             "all_memory_pools_used_bytes": combined_used,
             "all_memory_pools_used_percent": 100 * combined_used / combined_capacity,
-            "peak_all_memory_pools_used_bytes_without_heap": combined_used,
-            "peak_all_memory_pools_used_percent_without_heap": 100 * combined_used / combined_capacity,
+            "peak_all_memory_pools_used_bytes_without_heap": combined_used + additional,
+            "peak_all_memory_pools_used_percent_without_heap": 100 * (combined_used + additional) / combined_capacity,
             "installed_flash_attributed_bytes": flash_details["programs"][app]["attributed_bytes"],
             "installed_flash_capacity_percent": flash_details["programs"][app]["capacity_percent"],
         })
     return {
-        "scope": "assembled initial image and hardware fixed-workspace accounting; "
-                 "one foreground app, no extra heap allocations; "
-                 "shared VRAM reservations, not live GPU load",
+        "scope": "Assembled initial image and fixed workspace for one foreground app. "
+                 "Peak values include conditional assembly scratch. VRAM reservations are shared.",
+        "software_profile": "flash-supervisor" if supervisor else "accelerator-reference",
         "capacity_bytes": {
             "ram": RAM_BYTES, "flash": FLASH_BYTES, "fast": CACHE_BYTES,
             "vram": VRAM_BYTES, "combined": combined_capacity,
@@ -184,6 +201,8 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
             "write_limit_percent": 100 * FLASH_WRITE_LIMIT_BYTES / FLASH_BYTES,
             "remaining_before_write_limit_bytes": max(0, FLASH_WRITE_LIMIT_BYTES - fs.used_bytes),
             "bundle_bytes": image.bundle_bytes,
+            "supervisor_bytes": len(supervisor.data) if supervisor else 0,
+            "supervisor_allocated_bytes": supervisor.block_count * fs.block_size if supervisor else 0,
             "bundle_padding_removed_bytes": len(BUNDLE_ORDER) * APP_SLOT_BYTES - image.bundle_bytes,
             "metadata_bytes": fs.data_start * fs.block_size,
             "entries": len(entries),

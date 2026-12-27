@@ -455,7 +455,7 @@ def _memory_sections(
         )
 
 
-def physical_sections(config: dict) -> Iterator[PhysicalSection]:
+def physical_sections(config: dict, *, os_image=None) -> Iterator[PhysicalSection]:
     """Yield all custom physical fabrics in deterministic write order.
 
     Synthesized CPU/GPU/control logic is added by the synthesis integration
@@ -469,11 +469,8 @@ def physical_sections(config: dict) -> Iterator[PhysicalSection]:
     from .layout import vram_spec
     vram_fabric = vram_spec(g)
     flags = config.get("generator", {})
-    os_image = (
-        build_default_os_image(g.flash_bytes)
-        if flags.get("physical_cache", True) or flags.get("physical_flash", True)
-        else None
-    )
+    if os_image is None and (flags.get("physical_cache", True) or flags.get("physical_flash", True)):
+        os_image = build_default_os_image(g.flash_bytes)
 
     if flags.get("physical_display", True):
         panel = LampPanelSpec(
@@ -556,8 +553,10 @@ def physical_sections(config: dict) -> Iterator[PhysicalSection]:
 
 
 def manifest(config: dict, plan: BuildPlan) -> dict:
+    from .flash_os import supervisor_manifest
     normalized = json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     g = geometry_from_config(config)
+    image = build_default_os_image(g.flash_bytes)
     cache_spec, ram_spec, flash_spec = memory_specs(g)
     from .layout import vram_spec
     vram_fabric = vram_spec(g)
@@ -608,14 +607,15 @@ def manifest(config: dict, plan: BuildPlan) -> dict:
         },
         "physical_generation_status": "planned-physical-topology",
         "boot": {
-            "cache_boot_bytes": len(build_default_os_image(g.flash_bytes).boot_binary),
-            "bundle_flash_offset": build_default_os_image(g.flash_bytes).bundle_flash_offset,
-            "bundle_bytes": build_default_os_image(g.flash_bytes).bundle_bytes,
-            "app_pc_words": build_default_os_image(g.flash_bytes).app_pc_words,
+            "cache_boot_bytes": len(image.boot_binary),
+            "bundle_flash_offset": image.bundle_flash_offset,
+            "bundle_bytes": image.bundle_bytes,
+            "app_pc_words": image.app_pc_words,
+            "supervisor": supervisor_manifest(image),
         },
         "physical_sections": [
             section.metadata | {"name": section.name}
-            for section in physical_sections(config)
+            for section in physical_sections(config, os_image=image)
         ],
     })
     result["capacity_contract"] = validate_manifest_capacity(result)

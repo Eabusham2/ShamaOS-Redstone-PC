@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from hashlib import sha256
 from importlib.resources import files
 from struct import pack
 
@@ -82,7 +83,28 @@ def build_flash_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
     if fs.used_bytes >= FLASH_WRITE_LIMIT_BYTES:
         raise ValueError("the system image must leave write space on flash")
     return replace(base, image=fs.serialize(), files=tuple(entries), file_entry_indices=entries,
-                   boot_binary=b"")
+                   boot_binary=b"", supervisor_code_bytes=linked.code_bytes)
+
+
+def supervisor_manifest(image: OSImage) -> dict:
+    """Identify the exact executable and its read-only data in the flashed image."""
+    fs = ShamaFS.deserialize(image.image)
+    entry = fs.stat(OS_FILE)
+    if not 8 <= image.supervisor_code_bytes <= len(entry.data) or image.supervisor_code_bytes % 4:
+        raise ValueError("invalid supervisor instruction boundary")
+    return {
+        "execution": "shama-cpu-flash",
+        "file": OS_FILE,
+        "offset_bytes": entry.start_block * fs.block_size,
+        "reset_pc_word": KERNEL_WORD,
+        "trap_pc_word": KERNEL_WORD + 1,
+        "code_bytes": image.supervisor_code_bytes,
+        "table_bytes": len(entry.data) - image.supervisor_code_bytes,
+        "file_bytes": len(entry.data),
+        "allocated_bytes": entry.block_count * fs.block_size,
+        "resident_ram_bytes": RESIDENT_BYTES,
+        "sha256": sha256(entry.data).hexdigest(),
+    }
 
 
 def render_flash_parameters(image=None):
@@ -93,4 +115,7 @@ def render_flash_parameters(image=None):
         "// Generated from the physical extent of os.sys by shamaos.flash_os.\n"
         f"\x60define SHAMA_OS_FLASH 32'h{entry.start_block * fs.block_size:08x}\n"
         f"\x60define SHAMA_OS_BYTES 32'h{len(entry.data):08x}\n"
+        f"\x60define SHAMA_OS_CODE_BYTES 32'h{image.supervisor_code_bytes:08x}\n"
+        f"\x60define SHAMA_OS_RESET_VECTOR 32'h{int.from_bytes(entry.data[:4], 'little'):08x}\n"
+        f"\x60define SHAMA_OS_TRAP_VECTOR 32'h{int.from_bytes(entry.data[4:8], 'little'):08x}\n"
     )

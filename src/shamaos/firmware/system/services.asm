@@ -35,7 +35,6 @@ define OS_LENGTH 48
 define OS_RECOVERY 52
 define OS_NOTICED 56
 define OS_FORCE 60
-define OS_SOURCE 64
 define OS_MASK 68
 define OS_SPACE 72
 define OS_ALLOCATIONS 128
@@ -66,6 +65,25 @@ HLT
 ; Interrupts and CFLUSH restore both result registers as well. The CPU
 ; saves r15, flags and the return PC before exposing the cause in r15.
 .os_enter
+; Most idle time is spent yielding or polling an empty queue. Only r1,
+; r2 and the hardware-saved cause register are needed on these paths.
+SUBIS r15 SYS_YIELD
+BRS.EQ .os_idle
+DEC r15
+BRS.NE .os_not_poll
+LDI r15 OS_INPUT
+LDW r2 r15 20
+CMP r2 r0
+BRS.EQ .os_idle
+MOV r15 r0
+.os_not_poll
+ADDIS r15 SYS_GET_EVENT
+JMPS .os_save_frame
+.os_idle
+MOV r1 r0
+MOV r2 r0
+IRET
+.os_save_frame
 PUSH r15
 LDIS r15 OS_FRAME
 STW r15 r1 0
@@ -100,9 +118,6 @@ BRS.C .os_external
 LDIS r12 SYS_GET_EVENT
 CMP r15 r12
 BRS.EQ .os_event
-LDIS r12 SYS_YIELD
-CMP r15 r12
-BRS.EQ .os_zero_result
 LDIS r12 SYS_GET_TIME
 CMP r15 r12
 BRS.EQ .os_time
@@ -196,12 +211,18 @@ LDW r3 r14 OS_PROTECT
 CMP r3 r0
 BRS.NE .os_full
 STW r14 r0 OS_NOTICED
+; A copy-on-write reservation may exceed 95 percent even when the
+; committed allocation is still below the threshold.
+LDIS r4 -8
+CMP r1 r4
+BRS.EQ .os_refused_reservation
 JMPS .os_return
 .os_full
 LDW r4 r14 OS_NOTICED
 CMP r4 r0
 BRS.NE .os_return
 STW r14 r3 OS_NOTICED
+.os_refused_reservation
 PUSH r1
 PUSH r2
 LDIS r1 1
@@ -268,6 +289,9 @@ MOV r2 r0
 CALLS .gui_notice
 JMPS .os_resume
 .os_cpu_fault
+LDW r1 r13 48
+SUBIS r1 8
+BRS.EQ .os_ram_fault
 LDIS r1 5
 JMPS .os_recovery
 .os_gpu_fault
@@ -828,7 +852,15 @@ STW r14 r1 OS_APP
 LDW r1 r14 OS_RECOVERY
 STW r14 r0 OS_RECOVERY
 CMP r1 r0
+BRS.NE .os_show_message
+LDW r1 r14 OS_PROTECT
+CMP r1 r0
 BRS.EQ .os_execute
+LDW r2 r14 OS_NOTICED
+CMP r2 r0
+BRS.NE .os_execute
+STW r14 r1 OS_NOTICED
+.os_show_message
 MOV r2 r0
 CALLS .gui_notice
 .os_execute
