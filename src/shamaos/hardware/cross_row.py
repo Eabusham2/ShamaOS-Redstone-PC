@@ -76,7 +76,7 @@ def _positions(spans, original, fixed, *, separation=4, pitch=4):
     return tuple(tracks)
 
 
-def interior_routes(plan, routing, fixed, *, maximum_y=319):
+def interior_routes(plan, routing, fixed, *, maximum_y=319, bundle=False):
     """Recheck all stair turns together. Any changed lower path is ineligible."""
     if (not plan.nets or plan.track_spacing not in (3,4) or plan.extra_ticks or plan.bus_timing
             or any(e.branch_direction != -1 or e.wall_lead_z is not None for e in plan.escapes.values())):
@@ -89,6 +89,14 @@ def interior_routes(plan, routing, fixed, *, maximum_y=319):
     rows = _positions(spans, plan.track_zs, fixed, pitch=plan.track_spacing)
     if rows == tuple(plan.track_zs):
         return plan
+    if bundle:
+        from .bundle_routes import bundled_rows
+        points = [tuple((plan.escapes[p].branch_x, plan.escapes[p].escape_z)
+                        for p in (net.source,*net.sinks)) for net in plan.nets]
+        packed = bundled_rows(points, rows, fixed, pitch=plan.track_spacing, prior=plan.track_zs)
+        if packed == rows:
+            return plan  # The ordinary interior trial has this exact geometry.
+        rows = packed
     targets = {p: row for net,row in zip(plan.nets,rows,strict=True) for p in (net.source,*net.sinks)}
     # Preserve the physical body, exit face and branch column of every
     # contact. Re-run the normal joint stair, headroom and obstacle checks.

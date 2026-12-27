@@ -1,0 +1,121 @@
+"""Put separate data wires over the same chunks without sharing redstone."""
+from __future__ import annotations
+
+from bisect import bisect_left, insort
+from collections import defaultdict
+
+from .local_router import _axis_ticks
+
+
+class _Runs:
+    """Sparse, inclusive chunk intervals along an axis, independent of run length."""
+
+    def __init__(self):
+        self.lines = defaultdict(list)
+
+    def cover(self, key, a, b):
+        line = self.lines[key]
+        lo = bisect_left(line, (a,))
+        if lo and line[lo-1][1] >= a-1:
+            lo -= 1
+        hi = lo
+        while hi < len(line) and line[hi][0] <= b+1:
+            a, b = min(a, line[hi][0]), max(b, line[hi][1])
+            hi += 1
+        line[lo:hi] = [(a,b)]
+
+    def extra(self, key, a, b):
+        total = b-a+1
+        for low, high in self.lines.get(key, ()):
+            if low > b:
+                break
+            total -= max(0, min(b,high)-max(a,low)+1)
+        return total
+
+
+def _ticks(ends, row):
+    # Six blocks to emerge at branch height and four to meet the trunk.
+    # Only the two flat runs between these stairs change length.
+    total = 0
+    for z in ends:
+        length = abs(row-z)-10
+        total += _axis_ticks(length, 1, length-1)
+    return total
+
+
+def bundled_rows(points, original, fixed, *, pitch, prior):
+    """Slide bends of two-terminal wires between their existing stair landings.
+
+    The trunk stays between both ends. Moving one end of a flat run
+    shortens the other by exactly the same amount. No pin, stair direction,
+    powered timing circuit or fanout changes. Reserve every unmoved trunk
+    before trying a new row, including those still awaiting a decision.
+    """
+    if len(prior) != len(original):
+        raise ValueError("missing reference wire")
+    if pitch not in (3,4) or any((z-original[0]) % pitch for z in original):
+        raise ValueError("inconsistent shell wire grid")
+    tracks = defaultdict(list)
+    horizontal, vertical = _Runs(), _Runs()
+    def record(arms, left, right, z):
+        horizontal.cover(z//16, left//16, right//16)
+        for x,y in arms:
+            vertical.cover(x//16, min(y,z)//16, max(y,z)//16)
+
+    queue = []
+    for i,(arms,row) in enumerate(zip(points,original,strict=True)):
+        xs, zs = zip(*arms)
+        a,b = min(xs), max(xs)
+        tracks[row].append((a,b))
+        if i in fixed or len(zs) != 2 or not min(zs)+12 <= row <= max(zs)-12:
+            record(arms,a,b,row)
+            continue
+        queue.append((min(zs)-max(zs),i,a,b,zs))
+    for intervals in tracks.values():
+        intervals.sort()
+        if any(r+4 > l for (_,r),(l,_) in zip(intervals,intervals[1:])):
+            raise ValueError("overlapping shell tracks")
+    result = list(original)
+    # Long runs give later signals more opportunities to use the same chunks.
+    for _,i,a,b,ends in sorted(queue):
+        start = original[i]
+        tracks[start].remove((a,b))
+        low, high = min(ends)+12, max(ends)-12
+        low += (start-low) % pitch
+        high -= (high-start) % pitch
+        limit = _ticks(ends,prior[i])
+
+        def available(z):
+            intervals = tracks.get(z, ())
+            k = bisect_left(intervals, (a,))
+            return ((not k or intervals[k-1][1]+4 <= a) and
+                    (k == len(intervals) or intervals[k][0] >= b+4) and _ticks(ends,z) <= limit)
+
+        choices = {start}
+        for rows in (range(low,high+1,pitch), range(high,low-1,-pitch)):
+            for z in rows:
+                if available(z):
+                    choices.add(z)
+                    break
+        # Include the edges of previously occupied columns and both
+        # neighboring chunks of the first legal row at each end.
+        anchors = {edge for x,_ in points[i] for run in vertical.lines.get(x//16, ()) for edge in run}
+        anchors.update(z//16+dx for z in choices for dx in (-1,0,1))
+        for chunk in anchors:
+            z = max(low, chunk*16)
+            z += (start-z) % pitch
+            for option in range(z,min(high+1,chunk*16+16),pitch):
+                if available(option):
+                    choices.add(option)
+                    break
+
+        def rank(z):
+            # Favor coalescing the two long branches. The actual XZ union
+            # (including crossings in both planes) decides acceptance.
+            extra = sum(vertical.extra(x//16, min(y,z)//16, max(y,z)//16) for x,y in points[i])
+            return 2*extra + horizontal.extra(z//16, a//16, b//16), abs(z-start), z
+        new = min(choices,key=rank)
+        insort(tracks[new], (a,b))
+        record(points[i],a,b,new)
+        result[i] = new
+    return tuple(result)

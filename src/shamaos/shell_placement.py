@@ -442,6 +442,9 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
             j = len(circuits)
             circuits = (*circuits, logic)
             scores.append(score(bare, logic))
+            for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks"):
+                if key in logic.shell.wiring.resources:
+                    measures[j][key] = logic.shell.wiring.resources[key]
             if (cost(j) >= cost(selected) or
                     any(a > b for a,b in zip(cost(j), cost(selected), strict=True))):
                 return
@@ -467,17 +470,23 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
                     bare.add_component(part)
             consider(trial, bare)
             if cross_rows:
-                for phase in ("interior","clock"):
-                    shell = trial.shell
-                    if phase == "interior":
-                        wiring = shorten_data_trunks(shell.wiring, shell.routing, maximum_y=shell.maximum_y)
-                    else:
-                        wiring = reclaim_clock_rows(shell.wiring, shell.routing)
+                shell = trial.shell
+                options = []
+                for phase in ("interior","bundled"):
+                    wiring = shorten_data_trunks(shell.wiring, shell.routing, maximum_y=shell.maximum_y,
+                                                 bundle=phase == "bundled")
                     if wiring is shell.wiring:
                         continue
                     source = dict(shell.source, layout=shell.source["layout"]+"-"+phase)
-                    trial = replace(trial, shell=replace(shell, source=source, wiring=wiring))
-                    consider(trial, bare)
+                    moved = replace(trial, shell=replace(shell, source=source, wiring=wiring))
+                    consider(moved, bare)
+                    options.append(moved)
+                for moved in options or [trial]:
+                    shell = moved.shell
+                    wiring = reclaim_clock_rows(shell.wiring, shell.routing)
+                    if wiring is not shell.wiring:
+                        source = dict(shell.source, layout=shell.source["layout"]+"-clock")
+                        consider(replace(moved, shell=replace(shell, source=source, wiring=wiring)), bare)
     if previous_count is not None:
         circuits[selected].shell.source["layout_comparison"] = dict(
             prior=measures[original]["layout"], selected=measures[selected]["layout"], trials=measures,

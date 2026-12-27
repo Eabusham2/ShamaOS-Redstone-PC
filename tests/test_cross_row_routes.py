@@ -126,3 +126,66 @@ def test_no_gap_and_programmed_device_buses_keep_their_original_route():
     assert new is old
     programmed = replace(old.routes, extra_ticks={old.routes.nets[0].sinks[0]:1})
     assert interior_routes(programmed, routing, set()) is programmed
+
+
+@pytest.mark.parametrize("pitch", [3,4])
+def test_bundling_two_way_routes_keeps_every_wire_and_contact(pitch):
+    # A wide bank feeds a short connector. Both orientations use the same
+    # pair of clearance rules, and their bends can move independently.
+    def pin(x,z,drive):
+        return Endpoint("macro:alu[0]", "data", Vec3(x,1,z), drive)
+    nets = []
+    for i in range(16):
+        a, b = 35*i, 317+4*i
+        if i%2:
+            source, sink = pin(a,-384,True), pin(b,0,False)
+        else:
+            source, sink = pin(b,0,True), pin(a,-384,False)
+        nets.append(RoutedNet(i+1, source, (sink,), i))
+    physical = PhysicalNetlist("demo",Vec3(0,-60,0),{},{},{},{},tuple(nets),(),
+                               routing_branch_y=36, routing_trunk_y=40, minimum_build_y=-60, track_pitch=pitch)
+    access = {p.pos:("south",) for n in nets for p in (n.source,*n.sinks)}
+    routing = RoutingInterfaces(access,(),{},(),-60)
+    raw = wire_shell(physical,routing,{},maximum_y=319,compact_links=True)
+    plain = shorten_data_trunks(raw,routing,maximum_y=319)
+    moved = shorten_data_trunks(raw,routing,maximum_y=319,bundle=True)
+    assert moved.resources["bundled_rows"]
+    assert moved.resources["exact_chunk_count"] < plain.resources["exact_chunk_count"]
+    assert moved.resources["emitted_route_placements"] == plain.resources["emitted_route_placements"]
+    assert moved.routes.escapes == plain.routes.escapes
+    _check_isolation(moved.routes,())
+    _check_emission(moved.routes)
+    states = _literal_states(moved.iter_placements("audit"))
+    assert moved.resources["exact_chunk_count"] == len({(p.x//16,p.z//16) for p in states})
+    for net in nets:
+        (old,) = iter_net_delays(raw.tile,net)
+        (new,) = iter_net_delays(moved.tile,net)
+        assert _literal_ticks(states, net.source.pos, net.sinks[0].pos) == new.ticks <= old.ticks
+
+
+def test_bundled_rows_preserve_phase_spans_and_every_protected_contact():
+    from shamaos.hardware.bundle_routes import bundled_rows, _ticks
+
+    rng = Random(724)
+    for pitch in (3,4):
+        for _ in range(80):
+            points, rows = [], []
+            for i in range(24):
+                a,b = rng.randrange(-190,-50), rng.randrange(25,190)
+                high,low = rng.randrange(460,600),rng.randrange(-400,-200)
+                row = -140+pitch*i
+                points.append([(a,low),(b,high)])
+                rows.append(row)
+            points[1].append((19,560))
+            points[2][0] = (12,360)
+            new = bundled_rows(points,rows,{0,22},pitch=pitch,prior=rows)
+            assert all(rows[i] == new[i] for i in (0,1,2,22))
+            assert len(set(new)) == len(rows)
+            for arms, before, after in zip(points,rows,new,strict=True):
+                ends = [z for x,z in arms]
+                assert (before-after)%pitch == 0
+                assert _ticks(ends,after) <= _ticks(ends,before)
+                assert sum(abs(a-before) for a in ends) == sum(abs(a-after) for a in ends)
+                assert min(abs(a-after) for a in ends) >= 12
+    with pytest.raises(ValueError,match="overlapping"):
+        bundled_rows(points,[0]*24,set(),pitch=3,prior=rows)

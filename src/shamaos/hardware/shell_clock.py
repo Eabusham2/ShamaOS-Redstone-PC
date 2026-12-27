@@ -429,7 +429,7 @@ def _routed_resources(tile, routes):
     return report
 
 
-def shorten_data_trunks(wiring, routing, *, maximum_y):
+def shorten_data_trunks(wiring, routing, *, maximum_y, bundle=False):
     """Leave the actual clock, STEP, reset, input transport and matched buses fixed."""
     from .cross_row import interior_routes
     from .panel_timing import check_panel
@@ -453,7 +453,7 @@ def shorten_data_trunks(wiring, routing, *, maximum_y):
     # A shorter geometric path can still acquire a slower repeater
     # pattern. Freeze those nets and try the other corridors once more.
     for _ in range(2):
-        routes = interior_routes(wiring.routes, routing, fixed, maximum_y=maximum_y)
+        routes = interior_routes(wiring.routes, routing, fixed, maximum_y=maximum_y, bundle=bundle)
         if routes is wiring.routes:
             return wiring
         tracks = {n.bit: (z-tile.track_base_z)//tile.row_pitch
@@ -486,4 +486,6 @@ def shorten_data_trunks(wiring, routing, *, maximum_y):
     if report["emitted_route_placements"] >= wiring.resources["emitted_route_placements"]:
         return wiring
     report["interior_trunks"] = changed
+    if bundle:
+        report["bundled_rows"] = True
     return replace(wiring, routes=routes, tile=trial, resources=report)

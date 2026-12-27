@@ -164,6 +164,7 @@ def reclaim_clock_rows(wiring, routing):
     if report["emitted_route_placements"] >= wiring.resources["emitted_route_placements"]:
         return wiring
     report["shortened_clock_trunks"] = changed
-    if "interior_trunks" in wiring.resources:
-        report["interior_trunks"] = wiring.resources["interior_trunks"]
+    for key in ("interior_trunks", "bundled_rows"):
+        if key in wiring.resources:
+            report[key] = wiring.resources[key]
     return replace(wiring,routes=routes,tile=tile,timing=timing,resources=report)
