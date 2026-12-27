@@ -25,7 +25,7 @@ def _routed(graph, *, low, budget=4, limit=4096, short_landings=None, dense=Fals
     ctx.low_profile = low
     if dense:
         ctx.dense_logic = ctx.dense_leaves = True
-    ctx.finalize_tracks = partial(compact_data_branches, clock_bits={2},
+    ctx.finalize_tracks = partial(compact_data_branches, clock_bits=set(ctx.clock_signals),
                                   short_landings=low if short_landings is None else short_landings,
                                   clock_port_entities=ctx.clock_port_entities)
 

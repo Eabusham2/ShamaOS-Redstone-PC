@@ -542,7 +542,7 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         direct, remaining = gate_handoffs(updated, native, clock_bits)
         if direct:
             if not remaining:
-                if front_clearance is None and access and all(p in direct for p in access):
+                if front > 6 and access and all(p in direct for p in access):
                     # Every exporting wire is flat. Strip the now-unused
                     # stair corridor and replay all native contact checks.
                     return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=True,

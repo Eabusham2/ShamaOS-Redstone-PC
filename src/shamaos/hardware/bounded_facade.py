@@ -579,11 +579,8 @@ def place_egress_subtree(graph: Graph, plan: dict, cluster_id: int, *, surface_y
     context.compact_routes = compact_routes
     context.clock_only_padding = clock_only_padding
     if local_data_tracks:
-        clocks = [net for net in plan["signals"] if any(s["pin"] == "C" for s in net["sinks"])]
-        pins = {end["entity"] for net in clocks for end in (net["source"], *net["sinks"])
-                if context.entities[end["entity"]]["kind"] == "port"}
         context.finalize_tracks = partial(shorten_data_branches,
-            clock_bits={net["bit"] for net in clocks}, clock_port_entities=pins)
+            clock_bits=set(context.clock_signals), clock_port_entities=context.clock_port_entities)
 
     def visit(cluster_id, limit):
         cluster = context.clusters[cluster_id]

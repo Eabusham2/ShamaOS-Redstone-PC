@@ -21,11 +21,15 @@ from test_register_timing import _model
 @pytest.mark.parametrize("name,operation", [
     ("OR",lambda a,b: a|b), ("XOR",lambda a,b: a^b),
     ("XNOR",lambda a,b: 1-(a^b)), ("MUX",lambda a,b,s: b if s else a),
+    ("NMUX",lambda a,b,s: 1-(b if s else a)),
+    ("ANDNOT",lambda a,b:a & (1-b)), ("ORNOT",lambda a,b:a | (1-b)),
+    ("AOI3",lambda a,b,c:1-((a&b)|c)), ("OAI3",lambda a,b,c:1-((a|b)&c)),
+    ("AOI4",lambda a,b,c,d:1-((a&b)|(c&d))), ("OAI4",lambda a,b,c,d:1-((a|b)&(c|d))),
 ])
 def test_every_transition_matches_the_declared_tick_and_has_no_backfeed(name,operation):
     template = template_for("$_"+name+"_", narrow=True)
     origin = Vec3(0,0,0)
-    pins = [template.pins[key] for key in "ABS" if key in template.pins]
+    pins = [template.pins[key] for key in "ABCDS" if key in template.pins]
     out = template.pins["Y"]
     y = (out.x,out.y,out.z)
     delay = timing._GATE[name]
@@ -122,3 +126,36 @@ def test_small_routed_datapaths_keep_registers_and_reduce_wiring(tmp_path,body):
     old,new = sizes
     assert new[-1] == old[-1]
     assert new[0] < old[0] and new[1] < old[1] and new[2] < old[2]
+
+
+@pytest.mark.parametrize("cell,ticks", [("AOI4",6), ("OAI4",4)])
+def test_four_input_paths_keep_c_and_d_as_data(cell,ticks,tmp_path):
+    from test_partition_density import _read
+    from shamaos.hardware import bounded_facade as facade
+    from shamaos.hardware.route_timing import iter_route_delays
+    from shamaos.through_timing import _network
+    from shamaos.hardware.partition_planner import build_plan
+
+    graph = _read(tmp_path, {"four": {"type": f"$_{cell}_", "connections": {
+        "A":[2], "B":[3], "C":[4], "D":[5], "Y":[6]}}},
+        {"data":{"direction":"input","bits":[2,3,4,5]}, "y":{"direction":"output","bits":[6]}})
+    plan = build_plan(graph, ports_at_root=True, facade=True)
+    assert plan["summary"]["clock_leaf_uses"] == 0
+    ctx = facade._Context(plan,-61,287)
+    assert not ctx.clock_signals and not ctx.clock_port_entities
+    part,_ = _routed(graph, low=True, budget=64, dense=True)
+    delays = list(iter_route_delays(part.plan,part.placed))
+    assert len(delays) == 5 and not any(d.is_clock for d in delays)
+    report = timing.analyze_register_timing(part.plan, part.placed, include_transfers=True)
+    network = report["transfer_graph"]
+    assert len(network["inputs"]) == 4 and len(network["joins"]) == 3
+    paths = [{tuple(p):0} for p in network["inputs"]]
+    for a,ta,b,tb in network["joins"]:
+        paths.append({k:v+t for i,t in ((a,ta),(b,tb)) for k,v in paths[i].items()})
+    _, _, node, tail = network["outputs"][0]
+    outgoing, = (d.ticks for d in delays if d.source.pin=="Y")
+    expected = {("data",d.source.index): d.ticks+ticks+outgoing for d in delays if d.source.pin!="Y"}
+    assert {pin: value+tail for pin,value in paths[node].items()} == expected
+    edges = []
+    assert _network(lambda *args: edges.append(args), "sample", report) == 1
+    assert len(edges) == 7

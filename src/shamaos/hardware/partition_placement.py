@@ -257,7 +257,7 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
 
 def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                 baseline: PlacedCluster) -> PlacedCluster:
-    """Compare actual wiring and each receiver's delay before changing a row."""
+    """Bound both longest and total directed delay on a smaller gate row."""
     from ..placement_footprint import ChunkFootprint
     from .route_timing import delay_reader
 
@@ -283,13 +283,19 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
     if footprints[1] > footprints[0]:
         return baseline
     before, after = delay_reader(old), delay_reader(new)
+    old_max = new_max = added_ticks = 0
     for original, candidate in zip(old.physical.nets, new.physical.nets, strict=True):
         for first, last in zip(before(original), after(candidate), strict=True):
             if (first.bit, first.source.name, first.source.pin, first.sink.name, first.sink.pin) != (
                     last.bit, last.source.name, last.source.pin, last.sink.name, last.sink.pin):
                 raise PlacementError("dense leaf changed a signal endpoint")
-            if last.ticks > first.ticks:
-                return baseline
+            old_max = max(old_max, first.ticks)
+            new_max = max(new_max, last.ticks)
+            added_ticks += last.ticks - first.ticks
+    # A shorter trunk can redistribute delay among its taps. The whole
+    # component must still meet setup and hold after all clocks are matched.
+    if new_max > old_max or added_ticks > 0:
+        return baseline
     trial.packing.update(low_profile=True, dense_leaf=True, previous_blocks=baseline.unique_blocks,
                          previous_chunks=footprints[0], occupied_chunks=footprints[1])
     return trial
@@ -370,10 +376,22 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
         north_constant_high=tuple(north_constants), narrow_gates=low_profile, narrow_registers=low_profile,
         narrow_drivers=low_profile)
     if nets or compact_cell_pitch:
-        tile = compact_tile(physical, max_cells=context.plan["budgets"]["native_cells_per_leaf"],
-                            compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,
-                            low_profile=low_profile, dense_leaf=dense_leaf,
-                            clock_bits=getattr(context, "clock_signals", ()))
+        options = dict(max_cells=context.plan["budgets"]["native_cells_per_leaf"],
+                       compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,
+                       low_profile=low_profile, dense_leaf=dense_leaf,
+                       clock_bits=getattr(context, "clock_signals", ()))
+        tile = None
+        if dense_leaf and any(not template_for(kind).edge_triggered for kind in kinds.values()):
+            try:
+                # Two opposing six-block leads and one empty block on
+                # each side. Wider crossings retain their original row.
+                short = compact_tile(physical, **options, front_clearance=14)
+                if all(e.escape_z <= origin.z+14 for e in short.escapes.values()):
+                    tile = short
+            except ValueError:
+                pass
+        if tile is None:
+            tile = compact_tile(physical, **options)
     else:
         # An unused original port or a cell driven exclusively by constants is
         # still physical hardware. It must not disappear merely for lacking a net.

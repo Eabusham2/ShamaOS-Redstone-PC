@@ -351,12 +351,9 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
     context.compact_wiring = compact_wiring
     context.clock_only_padding = clock_only_padding
     context.group_port_nets = group_port_nets
-    clocks = [s for s in plan["signals"] if any(p["pin"] == "C" for p in s["sinks"])]
-    pins = {p["entity"] for s in clocks for p in (s["source"], *s["sinks"])
-            if context.entities[p["entity"]]["kind"] == "port"}
     from .hardware.track_compaction import compact_data_branches
     context.finalize_tracks = partial(compact_data_branches if compact_wiring else shorten_data_branches,
-        clock_bits={s["bit"] for s in clocks}, clock_port_entities=pins,
+        clock_bits=set(context.clock_signals), clock_port_entities=context.clock_port_entities,
         **({"short_landings":True} if compact_wiring and low_profile else {}))
     clusters = context.clusters
     root = plan["root_cluster"]

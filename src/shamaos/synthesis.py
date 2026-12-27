@@ -289,7 +289,8 @@ def synthesize_json(
         # Preserve the original mapped clock and shell contracts. Ordinary
         # data partitions have native parity, OR and selector templates.
         mapping, changes = re.subn(r"(?m)^(\s*abc(?: -fast)? -g )NAND,NOR$",
-                                   r"\g<1>NAND,NOR,AND,OR,XOR,XNOR,MUX", mapping)
+                                   r"\g<1>NAND,NOR,AND,OR,XOR,XNOR,MUX,ANDNOT,ORNOT,NMUX,AOI3,OAI3,AOI4,OAI4",
+                                   mapping)
         if changes != 1:
             raise SynthesisError("the compact data gate set requires one ABC gate-family command")
     output = Path(output_json).resolve()

@@ -53,6 +53,13 @@ def lowered_verilog(module, width):
                 "XOR": f"{pins['A']} ^ {pins.get('B', 'x')}",
                 "XNOR": f"~({pins['A']} ^ {pins.get('B', 'x')})",
                 "MUX": f"{pins.get('S', 'x')} ? {pins.get('B', 'x')} : {pins['A']}",
+                "NMUX": f"~({pins.get('S', 'x')} ? {pins.get('B', 'x')} : {pins['A']})",
+                "ANDNOT": f"{pins['A']} & ~{pins.get('B', 'x')}",
+                "ORNOT": f"{pins['A']} | ~{pins.get('B', 'x')}",
+                "AOI3": f"~(({pins['A']} & {pins.get('B', 'x')}) | {pins.get('C', 'x')})",
+                "OAI3": f"~(({pins['A']} | {pins.get('B', 'x')}) & {pins.get('C', 'x')})",
+                "AOI4": f"~(({pins['A']} & {pins.get('B', 'x')}) | ({pins.get('C', 'x')} & {pins.get('D', 'x')}))",
+                "OAI4": f"~(({pins['A']} | {pins.get('B', 'x')}) & ({pins.get('C', 'x')} | {pins.get('D', 'x')}))",
                 "NAND": f"~({pins['A']} & {pins.get('B', 'x')})",
                 "NOR": f"~({pins['A']} | {pins.get('B', 'x')})",
             }

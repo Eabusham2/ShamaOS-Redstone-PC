@@ -125,7 +125,7 @@ def place_compact_cache(graph, *, surface_y=-61, maximum_y=285):
         boundary_budget=policy["boundary_terminals_per_leaf"], domain_budget=policy["routing_terminals_per_domain"],
         arity=policy["children_per_cluster"], ports_at_root=True)
     audit_plan(graph, plan)
-    clocks = {record["bit"] for record in plan["signals"] if any(sink["pin"] == "C" for sink in record["sinks"])}
+    clocks = {record["bit"] for record in plan["signals"] if record["clock_leaf_uses"]}
     domains = {record["id"]: record for record in plan["routing_domains"]}
     for identity in policy["clock_domain_padding_blocks"]:
         if identity not in domains or not any(segment["net"] in clocks for segment in domains[identity]["segments"]):

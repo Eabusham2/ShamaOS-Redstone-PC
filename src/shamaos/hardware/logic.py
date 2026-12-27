@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Callable, Iterator
 
 from ..model import BlockState, Placement, Vec3
@@ -211,40 +212,118 @@ def emit_xnor(origin: Vec3, component: str) -> Iterator[Placement]:
     yield from _parity(origin, component, invert=True)
 
 
-def emit_mux(origin: Vec3, component: str) -> Iterator[Placement]:
-    """Select A for S=0 or B for S=1 with balanced six-tick paths."""
+def _inverted_input(origin, component, x, *, invert):
+    """Deliver the requested polarity to the common bus in two ticks."""
+    yield from _dust(origin, x, 0, component)
+    yield from _repeater(origin, x, -1, "north", component, delay=1 if invert else 2)
+    if invert:
+        yield _place(origin, x, 1, -2, SUPPORT, component)
+        yield _place(origin, x, 1, -3, WALL_TORCH_N, component)
+    else:
+        yield from _dust(origin, x, -2, component)
+        yield from _dust(origin, x, -3, component)
+
+
+def _return_bus(origin, component, x, z, *, invert):
+    """Restore the output before turning back to the public south face."""
+    yield from _repeater(origin, x-3, z, "east", component)
+    if invert:
+        yield _place(origin, x-2, 1, z, SUPPORT, component)
+        yield _place(origin, x-1, 1, z, WALL_TORCH_E, component)
+    else:
+        yield from _dust(origin, x-2, z, component)
+        yield from _dust(origin, x-1, z, component)
+    for j in range(z,1):
+        yield from _dust(origin, x, j, component)
+
+
+def _one_inverted(origin, component, *, conjunction):
+    # A & !B = !(!A | B). A | !B uses the same bus with opposite inputs.
+    yield from _inverted_input(origin, component, 0, invert=conjunction)
+    yield from _inverted_input(origin, component, 4, invert=not conjunction)
+    for x in range(5):
+        yield from _dust(origin, x, -4, component)
+    yield from _return_bus(origin, component, 8, -4, invert=conjunction)
+
+
+def emit_andnot(origin, component):
+    yield from _one_inverted(origin, component, conjunction=True)
+
+
+def emit_ornot(origin, component):
+    yield from _one_inverted(origin, component, conjunction=False)
+
+
+def _compound(origin, component, *, pairs, conjunction):
+    """Compute one or two products, or their duals, on separate short lines."""
+    for left in range(0, 8*pairs, 8):
+        for x in (left,left+4):
+            if conjunction:
+                yield from _inverted_input(origin, component, x, invert=True)
+            else:
+                yield from _dust(origin, x, 0, component)
+                yield from _repeater(origin, x, -1, "north", component)
+                for z in (-2,-3):
+                    yield from _dust(origin, x, z, component)
+        for x in range(left,left+5):
+            yield from _dust(origin, x, -4, component)
+        yield from _repeater(origin, left+2, -5, "north", component)
+        yield _place(origin, left+2, 1, -6, SUPPORT, component)
+        yield _place(origin, left+2, 1, -7, WALL_TORCH_N, component)
+    if pairs == 1:
+        # Delay the lone C input to match the first term. The dual
+        # requires !C at tick three, the product form needs C at four.
+        yield from _dust(origin, 8, 0, component)
+        yield from _repeater(origin, 8, -1, "north", component, delay=4 if conjunction else 2)
+        if not conjunction:
+            yield _place(origin, 8, 1, -2, SUPPORT, component)
+            yield _place(origin, 8, 1, -3, WALL_TORCH_N, component)
+        for z in range(-2 if conjunction else -4,-8,-1):
+            yield from _dust(origin, 8, z, component)
+    output = 12 if pairs == 1 else 16
+    for x in range(2,output-3):
+        yield from _dust(origin, x, -8, component)
+    yield from _return_bus(origin, component, output, -8, invert=conjunction)
+
+
+def _select(origin: Vec3, component: str, *, invert: bool):
+    """Select A for S=0 or B for S=1. Balance all three paths."""
     # Invert A and B at tick three. The select wire forks through two
     # diodes, delivering S and its inverse at that same tick.
-    for x in (0,12):
+    for x in (0,8):
         yield from _dust(origin, x, 0, component)
         yield from _repeater(origin, x, -1, "north", component, delay=2)
         yield _place(origin, x, 1, -2, SUPPORT, component)
         yield _place(origin, x, 1, -3, WALL_TORCH_N, component)
-    yield from _dust(origin, 6, 0, component)
-    yield from _repeater(origin, 6, -1, "north", component)
-    yield from _dust(origin, 6, -2, component)
-    yield from _repeater(origin, 5, -2, "west", component, delay=2)
+    yield from _dust(origin, 4, 0, component)
+    yield from _repeater(origin, 4, -1, "north", component)
     yield from _dust(origin, 4, -2, component)
-    yield from _dust(origin, 4, -3, component)
-    yield from _repeater(origin, 7, -2, "east", component)
-    yield _place(origin, 8, 1, -2, SUPPORT, component)
-    yield _place(origin, 8, 1, -3, WALL_TORCH_N, component)
+    yield from _repeater(origin, 3, -2, "west", component, delay=2)
+    yield from _dust(origin, 2, -2, component)
+    yield from _dust(origin, 2, -3, component)
+    yield from _repeater(origin, 5, -2, "east", component)
+    yield _place(origin, 6, 1, -2, SUPPORT, component)
+    yield _place(origin, 6, 1, -3, WALL_TORCH_N, component)
 
     # The two NOR outputs are A & !S and B & S. Join them on the rear
     # bus and restore signal strength before returning to the front.
-    for x in (2,10):
-        for p in range(x-2, x+3):
+    for x in (1,7):
+        for p in range(x-1, x+2):
             yield from _dust(origin, p, -4, component)
         yield from _repeater(origin, x, -5, "north", component)
         yield _place(origin, x, 1, -6, SUPPORT, component)
         yield _place(origin, x, 1, -7, WALL_TORCH_N, component)
-    for x in range(2,13):
+    for x in range(1,9):
         yield from _dust(origin, x, -8, component)
-    yield from _repeater(origin, 13, -8, "east", component)
-    for x in range(14,17):
-        yield from _dust(origin, x, -8, component)
-    for z in range(-7,1):
-        yield from _dust(origin, 16, z, component)
+    yield from _return_bus(origin, component, 12, -8, invert=invert)
+
+
+def emit_mux(origin, component):
+    yield from _select(origin, component, invert=False)
+
+
+def emit_nmux(origin, component):
+    yield from _select(origin, component, invert=True)
 
 
 def emit_write_guard(origin: Vec3, component: str) -> Iterator[Placement]:
@@ -402,8 +481,8 @@ TEMPLATES: dict[str, LogicTemplate] = {
     "NOR": LogicTemplate("NOR", 17, 4, {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(16, 1, 0)}, emit_nor),
     "CLOCK_OR": LogicTemplate("CLOCK_OR", 17, 4,
         {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(16, 1, 0)}, emit_clock_or),
-    "MUX": LogicTemplate("MUX", 17, 9,
-        {"A": Vec3(0,1,0), "S": Vec3(6,1,0), "B": Vec3(12,1,0), "Y": Vec3(16,1,0)}, emit_mux),
+    "MUX": LogicTemplate("MUX", 13, 9,
+        {"A": Vec3(0,1,0), "S": Vec3(4,1,0), "B": Vec3(8,1,0), "Y": Vec3(12,1,0)}, emit_mux),
     "AND": LogicTemplate("AND", 22, 6, {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(21, 1, 0)}, emit_and),
     "CLOCK_GUARD_ACK": LogicTemplate("CLOCK_GUARD_ACK", 15, 16,
         {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(14, 1, 0), "Q": Vec3(11, 1, 0)}, emit_clock_guard_ack),
@@ -422,9 +501,19 @@ TEMPLATES["DFF_CLOCK_RECEIPT"] = replace(
     pins={**TEMPLATES["DFF"].pins, "Y": Vec3(10, 1, 0)}, emitter=emit_dff_clock_receipt,
 )
 TEMPLATES["OR"] = replace(TEMPLATES["CLOCK_OR"], cell_type="OR")
+TEMPLATES["NMUX"] = replace(TEMPLATES["MUX"], cell_type="NMUX", emitter=emit_nmux)
+for _kind, _emit in (("ANDNOT", emit_andnot), ("ORNOT", emit_ornot)):
+    TEMPLATES[_kind] = LogicTemplate(_kind, 9, 5,
+        {"A": Vec3(0,1,0), "B": Vec3(4,1,0), "Y": Vec3(8,1,0)}, _emit)
 for _kind, _emit in (("XOR", emit_xor), ("XNOR", emit_xnor)):
     TEMPLATES[_kind] = LogicTemplate(_kind, 13, 11,
         {"A": Vec3(0,1,0), "B": Vec3(8,1,0), "Y": Vec3(12,1,0)}, _emit)
+for _size in (3, 4):
+    for _prefix in ("AOI","OAI"):
+        _kind = _prefix + str(_size)
+        _pins = {pin: Vec3(4*i,1,0) for i, pin in enumerate("ABCD"[:_size]+"Y")}
+        TEMPLATES[_kind] = LogicTemplate(_kind, 4*_size+1, 9, _pins,
+            partial(_compound, pairs=_size-2, conjunction=_prefix=="AOI"))
 
 
 def normalize_cell_type(cell_type: str) -> str:
@@ -433,6 +522,8 @@ def normalize_cell_type(cell_type: str) -> str:
         "$_BUF_": "BUF", "$_NOT_": "NOT", "$_NAND_": "NAND",
         "$_NOR_": "NOR", "$_AND_": "AND", "$_DFF_P_": "DFF",
         "$_OR_": "OR", "$_XOR_": "XOR", "$_XNOR_": "XNOR", "$_MUX_": "MUX",
+        "$_NMUX_": "NMUX", "$_ANDNOT_": "ANDNOT", "$_ORNOT_": "ORNOT",
+        "$_AOI3_": "AOI3", "$_OAI3_": "OAI3", "$_AOI4_": "AOI4", "$_OAI4_": "OAI4",
     }
     # Negative clocks/resets/enables must be semantically lowered before use.
     return aliases.get(key, key)

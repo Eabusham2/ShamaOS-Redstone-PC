@@ -44,7 +44,7 @@ def _input_graph(plan, placed, *, core_ack=False):
                 kind = timing._REG
             elif cell in timing._GATE:
                 gate = timing._GATE[cell]
-                kind = timing._BINARY_TWO if cell in timing._TWO_TICK_PAIRS else gate
+                kind = timing._KIND[cell]
             else:
                 raise PlacementError(f"unmodeled input gate {cell}")
         else:
@@ -180,7 +180,7 @@ def analyze_input_timing(plan, placed, *, module=None, core_ack=False, period_ti
         slot = 2*reg
         while True:
             source, sink = graph.source[slot], graph.slot_owner(slot)
-            pin = "D" if sink == reg else "S" if slot >= 2*len(graph.kinds) else "AB"[slot % 2]
+            pin = "D" if sink == reg else graph.gate_pin(slot)
             hops.append(dict(bit=nets[source], source=names[source], sink=names[sink], pin=pin,
                              wire_ticks=graph.ticks[slot]-intrinsic[sink], gate_ticks=intrinsic[sink]))
             if graph.kinds[source] == timing._REG:

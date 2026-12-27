@@ -29,10 +29,8 @@ def _graph(plan, placed):
             cell = normalize_cell_type(entity["cell_type"])
             if cell == "DFF":
                 kind = timing._REG
-            elif cell in timing._TWO_TICK_PAIRS:
-                kind = timing._BINARY_TWO
             elif cell in timing._GATE:
-                kind = timing._GATE[cell]
+                kind = timing._KIND[cell]
             else:
                 raise PlacementError(f"unsupported capture gate {cell}")
         else:

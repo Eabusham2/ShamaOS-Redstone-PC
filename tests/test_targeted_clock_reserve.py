@@ -249,14 +249,14 @@ def test_targeted_real_clock_routes_preserve_pipeline_and_reject_fast_input(targ
     _actual_pipeline_case(targeted_pipeline, half_period, should_pass, tmp_path)
 
 
-def _archived_cache_graph(folder):
+def _archived_cache_graph(folder, relative="inputs/cache-controller-c331.json.gz"):
     """Rebuild the graph with the verified bundle's exact lowering source.
 
     Its manifest pins the whole synthesis file, including unrelated later
     edits. Compare every converted cell and connection against the live
     loader before running the current timing matcher on archived geometry.
     """
-    path = folder / "inputs/cache-controller-c331.json.gz"
+    path = folder / relative
     script = """
 from dataclasses import asdict
 import json, sys
@@ -266,7 +266,7 @@ from shamaos.hardware.partition_planner import Graph
 print(json.dumps(asdict(Graph.read(sys.argv[1], 'shama_cache_adapter'))))
 """
     data = json.loads(subprocess.check_output(
-        [sys.executable, "-I", "-B", "-c", script, str(path)],
+        [sys.executable, "-I", "-S", "-B", "-c", script, str(path)],
         cwd=folder, timeout=30))
     signals = {int(key): Signal(s["bit"], Endpoint(**s["source"]), tuple(Endpoint(**p) for p in s["sinks"]))
                for key,s in data["signals"].items()}

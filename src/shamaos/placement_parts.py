@@ -78,7 +78,7 @@ def _project(plan, limit, retained):
         source = signal["source"]["entity"]
         touched = {owners.get(leaves[source])}
         touched.update(owners.get(leaves[sink["entity"]]) for sink in signal["sinks"])
-        if any(sink["pin"] == "C" for sink in signal["sinks"]):
+        if signal["clock_leaf_uses"]:
             clocks.add(signal["bit"])
             clock_ports.update(end["entity"] for end in (signal["source"], *signal["sinks"])
                                if entities[end["entity"]]["kind"] == "port")

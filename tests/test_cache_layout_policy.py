@@ -39,6 +39,7 @@ def current_evidence(tmp_path_factory):
 
 
 def test_retained_current_cache_has_every_bound_source_plan_cell_and_clock(current_evidence):
+    from test_targeted_clock_reserve import _archived_cache_graph
     directory, graph, plan, receipt = current_evidence
     prepared = json.loads((directory / "inputs/current/prepared.json").read_text())
     accepted = json.loads((directory / "inputs/current/facade/report.json").read_text())
@@ -48,7 +49,11 @@ def test_retained_current_cache_has_every_bound_source_plan_cell_and_clock(curre
     assert all(sha(directory / "inputs/current/source" / name) == digest
                for name, digest in prepared["input_hashes"].items())
     assert sha(directory / "inputs/current/plan.json") == prepared["plan_sha256"] == accepted["plan_sha256"]
-    assert audit_plan(graph, plan)["status"] == "passed"
+    # The plan pins the entire historical mapper. Read it with its verified
+    # producer and compare all cells, signals and ties to the current reader.
+    historical = _archived_cache_graph(directory, "inputs/current/mapped.json")
+    assert audit_plan(historical, plan)["status"] == "passed"
+    assert graph.source["sha256"] == historical.source["sha256"]
     assert (graph.cell_count, receipt["original_port_bits"], receipt["register_clock_pins"]) == (1178, 182, 115)
     assert (receipt["controller_unique_blocks"], receipt["controller_occupied_chunks"]) == (15645176, 67206)
     assert not receipt["connected_cache_runtime_verified"]
