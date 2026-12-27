@@ -157,7 +157,10 @@ row cannot replace data on the relock edge.
 ## Size and timing reports
 
 `shamaos plan --chunks` reports the fixed devices and a separate lower bound
-for the whole PC. The default origin and grass level give these results.
+for the whole PC. In a source checkout it also shows the saved [planning
+estimate](CHUNK_ESTIMATE.md) when its digest matches the hardware, geometry
+and planner. The manifest keeps these figures in `planning_estimate`.
+The default origin and grass level give these fixed counts.
 
 | Fixed device | X × Z in chunks | Occupied chunks |
 | --- | ---: | ---: |
@@ -174,9 +177,10 @@ for the whole PC. The default origin and grass level give these results.
 Cache, VRAM and RAM have separate data and address lines but share horizontal
 space at different heights. The two flash tile groups are offset by one
 chunk in X to separate their read turns. Adding individual counts would
-count some columns more than once. The default plan starts with 448
-blocks for the approach from the logic to the transverse bus. The router
-checks the actual stair positions. Setting `memory_across = false` in
+count some columns more than once. A north-facing stair layout budgets 448
+blocks between logic and transverse storage. The default facing columns
+start at 16 blocks by turning low stairs back along the bank edges. The
+router checks the actual outlets, climbs and clock clearance. Setting `memory_across = false` in
 `[generator]` selects the 147 × 402 north/south layout directly.
 
 The separate clock controller has a 23,901 × 6,837 block X/Z envelope.

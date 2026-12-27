@@ -22,15 +22,17 @@ shamaos plan --chunks
 ```
 
 The first command checks the configuration, firmware, Yosys libraries and
-destination. The second writes a planning manifest with component X and Z
-spans and occupied chunks. Neither creates a world. The compact default
+destination. The second reports fixed-device dimensions. When the layout, hardware
+and planner match the saved estimate, it also shows the whole PC and
+per-module chunk counts. Neither command creates a world. The compact default
 storage, screen, controls, diagnostic wall and oscillator share **20,627
 occupied chunks in a 388 × 134 chunk rectangle**. Including the separate
 clock circuits raises the lower bound to **49,438 occupied chunks** and
 **1,494 × 562 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
-is **3,751 × 3,201 chunks** and **about 6.26 million occupied**. That is
-41% less enclosing area and 26.6% fewer occupied chunks than the previous
-flash design under the same density assumptions.
+is **3,751 × 2,981 chunks** and **about 6.19 million occupied**. The
+[interactive map](docs/evidence/chunk-map.html) compares the current
+layout with the previous 3,751 × 3,201 design. The model uses 10% shorter
+inter-module paths and leaves 24.9% less empty space between modules.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
@@ -42,8 +44,8 @@ shamaos generate --world build/ShamaOS
 This command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
 It groups gates by shared signals, connects aligned pins directly and
 fits whole stacks into rows around their busiest connections. The clock
-can reuse freed lanes if every
-receiver retains its original arrival time. The
+can reuse freed lanes if every receiver retains its original arrival
+time. The screen and diagnostic panel have 1,503 direct connections. The
 [logic and wiring measurements](docs/COMPACT_WIRING.md) cover the CPU,
 shared SHA, input, display, memory buses and STEP circuit.
 It measures the routed alternatives and checks clock and data timing

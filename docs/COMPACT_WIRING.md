@@ -5,7 +5,52 @@ the connecting logic, fixed devices and wires. The model keeps the earlier
 density coefficients so the following small circuit measurements can be
 read independently of the whole-machine forecast.
 
-## Current changes since e142f99
+## Packing the connections
+
+The default generator keeps the devices and logic on separate routing
+planes. Components move as complete circuits. The comparison records
+the occupied chunks, the enclosing area, the wire footprint and the
+number of emitted wire placements after each candidate is routed. A
+candidate must improve the combined cost without increasing any of
+those four amounts over the previous qualified layout. It must preserve
+clock domains, maintain a nonnegative hold margin and require no longer
+register interval.
+
+* [Stack placement](../src/shamaos/infill_placement.py) groups components
+  with similar depths and moves the widest circuit with the most external
+  connections toward the front. Narrow tiers can sit above wide ones to
+  shorten climbs. A low front component may fit beneath the local gates.
+* [Counter clearance](../src/shamaos/hardware/clock_control.py) comes
+  from the stored clock blocks, raised reset line and actual child bounds.
+  The eastern outlet runs stay low until the edge of the upper tier.
+  A second option uses the western space for the VRAM controller and
+  GPU queue banks without moving or clipping the reset wiring.
+* [Data paths](../src/shamaos/hardware/bundle_routes.py) may run through
+  the same horizontal chunks on separate redstone lines. The emitter
+  retains a four-block rise between routing planes. Three blocks between
+  parallel paths leave clearance over a neighboring climbing wire.
+  Clock, STEP, reset and programmed handshake wires keep their assignments.
+* [Device columns](../src/shamaos/hardware/device_columns.py) join the
+  320 data, 180 row-select and 1,003 diagnostic connections without an
+  extra upper crossover for each bit. The screen selectors rise along
+  the edge at their original tap heights. The diagnostic row splits
+  toward both sides, with the highest signals closest to the panel.
+* [Memory and control wires](../src/shamaos/hardware/device_rows.py)
+  retain each receiver's repeater sum after the timing pass. The router
+  can spend saved ticks on the shorter private run. A delay setting
+  cannot exceed that branch's previous maximum. Memory read enables
+  get their own approaches before the bank stairs turn back alongside
+  the storage. The isolated connector check uses 232 turns and 16 blocks
+  of approach distance.
+
+The [clock tests](../tests/test_clock_placement.py) compare the protected
+regions to every stored block. The [column tests](../tests/test_device_columns.py)
+follow repeater direction and delay through both turns, across direct
+joins, and through ordinary crossovers. The [routing comparisons](CHUNK_ESTIMATE.md)
+identify which results use actual wires and which depend on the modeled
+logic locations.
+
+## Logic changes since e142f99
 
 | Item | Previous | Current |
 |---|---:|---:|
@@ -191,7 +236,8 @@ python -m pytest -q tests/test_cpu_compaction.py tests/test_compact_sha.py \
   tests/test_input_compaction.py tests/test_capture_reader.py tests/test_display_compaction.py \
   tests/test_word_links.py tests/test_clock_placement.py \
   tests/test_cluster_placement.py tests/test_cross_row_routes.py \
-  tests/test_short_clock.py
+  tests/test_short_clock.py tests/test_infill_placement.py \
+  tests/test_device_columns.py tests/test_bus_timing.py tests/test_shell_placement.py
 ```
 
 The [two connected RTL workflows](COMPACT_RTL.md) cover all nine apps.
