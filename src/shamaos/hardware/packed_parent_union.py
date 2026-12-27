@@ -262,11 +262,12 @@ def _tile_inventory(tile: LocalTile):
         for endpoint in (net.source, *net.sinks):
             source = endpoint == net.source
             escape = tile.escapes[endpoint.pos]
-            branch = Vec3(escape.branch_x, tile.branch_y, track_z + 4)
+            branch = Vec3(escape.branch_x, tile.branch_y, track_z - 4*escape.branch_direction)
             trunk = Vec3(escape.branch_x, tile.trunk_y, track_z)
             for operation in _endpoint_inventory(endpoint.pos, escape.escape_z, escape.branch_x,
                     tile.branch_y, branch.z, source=source, component=component,
-                    escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z):
+                    escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z,
+                    branch_direction=escape.branch_direction):
                 if isinstance(operation, _AxisWire):
                     operation.overrides = overrides
                     yield operation

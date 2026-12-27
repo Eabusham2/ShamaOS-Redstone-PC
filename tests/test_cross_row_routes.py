@@ -1,0 +1,123 @@
+"""Follow the direct inter-module wire paths through planning, matching and emission."""
+from dataclasses import replace
+from random import Random
+
+import pytest
+
+from shamaos.hardware.cross_row import _between, _positions, interior_routes
+from shamaos.hardware.interfaces import RoutingInterfaces
+from shamaos.hardware.leaf_summary import leaf_summary
+from shamaos.hardware.partition_placement import _literal_states, translate_tile
+from shamaos.hardware.route_timing import iter_net_delays
+from shamaos.hardware.shell_clock import check_clock_arrivals, shorten_data_trunks, wire_shell
+from shamaos.model import Vec3
+from shamaos.placement_footprint import ChunkFootprint
+from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
+from test_fabric_routes import _check_emission, _literal_ticks
+from test_wall_routes import _check_isolation
+
+
+def _bus(width=16, span=800, *, reverse=False, clock=False):
+    def pin(x, z, drive, name="datapath", label="d"):
+        return Endpoint(f"macro:{name}[0]", label, Vec3(x,1,z), drive)
+    nets = []
+    for i in range(width):
+        x = i*4
+        drive = pin(x, -span, True)
+        ends = (pin(x+260, 0, False), pin(x+410, 0, False))
+        if reverse and i%2:
+            drive = pin(x+410, 0, True)
+            ends = (pin(x, -span, False), pin(x+260, 0, False))
+        nets.append(RoutedNet(i+1, drive, ends, i))
+    parts = {}
+    if clock:
+        class Receiver:
+            input_ports = {"clk": (Vec3(800,1,0), Vec3(860,1,0))}
+
+            def input_clock_loads(self):
+                return {("clk",0): (30,4), ("clk",1): (77,8)}
+
+        parts["receiver"] = Receiver()
+        ends = tuple(pin(x,0,False,"receiver","clk") for x in (800,860))
+        nets.append(RoutedNet(1000,pin(790,-span,True,"control","core_clk"),ends,999))
+    physical = PhysicalNetlist("demo",Vec3(0,-60,0),{},{},{},{},tuple(nets),(),
+                               routing_branch_y=36, routing_trunk_y=40, minimum_build_y=-60)
+    access = {p.pos:("south",) for n in nets for p in (n.source,*n.sinks)}
+    routing = RoutingInterfaces(access,(),{},(),-60)
+    old = wire_shell(physical,routing,parts,maximum_y=319,compact_links=True)
+    new = shorten_data_trunks(old,routing,maximum_y=319)
+    return old, new, routing
+
+
+def test_nearest_interior_gap_matches_exhaustive_search():
+    rng = Random(4208)
+    for _ in range(550):
+        ends = tuple(rng.randrange(-90,90) for _ in range(rng.randrange(2,9)))
+        original = min(ends)-rng.randrange(12,80)
+        blocked = set(rng.choices(range(-90,90), k=50))
+        result = _between(ends,original,original%4,lambda z:z not in blocked)
+        def cost(z):
+            return sum(abs(x-z) for x in ends),z
+        def distances(z):
+            return [abs(ends[0]-z)+abs(p-z) for p in ends[1:]]
+        baseline = distances(original)
+        choices = [original]
+        for z in range(min(ends)+12,max(ends)-11):
+            if ((z-original)%4 or z in blocked or min(abs(p-z) for p in ends)<12):
+                continue
+            if all(x<=y for x,y in zip(distances(z),baseline,strict=True)):
+                choices.append(z)
+        assert result == min(choices,key=cost)
+
+
+def test_sweep_keeps_protected_trunks_and_separates_overlapping_intervals():
+    intervals = [(0,80,(-100,0,0)),(40,120,(-100,0,0)),(84,150,(-100,0,0))]
+    old = (-112,-116,-112)
+    rows = _positions(intervals,old,{1})
+    assert rows[0] == rows[2] > -100 and rows[1] == old[1]
+    with pytest.raises(ValueError,match="overlapping"):
+        _positions(intervals,(-112,)*3,set())
+    with pytest.raises(ValueError,match="phase"):
+        _positions(intervals,(-112,-113,-112),set())
+
+
+@pytest.mark.parametrize("reverse", [False,True])
+def test_32_signal_multidrop_bus_preserves_every_directed_receiver(reverse):
+    old, new, _ = _bus(32,reverse=reverse)
+    assert new.resources["interior_trunks"] == 32
+    assert new.resources["emitted_route_placements"] < 0.60*old.resources["emitted_route_placements"]
+    assert new.resources["exact_chunk_count"] < 0.60*old.resources["exact_chunk_count"]
+    assert new.resources["maximum_single_net_repeater_ticks"] <= old.resources["maximum_single_net_repeater_ticks"]
+    assert sum(1 for _ in new.iter_placements("direct")) == new.resources["emitted_route_placements"]
+    assert all(e.branch_direction==-1 for e in old.tile.escapes.values())
+    assert {e.branch_direction for e in new.tile.escapes.values()} == {-1,1}
+    _check_isolation(new.routes,())
+    _check_emission(new.routes)
+
+
+def test_mixed_direction_tile_clock_delays_and_chunk_union_are_exact():
+    old,new,_ = _bus(4,320,reverse=True,clock=True)
+    assert new is not old
+    assert new.timing==old.timing==check_clock_arrivals(new.tile,new.loads)
+    assert new.timing["registers"]==12
+    assert new.tile.overrides and new.tile.overrides==old.tile.overrides
+    assert new.tile.tracks[1000] == old.tile.tracks[1000]
+    routed = _literal_states(new.iter_placements("audit"))
+    assert routed == _literal_states(new.tile.iter_placements())
+    for tile in (new.tile, translate_tile(new.tile,Vec3(-1145,7,73))):
+        states = _literal_states(tile.iter_placements())
+        assert leaf_summary(tile)[1] == len(states)
+        expected = {(p.x//16,p.z//16) for p in states}
+        fp = ChunkFootprint()
+        fp.add_tile(tile)
+        assert fp.report()["occupied_horizontal_chunks"] == len(expected)
+        for net in tile.physical.nets:
+            for row in iter_net_delays(tile,net):
+                assert _literal_ticks(states,row.source.pos,row.sink.pos) == row.ticks
+
+
+def test_no_gap_and_programmed_device_buses_keep_their_original_route():
+    old,new,routing = _bus(3,4)
+    assert new is old
+    programmed = replace(old.routes, extra_ticks={old.routes.nets[0].sinks[0]:1})
+    assert interior_routes(programmed, routing, set()) is programmed

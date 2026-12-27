@@ -461,8 +461,8 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     # layouts always carry the clock-control island and its actual domains.
     check = (qualify_interconnect if shell_top == "shama_soc" or "u_clock_control" in parts
              else external_clock_requirements)
-    best = compare_layouts(*choices, previous_count=previous_count, qualify=check)
-    best.shell.source["layout_candidates"] = [c.shell.source["layout"] for c in choices]
+    best = compare_layouts(*choices, previous_count=previous_count, qualify=check, cross_rows=True)
+    best.shell.source["layout_candidates"] = [item["layout"] for item in best.shell.source["layout_comparison"]["trials"]]
     best.shell.source["rejected_layouts"] = failed
     return best
 

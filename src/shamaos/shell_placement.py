@@ -5,7 +5,7 @@ repeaters, routing detours and timing require separate verification.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping
 
 from .model import Box, Vec3
@@ -313,7 +313,7 @@ def layer_components(parts, *, shell_origin, native_width, minimum_y, roof, stag
     return result
 
 
-def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None):
+def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, cross_rows=False):
     """Compare actual occupied XZ columns and routed operations after clock matching."""
     circuits = (baseline,*alternatives)
     projected = [ChunkFootprint() for _ in circuits]
@@ -327,6 +327,12 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None):
     measures = []
     def score(footprint, logic):
         wiring = logic.shell.wiring
+        if cross_rows:
+            # Reuse the expensive component projection for the final wire
+            # trial. Each route must be counted against the bare bodies.
+            bare = footprint
+            footprint = ChunkFootprint()
+            footprint.regions.update(bare.regions)
         footprint.add_tile(wiring.tile)
         report = footprint.report()
         measures.append(dict(layout=logic.shell.source.get("layout"), chunks=report["occupied_horizontal_chunks"],
@@ -388,6 +394,26 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None):
         from .hardware.partition_placement import PlacementError
         reasons = [(m["layout"],m["timing_rejection"]) for m in measures]
         raise PlacementError(f"no connected layout meets the interface timing: {reasons}")
+    if cross_rows and qualify is not None:
+        from .hardware.shell_clock import shorten_data_trunks
+        logic = circuits[selected]
+        shell = logic.shell
+        wiring = shorten_data_trunks(shell.wiring, shell.routing, maximum_y=shell.maximum_y)
+        if wiring is not shell.wiring:
+            source = dict(shell.source, layout=shell.source["layout"]+"-interior")
+            candidate = replace(logic, shell=replace(shell, source=source, wiring=wiring))
+            trial_index = len(circuits)
+            circuits = (*circuits, candidate)
+            values = score(projected[selected], candidate)
+            measures[-1]["interior_trunks"] = wiring.resources["interior_trunks"]
+            if all(x <= y for x,y in zip(values, scores[selected], strict=True)):
+                reference = periods(selected)
+                trial = periods(trial_index)
+                if trial is not None and reference is not None:
+                    if trial.keys() == reference.keys() and all(trial[b] <= reference[b] for b in trial):
+                        selected = trial_index
+                    else:
+                        measures[-1]["timing_rejection"] = "changed domain or longer critical register path"
     if previous_count is not None:
         circuits[selected].shell.source["layout_comparison"] = dict(
             prior=measures[original]["layout"], selected=measures[selected]["layout"], trials=measures,

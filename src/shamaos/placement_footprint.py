@@ -149,8 +149,10 @@ class ChunkFootprint:
                     self.vertical(turn, z, landing)
                     self.horizontal(landing, turn, branch)
                 # Include both stair turns even when the track doubles back.
-                end = landing - 6
-                self.vertical(branch, min(end, track), max(landing, track + 4))
+                turn = landing + 6*escape.branch_direction
+                approach = track - 4*escape.branch_direction
+                self.vertical(branch, min(landing, turn, approach, track),
+                              max(landing, turn, approach, track))
             self.horizontal(track, min(columns), max(columns))
 
     def add_cluster(self, cluster, offset=Vec3(0, 0, 0)):

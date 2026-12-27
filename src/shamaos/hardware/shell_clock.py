@@ -399,11 +399,16 @@ def _program_shell(physical, partitions, routes):
     tracks = tuple(tile.track_base_z + 4*tile.tracks[n.bit] for n in physical.nets)
     routes = replace(routes, track_zs=tracks, bounds=_bounds(routes.escapes, tracks,
                                                             routes.branch_y, routes.trunk_y))
+    report = _routed_resources(tile, routes)
+    return ShellWiring(routes, tile, loads, timing, report, paths, ack, lanes, schedule, panel)
+
+
+def _routed_resources(tile, routes):
     report = routes.report()
     read = delay_reader(tile)
     # The geometric route count is unchanged by a repeater overlay. Report
     # the actual slowest wire including any extra programmed delay.
-    for net in physical.nets:
+    for net in tile.physical.nets:
         if not tile._balanced_positions.get(net.bit):
             continue
         for row in read(net):
@@ -411,4 +416,64 @@ def _program_shell(physical, partitions, routes):
                 report["maximum_single_net_repeater_ticks"] = row.ticks
                 report["maximum_single_net_delay_lower_bound_redstone_ticks"] = row.ticks
                 report["delay_lower_bound_net"] = f"shell-bit-{net.bit}"
-    return ShellWiring(routes, tile, loads, timing, report, paths, ack, lanes, schedule, panel)
+    return report
+
+
+def shorten_data_trunks(wiring, routing, *, maximum_y):
+    """Leave the actual clock, STEP, reset, input transport and matched buses fixed."""
+    from .cross_row import interior_routes
+    from .panel_timing import check_panel
+    from .route_timing import delay_reader
+
+    tile = wiring.tile
+    fixed_bits = set(tile.clock_delays) | set(tile._balanced_positions)
+    fixed_bits.update(row["bit"] for row in wiring.timing["domains"])
+    fixed_bits.update(bit for bit, _, _ in wiring.ack_paths)
+    special = ("u_clock_control", "u_input_capture", "u_panel_pulse", "u_panel_sample")
+    fixed = set()
+    for i, net in enumerate(tile.physical.nets):
+        if net.bit in fixed_bits or any(
+                end.pin in ("clk", "rst", "reset_button", "shutdown_ready", "power_switch", "step_button")
+                or end.name.removeprefix("macro:").lstrip("\\").split("[")[0] in special
+                or tile.physical.cell_types.get(end.name) == "DFF_CLOCK_RECEIPT"
+                for end in (net.source, *net.sinks)):
+            fixed.add(i)
+
+    before = delay_reader(tile)
+    # A shorter geometric path can still acquire a slower repeater
+    # pattern. Freeze those nets and try the other corridors once more.
+    for _ in range(2):
+        routes = interior_routes(wiring.routes, routing, fixed, maximum_y=maximum_y)
+        if routes is wiring.routes:
+            return wiring
+        tracks = {n.bit: (z-tile.track_base_z)//4
+                  for n,z in zip(tile.physical.nets,routes.track_zs,strict=True)}
+        trial = replace(tile, tracks=tracks, escapes=routes.escapes)
+        after = delay_reader(trial)
+        changed, slower = 0, set()
+        for i,net in enumerate(tile.physical.nets):
+            if tracks[net.bit] == tile.tracks[net.bit]:
+                continue
+            changed += 1
+            for old, new in zip(before(net), after(net), strict=True):
+                if (old.source, old.sink) != (new.source, new.sink):
+                    raise ValueError("direct route changed a signal endpoint")
+                if new.ticks > old.ticks:
+                    slower.add(i)
+        if not slower:
+            break
+        fixed.update(slower)
+    else:
+        return wiring
+    if check_clock_arrivals(trial, wiring.loads, step="step" in wiring.timing) != wiring.timing:
+        return wiring
+    period = wiring.panel_schedule.queue if wiring.panel_schedule else None
+    if wiring.ack_paths and _ack_arrivals(trial, wiring.ack_paths, period) != wiring.acknowledgment:
+        return wiring
+    if wiring.panel_lanes and check_panel(trial, wiring.panel_lanes, wiring.panel_schedule) != wiring.panel_report:
+        return wiring
+    report = _routed_resources(trial, routes)
+    if report["emitted_route_placements"] >= wiring.resources["emitted_route_placements"]:
+        return wiring
+    report["interior_trunks"] = changed
+    return replace(wiring, routes=routes, tile=trial, resources=report)

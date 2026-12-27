@@ -151,12 +151,12 @@ class LocalTile:
         track_z=self.track_base_z+self.tracks[net.bit]*4
         escape=self.escapes[endpoint.pos]
         source=endpoint==net.source
-        branch=Vec3(escape.branch_x,self.branch_y,track_z+4)
+        branch=Vec3(escape.branch_x,self.branch_y,track_z-4*escape.branch_direction)
         trunk=Vec3(escape.branch_x,self.trunk_y,track_z)
         component = f"local-tile:net-{net.bit}"
         blocks = path(endpoint.pos, escape.escape_z, escape.branch_x,
             self.branch_y, branch.z, source=source, component=component,
-            escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z)
+            escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z, branch_direction=escape.branch_direction)
         start, end = (branch, trunk) if source else (trunk, branch)
         return trunk, chain(blocks, iter_stair(start, end, axis="z", signal_forward=True, component=component))
 
@@ -169,7 +169,8 @@ class LocalTile:
         from .packed_parent_union import _AxisWire, _endpoint_inventory
 
         trunk, operations = self._endpoint_operations(net, endpoint, _endpoint_inventory)
-        lo, hi = sorted((trunk.z + 4, self.escapes[endpoint.pos].escape_z - 6))
+        escape = self.escapes[endpoint.pos]
+        lo, hi = sorted((trunk.z - 4*escape.branch_direction, escape.escape_z + 6*escape.branch_direction))
         delay = capacity = 0
         for operation in operations:
             if isinstance(operation, _AxisWire):
@@ -263,7 +264,8 @@ class LocalTile:
     def _clock_branch(self, sink: Endpoint, trunk: Vec3,
                       blocks: Iterable[Placement]) -> Iterator[tuple[Vec3, int, int]]:
         """Yield existing ticks and spare ticks in literal endpoint order."""
-        lo, hi = sorted((trunk.z + 4, self.escapes[sink.pos].escape_z - 6))
+        escape = self.escapes[sink.pos]
+        lo, hi = sorted((trunk.z - 4*escape.branch_direction, escape.escape_z + 6*escape.branch_direction))
         for p in blocks:
             current, extra = _clock_block(p, self.branch_y, lo, hi)
             if current or extra:
@@ -278,11 +280,11 @@ class LocalTile:
             for endpoint in (net.source,*net.sinks):
                 source=endpoint==net.source
                 escape=self.escapes[endpoint.pos]
-                branch=Vec3(escape.branch_x,self.branch_y,track_z+4)
+                branch=Vec3(escape.branch_x,self.branch_y,track_z-4*escape.branch_direction)
                 trunk=Vec3(escape.branch_x,self.trunk_y,track_z)
                 yield from _endpoint_path(endpoint.pos,escape.escape_z,escape.branch_x,
                     self.branch_y,branch.z,source=source,component=comp,
-                    escape_x=escape.escape_x,wall_lead_z=escape.wall_lead_z)
+                    escape_x=escape.escape_x,wall_lead_z=escape.wall_lead_z,branch_direction=escape.branch_direction)
                 if source:
                     yield from iter_stair(branch,trunk,axis="z",signal_forward=True,component=comp)
                 else:
