@@ -219,3 +219,8 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
         if clustered is not None and (folded is None or any(
                 part.bounds != folded[name].bounds for name, part in clustered.items())):
             yield "tight-clustered", clustered
+        from .clock_placement import share_counter_space
+        overhead = share_counter_space(nearest, provisional=provisional, shell_origin=shell_origin,
+                                       left=left, right=right, north=north, roof=roof)
+        if overhead is not None:
+            yield "tight-over-counter", overhead

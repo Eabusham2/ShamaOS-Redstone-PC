@@ -32,6 +32,22 @@ TEMPLATE = Path(__file__).with_name("data") / "clock_control.blocks.xz"
 TEMPLATE_SHA = "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149"
 RECORD = Struct("<hhhH")
 LITERAL_BLOCKS = 2401356
+COUNTER_ACCESS = 128
+
+
+@lru_cache(maxsize=1)
+def _counter_profile(layout):
+    """The high reset receipt stays west of the low, repeated counter cells."""
+    from . import raw_counter
+
+    if sha256(layout).hexdigest() != raw_counter.TEMPLATE_SHA:
+        raise ValueError("unknown counter layout for vertical clearance")
+    with lzma.open(BytesIO(layout), "rb") as stream:
+        header = json.loads(stream.readline())
+    overlay = raw_counter._receipt_states()
+    if raw_counter._receipt_fingerprint(overlay) != raw_counter.RECEIPT_GEOMETRY_SHA256:
+        raise ValueError("unrecognized counter receipt for vertical clearance")
+    return header["max"][1], max(p.x for p in overlay)
 
 
 @lru_cache(maxsize=2)
@@ -180,6 +196,7 @@ class ClockControlPartition:
     surface_y: int
     maximum_y: int
     wrapper_net_count: int
+    share_counter_space: bool = False
     top = TOP
 
     @property
@@ -212,11 +229,39 @@ class ClockControlPartition:
         box = self.bounds
         east = max(self.translation.x+_east_edge(self.layout),
                    *(c.bounds.max.x for c in children.values())) + 16
-        south = raw.max.z + 128
+        south = raw.max.z + COUNTER_ACCESS
         if east>=box.max.x or south>=box.max.z:
             return (box,)
-        return (Box(box.min,Vec3(east,box.max.y,box.max.z)),
-                Box(Vec3(east+1,box.min.y,box.min.z),Vec3(box.max.x,box.max.y,south)))
+        west = Box(box.min, Vec3(east,box.max.y,box.max.z))
+        if not getattr(self, "share_counter_space", False):
+            return (west, Box(Vec3(east+1,box.min.y,box.min.z), Vec3(box.max.x,box.max.y,south)))
+        # Only the area above the bare counter can be occupied. Keep the
+        # entire access strip, including both sides of its output contacts.
+        core = dict(self.children)["u_raw_counter"]
+        top, last_receipt = _counter_profile(core.layout)
+        top += core.translation.y
+        limit = raw.max.z - COUNTER_ACCESS
+        if last_receipt+core.translation.x >= east or not box.min.y <= top < box.max.y or limit <= box.min.z:
+            raise ValueError("clock tower or counter does not fit its published envelope")
+        low = Box(Vec3(east+1, box.min.y, box.min.z), Vec3(box.max.x, top, limit-1))
+        strip = Box(Vec3(east+1, box.min.y, limit), Vec3(box.max.x, box.max.y, south))
+        return west, low, strip
+
+    def _counter_interfaces(self, child):
+        """Match the routing obstacles to the verified occupied heights."""
+        interface = child.routing_interfaces()
+        if not self.share_counter_space:
+            return interface
+        west, low, strip = self.collision_boxes
+        raw = child.bounds
+        # The routing volumes end at the actual terminal face. The extra
+        # isolation reserved around that face is for the escaping stairs.
+        left = Box(raw.min, Vec3(west.max.x, raw.max.y, raw.max.z))
+        right = Box(Vec3(strip.min.x, raw.min.y, strip.min.z), raw.max)
+        owners = {p: left if p.x <= west.max.x else right for p in interface.endpoint_bounds}
+        if any(p.z != owner.max.z or p.y > owner.max.y for p,owner in owners.items()):
+            raise ValueError("clock output outside its protected approach")
+        return replace(interface, endpoint_bounds=owners, obstacle_bounds=(left, low, right))
 
     @property
     def input_ports(self):
@@ -288,7 +333,8 @@ class ClockControlPartition:
     def routing_interfaces(self):
         from ..bounded_system import merge_interfaces
 
-        nested = merge_interfaces(*(child.routing_interfaces() for _, child in self.children))
+        nested = merge_interfaces(*(self._counter_interfaces(child) if name == "u_raw_counter"
+                                    else child.routing_interfaces() for name, child in self.children))
         access = {}
         for name, (point,) in self.input_ports.items():
             access[point] = tuple(self.metadata["access"][name])
@@ -357,6 +403,7 @@ class ClockControlPartition:
         children = {name: child.manifest() for name, child in self.children}
         child_blocks = self.metadata["child_blocks"] | {"u_raw_counter": COUNTER_BLOCKS}
         return {"top": self.top, "strategy": "native-clock-control-island", "bounds": asdict(self.bounds),
+                "shared_counter_space": self.share_counter_space,
                 "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
