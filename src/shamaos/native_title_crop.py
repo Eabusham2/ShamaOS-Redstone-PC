@@ -5,7 +5,7 @@ from .model import Vec3
 from .worldio import NativeWorldReader, WorldWriteError, validate_position
 
 
-# shama_kernel_accel emits a 32-character DRAW_TEXT at (4, 4). shama_gpu
+# The flash supervisor emits a 32-character DRAW_TEXT at (4, 4). shama_gpu
 # advances six columns for each 5x7 glyph. Keep padding and a one-pixel
 # border so a suffix, stale character, smear or shifted frame is observable.
 TITLE_X, TITLE_Y = 4, 4

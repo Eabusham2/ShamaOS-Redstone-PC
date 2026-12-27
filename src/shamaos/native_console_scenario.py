@@ -31,7 +31,7 @@ _FIELD_BITS = {
 _KEYS = {key: (row, col) for row, keys in enumerate(("ABCDEFGH", "IJKLMNOP", "QRSTUVWX", "YZ012345", "6789 \n"))
          for col, key in enumerate(keys)}
 # desktop.asm starts at selection 1, increments DOWN through 8, and launches
-# that selection. These labels/initial views are title_for in shama_kernel_accel.
+# that selection. The flash GUI formats these titles from softgui.py.
 _APP_MENU = (
     ("editor", "DESKTOP > EDITOR", "EDITOR > NEW TEXT"),
     ("files", "DESKTOP > FILE EXPLORER", "FILE EXPLORER"),
@@ -109,7 +109,9 @@ def _boot_scenario_endpoints(world: Path, manifest: dict, *, program=False, all_
                 raise WorldWriteError(f"Incorrect saved {name} actuator orientation or support at {position}.")
         actions[name] = [position.x, position.y, position.z]
 
-    fields = _FIELD_BITS
+    # App code runs below word 0x800. Bit 16 is high for the complete
+    # flash supervisor window. A trap may temporarily reuse app registers.
+    fields = {**_FIELD_BITS, "debug_pc": (16,)}
     if all_apps:
         fields = {**fields, "debug_lifecycle": range(32)}
     if program:
@@ -165,6 +167,8 @@ def build_console_scenario(world: Path, manifest: dict, *, initial_ticks: int,
                   "debug_fault": 0, "halted": 0, "input_overflow": 0}
         expected = {f"{field}[{bit}]": bool(values[field] & (1 << bit))
                     for field, bits in _FIELD_BITS.items() for bit in bits}
+        if app:
+            expected["debug_pc[16]"] = False
         step = {"ticks": ticks, "expect": expected}
         if action:
             step["use_blocks"] = [actions[action]]
@@ -216,6 +220,8 @@ def build_all_apps_scenario(world: Path, manifest: dict, *, initial_ticks: int, 
         expected = (health | _word_expect("debug_app", APP_IDS[app] if app else 0, width=4)
                     | _word_expect("debug_cache_used", prefixes[app]["cache_used_bytes"] if app else 0)
                     | {"physical_power": power} | title_pixels(title))
+        if app:
+            expected["debug_pc[16]"] = False
         for register, value in (registers or {}).items():
             expected.update(_word_expect("debug_registers", value, first=register*32))
         step = {"ticks": ticks, "expect": expected}
@@ -266,7 +272,7 @@ def build_program_scenario(world: Path, manifest: dict, *, initial_ticks: int, b
     home = steps.pop()
     healthy = _word_expect("debug_fault", 0, width=8) | {"input_overflow[0]": False}
     def register(index, value):
-        return _word_expect("debug_registers", value, first=index * 32)
+        return {"debug_pc[16]": False} | _word_expect("debug_registers", value, first=index * 32)
 
     def press(action, ticks, expect=None):
         steps.append({"use_blocks": [actions[action]], "ticks": ticks, "expect": healthy | (expect or {})})

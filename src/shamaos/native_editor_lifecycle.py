@@ -51,7 +51,7 @@ def observe_word(reader, manifest, outputs, name, address):
 
 
 def _reg(index, value):
-    return _word_expect("debug_registers", value, first=index * 32)
+    return {"debug_pc[16]": False} | _word_expect("debug_registers", value, first=index * 32)
 
 
 def build_lifecycle_scenarios(world, manifest, *, shutdown_ack_ticks, **budgets):

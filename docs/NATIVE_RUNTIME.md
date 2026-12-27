@@ -49,8 +49,9 @@ Source: upstream [`PlotWorld` constants, block access and update loop](https://g
 
 For a freshly generated candidate, the scenario builder reads the physical
 input origin and debug pins from `generated-manifest.json`, then reopens
-`world/` and checks the actual Power lever, Editor and Home buttons and 110
-visible lamps. The manifest's debug coordinates identify the input dust. Each
+`world/` and checks the actual Power lever, Editor and Home buttons and 111
+visible lamps. For foreground checks the PC lamp at bit 16 must be off.
+The CPU reuses the register file for OS calls while this lamp is on. The manifest's debug coordinates identify the input dust. Each
 observed lamp lies three blocks north of its corresponding input. Run from the
 source checkout for the candidate so the expected executable sizes come from
 the same firmware.

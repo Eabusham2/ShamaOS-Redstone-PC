@@ -73,7 +73,7 @@ def test_boot_editor_and_home_require_executing_apps_on_visible_lamps(endpoints)
     assert all("drive" not in s for s in steps)
     reader = NativeWorldReader(world)
     outputs = scenario["outputs"]
-    assert len(outputs) == len(set(map(tuple, outputs.values()))) == 110
+    assert len(outputs) == len(set(map(tuple, outputs.values()))) == 111
     for name, coords in outputs.items():
         assert reader.get_block(Vec3(*coords)).name == "minecraft:redstone_lamp"
         field, bit = name[:-1].split("[")
@@ -85,7 +85,9 @@ def test_boot_editor_and_home_require_executing_apps_on_visible_lamps(endpoints)
     expected = [(0, 0, 0), (0, lengths[0], 1), (1, lengths[1], 0), (0, lengths[0], 1)]
     for step, (app_id, cache, r8) in zip(steps, expected, strict=True):
         values = step["expect"]
-        assert set(values) == set(outputs)
+        assert set(values) == (set(outputs) if cache else set(outputs) - {"debug_pc[16]"})
+        if cache:
+            assert values["debug_pc[16]"] is False
         assert _decode(values, "debug_app", 0, 4) == app_id
         assert _decode(values, "debug_cache_used", 0, 32) == min(cache, 4096)
         assert _decode(values, "debug_registers", 256, 32) == r8
@@ -342,7 +344,7 @@ def test_all_apps_appearance_pure_endpoint_states_match_exact_source_colors(monk
     from shamaos.hardware.appearance import CONCRETE, CONTROL_COLORS
     states, metadata = _pure_console_endpoints(monkeypatch, styled=styled)
     actions, outputs = console._boot_scenario_endpoints(Path("pure-console-endpoints"), metadata, all_apps=True)
-    assert set(actions) == {"POWER", "DOWN", "A", "EXIT"} and len(outputs) == 142
+    assert set(actions) == {"POWER", "DOWN", "A", "EXIT"} and len(outputs) == 143 and 'debug_pc[16]' in outputs
     for name in actions:
         button = control_actuators(ORIGIN)[name]
         backing = button.offset(dx=1) if name == "POWER" else button.offset(dz=-1)
@@ -400,7 +402,7 @@ def test_all_apps_follow_real_desktop_navigation_and_require_rendered_launch_and
     controls = control_actuators(ORIGIN)
     assert scenario["inputs"] == {} and scenario["capture_trace"] is False
     assert all("drive" not in step for step in scenario["steps"])
-    assert len(scenario["outputs"]) == len(set(map(tuple, scenario["outputs"].values()))) == 1889
+    assert len(scenario["outputs"]) == len(set(map(tuple, scenario["outputs"].values()))) == 1890
     assert scenario["shamaos_app_launch_exit"]["apps"] == ["desktop", *menu]
     image = build_default_os_image()
     assert scenario["shamaos_app_launch_exit"]["os_image_sha256"] == sha256(image.image).hexdigest()
@@ -412,6 +414,8 @@ def test_all_apps_follow_real_desktop_navigation_and_require_rendered_launch_and
             "binary_bytes": size, "cache_used_bytes": len(prefix), "cache_prefix_sha256": sha256(prefix).hexdigest()}
 
     def check_title(step, title):
+        if title:
+            assert step["expect"]["debug_pc[16]"] is False
         assert {key: value for key, value in step["expect"].items() if key.startswith("title[")} == title_pixels(title)
         assert _decode(step["expect"], "debug_fault", 0, 8) == 0
         assert _decode(step["expect"], "debug_lifecycle", 0, 32) == 0
