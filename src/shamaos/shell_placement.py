@@ -472,9 +472,16 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
         def refinements():
             for trial in refine_wiring(circuits[base_index]):
                 parts = dict(trial.partitions)
-                if (parts.keys() != variants[base_index].keys() or
-                        any(p is not variants[base_index][name] for name,p in parts.items())):
-                    raise ValueError("in-place wiring changed a component")
+                if parts.keys() != variants[base_index].keys():
+                    raise ValueError("in-place wiring lost a component")
+                for name,p in parts.items():
+                    old = variants[base_index][name]
+                    if p is old:
+                        continue
+                    if (type(p) is not type(old) or p.top != old.top or p.bounds.size != old.bounds.size
+                            or (p.bounds.min.x,p.bounds.min.z) != (old.bounds.min.x,old.bounds.min.z)
+                            or getattr(old,"_proof",None) is not getattr(p,"_proof",None)):
+                        raise ValueError("tier change needs a new horizontal projection")
                 yield trial, projected[base_index]
             yield from zip(moved_layouts, moved_masks, strict=True)
 

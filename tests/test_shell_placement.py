@@ -434,7 +434,12 @@ def test_tight_row_compares_real_wires_and_positions_under_the_io_strip(shell_ca
     assert all(b.x-a.x == 3 for a,b in zip(pins,pins[1:]))
     prior = metrics[comparison["wiring_reference"]]
     assert prior["track_pitch"] == 4
-    assert after["wire_chunks"] < prior["wire_chunks"]
+    assert "-tiers" in comparison["selected"]
+    assert after["wire_chunks"] <= 70 < prior["wire_chunks"] == 95
+    assert after["width"] <= 39 and after["depth"] <= 18
+    assert after["wire_placements"] <= 10766
+    assert sorted((part.bounds.min.y,part.bounds.max.y) for _,part in selected.partitions) == [
+        (-60,-5),(-2,53),(56,93),(96,133)]
     assert after["wire_placements"] <= prior["wire_placements"]
     assert after["width"]*after["depth"] <= prior["width"]*prior["depth"]
     assert after["chunks"] <= prior["chunks"]

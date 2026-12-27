@@ -486,15 +486,18 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     def refine(logic):
         if not logic.shell.source["layout"].startswith("tight-") or logic.shell.physical.track_pitch == 3:
             return
-        group = dict(logic.partitions)
-        label = logic.shell.source["layout"]+"-close"
-        try:
-            candidate = connect(group, logic.shell.wiring.tile.branch_y, True, close_tracks=True)
-        except (ValueError, WorldWriteError) as error:
-            failed.append((label, str(error)[:400]))
-        else:
-            candidate.shell.source["layout"] = label
-            yield candidate
+        from .compact_placement import tier_order
+        for suffix, group in (("close",dict(logic.partitions)), ("tiers",tier_order(logic))):
+            if group is None:
+                continue
+            label = logic.shell.source["layout"]+"-"+suffix
+            try:
+                candidate = connect(group, logic.shell.wiring.tile.branch_y, True, close_tracks=True)
+            except (ValueError, WorldWriteError) as error:
+                failed.append((label, str(error)[:400]))
+            else:
+                candidate.shell.source["layout"] = label
+                yield candidate
 
     best = compare_layouts(*choices, previous_count=previous_count, qualify=check, cross_rows=True,
                            refine_wiring=refine, moved_layouts=moves)

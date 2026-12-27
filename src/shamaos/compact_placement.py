@@ -229,3 +229,56 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
                                      left=left, right=right, north=north, roof=roof, underpass=True)
         if raised is not None:
             yield "tight-counter-deck", raised
+
+def tier_order(logic):
+    """Put wide modules below narrow ones, with busy faces near the wiring.
+
+    Reorder only simple stacks with exactly the original tier spacing.
+    The XZ projection of every component is identical, so the existing
+    footprint applies. The router rebinds each input and output from scratch.
+    """
+    from collections import Counter
+    from fractions import Fraction
+
+    parts = dict(logic.partitions)
+    groups = []
+    for name in sorted(parts, key=lambda n:(parts[n].bounds.max.z,parts[n].bounds.min.x,n)):
+        b = parts[name].bounds
+        if not groups or b.max.z != groups[-1][0] or b.min.x > groups[-1][1]:
+            groups.append([b.max.z,b.max.x,[name]])
+        else:
+            groups[-1][1] = max(groups[-1][1],b.max.x)
+            groups[-1][2].append(name)
+
+    loads = Counter()
+    for net in logic.shell.physical.nets:
+        for end in (net.source,*net.sinks):
+            if end.name.startswith("macro:"):
+                owner = end.name.removeprefix("macro:").lstrip("\\").rsplit("[",1)[0]
+                loads[owner] += 1
+    zero = Vec3(0,0,0)
+    shifts = dict.fromkeys(parts,zero)
+    for _,_,group in groups:
+        if len(group) < 2 or any(parts[k].top == "shama_clock_control" for k in group):
+            continue
+        group.sort(key=lambda k:parts[k].bounds.min.y)
+        if any(parts[b].bounds.min.y != parts[a].bounds.max.y + TIER_GAP+1
+               for a,b in zip(group,group[1:])):
+            continue
+        def rank(k):
+            size = parts[k].bounds.size
+            return -size.x, Fraction(loads[k],size.y)
+        y = parts[group[0]].bounds.min.y
+        trial = {}
+        for name in sorted(group,key=rank):
+            part = parts[name]
+            trial[name] = Vec3(0,y-part.bounds.min.y,0)
+            y += part.bounds.size.y
+            if y-1 > part.maximum_y:
+                break
+            y += TIER_GAP
+        else:
+            shifts.update(trial)
+    if any(v != zero for v in shifts.values()):
+        return _translate(parts,shifts)
+    return None
