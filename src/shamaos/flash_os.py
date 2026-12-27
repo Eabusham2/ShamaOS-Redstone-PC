@@ -10,7 +10,7 @@ from .flash_link import FLASH_ADDRESS, KERNEL_WORD, link
 from .flashfs import FileType, ShamaFS
 from .machine_spec import FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES
 from .memory_map import APP_HEAP_RESERVED_SPANS, HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES
-from .os_image import APP_IDS, OSImage, build_reference_os_image
+from .os_image import APP_IDS, OSImage, _factory_files
 from .softasm import assembler_tables
 from .softfs import filesystem_tables
 from .softgui import gui_tables
@@ -68,15 +68,14 @@ def build_flash_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
     """Install executable system code in an immutable ShamaFS file."""
     if flash_bytes != FLASH_BYTES:
         raise ValueError("CPU firmware requires the 200 KiB ShamaFS layout")
-    base = build_reference_os_image(flash_bytes)
+    fs, base = _factory_files(flash_bytes)
     source, tables, constants = system_inputs(base)
     linked = link(source, tables=tables, constants=constants)
     if linked.labels[".OS_RESET"] != KERNEL_WORD or linked.labels[".OS_TRAP"] != KERNEL_WORD + 1:
         raise ValueError("supervisor entry vectors moved")
-    fs = ShamaFS.deserialize(base.image)
     fs.create_file(OS_FILE, linked.binary, FileType.SYS)
     os_entry = fs.stat(OS_FILE)
-    entries = {e.name: i for i,e in enumerate(fs.list_files())}
+    entries = fs.table_slots()
     if (os_entry.start_block != constants["OS_SYS_BLOCK"] or len(linked.binary) != constants["OS_SYS_BYTES"]
             or os_entry.block_count != constants["OS_SYS_BLOCKS"] or entries[OS_FILE] != constants["OS_SYS_INDEX"]):
         raise ValueError("flash kernel location differs from link-time address")

@@ -250,3 +250,18 @@ def test_private_boot_bundle_is_immutable_but_installed_sources_remain_editable(
     assert fs.read_file('editor.asm') == source
     assert fs.read_file('editor.bin') == b'\0' * 4
     assert fs.stat('boot.bundle') == original_bundle
+
+
+def test_deserialized_slots_survive_renames_holes_and_reuse():
+    fresh = ShamaFS()
+    for name in ("d", "a", "c", "b"):
+        fresh.create_file(name)
+    fs = ShamaFS.deserialize(fresh.serialize())
+    assert fs.table_slots() == {"a":0, "b":1, "c":2, "d":3}
+    fs.delete("b")
+    fs.rename("d", "A")
+    fs = ShamaFS.deserialize(fs.serialize())
+    assert fs.table_slots() == {"a":0, "c":2, "A":3}
+    fs.create_file("x")
+    fs.write_file("c", b"updated")
+    assert ShamaFS.deserialize(fs.serialize()).table_slots() == {"a":0, "x":1, "c":2, "A":3}

@@ -94,6 +94,11 @@ def build_default_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
 
 def build_reference_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
     """App files, immutable loader records and the isolated accelerator test image."""
+    return _factory_files(flash_bytes)[1]
+
+
+def _factory_files(flash_bytes: int) -> tuple[ShamaFS, OSImage]:
+    """Prepare fresh media before assigning permanent slots to the installation."""
     fs = ShamaFS(flash_bytes)
 
     sources: dict[str, str] = {}
@@ -159,7 +164,7 @@ def build_reference_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
         for name in BUNDLE_ORDER
     }
 
-    return OSImage(
+    return fs, OSImage(
         image=fs.serialize(),
         files=tuple(e.name for e in fs.list_files()),
         boot_binary=binaries["boot"],
@@ -168,7 +173,7 @@ def build_reference_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
         app_pc_words={name: app_pc_word(name) for name in APP_IDS},
         slot_flash_offsets=slot_flash_offsets,
         slot_binary_lengths={name: len(binaries[name]) for name in BUNDLE_ORDER},
-        file_entry_indices={entry.name:index for index,entry in enumerate(fs.list_files())},
+        file_entry_indices=fs.table_slots(),
     )
 
 

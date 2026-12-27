@@ -155,6 +155,26 @@ def test_linker_absolute_branches_literals_and_symbol_guards():
         assemble("LDI r1 1",origin_word=0xffffffff)
 
 
+def test_host_edits_do_not_renumber_live_supervisor_and_miner_slots(firmware):
+    _, image = firmware
+    fs = ShamaFS.deserialize(image.image)
+    # These edits change the sorted listing on either side of os.sys.
+    fs.create_file("000.txt", b"one")
+    fs.rename("welcome.txt", "0000.txt")
+    fs.delete("calculator.asm")
+    fs.create_file("zzz.txt", b"two")
+    media = fs.serialize()
+    for key in (OS_FILE, "boot.bundle", "miner-state.cfg", "miner-history.log"):
+        start = fs.table_start * fs.block_size + 64*image.file_entry_indices[key]
+        assert media[start:start+64] == image.image[start:start+64]
+    cpu = System(firmware)
+    cpu.flash[:] = media
+    cpu.boot()
+    cpu.switch("miner")
+    assert cpu.service("SYS_MINER_LOAD_STATE",0x40b0,256)==(256,0)
+    assert ShamaFS.deserialize(bytes(cpu.flash)).read_file("000.txt") == b"one"
+
+
 def test_cpu_loads_every_app_and_releases_previous_workspace(cpu):
     fs = ShamaFS.deserialize(bytes(cpu.flash))
     expected = software_resource_usage(cpu.os_image)

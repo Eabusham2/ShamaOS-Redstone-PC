@@ -51,7 +51,7 @@ class FlashWriteProtectedError(OSError):
 
 
 class BootBundleReadOnlyError(PermissionError):
-    """The private loader bundle must retain its generated location and bytes."""
+    """The private loader and flash supervisor must retain their locations and bytes."""
 
 
 @dataclass
@@ -82,6 +82,10 @@ class ShamaFS:
         self.generation = 1
         self.clean = True
         self._files: dict[str, FileEntry] = {}
+        # Fresh factory images are packed in name order. Existing media
+        # instead retain their physical directory slots. Firmware, handles
+        # and journal targets use these numbers, never a sorted list index.
+        self._slots: dict[str, int] | None = None
         self._handles: dict[int, tuple[int, str]] = {}
         self._next_handle = 1
         self._used = [False] * self.block_count
@@ -129,6 +133,12 @@ class ShamaFS:
 
     def exists(self, name: str) -> bool:
         return self._normalize_name(name) in self._files
+
+    def table_slots(self) -> dict[str, int]:
+        """Return the zero-based physical directory indices of the next image."""
+        if self._slots is not None:
+            return self._slots.copy()
+        return {e.name: i for i, e in enumerate(self.list_files())}
 
     def read_file(self, name: str) -> bytes:
         entry = self.stat(name)
@@ -271,6 +281,8 @@ class ShamaFS:
             block_count=blocks,
             generation=self.generation,
         )
+        if self._slots is not None:
+            self._slots[name] = min(set(range(MAX_FILES)).difference(self._slots.values()))
 
     def write_file(self, name: str, data: bytes, *, file_type: FileType | None = None) -> None:
         name = self._normalize_name(name)
@@ -319,6 +331,8 @@ class ShamaFS:
         del self._files[old]
         entry.name, entry.generation = new, self.generation
         self._files[new] = entry
+        if self._slots is not None:
+            self._slots[new] = self._slots.pop(old)
         for handle, (owner, name) in tuple(self._handles.items()):
             if name == old:
                 self._handles[handle] = (owner, new)
@@ -354,6 +368,8 @@ class ShamaFS:
         if entry.file_type == FileType.DIR and any(n.startswith(name + "/") for n in self._files):
             raise OSError("directory is not empty")
         del self._files[name]
+        if self._slots is not None:
+            del self._slots[name]
         self._mark(entry.start_block, entry.block_count, False)
         self.generation += 1
         for handle, (_, path) in tuple(self._handles.items()):
@@ -392,8 +408,8 @@ class ShamaFS:
         boff = self.bitmap_start * self.block_size
         image[boff : boff + len(bitmap_bytes)] = bitmap_bytes
 
-        entries = self.list_files()
-        for idx, entry in enumerate(entries):
+        for name, idx in self.table_slots().items():
+            entry = self._files[name]
             name_b = entry.name.encode("utf-8")
             packed = struct.pack(
                 ENTRY_FMT,
@@ -508,6 +524,7 @@ class ShamaFS:
         # or a half-updated bitmap left by an interrupted copy-on-write operation.
         fs._used = [i < fs.data_start for i in range(fs.block_count)]
         table_off = fs.table_start * fs.block_size
+        fs._slots = {}
         for idx in range(MAX_FILES):
             fields = struct.unpack_from(ENTRY_FMT, working, table_off + idx * ENTRY_SIZE)
             in_use = fields[0]
@@ -542,6 +559,7 @@ class ShamaFS:
             data_off = start * fs.block_size
             data = bytes(working[data_off:data_off + size]) if count else b""
             fs._files[name] = FileEntry(name, file_type, data, flags, start, count, fgen)
+            fs._slots[name] = idx
             fs.generation = max(fs.generation, fgen)
         for name in fs._files:
             fs._check_parent(name)
