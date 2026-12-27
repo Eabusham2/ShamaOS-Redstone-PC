@@ -64,24 +64,31 @@ def verify_hierarchy(modules):
     }
 
 
-def check(yosys="yosys"):
+def read_hierarchy(yosys="yosys", *, optimize=False):
+    """Read the connected source graph, without mapping gates or placing blocks."""
     tool = machine_build._tool(yosys)
     sources = system_build._flash_os_sources([ROOT / name for name in system_build.SOC_RTL_FILES], ROOT)
     before = machine_build._sources(ROOT)
     with tempfile.TemporaryDirectory(prefix="shamaos-source-") as directory:
         output = Path(directory) / "soc.json"
         command = "read_verilog -sv -defer -I rtl " + " ".join(str(p.relative_to(ROOT)) for p in sources)
-        command += '; hierarchy -check -top shama_soc; proc; opt_clean; check -assert; write_json "' + str(output) + '"'
+        cleanup = "opt -fast" if optimize else "opt_clean"
+        command += f'; hierarchy -check -top shama_soc; proc; {cleanup}; check -assert; write_json "{output}"'
         result = subprocess.run([tool["path"], "-Qq", "-p", command], cwd=ROOT, timeout=300,
                                 capture_output=True, text=True)
         if result.returncode:
             raise RuntimeError((result.stdout + result.stderr)[-2400:])
         if machine_build._sources(ROOT) != before:
             raise ValueError("hardware sources changed during verification")
-        report = verify_hierarchy(json.loads(output.read_bytes())["modules"])
+        modules = json.loads(output.read_bytes())["modules"]
+        report = verify_hierarchy(modules)
     report.update(yosys=tool["version"], source_digest=machine_build._digest(before),
                   warnings=sorted(set(result.stderr.splitlines())))
-    return report
+    return report, modules
+
+
+def check(yosys="yosys"):
+    return read_hierarchy(yosys)[0]
 
 
 if __name__ == "__main__":
