@@ -130,6 +130,56 @@
             capture("home");
         end
     endtask
+    task automatic open_menu(input integer app);
+        begin
+            // Home reloads Desktop at selection one.
+            repeat(app-1) control(1,0);
+            if (dut.u_cpu.regs[8]!==app) $fatal(1,"desktop selection %0d",app);
+            control(4,app);
+        end
+    endtask
+    task automatic remaining_apps;
+        begin
+            open_menu(3);
+            key(0,2,"C",3);
+            if (ram_store.memory[(16'h40b0+236)>>2]!==1 ||
+                ram_store.memory[(16'h40b0+112)>>2]==0 ||
+                ram_store.memory[(16'h40b0+116)>>2]==0)
+                $fatal(1,"native and software Miner digests disagree");
+            capture("miner");
+            control(6,0);
+            open_menu(4);
+            capture("monitor");
+            control(6,0);
+
+            open_menu(5);
+            key(0,2,"C",5); key(0,0,"A",5); key(1,3,"L",5); key(0,2,"C",5);
+            capture("terminal");
+            key(4,5,8'h0d,6);
+            key(4,0,"6",6); key(6,6,"*",6); key(4,1,"7",6); key(4,5,8'h0d,6);
+            if (dut.u_cpu.regs[8]!==42 || dut.u_cpu.regs[11]!==2)
+                $fatal(1,"calculator result");
+            capture("calculator");
+            control(6,0);
+
+            open_menu(8);
+            control(1,8); control(4,8);
+            if (dut.u_cpu.regs[11]!==3 || dut.u_cpu.regs[9]!==0)
+                $fatal(1,"settings save");
+            capture("settings");
+            control(6,0);
+            open_menu(7);
+            if (dut.u_cpu.regs[11]!==3 || !dut.u_gpu.cursor_single)
+                $fatal(1,"paint did not restore the saved cursor");
+            control(4,7); control(3,7);
+            if (dut.u_cpu.regs[8]!==161 || frame[90][160]!==1 ||
+                vram_store.memory[(dut.u_gpu.front_sel ? 1800 : 0)+905][0]!==1)
+                $fatal(1,"moving the cursor lost the painted pixel");
+            capture("paint");
+            control(6,0);
+            $display("APPS PASS miner monitor terminal calculator settings paint");
+        end
+    endtask
     integer frozen;
     initial begin
         repeat(5) @(negedge clk);
@@ -176,6 +226,10 @@
         if($test$plusargs("program")) begin
             if($test$plusargs("session")) control(6,0);
             program_test();
+        end
+        if($test$plusargs("apps")) begin
+            if($test$plusargs("session") && !$test$plusargs("program")) control(6,0);
+            remaining_apps();
         end
         if(cache_store.committed_writes==0 || ram_store.committed_writes==0 ||
            flash_store.committed_writes==0 || vram_store.committed_writes==0 ||

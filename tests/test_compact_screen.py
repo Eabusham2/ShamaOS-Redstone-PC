@@ -1,10 +1,33 @@
 """Check forensic row-to-image fidelity. This test starts no simulation."""
 import struct
 import zlib
+import json
+from pathlib import Path
 
 import pytest
 
 from tools.compact_screen import screen_data, write_png
+
+
+def test_two_recorded_flash_sessions_cover_all_apps_and_agree_on_the_boot_frame():
+    from tools.check_rtl_pixels import verify_session
+    from tools.rtl_gallery import gallery
+    from shamaos.os_image import APP_IDS
+
+    records = []
+    evidence = Path(__file__).resolve().parents[1] / "docs/evidence"
+    for name in ("compact-rtl", "flash-apps"):
+        folder = evidence / name
+        reports = json.loads((folder/"session.json").read_text())
+        assert verify_session(folder) == json.loads((folder/"pixels.json").read_text())
+        assert gallery(folder) == (folder/"screens.html").read_text(encoding="utf-8")
+        assert reports["physical_runtime_verified"] is False
+        records.append(reports)
+    base, extra = records
+    assert base["save_reopen_checked"] and base["program_checked"] and extra["apps_checked"]
+    assert base["rtl_source_digest"] == extra["rtl_source_digest"]
+    assert base["frames"][0] == extra["frames"][0]
+    assert {f["app_id"] for s in records for f in s["frames"]} == set(APP_IDS.values())
 
 
 def test_no_mirroring_interpolation_or_skipped_pixels(tmp_path):
@@ -51,7 +74,6 @@ def test_incomplete_frames_are_not_rendered(tmp_path,damage):
 def test_screen_viewer_embeds_checked_pixels_and_rejects_changed_data(tmp_path):
     from base64 import b64encode
     from hashlib import sha256
-    import json
     from tools.rtl_gallery import gallery
     raw,png = tmp_path/"desktop.hex",tmp_path/"desktop.png"
     rows = [1<<n for n in range(180)]

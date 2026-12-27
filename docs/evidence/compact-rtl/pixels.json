@@ -1,56 +1,56 @@
 {
   "desktop": {
     "checked_pixels": 3815,
-    "ram_bytes": 196,
+    "ram_bytes": 2104,
     "cache_bytes": 184,
-    "flash_bytes": 145920
+    "flash_bytes": 164352
   },
   "editor": {
     "checked_pixels": 3850,
-    "ram_bytes": 69172,
+    "ram_bytes": 71080,
     "cache_bytes": 3412,
-    "flash_bytes": 145920
+    "flash_bytes": 164352
   },
   "typed": {
     "checked_pixels": 4515,
-    "ram_bytes": 69172,
+    "ram_bytes": 71080,
     "cache_bytes": 3412,
-    "flash_bytes": 145920
+    "flash_bytes": 164352
   },
   "reboot": {
     "checked_pixels": 3815,
-    "ram_bytes": 196,
+    "ram_bytes": 2104,
     "cache_bytes": 184,
-    "flash_bytes": 146176
+    "flash_bytes": 164608
   },
   "files": {
     "checked_pixels": 4725,
-    "ram_bytes": 3436,
+    "ram_bytes": 5344,
     "cache_bytes": 3212,
-    "flash_bytes": 146176
+    "flash_bytes": 164608
   },
   "reopened": {
     "checked_pixels": 4515,
-    "ram_bytes": 69172,
+    "ram_bytes": 71080,
     "cache_bytes": 3412,
-    "flash_bytes": 146176
+    "flash_bytes": 164608
   },
   "source": {
     "checked_pixels": 4830,
-    "ram_bytes": 69172,
+    "ram_bytes": 71080,
     "cache_bytes": 3412,
-    "flash_bytes": 146176
+    "flash_bytes": 164608
   },
   "assemble": {
     "checked_pixels": 4305,
-    "ram_bytes": 69172,
+    "ram_bytes": 71080,
     "cache_bytes": 3412,
-    "flash_bytes": 146176
+    "flash_bytes": 164608
   },
   "home": {
     "checked_pixels": 3815,
-    "ram_bytes": 196,
+    "ram_bytes": 2104,
     "cache_bytes": 184,
-    "flash_bytes": 146688
+    "flash_bytes": 165120
   }
 }

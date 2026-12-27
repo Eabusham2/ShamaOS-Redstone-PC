@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 
 from shamaos.font5x7 import glyph_rows
-from shamaos.os_image import build_default_os_image
+from shamaos.os_image import APP_IDS, build_default_os_image
+from shamaos.flash_os import supervisor_manifest
 from shamaos.software_resources import software_resource_usage
 
 if __package__:
@@ -32,10 +33,14 @@ def verify_session(folder):
     report = json.loads((folder/"session.json").read_text())
     if sha256(image.image).hexdigest()!=report["firmware_sha256"]:
         raise ValueError("the captures use a different firmware image")
+    if report.get("supervisor") != supervisor_manifest(image):
+        raise ValueError("the capture does not identify the installed CPU supervisor")
     usage = software_resource_usage(image)
     apps = {app["app"]:app for app in usage["apps"]}
     boot = usage["flash"]["used_bytes"]
     saved = int(report["save_reopen_checked"])
+    before_apps = saved + 2*int(report["program_checked"])
+    header_digest = sha256(sha256(bytes(80)).digest()).hexdigest().upper()
     desktop = {4:"DESKTOP > EDITOR"}
     text = {4:"EDITOR > EDIT  A SAVE B MENU",44:"X.TXT",56:"ABC"}
     expectations = {
@@ -45,7 +50,17 @@ def verify_session(folder):
         "reopened":("editor",1,text),
         "source":("editor",saved,{4:"EDITOR > EDIT  A SAVE B MENU",44:"Z.ASM",56:"LDI R1 42",66:"HLT"}),
         "assemble":("editor",saved,{4:"ACTION > ASSEMBLE AND RUN",44:"Z.ASM"}),
-        "home":("desktop",saved+2,desktop)
+        "home":("desktop",saved+2,desktop),
+        "miner":("miner",before_apps,{
+            4:"BITCOIN MINER", 44:"G00000000 N00000000", 56:"H "+header_digest[:32],
+            68:"H "+header_digest[32:], 80:"T 00"+"F"*30, 92:"T "+"F"*32,
+            104:"S00000000 M00000000 D00000008", 116:"N", 128:"E00000000 X00000000",
+        }),
+        "monitor":("monitor",before_apps,{4:"SYSTEM MONITOR",28:"CYC "}),
+        "terminal":("terminal",before_apps,{4:"TERMINAL",48:"CALC"}),
+        "calculator":("calculator",before_apps,{4:"CALCULATOR > RESULT",48:" "*14+"42"}),
+        "settings":("settings",before_apps+1,{4:"SETTINGS > CURSOR SHAPE"}),
+        "paint":("paint",before_apps+1,{4:"PAINT"}),
     }
     checks = {}
     for frame in report["frames"]:
@@ -55,6 +70,8 @@ def verify_session(folder):
             raise ValueError(f"changed frame data for {name}")
         rows = screen_data(raw)
         key, allocated, labels = expectations[name]
+        if frame["app_id"] != APP_IDS[key] or name in checks:
+            raise ValueError(f"incorrect app or repeated frame for {name}")
         app = apps[key]
         ram,cache,flash = app["ram_bytes"],app["fast_bytes"],boot+allocated*256
         lines = {**labels,
@@ -62,6 +79,11 @@ def verify_session(folder):
                  156:f"FAST    {cache:08X}/00001000 B HEX",
                  168:f"FLASH   {flash:08X}/00032000 B HEX"}
         count = sum(check_line(rows,y,value) for y,value in lines.items())
+        if name == "paint":
+            # The artwork stays lit as the single-pixel cursor moves right.
+            if (rows[90] >> 159) & 15 != 6:
+                raise ValueError("changed Paint pixel or cursor")
+            count += 4
         checks[name] = dict(checked_pixels=count, ram_bytes=ram, cache_bytes=cache, flash_bytes=flash)
     return checks
 

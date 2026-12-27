@@ -1,0 +1,91 @@
+{
+  "scope": "Source RTL with passive storage models and divider bit 0. No physical layout or game engine.",
+  "physical_runtime_verified": false,
+  "display": [
+    320,
+    180
+  ],
+  "firmware_sha256": "8884fae8c9daf33bb2a2ee5268898e6b1bcaadbe9eb80e079f958fa1e215705d",
+  "rtl_source_digest": "68f54f988d54115af36f019ae65ef5d2f1d7cbccd016ccb2c1c4659f73b09e0e",
+  "supervisor": {
+    "execution": "shama-cpu-flash",
+    "file": "os.sys",
+    "offset_bytes": 145920,
+    "reset_pc_word": 65536,
+    "trap_pc_word": 65537,
+    "code_bytes": 12748,
+    "table_bytes": 5500,
+    "file_bytes": 18248,
+    "allocated_bytes": 18432,
+    "resident_ram_bytes": 1920,
+    "sha256": "11f16d2f88be1f7dbc1c84eecc6a83a921e0e74d22a744300441d8565d7c5ff5"
+  },
+  "save_reopen_checked": false,
+  "program_checked": false,
+  "apps_checked": true,
+  "frames": [
+    {
+      "name": "desktop",
+      "app_id": 0,
+      "core_edges": 326135,
+      "row_commits": 220,
+      "pc": 5,
+      "lit_pixels": 1792,
+      "rows_sha256": "2c3f1fb074b19d9ec1b450a06c10ffc0cc5522b2a48e1183ea6b5794dce91025"
+    },
+    {
+      "name": "miner",
+      "app_id": 3,
+      "core_edges": 1299698,
+      "row_commits": 1132,
+      "pc": 54,
+      "lit_pixels": 6274,
+      "rows_sha256": "2c7bea58fd397c3457270d02fd22ab596a86cac9c7ec6a3470fde7b1549407cd"
+    },
+    {
+      "name": "monitor",
+      "app_id": 4,
+      "core_edges": 2011542,
+      "row_commits": 2192,
+      "pc": 4,
+      "lit_pixels": 1897,
+      "rows_sha256": "4c7479883938bd59caa1c317fed3ea193bc63c44c00d4be7a46a7ee789b0a44f"
+    },
+    {
+      "name": "terminal",
+      "app_id": 5,
+      "core_edges": 3214954,
+      "row_commits": 4220,
+      "pc": 6,
+      "lit_pixels": 1752,
+      "rows_sha256": "f6557a8eb0f9943506c76c020e9f08b5b98b33d6e30f4cb215319f95ae152b53"
+    },
+    {
+      "name": "calculator",
+      "app_id": 6,
+      "core_edges": 3792474,
+      "row_commits": 5155,
+      "pc": 7,
+      "lit_pixels": 1859,
+      "rows_sha256": "e05e7299feb8b60390801e316f86048c057c2c48808dc76586eb96318c203836"
+    },
+    {
+      "name": "settings",
+      "app_id": 8,
+      "core_edges": 5169092,
+      "row_commits": 7470,
+      "pc": 66,
+      "lit_pixels": 1886,
+      "rows_sha256": "0fb15be8a9c5816a09472dc2625b5d004fd367d38a313e54ce4907b630284d57"
+    },
+    {
+      "name": "paint",
+      "app_id": 7,
+      "core_edges": 6281967,
+      "row_commits": 9206,
+      "pc": 49,
+      "lit_pixels": 1680,
+      "rows_sha256": "d073be8059567a6dc3e331cdc923bb8887d0938c5838509bce59740d9174162b"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+FRAME desktop core=326135 commits=220 app=0 pc=5
+FRAME miner core=1299698 commits=1132 app=3 pc=54
+FRAME monitor core=2011542 commits=2192 app=4 pc=4
+FRAME terminal core=3214954 commits=4220 app=5 pc=6
+FRAME calculator core=3792474 commits=5155 app=6 pc=7
+FRAME settings core=5169092 commits=7470 app=8 pc=66
+FRAME paint core=6281967 commits=9206 app=7 pc=49
+APPS PASS miner monitor terminal calculator settings paint
+COMPACT RTL PASS writes cache=14658 ram=35342 flash=566 vram=297246

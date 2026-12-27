@@ -53,6 +53,10 @@ def machine(tmp_path_factory):
         HLT
     """
     write_alias = "LDI r3 0x40000\nSTW r3 r0 0"
+    priv_launch = "SYS 0xfff\nHLT"
+    write_state = "LDI r3 0x2104\nSTW r3 r3 0\nHLT"
+    cross_frame = "LDI r3 0x1fc4\nLDI r4 0x6000\nSHA256 r4 r3\nHLT"
+    cross_fs = "LDI r3 0x26fc\nLDI r4 0x6000\nDSHA256 r4 r3\nHLT"
     stimulus = f"""
     localparam integer ORIGIN = `SHAMA_OS_FLASH >> 2;
     integer scenario, watchdog=0;
@@ -80,6 +84,23 @@ def machine(tmp_path_factory):
                 {_load('flash_store','SYS 4095','ORIGIN+2')}
                 {_load('cache_store',user)}
             end
+            5: flash_store.memory[0] = 0; // Valid code, invalid ShamaFS signature.
+            6: begin
+                {_load('flash_store','SYS 4095','ORIGIN+2')}
+                {_load('cache_store',priv_launch)}
+            end
+            7: begin
+                {_load('flash_store','SYS 4095','ORIGIN+2')}
+                {_load('cache_store',write_state)}
+            end
+            8: begin
+                {_load('flash_store','SYS 4095','ORIGIN+2')}
+                {_load('cache_store',cross_frame)}
+            end
+            9: begin
+                {_load('flash_store','SYS 4095','ORIGIN+2')}
+                {_load('cache_store',cross_fs)}
+            end
             default: $fatal(1,"unknown vector test");
         endcase
         power_switch=1; reset_button=0;
@@ -94,6 +115,18 @@ def machine(tmp_path_factory):
                 dut.u_cpu.regs[14]!==456 || dut.u_cpu.regs[15]!==32'habcdef01 ||
                 dut.u_cpu.regs[1]!==0 || dut.u_cpu.regs[2]!==0 || ram_store.committed_writes==0)
                 $fatal(1,"trap failed pc=%h fault=%d",debug_pc,debug_fault);
+        end else if (scenario==5) begin
+            if (debug_fault!==0 || !dut.supervisor || dut.u_cpu.regs[1]!==32'hfffffffb ||
+                dut.u_cpu.regs[2]!==32'hffffffff || cache_store.committed_writes!==0)
+                $fatal(1,"invalid filesystem booted or lost mount diagnostics");
+        end else if (scenario==6) begin
+            if (debug_fault!==0 || dut.supervisor || dut.u_cpu.regs[1]!==32'hffffffff ||
+                dut.u_cpu.regs[2]!==32'hffffffff)
+                $fatal(1,"foreground invoked privileged launch");
+        end else if (scenario>=7) begin
+            if (debug_fault!==8'd8 || dut.supervisor || ram_store.committed_writes!==0 ||
+                cache_store.committed_writes!==0)
+                $fatal(1,"protected access reached data storage");
         end else if (debug_fault!==(scenario<2 ? 8'd1 : 8'd8) || !dut.supervisor ||
                      ram_store.committed_writes!==0 || cache_store.committed_writes!==0)
             $fatal(1,"corrupt vector was executed pc=%h fault=%d",debug_pc,debug_fault);
@@ -106,8 +139,9 @@ endmodule
     return build_compact_testbench(folder, stimulus, image)
 
 
-@pytest.mark.parametrize("case", range(5), ids=[
-    "reset", "trap", "jump-into-tables", "store-to-code-alias", "full-stacks"])
+@pytest.mark.parametrize("case", range(10), ids=[
+    "reset", "trap", "jump-into-tables", "store-to-code-alias", "full-stacks",
+    "bad-media", "privileged-launch", "state-write", "cross-frame", "cross-filesystem"])
 def test_flash_vectors(machine: tuple[Path, Path], case):
     binary, flash = machine
     run = subprocess.run(["vvp", binary, f"+flash={flash}", f"+scenario={case}"],

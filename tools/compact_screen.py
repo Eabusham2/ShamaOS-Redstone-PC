@@ -61,28 +61,32 @@ def build_compact_testbench(folder, stimulus, image):
     return binary, flash
 
 
-def run_session(output, *, full=False, program=False, timeout=1800):
+def run_session(output, *, full=False, program=False, apps=False, timeout=1800):
     """Use the real compact RTL with a short simulation divider and passive cells."""
     from hashlib import sha256
     import json
     import re
     import subprocess
     import tempfile
-    from shamaos.flash_os import build_flash_os_image
+    from shamaos import machine_build
+    from shamaos.flash_os import build_flash_os_image, supervisor_manifest
 
     root = Path(__file__).resolve().parents[1]
     output = Path(output).resolve()
     output.mkdir(parents=True,exist_ok=True)
     image = build_flash_os_image()
+    inputs = machine_build._sources(root)
     stimulus = (root/"tests/rtl/compact_session.sv").read_text()
     with tempfile.TemporaryDirectory(prefix="shamaos-screen-") as work:
         folder = Path(work)
         binary, flash = build_compact_testbench(folder, stimulus, image)
+        if inputs != machine_build._sources(root):
+            raise ValueError("RTL changed while compiling the testbench")
         # Collect the simulated rows in the new working directory. Publish
         # completed frames after checking the exit and pass markers.
         with (output/"session.log").open("w",encoding="utf8") as log:
             result = subprocess.run(["vvp",binary,f"+flash={flash}",*(["+session"] if full else []),
-                                     *(["+program"] if program else [])],
+                                     *(["+program"] if program else []), *(["+apps"] if apps else [])],
                 cwd=folder,stdout=log,stderr=subprocess.STDOUT,text=True,timeout=timeout)
         log = (output/"session.log").read_text()
         if result.returncode or "COMPACT RTL PASS" not in log:
@@ -96,6 +100,11 @@ def run_session(output, *, full=False, program=False, timeout=1800):
             expected += [("source",1),("assemble",1),("home",0)]
             if "PROGRAM PASS Z.ASM=14 Z.BIN=12 R1=42 HLT" not in log:
                 raise ValueError("missing program result")
+        if apps:
+            expected += [("miner",3), ("monitor",4), ("terminal",5), ("calculator",6),
+                         ("settings",8), ("paint",7)]
+            if "APPS PASS miner monitor terminal calculator settings paint" not in log:
+                raise ValueError("missing foreground application checks")
         if [(r[0],int(r[3])) for r in records]!=expected:
             raise ValueError("missing, reordered or unexpected compact-screen frame")
         for name,ticks,commits,app,pc in records:
@@ -110,7 +119,8 @@ def run_session(output, *, full=False, program=False, timeout=1800):
                 pc=int(pc),lit_pixels=sum(row.bit_count() for row in rows),rows_sha256=sha256(raw.read_bytes()).hexdigest()))
         summary = dict(scope="Source RTL with passive storage models and divider bit 0. No physical layout or game engine.",
             physical_runtime_verified=False,display=[320,180],firmware_sha256=sha256(image.image).hexdigest(),
-            save_reopen_checked=full,program_checked=program,frames=frames)
+            rtl_source_digest=machine_build._digest(inputs),supervisor=supervisor_manifest(image),
+            save_reopen_checked=full,program_checked=program,apps_checked=apps,frames=frames)
         (output/"session.json").write_text(json.dumps(summary,indent=2)+"\n")
         return summary
 
@@ -122,6 +132,7 @@ if __name__=="__main__":
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--session",action="store_true",help="open Editor, save X.TXT, power off, reboot and reopen via Files")
     parser.add_argument("--program",action="store_true",help="type and run a program, check R1 and exit a halted app")
+    parser.add_argument("--apps",action="store_true",help="exercise Miner, Monitor, Terminal, Calculator, Settings and Paint")
     parser.add_argument("--timeout",type=int,default=1800)
     args = parser.parse_args()
-    print(json.dumps(run_session(args.output,full=args.session,program=args.program,timeout=args.timeout),indent=2))
+    print(json.dumps(run_session(args.output,full=args.session,program=args.program,apps=args.apps,timeout=args.timeout),indent=2))

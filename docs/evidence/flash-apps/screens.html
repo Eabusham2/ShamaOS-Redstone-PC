@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShamaOS · Screen captures</title>
+<style>
+*{box-sizing:border-box}body{background:#101718;color:#ecf1ef;font:16px/1.5 system-ui,sans-serif;margin:0}
+main{width:min(1200px,94%);margin:30px auto}header{border-bottom:1px solid #3a4748;margin:0 0 24px;padding:0 0 18px}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,44px);line-height:1.15;letter-spacing:-.03em}
+h2{font-size:21px;margin:0 0 12px}header p{margin-top:12px}p,footer{color:#bdcac8;max-width:80ch}
+small,b{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}
+header small{display:block;color:#abf2cf;letter-spacing:.15em;margin-bottom:10px}
+.viewer{display:grid;grid-template-columns:222px 1fr;gap:30px;align-items:start}
+.pick{position:absolute;opacity:0;width:1px;height:1px}
+nav{display:grid;gap:4px}label{padding:11px 10px;display:flex;gap:12px;align-items:center;font-weight:550;cursor:pointer;border-radius:5px}
+label small{opacity:.76}label:hover{background:#263537}.detail,.numbers{display:flex;align-items:baseline;justify-content:space-between}
+article{display:none}img{display:block;background:black;image-rendering:pixelated;width:100%;height:auto;outline:1px solid #445654}
+.numbers{gap:10px;padding:16px 0 12px;font-size:13px;color:#b2c5c2}.numbers b{font-size:clamp(16px,2vw,23px);color:#fff;display:block}
+footer{font-size:13px;margin-top:25px;padding-top:15px;border-top:1px solid #3a4748}
+@media(max-width:740px){.viewer{grid-template-columns:1fr;gap:16px}nav{grid-template-columns:repeat(2,1fr)}label{padding:6px;font-size:14px}}
+#p1:checked ~ section #v1 {display:block}
+#p1:checked ~ nav [for=p1] {background:#abf2cf;color:#11251e}
+#p1:focus-visible ~ nav [for=p1] {outline:2px solid #ffcd73}
+#p2:checked ~ section #v2 {display:block}
+#p2:checked ~ nav [for=p2] {background:#abf2cf;color:#11251e}
+#p2:focus-visible ~ nav [for=p2] {outline:2px solid #ffcd73}
+#p3:checked ~ section #v3 {display:block}
+#p3:checked ~ nav [for=p3] {background:#abf2cf;color:#11251e}
+#p3:focus-visible ~ nav [for=p3] {outline:2px solid #ffcd73}
+#p4:checked ~ section #v4 {display:block}
+#p4:checked ~ nav [for=p4] {background:#abf2cf;color:#11251e}
+#p4:focus-visible ~ nav [for=p4] {outline:2px solid #ffcd73}
+#p5:checked ~ section #v5 {display:block}
+#p5:checked ~ nav [for=p5] {background:#abf2cf;color:#11251e}
+#p5:focus-visible ~ nav [for=p5] {outline:2px solid #ffcd73}
+#p6:checked ~ section #v6 {display:block}
+#p6:checked ~ nav [for=p6] {background:#abf2cf;color:#11251e}
+#p6:focus-visible ~ nav [for=p6] {outline:2px solid #ffcd73}
+#p7:checked ~ section #v7 {display:block}
+#p7:checked ~ nav [for=p7] {background:#abf2cf;color:#11251e}
+#p7:focus-visible ~ nav [for=p7] {outline:2px solid #ffcd73}
+</style>
+<main><header><small>HARDWARE SIMULATION &nbsp; / &nbsp; 320 × 180</small>
+<h1>ShamaOS screen captures</h1>
+<p>Choose a step to inspect the monochrome display output from the RTL simulation.</p></header>
+<div class="viewer"><input class="pick" id="p1" name="screen" type="radio" checked>
+<input class="pick" id="p2" name="screen" type="radio" >
+<input class="pick" id="p3" name="screen" type="radio" >
+<input class="pick" id="p4" name="screen" type="radio" >
+<input class="pick" id="p5" name="screen" type="radio" >
+<input class="pick" id="p6" name="screen" type="radio" >
+<input class="pick" id="p7" name="screen" type="radio" ><nav aria-label="Captured screens"><label for="p1"><small>01</small>Desktop</label>
+<label for="p2"><small>02</small>Bitcoin Miner</label>
+<label for="p3"><small>03</small>System Monitor</label>
+<label for="p4"><small>04</small>Terminal</label>
+<label for="p5"><small>05</small>Calculator</label>
+<label for="p6"><small>06</small>Settings</label>
+<label for="p7"><small>07</small>Paint</label></nav>
+<section><article id="v1">
+            <div class="detail"><h2>Desktop</h2><small>01 / 07</small></div>
+            <img width="320" height="180" alt="Desktop display. The firmware loaded from flash and entered the event loop." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAACvUlEQVR42u3agVasIBAAUP7/p+fty3VDBMTaOqH3dtb2KLg2MeJEKQHcXDws2+e3FP/3ZnvWNvW+sTnDSK+rBXAJ1+v9xzY+j6xHI++weRvZq9nrXgHshyIEsBLAJd2eqZfKUGyTMYr0bwXwfim8jr/aWEpfGIF3iF81gLV7YPrKPfAWI7CYQ4uAvPaMzcJlr1uMQQAAAAAAxuRLP9l6bmRrxEXzU2vBeZvI9uybxm5VOmZYl8pDlC9Hrj9sqi4pjS9lxu5zYrP/+MxzB7CxJvdzAVw/cJ4AZmmSr+e+FpgqiXZmLXjdk7XO1qBbLacfgWVoxkdg1MdVNS3jEiPwzQEsf+azAZz6HpivAo/Pwv214NjPxdkZ+rOwdWUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg++Jh+fbYpOV11OFom58zLefct1w+qXWe/NrWczxe8bFr6Dp/LYDLhT0vL0Wcad/Ypu37qPVaPql3hlR5H7v9fyuAr0vstl/GQGvbCmDR8jMMUT3aC+DAZf52Cq+pMRLA3lcrVSstsxSuHd2l8HKFefr/lRFYptJRwJ/JXt/uR2DUe21GYOXoPCNwd4968z0w6r1SuuQ98P2zcAz3mnQWBoBvPUjnD8DrTPfjtXC/Ip6rFi4eU7sXN/IcGAO1cL8inuw58GQA+7VwNAIY0auIr1ELp4FKM0a+BmrhKIrIiWvh7e/6KD0OauHYJ2mv1/M1eS18LoBn74GRujXvte6BIwmiFgaAt9bC5VzZmem+MJ/GUb18jVp47FnrXbVwOuo133PgcAArdesuLPnRaPfat5+1Ft79aav1R61q3ZqnXrHO26x2G+0nroVT/f8KDmvhyis/2lwXvlwtPBjAbrW7r3zb68JHR+e6B2azW/T/U6s6n0blfb8WjkZ7tTAAt/APvtv5W4qkNxoAAAAASUVORK5CYII=">
+            <div class="numbers"><div>Core edges<b>326,135</b></div>
+            <div>Row commits<b>220</b></div>
+            <div>Lit pixels<b>1,792</b></div></div>
+            <p>The firmware loaded from flash and entered the event loop.</p></article>
+<article id="v2">
+            <div class="detail"><h2>Bitcoin Miner</h2><small>02 / 07</small></div>
+            <img width="320" height="180" alt="Bitcoin Miner display. The keyboard C command ran the native and software hash routines and compared their results." src="data:image/png;base64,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">
+            <div class="numbers"><div>Core edges<b>1,299,698</b></div>
+            <div>Row commits<b>1,132</b></div>
+            <div>Lit pixels<b>6,274</b></div></div>
+            <p>The keyboard C command ran the native and software hash routines and compared their results.</p></article>
+<article id="v3">
+            <div class="detail"><h2>System Monitor</h2><small>03 / 07</small></div>
+            <img width="320" height="180" alt="System Monitor display. The foreground program read the CPU counters and asked the supervisor to draw the meters." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAADIUlEQVR42u3ai3KCMBBA0f3/n97ahkD2kRCr0xK5x5EyECKuebiNIgBwd/og+r1T99ttOV4K7mXqfltS6kbvFr8mOC5UP9GVPSJlv4bOlDI16B0DWN57EkATVt1DpCZYtw6gbJ1O3f7WL7sBLC0zBPB+Xdi2uDYY+Rnb0mILvGP83hrAO/Zg122P/blZuO3+dxwDAQAAAAAAAACTwrrwcVySZaZj/VfNkaOybJU5qTOtrdbpr3LHY83/GL99axeEzNqHZguXmi5llqj4VeZYZ16bhP247iJJzf8ewLgeVMJmg2fesko/gG45NKuz1mxrWzeAYTlIm4df+dWkU9sAyv5jDx8YdTVLd4hwAWwHE2kWsy4bQPU/4bCdWmTUArNlUVunWcNLAh1bYL8lXrQFSmh9Lwcwjn62F4+7sF4ygOLWdvszprYrv23xziysoQv35t82gN1ZuB1ArjQLAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAi9OH8uexkfI8u6C/Va1/9uOlzli+vFKvtvbeah2PZ6l/6j7/LIDlxrbbE9VnyoetZEc0u6q80qgeSfY1HL9WAPdbHJYvbSDdxnDtR0JJE8BYzyCAE7f51124do2ZAI4e2xttO7L5cHzJOnTEs6ELlztsu/9VWqDvSmcB3zp7uhX1rbrGKZRsXzc5u04LzDrd78fAXgCTUe4jx8BXZ+E2XMfMfn7VwrMwAAAvfZFuc9U60/12Fs7mUx2c7WTEa+XC7mvq8ObG3wN1OhceZ8SLfQ98MoCDXPjIZM9yYZcRf0YuLBOZpk48jpS4nwurSyIXzoXtZ33WPca5cMxze7mwKbl4LvxcAGfGPZPQyTDn/awxcKaDTMy87YBALgwAwDgX9nPlYKZ7Uy6snzILayeh693ku3JhObtqve+B0wEcZ77SWSlOr4rlV82Fw7+2ev/UOst8xa3zdrPdTvmFc2FJOtdMLpw840pxmu1+WC48GcAnM9/+uvDZ2bXGwGZ20/EvtcaZb/h1lg6uSn/NRS4MALiDL8MmYgHcBemDAAAAAElFTkSuQmCC">
+            <div class="numbers"><div>Core edges<b>2,011,542</b></div>
+            <div>Row commits<b>2,192</b></div>
+            <div>Lit pixels<b>1,897</b></div></div>
+            <p>The foreground program read the CPU counters and asked the supervisor to draw the meters.</p></article>
+<article id="v4">
+            <div class="detail"><h2>Terminal</h2><small>04 / 07</small></div>
+            <img width="320" height="180" alt="Terminal display. The keyboard entered CALC. Enter launched Calculator." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAAC7klEQVR42u3djW6bMBQGUL//S3tLA8T/dlNtiuk56VBLTJp+wpiLMxECwC8XH5Ll3zWPteear+/DtZ5WhOEM54zu8XX89BXcsV5UiwFekeU/CXAU4LOTxnOPewUYYtqdmeyBSXDZXmgPXO3CUYBvd+GYx9VZAwAAAAAA78muPF9TSzF9OpkXrmeKz61Gr5nPO6+03CvC0J/7qOeLj69zTTIRVW1VzK+Efsuq1XYBPnOYBJg9QvF9K5a4GOD5S3cOsJodngR4dr3YDPDs4MknHMpXTlvm0e0cYPUH5AGOluOOmc4733kP/OcBlunc5xiY/gELo3A5X9wfW+t55/Eo7FNgAAAAwM0V11tC67ong/yuZdz1epwA7xBg8r/hBGgPFOB2o3A2K2EUBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgF/juI3hdX/huLBBc5neZDK5Z/Gxrte++2rJe3u9bnIT1Y+59+LrrpqPtxemN4XM2ifLY8sY8yjP/Drtu6+Wv0Ko7/75mQFeb3HY/rkPFMsqtiTU0G1//fbq2VGAC2/zf3fhs2usBNh+lF04ZOu77ZOW+bNVF36+w+xw8SF7YNmVZoEfnb1YhuLmutf62N4q2wMbz+6zB1bHqDePgXWAIQmw0/52x8AfjMLpaF6M7GtbbToKA8CPTqTTWvUc6d4bhbPT3XEtPK6I96qFi9PU4ZvrnbnV52njWnhcEW92HvjNAJu18LUsKtxeLVxUxPeohcNCpRnHj+Sy2LgWnlXKG9XC1TWUcYCdWvhVdcSswu3VwllFvHkt/L0Ah8fA0DjKzSvo+xwDVzrIQhWsFgaA9Vq4HCsHI90b42mcXLW+SS28dq41r4XjUi0cpueT250HLgfYqFurWGKczgu32+9aC1eXtnoXtZp1a9r1innebrXbab9xLRwanWulFm78iyvzwrerhRcDHFa7deXbnxeePbvXMTAZ3eL4k1qdq9D19+NaOHbaq4UB+BX+AImE0YP2fj+UAAAAAElFTkSuQmCC">
+            <div class="numbers"><div>Core edges<b>3,214,954</b></div>
+            <div>Row commits<b>4,220</b></div>
+            <div>Lit pixels<b>1,752</b></div></div>
+            <p>The keyboard entered CALC. Enter launched Calculator.</p></article>
+<article id="v5">
+            <div class="detail"><h2>Calculator</h2><small>05 / 07</small></div>
+            <img width="320" height="180" alt="Calculator display. The calculator evaluated 6 × 7 and displayed 42." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAADNUlEQVR42u3dAXKjMAxAUd//0to2ASPZsqxApouT/3aWZojjUtUChOlQCgB8O/nxWP4s1Jrf16LWPFeLeh12VhvpfmT0saXjV5eiXvdr7H+p7fSLWT+mKQGU0kfwewNY080N4JZ6KoA2F6VP4aJ2C4xAZwS68XPGJgEcpbCXwdv6rwqgOVbqDFTHUx08nZj+r2PvxySy2gkAAAAAAAAAAL5UvXosztXpMxO59fK92G/S92z7N99LT3Il5qP/Z/zUV6k/eDsbYtumOixqqt70bL6XuwWlm53xp1PvGkA165YJYDNH5093mpYfFcCyJUVNr8e02p5c5odS+SNN7k3id/R2zC93KWlem3GrprfueW+Id9fByRHox28wPVrM2M2NwFvO610LoL8HPMZbHEAb+0QK3zCD/fupTqWMtJ07R+EjhaXbRXjnBtLc5cXcMgAAAAAAQKfen49z8Qv+FAKZ8SfHQMSZ/BXidymB+buktxxECMO1LBYOwwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3N3+GMz0A21V+34p/fqyP+awXS9Rb3rb9j5+Hxr7WHWr505uG7ZtXpk+zNG0TyxLfdhrs74+vnTwqVKc19Ktv1cAjwcDR+2fY2C0rD9kE8Cm5REGcd+NApjYzL9O4T01MgGM/x1B06k6bvfcdfTvdin83EKd/ncZgW0qzQK+Jbu/NCPreFRz39KMQOfddUZgt4+6vg9Ug9C8luIH+YP2ge85Ckv9UvsLP7X0URgAgEsn0rpW3Y9054/CkquF44p4rVq4OU0NN25+HlhStXBcES92HvhiACe18CCAIlFF/Bm1cElUmpNaeNBbXDkvXgvb3/UsPeJauIzKumF7GVTKK9XCrwVwdvUvqIvzFfGq+8BMgmRqYXXkpRYGACCuhdtjZXCkO3E8ldwM8uq1cO5c623zwtPzyeXOA9MBdOrWLiz6XRl/qm+/ai3cXdoaXdRy61ades0877DaHbRfuBYu/n0F01rY+a/fHc4Lf1wtnAxgeW0WeDwvPHt3rX2gOrpJfKdWeBW6vyItwafcK9jUwgCAb/AP1Vg8J9kpdT8AAAAASUVORK5CYII=">
+            <div class="numbers"><div>Core edges<b>3,792,474</b></div>
+            <div>Row commits<b>5,155</b></div>
+            <div>Lit pixels<b>1,859</b></div></div>
+            <p>The calculator evaluated 6 × 7 and displayed 42.</p></article>
+<article id="v6">
+            <div class="detail"><h2>Settings</h2><small>06 / 07</small></div>
+            <img width="320" height="180" alt="Settings display. The controller selected the single-pixel cursor and saved it to flash." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAAC/ElEQVR42u3cDXOCMAyA4f7/P505QUjaJoTT8wy8jyebUipm/SB2Z2sAcHfy8NxMt/8F1jLr1qvhWXItspXvDurq1BVL2fiprX20ROIZFlOmf6BKq619JiopTUo3wDiA620IoHp08wDajjYGsD073d4lxwiasGxduHumey09UPhjQ6FW6LdA24rksAWKqVOG9iVOW71bAP0xUIZAyaUDaOdBPX30s7Db0fSc63RkU3AMYPk+DAAAAAAAAABIOLWqO/uE2SwVbfV4K8j6ZbeFKrW2VO4z6nOLktJEhmeaWj/pQjy+lgyPZFiJKbVKcjqA3RJUF8DumLsFMFzV3VfZZotEeh3ZDaAdEXTQZd+qwaFeC4xWdeP/NBjv51pg2YXO/KouAQxm4cyq7mQW1s/rdeR0ACezsNoCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGrhm2MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwm+Rh+bF8S4YkDjjairx+rIfMSi6v5NWjz+1Vx+O+1Jw6z68FcDmx9fSayJnywVb9OWR21PJKXg3N1mBKth8O4HaKYfmlDXhb/TZFBbAruYdBpnujACZO89td+NU1MgEMb0s964AgJkj2prvwbO/QhVXNP/WVPPZNHp/a+oa9rW6BsvXeSUnTAid767TAYYz68Bgo86Nau+QY+O4sbNuJak2JubvoLAwAwFsX0jpXfc107+TC/XwqwV4nI66VC3eXH+HJfSoXjjPiYteBJwMY5MItnQt3GfE1cuGWyDTjXHjrr4e58FGmXCgXtn/ro+4R58JjhuvlwqZ88Vz4XADD0W/MfL1cOM6Iq46BmQ6S/yyaXBgAgEQu3M+VwUx3OAvncmG5yiwsTkLnneTBdeDsGWmpkuWvA9MBdPNf9bveK/5RY/mqufDw0Zb3oZaX/9qL50S2K3sUL5ILt0nnyuTC9j7sddeFL5cLJwMY5r8tkR2bvDvYW2sMVLObxP+pFea/Ml0p9ufrMXcmFwYA3MIfgRxXDAZhSSMAAAAASUVORK5CYII=">
+            <div class="numbers"><div>Core edges<b>5,169,092</b></div>
+            <div>Row commits<b>7,470</b></div>
+            <div>Lit pixels<b>1,886</b></div></div>
+            <p>The controller selected the single-pixel cursor and saved it to flash.</p></article>
+<article id="v7">
+            <div class="detail"><h2>Paint</h2><small>07 / 07</small></div>
+            <img width="320" height="180" alt="Paint display. Paint loaded the saved cursor shape. Moving right left the painted pixel in place." src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAAAAADAj6rNAAACwklEQVR42u3ci3KbMBAAQP3/T19Tg7FAT7ueNHJ2O6EkCJlcOMQhj1MC+OXiy/bfth7p9u2+zjiAW7iOtb9hfKzzSgCz75lM4XvC7l8hgE+dgelyBkphAfw/AcxHYQEEAAAAAOC9HpNKKZsdPramfZIpUnu+OG9f9pauz7bj0j5O7dPxk0WeiOfTmucpzu0XTFFurfUw01u9far0v9B0wiCA2SyxAPYCWLy1oxnAWgZHdHqLQQpf5qaLy8gyZ2CqnoHppTPw/C6H8Rl4ngmMNVN4FMBtZTKF47kAplg3gMdYmSpJmo/C97ceXbPrPOhk43UW9sEoXFwivDcMAAAAAAAAAAAAAAAAAAAAAGBFPjoGAAAAAAAAAAAAAAAAAAAAgJ8p4vbZGLflbWVih/Zy723v6v6pG1Frv71Sq7f82B4d3n4Sc8f5bQHcDmw/vPEnjZzaN5bbB5Ycv2bU9tpeqd3D47Wur5t+cACPQ+y2386B1nKLVxnAS8vH9qhu7QVw4jC/O4XvqTETwO6/+6XgkqplyzyFa1uLFN6OME//n3IGXlNpFPA92evL8koV9b1OZ2Bl6zpnYHGNesc1MEvhqO+V0kdeA98/CsfEXkuPwgDwTzfSea16H+leG4VPY3G/Fu5XxGvVwpfb1O7BzdwHtu4J5yvixe4DnwxgpxZO7QA22kdKn1MLp4lKs18LH/k6rIXjUkQuXAuf/9aj9OjXwmWB1qqFT+0Xr4WfC2D/ildUvq1auF8Rr3oNnEmQ4fgbxVNutTAAtGvh61jZGenmq+BuLRyfMgpHo6BrHeSw8p2shdOwn+XuA6cD2Kl/j/V8a7T3KtuvWgsXj7ZaD7Va9e8pPWeq3Wz66UNq4VRJrpla+PxVbG3OC39cLTwZwG79myaq41Pd3dm61jUwG92i/06tRv3bGlujs1f5PFwtDMAv8QeqoonLUIECDQAAAABJRU5ErkJggg==">
+            <div class="numbers"><div>Core edges<b>6,281,967</b></div>
+            <div>Row commits<b>9,206</b></div>
+            <div>Lit pixels<b>1,680</b></div></div>
+            <p>Paint loaded the saved cursor shape. Moving right left the painted pixel in place.</p></article></section></div>
+<footer>Each pixel comes from a latched row after correcting the panel’s alternating polarity.
+The bench uses a shortened clock divider and passive storage models. Minecraft placement, electrical timing and saved-world behavior remain unverified.</footer>
+</main></html>

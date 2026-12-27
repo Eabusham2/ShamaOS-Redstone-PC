@@ -24,6 +24,12 @@ LABELS = {
     "source": ("Program source","The simulated keyboard entered the two instructions in Z.ASM."),
     "assemble": ("Assemble and run","The assembler saved a separate 12-byte Z.BIN executable."),
     "home": ("Return home","The CPU loaded 42 into R1 and halted. Home returned control to Desktop and released staging memory."),
+    "miner": ("Bitcoin Miner","The keyboard C command ran the native and software hash routines and compared their results."),
+    "monitor": ("System Monitor","The foreground program read the CPU counters and asked the supervisor to draw the meters."),
+    "terminal": ("Terminal","The keyboard entered CALC. Enter launched Calculator."),
+    "calculator": ("Calculator","The calculator evaluated 6 × 7 and displayed 42."),
+    "settings": ("Settings","The controller selected the single-pixel cursor and saved it to flash."),
+    "paint": ("Paint","Paint loaded the saved cursor shape. Moving right left the painted pixel in place."),
 }
 
 
@@ -37,6 +43,8 @@ def gallery(directory:Path) -> str:
         expected.extend(["editor","typed","reboot","files","reopened"])
     if report.get("program_checked"):
         expected.extend(["source","assemble","home"])
+    if report.get("apps_checked"):
+        expected.extend(["miner","monitor","terminal","calculator","settings","paint"])
     if [r["name"] for r in frames]!=expected:
         raise ValueError("incomplete or reordered display workflow")
     options,buttons,views,rules = [],[],[],[]
