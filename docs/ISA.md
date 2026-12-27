@@ -1,7 +1,7 @@
 # Shama CPU instruction set
 
 This is the implemented contract shared by `src/shamaos/isa.py`, the host
-assembler, `rtl/shama_asm_accel.sv`, `rtl/shama_cpu.sv`, and the CPU reference
+assembler, `src/shamaos/firmware/system/assembler.asm`, `rtl/shama_cpu.sv`, and the CPU reference
 model. The instruction set extends the concepts in the original MattBatWings
 series to a 32-bit machine with general-purpose programs and native SHA.
 
@@ -141,23 +141,23 @@ Loads and LEA use `destination, base, signed_offset`; stores use
 alignment. Byte/halfword stores preserve the other lanes of the word.
 
 Installed CPU data regions are RAM `0x00000000..0x00017fff`, flash
-`0x01000000..0x0103e7ff`, and the device window
+`0x01000000..0x01031fff`, and the device window
 `0x02000000..0x0200ffff`. Individual devices define their registers within that
-window. A transfer must fit entirely inside its region. CPU accesses below
-`0x1000` use the separate 4 KiB executable cache; service DMA reaches the physical RAM
-at those addresses for the application's executable backing. The remainder of
-the original 8 KiB program window, `0x1000..0x1fff`, executes directly from its
-existing RAM backing. The SoC supplies
-immutable boot instructions when the OS has not yet loaded.
-
-There are no `MEMCPY` or `MEMSET` opcodes. Programs implement loops or use the
-specific OS services that own copying/clearing.
+window. A transfer must fit entirely inside its region. The separate cache
+serves bytes below `0x1000`. The executable tail at
+`0x1000..0x1FFF` runs directly from RAM. Supervisor code alone can use
+`0x20000..0x20FFF` to access the RAM under cache. Foreground reads and
+writes exclude protected ranges `0x2000..0x23FF` and `0x2700..0x2FFF`.
 
 ## System and counters
 
-`SYS symbol` presents r1..r6 to the service bus, waits for completion, and returns
-r1/r2. r3..r15 are preserved by the hardware syscall boundary. See
-[SYSCALLS.md](SYSCALLS.md) for service-specific behavior.
+Reset fetches word PC `0x10000` from `os.sys`. A foreground `SYS` transfers
+control to `0x10001` with the service ID in r15. The CPU preserves the
+return PC, r15 and flags. The firmware uses r1..r6 as arguments and restores
+r3..r14. `IRET` returns the results in r1/r2. A supervisor-only `SYS 0xFFF`
+launches the prepared foreground executable at word zero. A foreground call
+with that number gets the unknown-call error. See [FLASH_OS.md](FLASH_OS.md)
+and [SYSCALLS.md](SYSCALLS.md).
 
 `FENCE` orders this CPU's synchronous memory transactions: an earlier load/store
 has already completed before execution continues. It does not wait for the
@@ -206,6 +206,10 @@ must fit in the 96 KiB RAM region. The digest bytes have conventional SHA output
 order. Bitcoin's commonly displayed reversed hash string is a separate display
 convention; software must not silently substitute it into HASHCMP.
 
+The two complete hash instructions use one compression unit and input
+registers. A comparison consumes the words in order and keeps the first
+unequal result. Completion stays pending during a hold and is consumed once.
+
 The debug panel exposes the active native compressor round and A..H while a
 native operation is busy. Otherwise it exposes the architectural SHAROUND state.
 Paused execution retains accelerator completion so resuming does not miss a
@@ -214,7 +218,8 @@ SHA implementation and the comparison benchmark.
 
 ## Faults
 
-Faults halt the CPU and retain a visible diagnostic code:
+Faults set a visible diagnostic code. A foreground fault enters the flash
+supervisor for recovery. A supervisor fault stops execution until reset.
 
 | Code | Cause |
 |---:|---|

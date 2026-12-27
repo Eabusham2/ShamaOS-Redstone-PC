@@ -27,8 +27,9 @@ spans and occupied chunks. Neither creates a world. The compact default
 storage, screen, controls, diagnostic wall and oscillator share **20,627
 occupied chunks in a 147 × 402 chunk rectangle**. Including the separate
 clock circuits raises the lower bound to **49,438 occupied chunks** and
-**1,494 × 830 chunks of space**. The full PC still needs routing for its
-actual dimensions. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
+**1,494 × 830 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
+is roughly **5,210 × 4,890 chunks** and **11 million occupied**.
+Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
 
@@ -52,15 +53,20 @@ clock paths, bus alignment and unresolved timing. Detected static violations
 stop generation before world emission. Electrical operation still needs live
 verification.
 
-Eight private 1 KiB banks serve the two CPU stacks, 256-command GPU queue
-and assembler tables. All 96 KiB of main RAM remains installed. The compact
+ShamaOS runs from `os.sys` in physical flash. The CPU handles boot, app
+switching, GUI decisions, filesystem transactions and assembly. The GPU
+draws the screen. Six private 1 KiB banks serve the CPU stacks and the
+256-command GPU queue. The assembler temporarily borrows the RAM underneath
+the active cache. [Flash execution](docs/FLASH_OS.md) describes the trap,
+memory protection and how to reproduce the checks. The compact memory
 controller adds a data-settle cycle to writes. Multiply, divide and remainder
 take 18 active clocks with immediate fetch. See [ISA timing](docs/ISA.md)
 and [the input and display controls](docs/CONTROLS.md).
 
 ## Captured screens
 
-The compact hardware model loaded the OS from flash. In the same session,
+The compact hardware model ran all nine apps from the same flash image.
+In the first session,
 Editor saved a text document, File Explorer reopened it after a power
 cycle, and a program typed in Editor assembled and ran. These are actual
 display-port samples from the RTL simulation. It uses passive storage
@@ -69,6 +75,10 @@ models and a faster clock divider. [See the workflow and its limits](docs/COMPAC
 | Desktop | File Explorer | Editor |
 | --- | --- | --- |
 | ![Desktop](docs/evidence/compact-rtl/desktop.png) | ![File Explorer with X.TXT](docs/evidence/compact-rtl/files.png) | ![Editor with assembly source](docs/evidence/compact-rtl/source.png) |
+
+| Bitcoin Miner | Calculator | Settings |
+| --- | --- | --- |
+| ![Miner with separate resource meters](docs/evidence/flash-apps/miner.png) | ![Calculator showing 42](docs/evidence/flash-apps/calculator.png) | ![Settings with point cursor](docs/evidence/flash-apps/settings.png) |
 
 ## Earlier validation results
 
@@ -143,20 +153,21 @@ connected saved-world execution proof.
 | VRAM | **16 KiB physical**, 4 × 4 KiB banks |
 | Display | **320×180** monochrome, double buffered, 57,600 lamps |
 | Input | 8×8 keyboard with Shift, controller, Home/Exit/Editor/Files, power/reset/pause/manual step |
-| OS | Resident kernel, one foreground app, persistent files, in-world assembler/editor |
+| OS | Flash-resident CPU supervisor, one foreground app, persistent files, in-world assembler/editor |
 | Diagnostics | PC, instruction, registers, flags, CPU/stall state, native SHA state/round, faults and usage counters |
 
 The current implementation has **96 KiB RAM, 200 KiB flash, 4 KiB cache and
 16 KiB VRAM**. History updates stage a **128-byte record** in existing reserved
 metadata, retaining all 256 complete records and interrupted-save recovery.
-Editor peaks at **69,172 bytes (70.37% of RAM)** when editing or assembling.
-Explorer uses **3,436 bytes (3.50%)** and reads selected files from flash. The complete 65,535-byte source and 16,380-byte
-assembly/save limits remain. Miner uses **6.50% RAM**, including its full
+Editor uses **71,080 bytes** and peaks at **71,764 bytes (73.00% of RAM)**
+during assembly. Explorer uses **5,344 bytes (5.44%)** and reads selected files
+from flash. The 65,535-byte source and 16,380-byte assembly/save limits
+remain. Miner uses **8.44% RAM**, including its full
 software-SHA workspace and 5,004-byte code backing. Its first 4,096 code bytes
 occupy cache and the remaining 908 execute from RAM. Its ordinary native-mining
 and UI code is entirely within the cached prefix.
 
-The initial flash allocates **142.5 KiB (71.25%)**, including all editable
+The initial flash allocates **160.5 KiB (80.25%)**, including all editable
 sources, binaries and persistent records. Two full screen buffers plus
 text/sprites fit in **15,680 bytes**; scrolling reserves no third frame.
 All shipped programs fit the unchanged 8 KiB execution limit. Larger user
@@ -166,7 +177,7 @@ physical storage, placed blocks, occupied chunks and world file size.
 
 ### Per-app software occupancy
 
-One foreground app runs at a time. RAM includes the resident kernel, app code
+One foreground app runs at a time. RAM includes 1,920 bytes of supervisor state, app code
 backing and complete workspace, without optional heap pages. Each app uses the
 same shared **15,680-byte VRAM reservation (95.70% of 16 KiB)**. Flash shares
 include complete editable source, separate executable, packed loader record and
@@ -174,15 +185,15 @@ installed persistent data; shared metadata and documents are counted separately.
 
 | App | Code bytes | RAM bytes | RAM | Cache bytes | Of 4 KiB cache | Attributed flash |
 |---|---:|---:|---:|---:|---:|---:|
-| Desktop | 184 | 196 | 0.20% | 184 | 4.49% | 0.84% |
-| Editor | 3,412 | 69,172 | 70.37% | 3,412 | 83.30% | 11.17% |
-| File Explorer | 3,212 | 3,436 | 3.50% | 3,212 | 78.42% | 10.70% |
-| Bitcoin Miner | 5,004 | 6,392 | 6.50% | 4,096 | 100.00% | 31.32% |
-| System Monitor | 40 | 52 | 0.05% | 40 | 0.98% | 0.40% |
-| Terminal | 1,488 | 2,524 | 2.57% | 1,488 | 36.33% | 4.48% |
-| Calculator | 1,448 | 1,460 | 1.49% | 1,448 | 35.35% | 4.83% |
-| Paint | 696 | 980 | 1.00% | 696 | 16.99% | 2.09% |
-| Settings | 608 | 892 | 0.91% | 608 | 14.84% | 1.92% |
+| Desktop | 184 | 2,104 | 2.14% | 184 | 4.49% | 0.84% |
+| Editor | 3,412 | 71,080 | 72.31% | 3,412 | 83.30% | 11.17% |
+| File Explorer | 3,212 | 5,344 | 5.44% | 3,212 | 78.42% | 10.70% |
+| Bitcoin Miner | 5,004 | 8,300 | 8.44% | 4,096 | 100.00% | 31.32% |
+| System Monitor | 40 | 1,960 | 1.99% | 40 | 0.98% | 0.40% |
+| Terminal | 1,488 | 4,432 | 4.51% | 1,488 | 36.33% | 4.48% |
+| Calculator | 1,448 | 3,368 | 3.43% | 1,448 | 35.35% | 4.83% |
+| Paint | 696 | 2,888 | 2.94% | 696 | 16.99% | 2.09% |
+| Settings | 608 | 2,800 | 2.85% | 608 | 14.84% | 1.92% |
 
 Code length and cache residency differ for Miner: the RAM counter already
 includes its complete executable, so the 908-byte tail adds no new allocation.
@@ -191,9 +202,11 @@ Editor additionally has 20 KiB of allocatable heap, Explorer 84 KiB and Miner
 80 KiB. Other apps have 80–84 KiB depending on their workspace. The allocator
 protects overlapping workspaces; free bytes are not all interchangeable heap.
 
-Flash's 142.5 KiB consists of **71.50 KiB sources, 17.25 KiB separate executables,
-16 KiB packed loader, 32 KiB Miner history, 0.25 KiB Miner state, 1 KiB welcome
-documents and 4.5 KiB metadata**. It leaves **57.5 KiB free**, with **47.5 KiB**
+The 160.5 KiB flash allocation includes **18 KiB for OS code and tables**,
+71.50 KiB of editable program sources, 17.25 KiB of separate executables,
+16 KiB for the packed loader, 32 KiB of Miner history, 0.25 KiB of Miner
+state, 1 KiB of welcome documents and 4.5 KiB of metadata.
+It leaves **39.5 KiB free**, with **29.5 KiB**
 of allocation headroom before the **190 KiB / 95% write guard**. Copy-on-write
 saves also need their temporary replacement extent to fit. Miner history uses
 its bounded record journal and needs no replacement extent. At this capacity,
@@ -222,13 +235,13 @@ new input busy lamp and staggered flash groups.
 | Debug panel | — | — | 9 |
 | Clock | — | — | 17 |
 | **Measured regular-component subtotal** | **316 KiB memory** | **79** | **20,627** |
-| Synthesized CPU/GPU/assembler/OS logic and connecting routes | — | — | **Not yet established** |
+| CPU, GPU, controllers, physical stores and routes | — | — | Requires final placement |
 
-The [separate component measurements](docs/IMPLEMENTATION_STATUS.md#latest-component-checkpoint)
-give the occupied chunks and enclosing dimensions for nine logic partitions.
-The earlier OS services placement touched 2,952,380 chunks. Its logic cells touched
-93,070 of those chunks, which makes shortening the wiring a priority. The
-20,627 subtotal above excludes all of these logic partitions.
+The generator connects **18 hardware modules** around the shell. The former
+OS services, GUI controller, filesystem and assembler circuits and both
+dedicated symbol banks are absent. The software runs on the same processor
+as the apps. The [historical measurements](docs/IMPLEMENTATION_STATUS.md#latest-component-checkpoint)
+for the older circuits do not describe this machine.
 
 The earlier regular components occupied an envelope of **3,331×6,388×365 blocks**
 (width × depth × height),

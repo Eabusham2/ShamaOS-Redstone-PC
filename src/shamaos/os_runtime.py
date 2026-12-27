@@ -155,10 +155,10 @@ class MinerRuntime:
 class ShamaOSRuntime:
     """Executable reference contract for the in-world ShamaOS behavior.
 
-    This is an app-behavior test model, not the runtime used by the generated
-    world. Its APP_DEFAULT_RAM owner budgets and cache replacement policy are
-    deliberately abstract; use software_resources and the real services RTL
-    for physical code/workspace occupancy and capacity-recovery measurements.
+    This isolated app model uses abstract APP_DEFAULT_RAM budgets and a
+    simulated replacement policy. The generator installs CPU firmware
+    through flash_os. Use software_resources for installed memory use and
+    the flash supervisor tests for actual capacity recovery.
     """
 
     def __init__(

@@ -18,7 +18,7 @@ state and resumes the new executable at PC 0.
 | `006` | SYS_APP_LAUNCH | r1 app ID; r2 bit 0 explicitly requests forced discard, normally 0 |
 | `007` | SYS_APP_EXIT_FOREGROUND | Same normal close path as SYS_EXIT |
 | `008` | SYS_BOOT_MOUNT | Mount/recover/validate persistent ShamaFS |
-| `009` | SYS_BOOT_LOAD_OS | Load resident kernel and Desktop from the executable bundle |
+| `009` | SYS_BOOT_LOAD_OS | Load Desktop from the executable bundle |
 | `00A` | SYS_APP_EVENT | Process an app's packed universal event in r1 |
 | `00B` | SYS_LIFECYCLE_STATUS | r1 last close error; r2 low nibble target app, bit 4 closing for shutdown |
 | `00C` | SYS_SHUTDOWN | Complete persistence/cleanup before permitting clock gating |
@@ -35,7 +35,7 @@ A packed event has event code in bits 10–17 and key byte in bits 18–25.
 Controller bits occupy bits 26–35, so the top four bits are in r2. Events are
 `01` key, `10` Up, `11` Down, `12` Left, `13` Right, `14` A, `15` B,
 `16` Home, `17` Exit, `18` Editor, and `19` Files. Universal controls are serviced
-by hardware even if the foreground app does not poll.
+by a CPU trap into flash firmware even if the foreground app does not poll.
 
 App IDs are Desktop 0, Editor 1, Files 2, Miner 3, Monitor 4, Terminal 5,
 Calculator 6, Paint 7, and Settings 8. Staged user code runs as app 15.
@@ -61,8 +61,8 @@ A/Enter confirms, and B/Escape or universal navigation cancels. A selected
 discard resumes the original launch/shutdown request only after the overlay's
 restore fence completes. Cancel preserves the buffers, handles and ownership.
 
-`SYS_RAM_USAGE` counts the actual loaded kernel and foreground executable byte
-lengths, live page-rounded heap allocations, and the foreground app's assigned
+`SYS_RAM_USAGE` counts 1,920 bytes of supervisor state, the loaded app
+code, live page-rounded heap allocations and the foreground app's assigned
 workspace below. It does not count nonzero bytes or the length of the current
 document. An empty Editor therefore still reserves its full editing workspace.
 Unused heap pages, unfilled code-slot capacity and unassigned RAM ranges are not
@@ -80,9 +80,11 @@ adds 4.1667 percentage points to RAM use.
 | Paint | 272 | `0x4200..0x430F` |
 | Desktop / Monitor / Calculator / staged user code (app 15) | 0 | No fixed main-RAM workspace |
 
-Fast-memory usage counts the loaded foreground executable bytes. CPU register
-stacks, filesystem metadata copies, assembler symbol tables and GPU command/text
-state are separate hardware state and are not charged to either usage counter.
+Fast-memory usage counts the executable prefix up to 4,096 bytes. The CPU
+stacks and GPU queue use private banks. Filesystem state is included in the
+supervisor's RAM total. During `SYS_ASSEMBLE` the supervisor borrows the
+backing page under the cache, then restores all 4 KiB before returning.
+See [the transient Editor peak](MEMORY.md#current-software-usage-snapshot).
 
 Files reads text directly from its flash extent. Editor receives the open handle
 and loads its own editable copy. Sources up to 49,152 bytes share Editor's
@@ -90,7 +92,7 @@ and loads its own editable copy. Sources up to 49,152 bytes share Editor's
 flash file as input and the start of the same RAM buffer as output. On return
 Editor restores the overwritten words, including after an assembly or save error.
 A close requested during an edit lets the writer finish its external calls
-before the services controller saves or clears its workspace.
+before the CPU supervisor saves or clears its workspace.
 
 Allocation exhaustion, an excessive executable length, CPU address/stack faults,
 or a GPU resource-range fault trigger cleanup and a fresh Desktop execution.
@@ -156,20 +158,18 @@ Filesystem errors return `r2=0xFFFFFFFF` and the signed code in r1:
 | -6 | Invalid path or missing/non-directory parent |
 | -7 | Busy/nonempty directory |
 | -8 | Flash write protection at the 95% allocation limit |
-| -9 | Attempt to mutate the private immutable `boot.bundle` loader image |
+| -9 | Attempt to mutate the protected `boot.bundle` or `os.sys` |
 
 At 760 allocated blocks (194,560 bytes), new mutations are refused with `-8`
 and an OS popup. Copy-on-write reservations are checked before writes begin;
 an admitted transaction may finish at the limit. DELETE and truncation to zero
 remain available to free space, and journal recovery remains available at mount.
-Direct CPU flash stores are also blocked at the limit, while the filesystem's
-admitted/recovery transactions keep their normal DMA path.
-
-The packed loader records in `boot.bundle` have generated physical addresses.
-WRITE, TRUNCATE, DELETE and RENAME of that exact private file therefore return
-`-9` before changing flash. The editable ASM sources and separate BIN/SYS files
-retain their ordinary file operations. Production mount also validates the
-bundle's name, type, extent and length before allowing boot to continue.
+The bus blocks raw foreground stores to protected metadata and the two
+immutable system extents. It also blocks foreground flash stores at the
+limit. The supervisor can finish admitted transactions and recover the
+journal. Neither privileged nor foreground stores can overwrite the live
+`os.sys` or `boot.bundle` data. Both files reject WRITE, TRUNCATE, DELETE
+and RENAME with `-9`. The other installed files remain editable.
 
 For STAT/LIST, a nonzero r2 is normally the size, not an error. Check specifically
 for `0xFFFFFFFF`. File contents and metadata remain intact on rejected operations.

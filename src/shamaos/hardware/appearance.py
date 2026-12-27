@@ -34,10 +34,6 @@ CONCRETE = MappingProxyType({color: BlockState.of(f"minecraft:{color}_concrete")
 PALETTE = MappingProxyType({
     "cpu": ("red", "pink"),
     "gpu": ("blue", "light_blue"),
-    "kernel": ("magenta", "pink"),
-    "services": ("light_blue", "white"),
-    "assembler": ("purple", "magenta"),
-    "filesystem": ("orange", "yellow"),
     "cache": ("yellow", "white"),
     "ram": ("green", "lime"),
     "flash": ("orange", "yellow"),

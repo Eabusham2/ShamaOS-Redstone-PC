@@ -30,16 +30,15 @@ It omits the overhead circuitry so the operating layer is readable; it is not a
 full-machine render. Regenerate it with
 `PYTHONPATH=src python tools/render_appearance_preview.py`.
 
+The OS, GUI routines, assembler and filesystem share the orange flash and
+red CPU. The tinted cases follow the hardware that remains in the layout.
+
 ## Legend
 
 | Component | Body | Alignment accent |
 |---|---|---|
 | CPU | Red | Pink |
 | GPU | Blue | Light blue |
-| Kernel | Magenta | Pink |
-| OS services | Light blue | White |
-| Assembler | Purple | Magenta |
-| Filesystem | Orange | Yellow |
 | Cache | Yellow | White |
 | RAM | Green | Lime |
 | Flash | Orange | Yellow |

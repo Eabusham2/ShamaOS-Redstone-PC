@@ -4,7 +4,7 @@
 
 | Control | Behavior |
 |---|---|
-| Power lever on | Start from immutable boot ROM, mount persistent flash, and load Desktop |
+| Power lever on | Fetch the reset vector from `os.sys`, mount persistent flash, and load Desktop |
 | Power lever off | Request orderly save/cleanup; gate the core only after shutdown completion |
 | Reset button | Immediately reset logic and restart boot while powered; this is recovery, not orderly save |
 | Pause lever | Stop the divided core clock while preserving CPU state |
@@ -51,7 +51,7 @@ Column numbering starts at zero. The panel retains all previous indicators.
 | Files | 9 | `19` | Close foreground app normally and open Explorer |
 
 Codes in this table are hexadecimal. Universal Home/Exit/Editor/Files is serviced
-by hardware, including when the foreground program is halted or never polls
+through the CPU trap vector, including when the foreground program is halted or never polls
 input. Dirty named Editor content and miner state must finish saving before
 replacement. A failed save retains the app and shows **Keep App** initially.
 Left selects Keep App; Right selects **Discard and Leave**. A/Enter confirms the visible choice,

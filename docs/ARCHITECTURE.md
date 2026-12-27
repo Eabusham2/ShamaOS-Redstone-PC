@@ -7,10 +7,8 @@ flowchart TD
     I["Keyboard and controller"] --> E["Queued input"]
     E --> C["32-bit CPU and native SHA"]
     C <--> R["96 KiB RAM and 4 KiB fast memory"]
-    C <--> O["OS services, filesystem and assembler"]
-    O <--> F["200 KiB persistent flash"]
+    C <--> F["200 KiB flash · os.sys, apps and user files"]
     C --> G["Independent GPU"]
-    O --> G
     G <--> V["16 KiB VRAM"]
     G --> D["320×180 lamp panel"]
 ```
@@ -22,7 +20,7 @@ flowchart TD
 ## Timing
 
 A fast raw clock feeds input/event capture. Core divider bit 17 is the default
-for CPU/GPU/services/filesystem/assembler/memory controllers. The named startup
+for the CPU, GPU, display, input queue and physical memory controllers. The named startup
 controller retains complete raw reset pulses until a generated-clock receipt
 and a physical held-inhibit acknowledgment permit the divided clock. Its four
 registers stay in one measured local routing domain in both build backends.
@@ -39,13 +37,11 @@ safe timing. Reducing it requires actual route-delay, clock-skew and hold-time
 validation. Local routing and memory-controller work target those costs; a
 faster file exporter does not make a running CPU instruction faster.
 
-The local startup domain has passed native timing and save/reopen tests. The
-default shell's raw counter feedback paths still exceed the 70-tick period;
-counter placement, the oscillator/hold loop and downstream reset/clock skew
-remain open production checks. The input sampler, event storage and clock
-crossing similarly require a connected proof. Synthesis now includes fourteen
-named partitions. Their connectivity check is separate from complete-machine
-electrical timing.
+The local startup domain has passed native timing and save/reopen tests.
+The counter, oscillator, clock distribution and input crossing still need
+end-to-end verification. The compact shell has nine principal components,
+two input helpers, six private banks and one input latch bank. Checking
+their connections is separate from measuring signal timing.
 
 ## Memory
 
@@ -85,12 +81,15 @@ the full production builder requires the upright panel and matching bridge.
 
 ## OS/storage
 
-ShamaFS is hardware. The in-world assembler is a hardware two-pass assembler. Boot loads the resident kernel and one foreground app into RAM.
+The CPU fetches [ShamaOS](FLASH_OS.md) from the protected `os.sys` file in
+flash. It mounts ShamaFS and loads a foreground app. The assembler runs
+two passes on this same CPU. GUI code issues commands to the GPU.
+
 The app has an 8 KiB execution window. The loader mirrors its first 4 KiB into
 physical cache, and the CPU executes any remaining bytes directly from RAM.
 
 ## Physical synthesis
 
-Regular memories/display/input are custom generators. Stateful control logic is synthesized from SystemVerilog with Yosys into redstone cells, placed in 2-D and routed on isolated planes.
+Regular memories/display/input are custom generators. Stateful control logic is synthesized from SystemVerilog with Yosys into redstone cells, stacked in the available height and routed on isolated planes.
 
 Python/Yosys are build tools only; generated runtime behavior is performed by the redstone machine.

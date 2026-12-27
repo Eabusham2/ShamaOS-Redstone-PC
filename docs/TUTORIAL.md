@@ -3,7 +3,9 @@
 The complete acceptance checklist is [REQUIREMENTS.md](REQUIREMENTS.md). This
 workflow distinguishes a small saved-world fixture from a full physical computer.
 Consult [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) before treating any
-world as a release candidate.
+world as a release candidate. See [the CPU supervisor](FLASH_OS.md) for
+boot and system calls and [the whole-PC estimate](CHUNK_ESTIMATE.md) for
+per-component chunk dimensions without generating a world.
 
 ## 1. Python setup
 
@@ -234,7 +236,7 @@ writing. The native backend is intended for its own generated worlds and does
 not rewrite unknown existing-world metadata as a shortcut.
 
 The full build includes memory/backbones, clock/controls/debug lamps, latched
-screen, synthesized CPU/SHA/GPU/services/filesystem/assembler logic and external
+screen, CPU with native SHA, GPU, memory and I/O controllers and external
 routing. Native saved-file validation proves saved blocks agree with the emitted
 manifest. It does not prove that every route functions or that the OS has booted.
 

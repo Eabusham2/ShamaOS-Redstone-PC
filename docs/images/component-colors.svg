@@ -621,7 +621,7 @@
 <rect x="458" y="504" width="22" height="22" fill="#177d8d" />
 <text x="486" y="521" font-size="10" class="" >SHIFT</text>
 <text x="251" y="682" font-size="10" class="key" >VIEW</text>
-<text x="50" y="713" font-size="13" class="muted" >64 keys + 15 perimeter controls in 16 × 16; walk south to the viewing lip.</text>
+<text x="50" y="713" font-size="13" class="muted" >64 keys + 15 perimeter controls in 16 × 16. Walk south to the viewing lip.</text>
 <text x="690" y="145" font-size="22" class="" font-weight="bold">Component body / alignment accent</text>
 <rect x="690" y="185" width="58" height="34" fill="#93211f" rx="4"/>
 <rect x="690" y="185" width="5" height="34" fill="#d6658f" />
@@ -633,71 +633,51 @@
 <rect x="690" y="247" width="58" height="4" fill="#2398ca" />
 <text x="762" y="262" font-size="12" class="" font-weight="bold">GPU</text>
 <text x="762" y="279" font-size="11" class="muted" >blue / light blue</text>
-<rect x="690" y="309" width="58" height="34" fill="#a930a0" rx="4"/>
-<rect x="690" y="309" width="5" height="34" fill="#d6658f" />
-<rect x="690" y="309" width="58" height="4" fill="#d6658f" />
-<text x="762" y="324" font-size="12" class="" font-weight="bold">KERNEL</text>
-<text x="762" y="341" font-size="11" class="muted" >magenta / pink</text>
-<rect x="690" y="371" width="58" height="34" fill="#2398ca" rx="4"/>
-<rect x="690" y="371" width="5" height="34" fill="#cfd4d5" />
-<rect x="690" y="371" width="58" height="4" fill="#cfd4d5" />
-<text x="762" y="386" font-size="12" class="" font-weight="bold">SERVICES</text>
-<text x="762" y="403" font-size="11" class="muted" >light blue / white</text>
-<rect x="690" y="433" width="58" height="34" fill="#67249f" rx="4"/>
-<rect x="690" y="433" width="5" height="34" fill="#a930a0" />
-<rect x="690" y="433" width="58" height="4" fill="#a930a0" />
-<text x="762" y="448" font-size="12" class="" font-weight="bold">ASSEMBLER</text>
-<text x="762" y="465" font-size="11" class="muted" >purple / magenta</text>
-<rect x="690" y="495" width="58" height="34" fill="#e46500" rx="4"/>
-<rect x="690" y="495" width="5" height="34" fill="#efb91d" />
-<rect x="690" y="495" width="58" height="4" fill="#efb91d" />
-<text x="762" y="510" font-size="12" class="" font-weight="bold">FILESYSTEM</text>
-<text x="762" y="527" font-size="11" class="muted" >orange / yellow</text>
-<rect x="690" y="557" width="58" height="34" fill="#efb91d" rx="4"/>
-<rect x="690" y="557" width="5" height="34" fill="#cfd4d5" />
-<rect x="690" y="557" width="58" height="4" fill="#cfd4d5" />
-<text x="762" y="572" font-size="12" class="" font-weight="bold">CACHE</text>
-<text x="762" y="589" font-size="11" class="muted" >yellow / white</text>
-<rect x="690" y="619" width="58" height="34" fill="#45611e" rx="4"/>
-<rect x="690" y="619" width="5" height="34" fill="#60ac19" />
-<rect x="690" y="619" width="58" height="4" fill="#60ac19" />
-<text x="762" y="634" font-size="12" class="" font-weight="bold">RAM</text>
-<text x="762" y="651" font-size="11" class="muted" >green / lime</text>
-<rect x="968" y="185" width="58" height="34" fill="#e46500" rx="4"/>
-<rect x="968" y="185" width="5" height="34" fill="#efb91d" />
-<rect x="968" y="185" width="58" height="4" fill="#efb91d" />
-<text x="1040" y="200" font-size="12" class="" font-weight="bold">FLASH</text>
-<text x="1040" y="217" font-size="11" class="muted" >orange / yellow</text>
-<rect x="968" y="247" width="58" height="34" fill="#177d8d" rx="4"/>
-<rect x="968" y="247" width="5" height="34" fill="#2398ca" />
-<rect x="968" y="247" width="58" height="4" fill="#2398ca" />
-<text x="1040" y="262" font-size="12" class="" font-weight="bold">VRAM</text>
-<text x="1040" y="279" font-size="11" class="muted" >cyan / light blue</text>
-<rect x="968" y="309" width="58" height="34" fill="#67249f" rx="4"/>
+<rect x="690" y="309" width="58" height="34" fill="#efb91d" rx="4"/>
+<rect x="690" y="309" width="5" height="34" fill="#cfd4d5" />
+<rect x="690" y="309" width="58" height="4" fill="#cfd4d5" />
+<text x="762" y="324" font-size="12" class="" font-weight="bold">CACHE</text>
+<text x="762" y="341" font-size="11" class="muted" >yellow / white</text>
+<rect x="690" y="371" width="58" height="34" fill="#45611e" rx="4"/>
+<rect x="690" y="371" width="5" height="34" fill="#60ac19" />
+<rect x="690" y="371" width="58" height="4" fill="#60ac19" />
+<text x="762" y="386" font-size="12" class="" font-weight="bold">RAM</text>
+<text x="762" y="403" font-size="11" class="muted" >green / lime</text>
+<rect x="690" y="433" width="58" height="34" fill="#e46500" rx="4"/>
+<rect x="690" y="433" width="5" height="34" fill="#efb91d" />
+<rect x="690" y="433" width="58" height="4" fill="#efb91d" />
+<text x="762" y="448" font-size="12" class="" font-weight="bold">FLASH</text>
+<text x="762" y="465" font-size="11" class="muted" >orange / yellow</text>
+<rect x="690" y="495" width="58" height="34" fill="#177d8d" rx="4"/>
+<rect x="690" y="495" width="5" height="34" fill="#2398ca" />
+<rect x="690" y="495" width="58" height="4" fill="#2398ca" />
+<text x="762" y="510" font-size="12" class="" font-weight="bold">VRAM</text>
+<text x="762" y="527" font-size="11" class="muted" >cyan / light blue</text>
+<rect x="968" y="185" width="58" height="34" fill="#67249f" rx="4"/>
+<rect x="968" y="185" width="5" height="34" fill="#a930a0" />
+<rect x="968" y="185" width="58" height="4" fill="#a930a0" />
+<text x="1040" y="200" font-size="12" class="" font-weight="bold">INPUT</text>
+<text x="1040" y="217" font-size="11" class="muted" >purple / magenta</text>
+<rect x="968" y="247" width="58" height="34" fill="#373a3e" rx="4"/>
+<rect x="968" y="247" width="5" height="34" fill="#177d8d" />
+<rect x="968" y="247" width="58" height="4" fill="#177d8d" />
+<text x="1040" y="262" font-size="12" class="" font-weight="bold">DISPLAY</text>
+<text x="1040" y="279" font-size="11" class="muted" >gray / cyan</text>
+<rect x="968" y="309" width="58" height="34" fill="#373a3e" rx="4"/>
 <rect x="968" y="309" width="5" height="34" fill="#a930a0" />
 <rect x="968" y="309" width="58" height="4" fill="#a930a0" />
-<text x="1040" y="324" font-size="12" class="" font-weight="bold">INPUT</text>
-<text x="1040" y="341" font-size="11" class="muted" >purple / magenta</text>
-<rect x="968" y="371" width="58" height="34" fill="#373a3e" rx="4"/>
-<rect x="968" y="371" width="5" height="34" fill="#177d8d" />
-<rect x="968" y="371" width="58" height="4" fill="#177d8d" />
-<text x="1040" y="386" font-size="12" class="" font-weight="bold">DISPLAY</text>
-<text x="1040" y="403" font-size="11" class="muted" >gray / cyan</text>
+<text x="1040" y="324" font-size="12" class="" font-weight="bold">DEBUG-PANEL</text>
+<text x="1040" y="341" font-size="11" class="muted" >gray / magenta</text>
+<rect x="968" y="371" width="58" height="34" fill="#93211f" rx="4"/>
+<rect x="968" y="371" width="5" height="34" fill="#e46500" />
+<rect x="968" y="371" width="58" height="4" fill="#e46500" />
+<text x="1040" y="386" font-size="12" class="" font-weight="bold">CLOCK</text>
+<text x="1040" y="403" font-size="11" class="muted" >red / orange</text>
 <rect x="968" y="433" width="58" height="34" fill="#373a3e" rx="4"/>
-<rect x="968" y="433" width="5" height="34" fill="#a930a0" />
-<rect x="968" y="433" width="58" height="4" fill="#a930a0" />
-<text x="1040" y="448" font-size="12" class="" font-weight="bold">DEBUG-PANEL</text>
-<text x="1040" y="465" font-size="11" class="muted" >gray / magenta</text>
-<rect x="968" y="495" width="58" height="34" fill="#93211f" rx="4"/>
-<rect x="968" y="495" width="5" height="34" fill="#e46500" />
-<rect x="968" y="495" width="58" height="4" fill="#e46500" />
-<text x="1040" y="510" font-size="12" class="" font-weight="bold">CLOCK</text>
-<text x="1040" y="527" font-size="11" class="muted" >red / orange</text>
-<rect x="968" y="557" width="58" height="34" fill="#373a3e" rx="4"/>
-<rect x="968" y="557" width="5" height="34" fill="#7d7d73" />
-<rect x="968" y="557" width="58" height="4" fill="#7d7d73" />
-<text x="1040" y="572" font-size="12" class="" font-weight="bold">ROUTING</text>
-<text x="1040" y="589" font-size="11" class="muted" >gray / light gray</text>
+<rect x="968" y="433" width="5" height="34" fill="#7d7d73" />
+<rect x="968" y="433" width="58" height="4" fill="#7d7d73" />
+<text x="1040" y="448" font-size="12" class="" font-weight="bold">ROUTING</text>
+<text x="1040" y="465" font-size="11" class="muted" >gray / light gray</text>
 <text x="40" y="770" font-size="15" class="muted" >Preview from generator coordinates • approximate block colors • no decorative walls, extra signs or filled air</text>
 <text x="40" y="796" font-size="13" class="muted" >This operating-layer diagram is not a rendered full computer or evidence of full-machine runtime.</text>
 </svg>

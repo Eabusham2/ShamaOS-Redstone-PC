@@ -77,11 +77,11 @@ def render() -> str:
         else:
             text(px + (x + 1) * tile + 5, pz + z * tile + 17, name, 10)
     text(px+7*tile, pz+20*tile+17, "VIEW", 10, "key")
-    text(50, 713, "64 keys + 15 perimeter controls in 16 × 16; walk south to the viewing lip.", 13, "muted")
+    text(50, 713, "64 keys + 15 perimeter controls in 16 × 16. Walk south to the viewing lip.", 13, "muted")
     text(690, 145, "Component body / alignment accent", 22, font_weight="bold")
     for index, (name, (body, accent)) in enumerate(PALETTE.items()):
-        x = 690 + (index // 8) * 278
-        y = 185 + (index % 8) * 62
+        x = 690 + (index // 6) * 278
+        y = 185 + (index % 6) * 62
         rect(x, y, 58, 34, RGB[body], rx=4)
         rect(x, y, 5, 34, RGB[accent])
         rect(x, y, 58, 4, RGB[accent])

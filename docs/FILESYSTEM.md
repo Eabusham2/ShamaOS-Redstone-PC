@@ -1,14 +1,15 @@
 # Shama Flash Filesystem
 
 ShamaFS stores files and directories in the machine's persistent flash. The
-runtime controller is `rtl/shama_fs_accel.sv`; `src/shamaos/flashfs.py` builds and
-reads the same image format. Runtime file operations execute in hardware. The
-host model also provides convenient inspection methods; its Python object
-handles are not the hardware's numeric handle ABI.
+CPU executes [filesystem.asm](../src/shamaos/firmware/system/filesystem.asm)
+directly from the protected system file. It issues ordinary loads and stores
+to the RAM and flash adapters. [flashfs.py](../src/shamaos/flashfs.py) creates
+and inspects the same media format on the host. Foreground code uses numeric
+handles, separate from the host's file objects.
 
 ## Default image geometry
 
-The current hardware accepts this version-1 geometry:
+The flash supervisor accepts this version-1 geometry:
 
 | Region | Blocks | Byte offset | Size |
 |---|---:|---:|---:|
@@ -82,9 +83,14 @@ Each 64-byte entry uses `<BBHIIIIB43s`:
 
 A file occupies one contiguous extent. Its block count is `ceil(size/256)`.
 Empty files and directories have size, first block and block count all zero.
-A directory uses a table entry but no data block. The hardware increments the
+A directory uses a table entry but no data block. The CPU increments the
 entry generation on committed content/metadata replacement; it is not a wall
 clock timestamp.
+
+The host's `list_files()` sorts for display. `table_slots()` returns actual
+zero-based media slots. Once an image has been read, renames retain their
+slots, deletes leave holes and creates use the first free hole. This keeps
+loader and Miner entries stable when user files are added offline.
 
 ## Paths and directories
 
@@ -277,11 +283,10 @@ separate 256-byte Miner state save still uses ordinary copy-on-write.
 
 ## Source, executables and persistent app data
 
-`boot.bundle` is private loader data at an image-derived fixed flash address.
+`boot.bundle` and `os.sys` have fixed addresses in the generated image.
 WRITE, TRUNCATE (including zero length), RENAME and DELETE return
-**`E_READONLY = -9`** before any mutation. Boot requires this exact name, SYS type, generated
-extent start and byte length; missing or relocated bundle metadata fails mount
-explicitly. The separate installed `.ASM`, `.BIN` and `.SYS` copies remain
+**`E_READONLY = -9`** before any mutation. Mount checks both names, SYS types, extent starts and lengths before
+accepting ordinary transactions. The CPU checks the entry vector during fetch. Other installed `.ASM`, `.BIN` and `.SYS` files remain
 ordinary editable files. This preserves user source editing without relocating
 the bundle that the boot loader reads by its generated offsets.
 
@@ -311,21 +316,16 @@ been relocated into a directory.
 
 ## Behavioral evidence
 
-`rtl/tb_fs_accel.sv` exercises the actual controller, ownership, ranges,
-directories, full-storage rejection, transactional recovery and metadata
-validation. `tests/test_flashfs.py` checks host image roundtrips and malformed
-images. Firmware execution tests cover complete source editing and file handoff.
-`tests/test_history_journal.py` and `tests/rtl/tb_history_journal.sv` exercise the
-complete installed 200 KiB image, all 256 history slots and wraparound, state
-save interleaving, fragmented space, every acknowledged transaction-write
-prefix, selected actual controller resets, interrupted recovery, protection,
-and corrupt or reused target identities. The corruption tests verify that
-rejected record journals issue zero flash writes.
-The integrated SoC test runs real CPU/services/filesystem/kernel/GPU/input logic
-through edit, automatic save, shutdown, cache erasure, reboot and reopening.
-The broad integration suite uses bounded wait-state test memory devices. A
-second lifecycle backend retains all four production memory adapters, drives
-persistent bank models only through their exported bank/row/read/write pins and
-returns reads after a delay. It passes the same persistence flow at 96 KiB RAM.
+`tests/test_flash_filesystem.py` executes the linked ShamaFS program. Its
+Icarus test runs the real CPU through a committed write and reset recovery.
+`tests/test_flash_supervisor.py` checks the surrounding ownership, power
+and cleanup paths. `tools/compact_screen.py --session --program` exercises
+the complete CPU, GPU, input, display and real controller interfaces with
+passive bank models. It creates a text file, saves it on Home, powers off,
+reboots, reopens it, then saves and runs a separate program.
+
+`tests/test_flashfs.py` checks the host image format. The older
+`rtl/tb_fs_accel.sv` and `tests/rtl/tb_history_journal.sv` are regression
+fixtures for the original accelerator. Their results apply to that design.
 The bank cells are still simulated storage; physical cells and generated-world
 OS execution have separate validation gates.

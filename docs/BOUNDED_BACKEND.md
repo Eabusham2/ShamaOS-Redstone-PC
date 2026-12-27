@@ -185,12 +185,12 @@ automatically import unrelated experimental checkpoints.
 
 Use a persistent directory with local storage for each component. Keep its
 mapped JSON, plan and placement files together across restarts. The following
-example uses the filesystem accelerator. Supply the SHA-256 of the original
+example uses the display bridge. Supply the SHA-256 of the original
 mapped file and keep the plan digest printed by the first command.
 
 ```sh
-python -m shamaos.placement_restart plan build/fs.json build/fs --top shama_fs_accel --map-sha256 MAP_SHA256
-python -m shamaos.placement_restart place build/fs.json build/fs --top shama_fs_accel --map-sha256 MAP_SHA256 --plan-sha256 PLAN_SHA256
+python -m shamaos.placement_restart plan build/display.json build/display --top shama_display_bridge --map-sha256 MAP_SHA256
+python -m shamaos.placement_restart place build/display.json build/display --top shama_display_bridge --map-sha256 MAP_SHA256 --plan-sha256 PLAN_SHA256
 ```
 
 The second command saves complete local subtrees and prints the digest of

@@ -62,24 +62,23 @@ first **3,164 bytes**; the independent software-SHA library crosses the boundary
 The software path remains usable. Its RAM accesses can have different physical
 latency from cache accesses, so no whole-machine speedup is claimed.
 
-The services count `min(executable_length, 4096)` as cache use and the full
+The CPU counts `min(executable_length, 4096)` as cache use and the full
 executable as RAM backing. Flush copies only the cached prefix back to RAM and
 preserves direct tail writes. App replacement clears all 8 KiB of old RAM code
-and all 4 KiB of cache, while preserving the resident kernel and Editor context.
+and all 4 KiB of cache, while preserving protected supervisor state and the Editor handoff.
 Staging remains live until the full RAM copy and cache prefix finish. Programs
 above the original 8 KiB execution limit still produce visible code-capacity
 recovery; the 65,535-byte editing and 16,380-byte assembly/save limits remain.
 
 ## Savings outside the executable cache
 
-The installed image uses **145,920 bytes / 142.50 KiB / 71.250% of 200 KiB
-flash**, down from 158.5 KiB / 79.25%. It still contains all 32 entries and the
-full 32 KiB Miner history. There are **57.50 KiB free**, with **47.50 KiB** of
-allocation headroom before the 95% write guard. Editor's maximum assembly
-working set falls to **69,172 bytes / 70.37% of RAM**. Explorer uses **3,436
-bytes / 3.50%** after moving text viewing and executable loading to flash. Miner
-uses **6,392 bytes / 6.50%** including its complete software-SHA workspace and
-RAM code backing.
+The current installation uses **164,352 bytes (160.50 KiB, 80.25% of flash)**.
+The extra 18 KiB allocation for the [CPU supervisor](FLASH_OS.md) replaces four
+hardware engines. The 33 entries include all nine apps and the full 32 KiB
+of Miner history. There are **39.50 KiB free**, with **29.50 KiB** before
+write protection. Including supervisor state, Editor peaks at **71,764 bytes
+(73.00%)** while assembling. Explorer uses **5,344 bytes (5.44%)**. Miner
+uses **8,300 bytes (8.44%)** with native and software mode available.
 
 Removing one physical cache bank eliminates **32,768 storage cells**. Regular
 storage/local-circuit emissions fell from **202,522,304 to 200,066,290 operations**

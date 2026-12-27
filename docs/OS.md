@@ -2,19 +2,16 @@
 
 ## Boot
 
-ShamaOS is stored in the 200 KiB physical flash image. An immutable gate-based boot
-ROM remains available even after executable fast memory has been erased. Boot
-mounts ShamaFS, copies the kernel into resident RAM, clears foreground RAM/fast
-memory, loads Desktop, and starts its program at fast-memory PC 0.
+The CPU fetches the reset vector at word PC `0x10000` directly from
+`os.sys` in the 200 KiB flash image. This works with an empty cache. It
+checks the vector, clears supervisor state, mounts ShamaFS, clears the
+executable window and loads Desktop at word PC zero. A rejected mount
+halts without formatting the disk. An invalid vector halts with fault 1.
 
-Kernel RAM base is `0x2000`, with a protected 1 KiB image slot. Foreground
-executable backing occupies physical RAM `0x0000..0x1FFF`. Service DMA can
-access all 8 KiB there. The CPU uses the separate 4 KiB cache at
-`0x0000..0x0FFF` and accesses RAM directly at `0x1000..0x1FFF`.
-An invalid mount or executable bundle halts before Desktop with the original
-error in r1 and `0xFFFFFFFF` in r2. The immutable ROM and `boot.asm` are checked
-word for word; repairing the image and resetting retries boot. Persistent flash
-is not auto-formatted on a rejected mount.
+The foreground backing occupies RAM `0x0000..0x1FFF`. The CPU executes
+the first 4 KiB from cache, then uses RAM directly for the tail. The
+[supervisor](FLASH_OS.md) keeps 1,920 bytes of state in protected
+RAM and uses a private mapping of the backing page for cache management.
 
 ## App lifecycle
 
@@ -30,7 +27,7 @@ Only one foreground app is active. A normal replacement or shutdown:
 - resets CPU app state;
 - starts the next app at PC 0, or completes shutdown before clock gating.
 
-Hardware-universal Home/Exit/Editor/Files works for a halted or nonpolling app.
+Home, Exit, Editor and Files enter the supervisor even for a halted or nonpolling app.
 The same save-before-cleanup path applies. A failed save leaves the app, buffer,
 and ownership alive; `SYS_LIFECYCLE_STATUS` reports the failure. A modal dialog
 defaults to **Keep App**. Left selects Keep App; Right selects **Discard and Leave**. A/Enter

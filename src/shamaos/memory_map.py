@@ -1,7 +1,7 @@
 """Physical RAM ownership shared by the image, services and resource reports.
 
 The CPU maps addresses below CACHE_BYTES to its separate executable cache.
-Services DMA can still address the underlying RAM there. The complete original
+The CPU supervisor can still address the underlying RAM there. The complete original
 8 KiB executable window keeps its RAM backing: the prefix is cached and the
 tail executes directly from RAM, without allocating another code slot.
 Foreground workspaces may overlap only because app replacement drains saves,
@@ -57,7 +57,7 @@ def app_heap_spans(app: str) -> tuple[tuple[int, int], ...]:
     This is page capacity, not unused physical byte occupancy: partially used
     workspace pages remain reserved until the foreground app closes.
     Apps without a built-in workspace, including staged user programs, receive
-    the complete heap; this is the same fallback as the services app-ID switch.
+    the complete heap; this is the same fallback as the supervisor app table.
     """
     reserved = APP_HEAP_RESERVED_SPANS.get(app, ())
     spans: list[tuple[int, int]] = []

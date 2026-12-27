@@ -7,6 +7,15 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
+The production CPU resets into [flash firmware](FLASH_OS.md). Boot,
+lifecycle services, GUI drawing requests, ShamaFS and assembly share
+`os.sys`. The previous four accelerators and the two assembler banks
+are absent from the production hierarchy. Their original source and
+measurements remain for differential testing and historical comparisons.
+The CPU now uses a single compression engine for both hash instructions.
+The GPU shares its row decoder across painting, cursor updates and scanout.
+All app, memory, queue and display capacities remain in place.
+
 ### Generator wiring and compaction
 
 The generator now tries fitting whole stacks behind the external contacts
@@ -28,9 +37,9 @@ production PC has a separate clock divider. Its final size, complete
 timing and in-game boot remain unverified. These test reductions cannot
 be applied as a percentage to the full machine.
 
-The compact generator binds 24 modules to the outer shell. The
-[source check](COMPACT_RTL.md#reproduce) elaborates 15 RTL implementations
-and checks the interfaces of eight physical storage banks and the input latch
+The compact generator binds 18 modules to the outer shell. The
+[source check](COMPACT_RTL.md#reproduce) elaborates 11 RTL implementations
+and checks the interfaces of six physical storage banks and the input latch
 bank. A separate test maps the
 outer logic with only their port declarations, partitions the connecting
 gates and checks the complete wiring again after setting the input clock.
@@ -47,7 +56,7 @@ real PC still needs these checks on its own placement.
 
 At the standard grass height, the fixed devices occupy 20,627 horizontal
 chunks inside a 147 × 402 rectangle. This includes all 79 memory banks
-across RAM, cache, VRAM and flash. The eight private stores and all other
+across RAM, cache, VRAM and flash. The six private stores and all other
 logic and system routes are additional. Use `shamaos plan --chunks` for the
 table or the connected `wired-footprint.json` for the full-machine result.
 
@@ -57,7 +66,7 @@ saves typed text, reboots, reopens that file, assembles a second document
 and executes it. The captured output is checked against the font and
 firmware memory counters. It is independent of saved-world qualification.
 
-The shorter startup test uses a faster divider and passive storage.
+The earlier accelerator reference startup test uses a faster divider and passive storage.
 It checks the firmware mount request, first 25 allocation bitmap writes,
 first directory read, a key queued while paused and a deliberately blank
 flash image. This test ends before loading Desktop. In the native world,
@@ -74,7 +83,7 @@ measurement determines the whole PC's final chunk count.
 
 The compact event FIFO retains 488 flip-flops. Its isolated mapped size
 fell from 15,305 to 10,882 cells with the ordered admission circuit. The
-logic-only minimum period rose from 112 to 147 redstone ticks. Services
+logic-only minimum period rose from 112 to 147 redstone ticks. The CPU
 and the FIFO share the much slower core clock. The three-stage input path
 passed a source test covering 70 raw-clock phases with 101 ticks of row and
 column overlap, 16 complete taps with the reader stopped, and clearing an

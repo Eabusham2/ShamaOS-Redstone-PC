@@ -230,10 +230,10 @@ replace the current bank. Density claims alone are insufficient.
 
 ## Runtime allocation and persistence
 
-On foreground launch, services read the selected flash slot's actual length,
-save/close the prior app as required, clear its owned memory/handles, load exact
-executable bytes into app RAM and fast memory, and jump to PC zero. The resident
-kernel remains in RAM. Cache usage reports loaded executable bytes.
+The CPU resets into `os.sys` in flash. The supervisor saves the old app as
+needed, closes its handles, loads the selected executable from `boot.bundle`
+and jumps to word PC zero. The first 4 KiB of the app run in the separate
+cache. Its remaining code runs directly from RAM. See [the execution map](FLASH_OS.md).
 
 Main RAM includes fixed OS/app workspaces and a foreground-owned allocator using
 4 KiB pages. Released allocations are cleared; app replacement releases the old
@@ -251,7 +251,9 @@ persistent redstone storage, not a read-only program ROM.
 
 ### Current software usage snapshot
 
-Measured from the December 2, 2026 factory image. The [previous per-app ledger](evidence/software-usage-2026-11-25.json) predates the compact filename buffers, corrected Files row scanner and shared GUI drawing routines. Reproduce current filesystem allocations and all nine workspace and heap maps with
+The [previous ledger](evidence/software-usage-2026-11-25.json) predates the
+flash supervisor. Reproduce the current factory image allocations and all
+nine workspace and heap maps with
 
 ```bash
 shamaos software-usage --report build/software-usage.json
@@ -259,26 +261,26 @@ shamaos software-usage --report build/software-usage.json
 
 These are software allocations within the four physical capacities. They are
 not CPU/GPU load, redstone gate utilization, measured Minecraft speed or project
-completion. **Only one foreground app runs at a time.** RAM counts the loaded
-12-byte kernel, foreground executable backing and complete owned workspace;
-optional heap allocations are additional. Cache counts only the executable
-prefix; Miner has a 908-byte directly executable tail in its existing RAM backing.
+completion. **Only one foreground app runs at a time.** RAM counts
+1,920 bytes of OS state, foreground code backing and the app workspace.
+Optional heap allocations are additional. Cache counts the executable
+prefix. Miner has a 908-byte directly executable tail in its existing RAM backing.
 
 | Foreground app | Code bytes | RAM bytes | Of 96 KiB RAM | Cache bytes | Of 4 KiB cache | Peak RAM without heap |
 |---|---:|---:|---:|---:|---:|---:|
-| Desktop | 184 | 196 | 0.1994% | 184 | 4.4922% | 0.1994% |
-| Editor | 3,412 | 69,172 | 70.3654% | 3,412 | 83.3008% | 70.3654% |
-| File Explorer | 3,212 | 3,436 | 3.4953% | 3,212 | 78.4180% | 3.4953% |
-| Bitcoin Miner | 5,004 | 6,392 | 6.5023% | 4,096 | 100.0000% | 6.5023% |
-| System Monitor | 40 | 52 | 0.0529% | 40 | 0.9766% | 0.0529% |
-| Terminal | 1,488 | 2,524 | 2.5675% | 1,488 | 36.3281% | 2.5675% |
-| Calculator | 1,448 | 1,460 | 1.4852% | 1,448 | 35.3516% | 1.4852% |
-| Paint | 696 | 980 | 0.9969% | 696 | 16.9922% | 0.9969% |
-| Settings | 608 | 892 | 0.9074% | 608 | 14.8438% | 0.9074% |
+| Desktop | 184 | 2,104 | 2.1403% | 184 | 4.4922% | 2.1403% |
+| Editor | 3,412 | 71,080 | 72.3063% | 3,412 | 83.3008% | 73.0021% |
+| File Explorer | 3,212 | 5,344 | 5.4362% | 3,212 | 78.4180% | 5.4362% |
+| Bitcoin Miner | 5,004 | 8,300 | 8.4432% | 4,096 | 100.0000% | 8.4432% |
+| System Monitor | 40 | 1,960 | 1.9938% | 40 | 0.9766% | 1.9938% |
+| Terminal | 1,488 | 4,432 | 4.5085% | 1,488 | 36.3281% | 4.5085% |
+| Calculator | 1,448 | 3,368 | 3.4261% | 1,448 | 35.3516% | 3.4261% |
+| Paint | 696 | 2,888 | 2.9378% | 696 | 16.9922% | 2.9378% |
+| Settings | 608 | 2,800 | 2.8483% | 608 | 14.8438% | 2.8483% |
 
 Editor reserves a 65,536-byte document buffer, 144 bytes for filenames and
 68 bytes of context. A source of up to 49,152 bytes leaves enough space in its
-aligned tail for assembly output. For longer sources the hardware assembler
+aligned tail for assembly output. For longer sources the CPU assembler
 reads the committed flash extent and writes into the beginning of the document
 buffer. Editor restores the overwritten prefix before returning to the document,
 including after a failed assembly or BIN save. The **65,535-byte edit limit**
@@ -286,8 +288,12 @@ and **16,380-byte assembly/save limit** still apply. Execution accepts up to
 **8,192 bytes**. Explorer uses only the filename and context areas. It reads
 text from flash and launches a validated BIN directly into the program window.
 
-The largest stock app uses 70.37% of 96 KiB. The next smaller whole-bank
-capacity (92 KiB) would put Editor at 73.42%, so the RAM stays at 24 banks. Miner includes all software-SHA scratch, state and complete digests in a
+During assembly, Editor borrows 4,096 bytes of RAM under the cache. Its
+3,412-byte executable backing already occupies most of that space, so the
+additional 684 bytes bring peak use to **71,764 bytes (73.00%)**. Removing a
+single bank would raise that to 76.18%. Main RAM stays at 24 banks.
+
+Miner includes all software-SHA scratch, state and complete digests in a
 1,376-byte contiguous workspace. Packing its separately live regions removes
 4,000 unused bytes and frees a 4 KiB heap page; no digest or history fields were
 removed. Redundant register loads/saves and address-only immediates were also
@@ -303,16 +309,14 @@ staging uses 256 and sprite staging 1,024. Scrolling needs no extra frame.
 VRAM use is a reserved capacity, not a count of lit pixels or a new reservation
 for every app. The screen, double buffering and GPU primitives remain intact.
 
-The four pools total **316 KiB**. With Explorer active, the initial flash image
-and shared VRAM included, counted allocation is **168,248 bytes / 51.9952%**.
-Editor reaches **234,184 bytes / 72.3719%**
-before optional heap allocations. These physically separate pools cannot lend
-capacity to one another. OS services, filesystem, assembler and GPU also have
-physical logic registers that are not charged to RAM or cache.
+The four pools total **316 KiB**. Explorer, including the initial flash image
+and shared VRAM, accounts for **188,588 bytes (58.2810%)**.
+Editor peaks at **255,208 bytes (78.8692%)** before heap allocations.
+The CPU stacks and GPU queue use six additional private 1 KiB stores.
 
 ### What occupies flash
 
-The initial image allocates **145,920 bytes (142.50 KiB), or 71.250% of 200 KiB**.
+The initial image allocates **164,352 bytes (160.50 KiB), or 80.250% of 200 KiB**.
 Allocation includes metadata, whole-file block rounding and zero-filled files.
 
 | Category | Allocated bytes | KiB | Of 200 KiB flash |
@@ -324,11 +328,12 @@ Allocation includes metadata, whole-file block rounding and zero-filled files.
 | Miner history: 256 complete records | 32,768 | 32.00 | 16.000% |
 | Miner saved state | 256 | 0.25 | 0.125% |
 | Welcome documents | 1,024 | 1.00 | 0.500% |
-| **Total** | **145,920** | **143.50** | **71.250%** |
+| Flash supervisor and read-only data | 18,432 | 18.00 | 9.000% |
+| **Total** | **164,352** | **160.50** | **80.250%** |
 
-There are **32 of 64 entries used**: 27 files and five real directories.
-**58,880 bytes (57.50 KiB)** remain unallocated. Ordinary writes stop at
-**194,560 bytes (190 KiB / 95%)**, leaving **48,640 bytes (47.50 KiB)** of
+There are **33 of 64 entries used**, including 28 files and five real directories.
+**40,448 bytes (39.50 KiB)** remain unallocated. Ordinary writes stop at
+**194,560 bytes (190 KiB / 95%)**, leaving **30,208 bytes (29.50 KiB)** of
 allocation headroom. Ordinary copy-on-write replacement still needs its second
 extent to fit; the guard refuses an excessive reservation before changing the
 original file. DELETE and zero-length truncation can reclaim space at the limit.
@@ -340,7 +345,7 @@ no longer reserves a second 32 KiB extent. This is below the owner's 8 KiB
 transaction budget. It does not create extra capacity for unrelated files.
 
 The full 65,535-byte source and 16,380-byte assembly/save limits remain, but
-47.50 KiB of initial allocation headroom cannot hold a new 64 KiB-rounded maximum
+29.50 KiB of initial allocation headroom cannot hold a new 64 KiB-rounded maximum
 source beside all shipped data. Reclaim space in Explorer when required. A
 replacement save can need more free space than a new file because its previous
 good copy remains until commit. Failed saves preserve that copy and the live
@@ -372,9 +377,8 @@ not create a separate saved file.
 
 These program shares are attribution, not additional copies on top of the
 category table. They count each source, separate binary, exact loader record and
-installed persistent data once. Shared metadata, welcome documents and final
-loader-file block padding contribute another **5,872 bytes**, reconciling the
-program shares exactly to the 145,920-byte allocated image. New user files,
+installed persistent data once. The shared supervisor, metadata, welcome documents and final loader padding
+contribute **24,304 bytes**, bringing the total to 164,352 bytes. New user files,
 saves and copy-on-write reservations change occupancy; regenerate the report
 rather than treating this snapshot as a permanent limit.
 
@@ -382,10 +386,11 @@ rather than treating this snapshot as a permanent limit.
 
 | Region | Inclusive physical RAM byte addresses | Size |
 |---|---|---:|
-| Foreground executable backing, accessible by service DMA | `0x0000..0x1FFF` | 8 KiB |
-| Protected resident kernel slot | `0x2000..0x23FF` | 1 KiB |
+| Foreground executable backing, including the hidden prefix | `0x0000..0x1FFF` | 8 KiB |
+| Supervisor frame, state and stacks | `0x2000..0x22FF` | 768 bytes |
 | Filename workspace | `0x2400..0x248F` | 144 bytes |
 | Editor lifecycle context | `0x2600..0x2643` | 68 bytes |
+| Filesystem workspace | `0x2700..0x2B7F` | 1,152 bytes |
 | General page arena, with per-app exclusions below | `0x3000..0x17FFF` | 84 KiB |
 | Editor document and assembly output | `0x4000..0x13FFF` | 64 KiB |
 | Optional user-program RAM staging | `0x14000..0x17FFF` | 16 KiB |
@@ -394,12 +399,13 @@ rather than treating this snapshot as a permanent limit.
 | Settings record and filename, overlays source | `0x4000..0x410F` | 272 bytes |
 | Paint record and filename, overlays source | `0x4200..0x430F` | 272 bytes |
 
-CPU reads/writes below `0x1000` reach the separate 4 KiB cache. Addresses
-`0x1000..0x1fff` reach the original executable RAM backing directly. The services
-copy the complete program into RAM and only its prefix into cache. Flush writes
-back that prefix and preserves the authoritative RAM tail. Replacement clears
-both the full 8 KiB backing and the 4 KiB cache without touching resident metadata. The generated image enforces the
-kernel's 1 KiB slot limit. The current kernel occupies only 12 bytes.
+CPU reads and writes below `0x1000` reach cache. Addresses `0x1000..0x1FFF`
+reach the executable RAM tail directly. Only supervisor code can use
+`0x20000..0x20FFF` to write the backing page under the cache. A flush writes
+the executable prefix back to RAM. Foreground accesses are excluded from
+`0x2000..0x23FF` and `0x2700..0x2FFF`, including unused space around state.
+The small legacy `kernel.sys` and `boot.sys` files remain for compatibility.
+The live supervisor executes from `os.sys` in flash.
 
 The source, Miner, Terminal, Settings and Paint workspaces overlap because their
 apps are mutually exclusive. Replacement completes persistence, releases the
