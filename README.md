@@ -29,10 +29,10 @@ storage, screen, controls, diagnostic wall and oscillator share **20,627
 occupied chunks in a 388 × 134 chunk rectangle**. Including the separate
 clock circuits raises the lower bound to **49,438 occupied chunks** and
 **1,494 × 562 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
-is **3,751 × 2,981 chunks** and **about 6.19 million occupied**. The
+is **3,751 × 2,981 chunks** and **about 6.18 million occupied**. The
 [interactive map](docs/evidence/chunk-map.html) compares the current
-layout with the previous 3,751 × 3,201 design. The model uses 10% shorter
-inter-module paths and leaves 24.9% less empty space between modules.
+layout with the previous 3,751 × 3,201 design. The model uses 10.9% shorter
+inter-module paths and leaves 24.8% less empty space between modules.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run

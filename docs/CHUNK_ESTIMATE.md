@@ -2,7 +2,7 @@
 
 [Interactive wiring map](evidence/chunk-map.html) · [All 34 rows as CSV](evidence/chunk-sizes.csv) · [Calculation and trials](evidence/flash-chunk-estimate.json)
 
-The central estimate is **3,751 × 2,981 chunks**, with **6,190,078 occupied
+The central estimate is **3,751 × 2,981 chunks**, with **6,183,886 occupied
 horizontal chunks**. The computer loses 220 rows at its original width.
 That removes **825,220 positions** from the rectangle. Every module keeps
 its previous dimensions and capacity.
@@ -20,18 +20,23 @@ sizes go into both forecasts.
 | Planning metric | Previous | Current | Reduction |
 |---|---:|---:|---:|
 | Whole rectangle in chunks | 3,751 × 3,201 | 3,751 × 2,981 | 6.9% by area |
-| Occupied chunks | 6,258,959 | 6,190,078 | 1.1% |
-| Empty positions between modules | 867,877 | 652,201 | 24.9% |
-| Wire length between modules in horizontal steps | 37,136,750 | 33,417,913 | 10.0% |
-| Chunks touched by inter-module wires | 453,857 | 420,706 | 7.3% |
-| Extra chunks beyond occupied logic | 209,372 | 185,906 | 11.2% |
-| Wire chunks outside all module outlines | 22,718 | 8,684 | 61.8% |
+| Occupied chunks | 6,258,959 | 6,183,886 | 1.2% |
+| Empty positions between modules | 867,877 | 652,430 | 24.8% |
+| Wire length between modules in horizontal steps | 37,136,750 | 33,083,005 | 10.9% |
+| Chunks touched by inter-module wires | 453,857 | 415,133 | 8.5% |
+| Extra chunks beyond occupied logic | 209,372 | 182,845 | 12.7% |
+| Wire chunks outside all module outlines | 22,718 | 8,455 | 62.8% |
 
 The inter-module wires reach farther sideways. Their outer span changes
 from **2,055 × 1,963** to **2,450 × 1,777** chunks. The new paths share
 more space with the circuits below. The CPU still sets the width.
 The largest share of occupied chunks remains inside the CPU with its hash
 engine and the GPU, about 79% before adjusting for overlap.
+
+One alternative kept the previous component positions and packed the
+wires into 385,364 chunks. It needed 2,427,168 more horizontal wire steps
+and 193 more rows than the selected layout. The generator weighs both
+wire coverage and length along with the area of the whole assembly.
 
 The CPU's connector side moves from 436 to 237 chunks behind the interface.
 The GPU's moves from 1,961 to 1,768. The input queue sits above the low
@@ -50,24 +55,30 @@ the figures previously published for that revision.
 | Use of horizontal space | Chunk positions |
 |---|---:|
 | Component bodies and local wires, counting stacked tiers once | 5,948,349 |
-| Additional inter-module wires | 185,906 |
+| Additional inter-module wires | 182,845 |
 | Fixed devices | 20,627 |
-| Additional device wires | 33,716 |
-| Contact strip allowance | 1,480 |
-| **Occupied** | **6,190,078** |
-| Gaps inside component outlines | 3,877,637 |
-| Gaps between logic modules | 652,201 |
-| Around devices and their connections | 461,815 |
+| Additional device wires | 30,569 |
+| Contact strip allowance | 1,496 |
+| **Occupied** | **6,183,886** |
+| Gaps inside component outlines | 3,880,469 |
+| Gaps between logic modules | 652,430 |
+| Around devices and their connections | 464,946 |
 | **Entire rectangle** | **11,181,731** |
 
 The [device fixture](../tools/device_floorplan.py) routes the 1,919 real
 device signals against a solid placeholder for the logic. It has 1,996
 device contacts, 3,915 endpoints and zero missing shell bits. It uses
-1,503 direct columns and matches 23 bus groups. It counts 49,745 wiring
+1,503 direct columns and matches 23 bus groups. It counts 46,598 wiring
 chunks, including overlap with the regular devices. The earlier 69,711
 was a contact-based forecast. Within the new fixture alone, tightening
-matched rows cuts wiring from 54,034 to 49,745 chunks with identical
+matched rows cuts wiring from 49,757 to 46,598 chunks with identical
 repeater totals at each receiver.
+
+A second test adds simulated offsets between 0 and 1,750 ticks to the
+shell pins. The 1,996 paths retain their matched arrivals after tightening.
+[The route samples](evidence/wiring-comparison.json) include 23 directed
+traces per test. A shared stair tip can be emitted twice as identical
+dust and support. The footprint counts its position once.
 
 The fixture assumes zero internal logic delay and contacts at Y291. A
 complete board must still pass timing with its actual pins, including
@@ -110,13 +121,13 @@ templates, and fixed device counts come from the regular geometry.
 | Storage and devices | Debug lamps | 9 × 1 | 9 | Geometry |
 | Storage and devices | Oscillator | 7 × 4 | 17 | Geometry |
 | Connections | Connecting logic | 667 × 195 | 78,340 | Model |
-| Connections | Between hardware modules | 2,450 × 1,777 | 420,706 | Model |
-| Connections | To fixed devices | 477 × 183 | 49,745 | Connector fixture |
+| Connections | Between hardware modules | 2,450 × 1,777 | 415,133 | Model |
+| Connections | To fixed devices | 477 × 183 | 46,598 | Connector fixture |
 | Combined footprints | Cache, RAM and VRAM together | 386 × 20 | 7,330 | Geometry |
 | Combined footprints | All four memory fabrics | 388 × 58 | 20,446 | Geometry |
 | Combined footprints | All fixed devices | 388 × 134 | 20,627 | Geometry |
-| Combined footprints | Logic with internal routes | 3,751 × 2,843 | 6,134,255 | Model |
-| Combined footprints | Whole PC | 3,751 × 2,981 | 6,190,078 | Model |
+| Combined footprints | Logic with internal routes | 3,751 × 2,843 | 6,131,194 | Model |
+| Combined footprints | Whole PC | 3,751 × 2,981 | 6,183,886 | Model |
 
 The CPU runs the supervisor, GUI, ShamaFS and assembler from the same
 [flash image](FLASH_OS.md). They add no separate hardware rectangles. The
@@ -176,9 +187,9 @@ The scenarios vary area, aspect ratio and assumed height.
 
 | Scenario | Relative logic area | Enclosing X × Z chunks | Occupied chunks |
 |---|---:|---:|---:|
-| Dense | 65% | 2,619 × 3,379 | 4,007,152 |
-| Central | 100% | 3,751 × 2,981 | 6,190,078 |
-| Spread | 140% | 4,962 × 3,327 | 8,592,007 |
+| Dense | 65% | 2,619 × 3,379 | 4,002,392 |
+| Central | 100% | 3,751 × 2,981 | 6,183,886 |
+| Spread | 140% | 4,962 × 3,327 | 8,587,229 |
 
 Actual size can fall outside these scenarios. The fixed devices and the
 two stored clock templates alone require at least 49,438 occupied chunks

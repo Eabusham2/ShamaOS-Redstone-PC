@@ -26,10 +26,10 @@ Storage and devices,Keyboard and controller,14,9,47,Geometry,14,9,47,controls
 Storage and devices,Debug lamps,9,1,9,Geometry,9,1,9,debug_panel
 Storage and devices,Oscillator,7,4,17,Geometry,7,4,17,clock
 Connections,Connecting logic,667,195,78340,Model,667,195,78340,u_shell_logic
-Connections,Between hardware modules,2450,1777,420706,Model,2055,1963,453857,internal_routes
-Connections,To fixed devices,477,183,49745,Connector fixture,480,402,69711,external_routes
+Connections,Between hardware modules,2450,1777,415133,Model,2055,1963,453857,internal_routes
+Connections,To fixed devices,477,183,46598,Connector fixture,480,402,69711,external_routes
 Combined footprints,"Cache, RAM and VRAM together",386,20,7330,Geometry,386,20,7330,shared_memory
 Combined footprints,All four memory fabrics,388,58,20446,Geometry,388,58,20446,all_memory
 Combined footprints,All fixed devices,388,134,20627,Geometry,388,134,20627,union
-Combined footprints,Logic with internal routes,3751,2843,6134255,Model,3751,3036,6171521,logic_with_routes
-Combined footprints,Whole PC,3751,2981,6190078,Model,3751,3201,6258959,whole_pc
+Combined footprints,Logic with internal routes,3751,2843,6131194,Model,3751,3036,6171521,logic_with_routes
+Combined footprints,Whole PC,3751,2981,6183886,Model,3751,3201,6258959,whole_pc

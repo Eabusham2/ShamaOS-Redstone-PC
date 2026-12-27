@@ -41,7 +41,10 @@ register interval.
   cannot exceed that branch's previous maximum. Memory read enables
   get their own approaches before the bank stairs turn back alongside
   the storage. The isolated connector check uses 232 turns and 16 blocks
-  of approach distance.
+  of approach distance. Input contacts sit beside the console, with
+  memory returns on the west and write lines toward the east. This
+  arrangement delivers all 26 keyboard and controller signals at 357 ticks
+  in the zero-offset connector fixture.
 
 The [clock tests](../tests/test_clock_placement.py) compare the protected
 regions to every stored block. The [column tests](../tests/test_device_columns.py)

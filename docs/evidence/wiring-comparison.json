@@ -1,0 +1,1113 @@
+{
+  "after": {
+    "estimated_centers_x_and_fronts_z": {
+      "u_cache": [
+        -1217,
+        0
+      ],
+      "u_call_stack": [
+        -384,
+        -138
+      ],
+      "u_clock_control": [
+        536,
+        -1331
+      ],
+      "u_cpu": [
+        0,
+        -237
+      ],
+      "u_data_stack": [
+        -384,
+        -138
+      ],
+      "u_display_bridge": [
+        29,
+        0
+      ],
+      "u_flash": [
+        629,
+        0
+      ],
+      "u_gpu": [
+        -27,
+        -1768
+      ],
+      "u_gpu_queue_0": [
+        -23,
+        -1660
+      ],
+      "u_gpu_queue_1": [
+        -23,
+        -1660
+      ],
+      "u_gpu_queue_2": [
+        -5,
+        -1660
+      ],
+      "u_gpu_queue_3": [
+        -5,
+        -1660
+      ],
+      "u_input": [
+        1006,
+        -1332
+      ],
+      "u_input_capture": [
+        -910,
+        -1333
+      ],
+      "u_panel_pulse": [
+        -903,
+        -1331
+      ],
+      "u_panel_sample": [
+        -422,
+        -206
+      ],
+      "u_ram": [
+        1000,
+        0
+      ],
+      "u_shell_logic": [
+        -727,
+        0
+      ],
+      "u_vram": [
+        -14,
+        -1477
+      ]
+    },
+    "external_routes": {
+      "occupied": 46598,
+      "x": 477,
+      "z": 183
+    },
+    "external_routes_outside_devices": 30569,
+    "inter_component_wire_steps": 33083005,
+    "internal_routes": {
+      "occupied": 415133,
+      "x": 2450,
+      "z": 1777
+    },
+    "internal_routes_outside_logic": 182845,
+    "layout": "counter-shelf-bundled",
+    "logic_with_routes": {
+      "occupied": 6131194,
+      "x": 3751,
+      "z": 2843
+    },
+    "space": {
+      "bounding_rectangle": 11181731,
+      "component_bodies_with_internal_wiring": 5948349,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 30569,
+      "extra_inter_component_routes": 182845,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 652430,
+      "unused_in_device_and_clearance_rows": 464946,
+      "unused_inside_component_envelopes": 3880469
+    },
+    "whole_pc": {
+      "occupied": 6183886,
+      "x": 3751,
+      "z": 2981
+    },
+    "wires_outside_envelopes": 8455
+  },
+  "before": {
+    "estimated_centers_x_and_fronts_z": {
+      "u_cache": [
+        0,
+        -1562
+      ],
+      "u_call_stack": [
+        -15,
+        -138
+      ],
+      "u_clock_control": [
+        -904,
+        -1531
+      ],
+      "u_cpu": [
+        20,
+        -436
+      ],
+      "u_data_stack": [
+        -15,
+        -138
+      ],
+      "u_display_bridge": [
+        -428,
+        0
+      ],
+      "u_flash": [
+        190,
+        -5
+      ],
+      "u_gpu": [
+        0,
+        -1961
+      ],
+      "u_gpu_queue_0": [
+        -141,
+        -1862
+      ],
+      "u_gpu_queue_1": [
+        -141,
+        -1862
+      ],
+      "u_gpu_queue_2": [
+        197,
+        -1862
+      ],
+      "u_gpu_queue_3": [
+        197,
+        -1862
+      ],
+      "u_input": [
+        1131,
+        -1
+      ],
+      "u_input_capture": [
+        903,
+        -1533
+      ],
+      "u_panel_pulse": [
+        433,
+        -1531
+      ],
+      "u_panel_sample": [
+        0,
+        -1531
+      ],
+      "u_ram": [
+        -509,
+        -237
+      ],
+      "u_shell_logic": [
+        0,
+        -237
+      ],
+      "u_vram": [
+        28,
+        -1795
+      ]
+    },
+    "external_routes": {
+      "occupied": 69711,
+      "x": 480,
+      "z": 402
+    },
+    "external_routes_outside_devices": 64891,
+    "inter_component_wire_steps": 37136750,
+    "internal_routes": {
+      "occupied": 453857,
+      "x": 2055,
+      "z": 1963
+    },
+    "internal_routes_outside_logic": 209372,
+    "layout": "bands-interior",
+    "logic_with_routes": {
+      "occupied": 6171521,
+      "x": 3751,
+      "z": 3036
+    },
+    "space": {
+      "bounding_rectangle": 12006951,
+      "component_bodies_with_internal_wiring": 5962149,
+      "contact_strip_allowance": 1920,
+      "extra_device_routes": 64891,
+      "extra_inter_component_routes": 209372,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 867877,
+      "unused_in_device_and_clearance_rows": 531477,
+      "unused_inside_component_envelopes": 4348638
+    },
+    "whole_pc": {
+      "occupied": 6258959,
+      "x": 3751,
+      "z": 3201
+    },
+    "wires_outside_envelopes": 22718
+  },
+  "device_arrival_checks": {
+    "all_receiver_arrivals_unchanged_by_tightening": true,
+    "reference": "Zero shell offsets at Y291.",
+    "sample_scope": "Each sample follows emitted blocks in diode direction. Ordinary stair and trunk tips write identical dust and support twice.",
+    "samples": {
+      "reference": [
+        {
+          "direct": true,
+          "name": "debug_pc[0]",
+          "placements": 7888,
+          "sink": {
+            "x": 420,
+            "y": -55,
+            "z": -232
+          },
+          "source": {
+            "x": -2111,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 7888,
+          "ticks": 393
+        },
+        {
+          "direct": true,
+          "name": "debug_registers[273]",
+          "placements": 7318,
+          "sink": {
+            "x": 488,
+            "y": 37,
+            "z": -232
+          },
+          "source": {
+            "x": 2606,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 7318,
+          "ticks": 366
+        },
+        {
+          "direct": true,
+          "name": "debug_sha_state[255]",
+          "placements": 5772,
+          "sink": {
+            "x": 544,
+            "y": 97,
+            "z": -232
+          },
+          "source": {
+            "x": 1973,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5772,
+          "ticks": 290
+        },
+        {
+          "direct": true,
+          "name": "display_row_select[0]",
+          "placements": 4530,
+          "sink": {
+            "x": 1328,
+            "y": 304,
+            "z": 513
+          },
+          "source": {
+            "x": 1391,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 4530,
+          "ticks": 314
+        },
+        {
+          "direct": true,
+          "name": "display_row_select[90]",
+          "placements": 5430,
+          "sink": {
+            "x": 1148,
+            "y": 124,
+            "z": 513
+          },
+          "source": {
+            "x": 1661,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5430,
+          "ticks": 314
+        },
+        {
+          "direct": true,
+          "name": "display_row_select[179]",
+          "placements": 6320,
+          "sink": {
+            "x": 970,
+            "y": -54,
+            "z": 513
+          },
+          "source": {
+            "x": 1928,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 6320,
+          "ticks": 314
+        },
+        {
+          "direct": true,
+          "name": "display_row_data[0]",
+          "placements": 5250,
+          "sink": {
+            "x": 9,
+            "y": -59,
+            "z": 504
+          },
+          "source": {
+            "x": -455,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5250,
+          "ticks": 260
+        },
+        {
+          "direct": true,
+          "name": "display_row_data[160]",
+          "placements": 5250,
+          "sink": {
+            "x": 489,
+            "y": -59,
+            "z": 504
+          },
+          "source": {
+            "x": 25,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5250,
+          "ticks": 260
+        },
+        {
+          "direct": true,
+          "name": "display_row_data[319]",
+          "placements": 5262,
+          "sink": {
+            "x": 966,
+            "y": -59,
+            "z": 504
+          },
+          "source": {
+            "x": 502,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5262,
+          "ticks": 260
+        },
+        {
+          "direct": false,
+          "name": "kb_rows[0]",
+          "placements": 4674,
+          "sink": {
+            "x": 943,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": 476,
+            "y": -54,
+            "z": 41
+          },
+          "states": 4670,
+          "ticks": 357
+        },
+        {
+          "direct": false,
+          "name": "kb_cols[0]",
+          "placements": 7098,
+          "sink": {
+            "x": 841,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": 573,
+            "y": -45,
+            "z": 72
+          },
+          "states": 7094,
+          "ticks": 357
+        },
+        {
+          "direct": false,
+          "name": "kb_cols[7]",
+          "placements": 5188,
+          "sink": {
+            "x": 940,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": 587,
+            "y": -17,
+            "z": 72
+          },
+          "states": 5184,
+          "ticks": 357
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[0]",
+          "placements": 12508,
+          "sink": {
+            "x": 3490,
+            "y": -59,
+            "z": -1139
+          },
+          "source": {
+            "x": 1282,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 12502,
+          "ticks": 495
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[0]",
+          "placements": 12508,
+          "sink": {
+            "x": 3474,
+            "y": -59,
+            "z": -835
+          },
+          "source": {
+            "x": 1282,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 12502,
+          "ticks": 495
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[16]",
+          "placements": 12668,
+          "sink": {
+            "x": 3490,
+            "y": -59,
+            "z": -1075
+          },
+          "source": {
+            "x": 1330,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 12662,
+          "ticks": 495
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[16]",
+          "placements": 12668,
+          "sink": {
+            "x": 3474,
+            "y": -59,
+            "z": -771
+          },
+          "source": {
+            "x": 1330,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 12662,
+          "ticks": 495
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[31]",
+          "placements": 12824,
+          "sink": {
+            "x": 3490,
+            "y": -59,
+            "z": -1015
+          },
+          "source": {
+            "x": 1375,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 12818,
+          "ticks": 495
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[31]",
+          "placements": 12824,
+          "sink": {
+            "x": 3474,
+            "y": -59,
+            "z": -711
+          },
+          "source": {
+            "x": 1375,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 12818,
+          "ticks": 495
+        },
+        {
+          "direct": false,
+          "name": "cache_selected_word[0]",
+          "placements": 5776,
+          "sink": {
+            "x": -2495,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": -2651,
+            "y": -50,
+            "z": -1435
+          },
+          "states": 5772,
+          "ticks": 332
+        },
+        {
+          "direct": false,
+          "name": "flash_selected_word[0]",
+          "placements": 5858,
+          "sink": {
+            "x": -2399,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": -2667,
+            "y": 298,
+            "z": -1131
+          },
+          "states": 5852,
+          "ticks": 249
+        },
+        {
+          "direct": false,
+          "name": "flash_selected_word[0]",
+          "placements": 5858,
+          "sink": {
+            "x": -2399,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": -2683,
+            "y": 178,
+            "z": -827
+          },
+          "states": 5852,
+          "ticks": 249
+        },
+        {
+          "direct": false,
+          "name": "vram_selected_word[31]",
+          "placements": 5006,
+          "sink": {
+            "x": -2114,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": -2651,
+            "y": 2,
+            "z": -1311
+          },
+          "states": 5002,
+          "ticks": 250
+        },
+        {
+          "direct": false,
+          "name": "clock",
+          "placements": 4740,
+          "sink": {
+            "x": 805,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": 690,
+            "y": -52,
+            "z": -56
+          },
+          "states": 4736,
+          "ticks": 234
+        }
+      ],
+      "skew": [
+        {
+          "direct": true,
+          "name": "debug_pc[0]",
+          "placements": 7888,
+          "sink": {
+            "x": 420,
+            "y": -55,
+            "z": -232
+          },
+          "source": {
+            "x": -2111,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 7888,
+          "ticks": 393
+        },
+        {
+          "direct": true,
+          "name": "debug_registers[273]",
+          "placements": 7318,
+          "sink": {
+            "x": 488,
+            "y": 37,
+            "z": -232
+          },
+          "source": {
+            "x": 2606,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 7318,
+          "ticks": 366
+        },
+        {
+          "direct": true,
+          "name": "debug_sha_state[255]",
+          "placements": 5772,
+          "sink": {
+            "x": 544,
+            "y": 97,
+            "z": -232
+          },
+          "source": {
+            "x": 1973,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5772,
+          "ticks": 290
+        },
+        {
+          "direct": true,
+          "name": "display_row_select[0]",
+          "placements": 4530,
+          "sink": {
+            "x": 1328,
+            "y": 304,
+            "z": 513
+          },
+          "source": {
+            "x": 1391,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 4530,
+          "ticks": 1522
+        },
+        {
+          "direct": true,
+          "name": "display_row_select[90]",
+          "placements": 5430,
+          "sink": {
+            "x": 1148,
+            "y": 124,
+            "z": 513
+          },
+          "source": {
+            "x": 1661,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5430,
+          "ticks": 1171
+        },
+        {
+          "direct": true,
+          "name": "display_row_select[179]",
+          "placements": 6320,
+          "sink": {
+            "x": 970,
+            "y": -54,
+            "z": 513
+          },
+          "source": {
+            "x": 1928,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 6320,
+          "ticks": 999
+        },
+        {
+          "direct": true,
+          "name": "display_row_data[0]",
+          "placements": 5250,
+          "sink": {
+            "x": 9,
+            "y": -59,
+            "z": 504
+          },
+          "source": {
+            "x": -455,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5250,
+          "ticks": 1763
+        },
+        {
+          "direct": true,
+          "name": "display_row_data[160]",
+          "placements": 5250,
+          "sink": {
+            "x": 489,
+            "y": -59,
+            "z": 504
+          },
+          "source": {
+            "x": 25,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5250,
+          "ticks": 1139
+        },
+        {
+          "direct": true,
+          "name": "display_row_data[319]",
+          "placements": 5262,
+          "sink": {
+            "x": 966,
+            "y": -59,
+            "z": 504
+          },
+          "source": {
+            "x": 502,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 5262,
+          "ticks": 694
+        },
+        {
+          "direct": false,
+          "name": "kb_rows[0]",
+          "placements": 4758,
+          "sink": {
+            "x": 943,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": 476,
+            "y": -54,
+            "z": 41
+          },
+          "states": 4754,
+          "ticks": 564
+        },
+        {
+          "direct": false,
+          "name": "kb_cols[0]",
+          "placements": 7370,
+          "sink": {
+            "x": 841,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": 573,
+            "y": -45,
+            "z": 72
+          },
+          "states": 7366,
+          "ticks": 647
+        },
+        {
+          "direct": false,
+          "name": "kb_cols[7]",
+          "placements": 5948,
+          "sink": {
+            "x": 940,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": 587,
+            "y": -17,
+            "z": 72
+          },
+          "states": 5944,
+          "ticks": 1145
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[0]",
+          "placements": 16690,
+          "sink": {
+            "x": 3490,
+            "y": -59,
+            "z": -1139
+          },
+          "source": {
+            "x": 1282,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 16684,
+          "ticks": 1248
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[0]",
+          "placements": 16690,
+          "sink": {
+            "x": 3474,
+            "y": -59,
+            "z": -835
+          },
+          "source": {
+            "x": 1282,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 16684,
+          "ticks": 1248
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[16]",
+          "placements": 17264,
+          "sink": {
+            "x": 3490,
+            "y": -59,
+            "z": -1075
+          },
+          "source": {
+            "x": 1330,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 17258,
+          "ticks": 1886
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[16]",
+          "placements": 17264,
+          "sink": {
+            "x": 3474,
+            "y": -59,
+            "z": -771
+          },
+          "source": {
+            "x": 1330,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 17258,
+          "ticks": 1886
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[31]",
+          "placements": 12824,
+          "sink": {
+            "x": 3490,
+            "y": -59,
+            "z": -1015
+          },
+          "source": {
+            "x": 1375,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 12818,
+          "ticks": 952
+        },
+        {
+          "direct": false,
+          "name": "flash_write_data[31]",
+          "placements": 12824,
+          "sink": {
+            "x": 3474,
+            "y": -59,
+            "z": -711
+          },
+          "source": {
+            "x": 1375,
+            "y": 291,
+            "z": -1632
+          },
+          "states": 12818,
+          "ticks": 952
+        },
+        {
+          "direct": false,
+          "name": "cache_selected_word[0]",
+          "placements": 5912,
+          "sink": {
+            "x": -2495,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": -2651,
+            "y": -50,
+            "z": -1435
+          },
+          "states": 5908,
+          "ticks": 1798
+        },
+        {
+          "direct": false,
+          "name": "flash_selected_word[0]",
+          "placements": 6062,
+          "sink": {
+            "x": -2399,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": -2667,
+            "y": 298,
+            "z": -1131
+          },
+          "states": 6056,
+          "ticks": 1132
+        },
+        {
+          "direct": false,
+          "name": "flash_selected_word[0]",
+          "placements": 6062,
+          "sink": {
+            "x": -2399,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": -2683,
+            "y": 178,
+            "z": -827
+          },
+          "states": 6056,
+          "ticks": 1132
+        },
+        {
+          "direct": false,
+          "name": "vram_selected_word[31]",
+          "placements": 5006,
+          "sink": {
+            "x": -2114,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": -2651,
+            "y": 2,
+            "z": -1311
+          },
+          "states": 5002,
+          "ticks": 745
+        },
+        {
+          "direct": false,
+          "name": "clock",
+          "placements": 4740,
+          "sink": {
+            "x": 805,
+            "y": 291,
+            "z": -1632
+          },
+          "source": {
+            "x": 690,
+            "y": -52,
+            "z": -56
+          },
+          "states": 4736,
+          "ticks": 234
+        }
+      ]
+    },
+    "skew": "Simulated shell offsets at Y291. For each sorted port i and bit j the offset is (83*i+179*j) modulo 1751 ticks.",
+    "skew_occupied_after": 48350,
+    "skew_occupied_before": 51405,
+    "skew_steps_after": 6356514,
+    "skew_steps_before": 6437678
+  },
+  "device_fixture": {
+    "approach_blocks": 16,
+    "connections": {
+      "device_contacts": 1996,
+      "external_nets": 1919,
+      "shell_bits": 1919,
+      "unwired_shell_bits": 0
+    },
+    "contact_y": 291,
+    "direct_columns": 1503,
+    "emitted_route_placements": 12586468,
+    "endpoints": 3915,
+    "folded_memory_stairs": 232,
+    "full_logic_present": false,
+    "keepout_chunks": [
+      3751,
+      2843
+    ],
+    "matched_groups": 23,
+    "maximum_wire_ticks": 652,
+    "native_timing_verified": false,
+    "receiver_paths": 1996,
+    "reference": {
+      "extra": 33728,
+      "occupied": 49757,
+      "steps": 6376938,
+      "x": 477,
+      "z": 199
+    },
+    "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+    "selected": {
+      "extra": 30569,
+      "occupied": 46598,
+      "steps": 6290406,
+      "x": 477,
+      "z": 183
+    },
+    "track_pitch": 3
+  },
+  "four_module_sample": {
+    "current": {
+      "chunks": 319,
+      "minimum_register_period": 499,
+      "wire_chunks": 70,
+      "wire_placements": 10766,
+      "x": 39,
+      "z": 18
+    },
+    "previous": {
+      "chunks": 339,
+      "minimum_register_period": 514,
+      "wire_chunks": 95,
+      "wire_placements": 13028,
+      "x": 42,
+      "z": 19
+    },
+    "scope": "Mapped fixture with eight registers, no board divider. Its deliberately unsafe direct input is rejected in both layouts.",
+    "test": "tests/test_shell_placement.py::test_tight_row_compares_real_wires_and_positions_under_the_io_strip"
+  },
+  "improvements": {
+    "between_module_gaps": 215447,
+    "inter_component_wire_chunks": 38724,
+    "inter_component_wire_steps": 4053745,
+    "occupied_positions": 75073,
+    "rectangle_positions": 825220
+  },
+  "native_timing_verified": false,
+  "original_commit": "228c173f1fa2b2cb21f917d100bbc47b18e4c5a0",
+  "placement_source_commit": "20b63ba621eefd567850654f8e4badf6f41efab6",
+  "planning_digest": "0ce86ff3d1bbac8712418787ce0716ecbe4dd1456d397db3497132c06e9ca74e",
+  "scope": "The whole PC is a planning estimate. Isolated routing checks do not establish native execution.",
+  "unchanged": {
+    "capacities_and_module_sizes": true,
+    "connecting_logic": 1,
+    "flash_bytes": 204800,
+    "flash_image_sha256": "8884fae8c9daf33bb2a2ee5268898e6b1bcaadbe9eb80e079f958fa1e215705d",
+    "hardware_modules": 18,
+    "rtl_source_digest": "7e274e2d4993433dd07a38c5181ccef63994842f5b1a9a28b15e6a9f47dda688",
+    "same_software_usage": true
+  },
+  "whole_world_built": false
+}
