@@ -107,7 +107,7 @@ panel at column 17, counting from zero. During a pause the lamp may stay
 on until the core resumes. The generator records the selected buffer period
 and the receipt timing margins under `panel_transport` in `wired-timing.json`.
 
-The reader, event queue and Services run on the same core clock. The
+The reader, event queue and CPU run on the same core clock. The
 queue captures the 26 delivered levels and processes them on the following
 edge, including up to eleven simultaneous arrivals. A rising acknowledgement
 removes one exact 26-bit event. Holding the acknowledgement cannot drain
@@ -152,8 +152,11 @@ and manual stepping operate on complete divided-core pulses. The oscillator's
 local timing does not establish timing closure for the complete routed machine.
 
 The original 515-register FIFO could not settle in a 70-tick raw period.
-The compact version uses 488 registers and takes acknowledgements directly
-from Services on the common clock. Only the first input sampler needs the
+The first core-clock version used 488 registers. The compact queue now
+uses **344**. Each of its sixteen slots stores ten controller levels and a
+seven-bit symbol. The reader restores the full event before presenting it to
+the CPU. The separate 32-slot capture bank keeps all 26 bits of every
+sample. Only the first input sampler needs the
 70-tick period. The complete input chain still needs native pulse and reset
 tests. Increasing the server tick rate leaves the number of redstone ticks
 per operation unchanged.

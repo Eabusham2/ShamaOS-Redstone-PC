@@ -4,6 +4,11 @@ The compact RTL booted the installed firmware, reached Desktop, processed keyboa
 
 [Open the nine-screen viewer](evidence/compact-rtl/screens.html) locally or browse the individual PNGs below. [Raw frame counts and digests](evidence/compact-rtl/session.json) are recorded alongside the 180 rows of 320 bits per capture. Each screen is decoded from the actual row data, index and one-hot row strobe. The decoder reverses the alternating panel polarity. It draws no additional letters or controls.
 
+The [compacted processor and I/O](COMPACT_WIRING.md) reproduced the
+same 16 captured records across both sessions, including every pixel,
+row count, app ID, program counter and simulated core-edge count. The
+tests bind the new hardware source digest to the unchanged flash image.
+
 ## What the bench checked
 
 * The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **326,135 simulated core edges**.

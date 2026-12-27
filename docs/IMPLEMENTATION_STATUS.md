@@ -16,6 +16,12 @@ The CPU now uses a single compression engine for both hash instructions.
 The GPU shares its row decoder across painting, cursor updates and scanout.
 All app, memory, queue and display capacities remain in place.
 
+[The current wiring comparison](COMPACT_WIRING.md) includes the direct
+routes between rows, the clock placement options and the smaller CPU and
+I/O logic. Both app workflows reproduced their original frames and cycle
+counts in RTL simulation. The [chunk model](CHUNK_ESTIMATE.md) reports
+separate estimates from the full routing and run-time acceptance checks.
+
 ### Generator wiring and compaction
 
 The generator now tries fitting whole stacks behind the external contacts
@@ -81,10 +87,11 @@ On the same initial image, skipping redundant namespace reads reduced
 mount traffic from 35,383 to 3,607 accepted flash reads. No such local
 measurement determines the whole PC's final chunk count.
 
-The compact event FIFO retains 488 flip-flops. Its isolated mapped size
-fell from 15,305 to 10,882 cells with the ordered admission circuit. The
-logic-only minimum period rose from 112 to 147 redstone ticks. The CPU
-and the FIFO share the much slower core clock. The three-stage input path
+The compact event queue uses 344 flip-flops, down from 488.
+Each record keeps all ten controller bits and a lossless symbol.
+The isolated 10,882-cell FIFO measurement describes the prior queue
+and serves as the fixed scale for the estimate. The CPU and the FIFO
+share the slower core clock. The three-stage input path
 passed a source test covering 70 raw-clock phases with 101 ticks of row and
 column overlap, 16 complete taps with the reader stopped, and clearing an
 unread key on reset. The physical holding bank has 2,322 blocks before

@@ -28,7 +28,7 @@ storage, screen, controls, diagnostic wall and oscillator share **20,627
 occupied chunks in a 147 × 402 chunk rectangle**. Including the separate
 clock circuits raises the lower bound to **49,438 occupied chunks** and
 **1,494 × 830 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
-is roughly **5,210 × 4,890 chunks** and **11 million occupied**.
+is **4,864 × 4,181 chunks** and **about 8.53 million occupied**.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
@@ -38,8 +38,11 @@ shamaos generate --world build/ShamaOS
 ```
 
 This command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
-It stacks complete components, uses the space behind the external pins,
-and tries shorter routes to the screen, controls and physical banks.
+It stacks complete components, moves neighbors closer together, and tries
+routing data between rows. The clock can reuse freed lanes if every
+receiver retains its original arrival time. The
+[logic and wiring measurements](docs/COMPACT_WIRING.md) cover the CPU,
+shared SHA, input, display, memory buses and STEP circuit.
 It measures the routed alternatives and checks clock and data timing
 before accepting a tighter layout. See the [small-circuit comparisons](docs/IMPLEMENTATION_STATUS.md#generator-wiring-and-compaction).
 Keep `build/physical/checkpoints` to resume completed work with the same

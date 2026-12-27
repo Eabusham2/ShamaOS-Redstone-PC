@@ -53,7 +53,10 @@ The ordinary command runs these stages when invoked.
    The counter and startup circuits stay intact. One additional candidate
    groups whole stacks around the busiest connections. It fits smaller stacks
    against occupied edges, keeps the front escape lanes clear, and reuses
-   the same physical routing and timing checks before selection.
+   the same physical routing and timing checks before selection. After all
+   neighbors have positions, the next trial moves whole stacks into open
+   gaps. An alternate trial uses the space above the low end of the clock
+   counter while leaving the control towers and terminal strip clear.
 4. Use Y301 and Y305 as upper limits for shell wiring. Lower both planes
    together when the tallest component leaves room, preserving 14 blocks
    from its highest block to the first plane. Raise the local gate row
@@ -70,6 +73,11 @@ The ordinary command runs these stages when invoked.
    to stay equal or decrease. Reject a longer critical register path
    on any clock. If the prior layout fails timing, check the remaining
    layouts in preference order. When none pass, stop before world output.
+   On the winning layout, try data trunks inside the gap between rows.
+   Keep a direct route only if its receivers have no greater wire delay.
+   The clock can then use freed lanes with the original delay at every tap.
+   Both trials reuse the component projections and repeat the selection
+   and timing checks. See [the fixture measurements](COMPACT_WIRING.md).
 6. Move the assembled logic toward the devices using their actual pin
    positions. Compare a nearby alignment that minimizes the stored clock
    footprint and try closing the remaining gap. Recompute the routes
@@ -100,6 +108,10 @@ in cache. The 128 label and 128 definition slots fit in that page, including
 token slices and the lookup index. The same CPU handles app switching,
 graphics requests and ShamaFS. See [the supervisor layout](FLASH_OS.md).
 
+The CPU checks 32-bit addresses, then the shell routes a local word
+number to the chosen device. The four adapter links use 54 address bits
+in total. All 383 physical memory links stay in place.
+
 The main memory adapters latch an address at edge 0, enable the read at
 edge 1 and sample the return at edge 3. A write merges bytes at edge 3,
 asserts the guarded strobe at edge 4 and releases it at edge 5. Data and
@@ -116,12 +128,14 @@ loop. The reset channel waits three acquisition edges and the other 26
 wait two. The planner selects a counter tap for the 32-entry transition
 buffer and checks the outward and returning wires. If the return needs
 more time, it selects a slower producer tap and routes those connections again.
-The consumer, the 16-event FIFO and Services use the same core clock.
-Services registers the acknowledgement with the entire event value.
+The consumer, the 16-event FIFO and the CPU use the same core clock.
+The CPU registers the acknowledgement with the entire event value.
 The receiver checks a 12-tick setup and 12-tick hold aperture on all 27
 lines. See [controls](CONTROLS.md) for pulse separation and overflow.
 
-The display bridge captures a complete row before it unlocks that row.
+The display bridge accumulates the ten words in one 320-bit register row.
+The column pins can change during staging while all lamps are locked.
+Only a complete row reaches the unlock strobe.
 One guarded output per row prevents an address transition from driving
 the panel without a commit pulse. The calculation includes the tower
 torches, row-bus repeaters, and pixel lock path for every lamp. The next
