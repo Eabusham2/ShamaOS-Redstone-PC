@@ -14,20 +14,22 @@ SIDE_GAP = 4
 TIER_GAP = 2
 
 
-def packed_front(physical):
+def packed_front(physical, *, pitch=4):
     """Close the empty strip between the two port banks without reordering a bit.
 
     A span between two pin sets is minimized on an interval of offsets.
     The median of all interval ends minimizes their sum. Bound that optimum
     to the original port rectangle to avoid extending either side.
     """
+    if pitch not in (3,4):
+        raise ValueError("compact shell contacts require a three- or four-block pitch")
     pins = sorted(p for vectors in (physical.input_ports, physical.output_ports)
                   for vector in vectors.values() for p in vector)
     if not pins:
         return {}
     if any(b.x-a.x < 4 for a,b in zip(pins, pins[1:])):
         raise ValueError("external pin strip does not have independent four-block contacts")
-    slots = {p:4*i for i,p in enumerate(pins)}
+    slots = {p:pitch*i for i,p in enumerate(pins)}
     anchors = []
     for net in physical.nets:
         internal, external = [], []

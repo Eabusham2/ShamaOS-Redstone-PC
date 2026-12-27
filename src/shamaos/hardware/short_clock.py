@@ -13,7 +13,7 @@ from ..model import Vec3
 
 def _shared_ticks(tile, net, needed, programmed):
     """Place unit-delay repeaters only where every downstream tap needs them."""
-    z = tile.track_base_z + 4*tile.tracks[net.bit]
+    z = tile.track_z(net.bit)
     def tap(end):
         return Vec3(tile.escapes[end.pos].branch_x, tile.trunk_y, z)
 
@@ -121,7 +121,7 @@ def reclaim_clock_rows(wiring, routing):
         if len({e.branch_x for e in ends}) != len(ends):
             raise ValueError("clock branch columns overlap")
         original = tile.tracks[net.bit]
-        limit = (min(e.escape_z for e in ends)-12-tile.track_base_z)//4
+        limit = (min(e.escape_z for e in ends)-12-tile.track_base_z)//tile.row_pitch
         if limit <= original:
             continue
         a,b = intervals[net.bit]
@@ -155,7 +155,7 @@ def reclaim_clock_rows(wiring, routing):
     timing = check_clock_arrivals(tile,wiring.loads,step="step" in wiring.timing)
     if timing != {**wiring.timing,"programmed_blocks":len(tile.overrides)}:
         return wiring
-    tracks = tuple(tile.track_base_z + 4*tile.tracks[n.bit] for n in tile.physical.nets)
+    tracks = tuple(tile.track_z(n.bit) for n in tile.physical.nets)
     routes = replace(wiring.routes,track_zs=tracks,
                      bounds=_bounds(tile.escapes,tracks,tile.branch_y,tile.trunk_y))
     _check_upper(routes, [p for p in routing.obstacles if p.pos.y>=tile.branch_y-2],

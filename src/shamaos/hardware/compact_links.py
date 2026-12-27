@@ -32,6 +32,35 @@ def _nearest_rows(spans, weights, pitch):
     return base
 
 
+def close_shell_tracks(plan, routing):
+    """Pack unprogrammed trunks one block closer, keeping the full stair rise.
+
+    At three rows apart, a crossing stair is three blocks below the
+    neighboring trunk. One clear block remains between the stair and that
+    trunk's support. At two rows the support would block the climb. The
+    two routing planes therefore still need their four-block separation.
+    """
+    if (plan.bus_timing or plan.extra_ticks or plan.track_spacing != 4
+            or plan.trunk_y - plan.branch_y != 4
+            or any(e.branch_direction != -1 for e in plan.escapes.values())):
+        raise ValueError("packing needs ordinary unprogrammed shell tracks")
+    columns = sorted(e.branch_x for e in plan.escapes.values())
+    if any(b-a < 3 for a,b in zip(columns,columns[1:])):
+        raise ValueError("shell staircase columns overlap")
+    spans, weights = [], []
+    for i,net in enumerate(plan.nets):
+        ends = [plan.escapes[p] for p in (net.source,*net.sinks)]
+        xs = [e.branch_x for e in ends]
+        spans.append((min(xs),max(xs),min(e.escape_z for e in ends)-12,i))
+        weights.append(len(ends))
+    rows = _nearest_rows(spans,weights,3) if spans else ()
+    trial = replace(plan, track_spacing=3, track_zs=rows,
+                    bounds=_bounds(plan.escapes, rows, plan.branch_y, plan.trunk_y))
+    _check_upper(trial, [p for p in routing.obstacles if p.pos.y >= plan.branch_y-2],
+                 [b for b in routing.obstacle_bounds if b.max.y >= plan.branch_y-2])
+    return trial
+
+
 def _choose_west(choices, center):
     """Smallest X interval containing at least one legal landing per contact."""
     points = sorted((x, i) for i, xs in enumerate(choices) for x in xs)

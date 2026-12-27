@@ -430,7 +430,19 @@ def test_tight_row_compares_real_wires_and_positions_under_the_io_strip(shell_ca
     pins = sorted(p for ports in (selected.input_ports, selected.output_ports)
                   for vector in ports.values() for p in vector)
     assert all(p.y == after["branch_y"]-6 for p in pins)
-    assert all(b.x-a.x == 4 for a,b in zip(pins,pins[1:]))
+    assert selected.shell.physical.track_pitch == after["track_pitch"] == 3
+    assert all(b.x-a.x == 3 for a,b in zip(pins,pins[1:]))
+    prior = metrics[comparison["wiring_reference"]]
+    assert prior["track_pitch"] == 4
+    assert after["wire_chunks"] < prior["wire_chunks"]
+    assert after["wire_placements"] <= prior["wire_placements"]
+    assert after["width"]*after["depth"] <= prior["width"]*prior["depth"]
+    assert after["chunks"] <= prior["chunks"]
+    from test_wall_routes import _check_isolation
+    from test_fabric_routes import _check_emission
+    routes = selected.shell.wiring.routes
+    _check_emission(routes)
+    _check_isolation(routes, selected.shell.routing.obstacles)
     assert len({p.z for p in pins}) == 1
     assert set(selected.shell.physical.north_constant_high) <= set(pins)
     def bindings(logic):

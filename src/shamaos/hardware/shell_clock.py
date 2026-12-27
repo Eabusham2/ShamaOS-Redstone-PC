@@ -59,7 +59,8 @@ def _move_track(tile, net, missing):
         return min(xs), max(xs)
 
     left, right = span(net)
-    track = tile.tracks[net.bit] - max(1, (missing + 11) // 12)
+    capacity = 3*tile.row_pitch
+    track = tile.tracks[net.bit] - max(1, (missing + capacity-1) // capacity)
     blocked = set()
     for other in tile.physical.nets:
         if other.bit == net.bit or other.bit not in tile.tracks or tile.tracks[other.bit] > track:
@@ -69,7 +70,7 @@ def _move_track(tile, net, missing):
             blocked.add(tile.tracks[other.bit])
     while track in blocked:
         track -= 1
-    z = tile.track_base_z + 4 * track
+    z = tile.track_base_z + tile.row_pitch * track
     validate_position(Vec3(left, tile.trunk_y, z))
     validate_position(Vec3(right, tile.trunk_y, z))
     if track < 0:
@@ -332,8 +333,9 @@ class ShellWiring:
             from .panel_timing import check_panel
             if check_panel(self.tile, self.panel_lanes, self.panel_schedule) != self.panel_report:
                 raise ValueError("panel transport changed after matching")
-        actual = tuple(self.tile.track_base_z + 4*self.tile.tracks[n.bit] for n in self.tile.physical.nets)
-        if actual != self.routes.track_zs or self.tile.escapes != self.routes.escapes:
+        actual = tuple(self.tile.track_z(n.bit) for n in self.tile.physical.nets)
+        if (self.tile.row_pitch != self.routes.track_spacing or actual != self.routes.track_zs
+                or self.tile.escapes != self.routes.escapes):
             raise ValueError("shell routes changed after matching")
         pending = set(self.tile.overrides)
         for placement in replace(self.routes, component=component).iter_placements():
@@ -359,25 +361,33 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False)
         trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,
         endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds)
+    def program(plan):
+        if physical.track_pitch == 3:
+            from .compact_links import close_shell_tracks
+            plan = close_shell_tracks(plan, routing)
+        return _program_shell(physical, partitions, plan)
+
     if compact_links:
         from .compact_links import shorter_links
         candidate = shorter_links(routes, routing, maximum_y=maximum_y)
         if candidate is not routes:
             try:
-                return _program_shell(physical, partitions, candidate)
+                return program(candidate)
             except ValueError:
                 # A shorter branch may lack room for the delay repeaters.
                 # Retry the original unprogrammed geometry on the same pins.
                 pass
-    return _program_shell(physical, partitions, routes)
+    return program(routes)
 
 
 def _program_shell(physical, partitions, routes):
     from .fabric_routes import _bounds
     base = min(routes.track_zs, default=0)
-    if any((z - base) % 4 for z in routes.track_zs):
-        raise ValueError("shell tracks cannot be represented on the four-block grid")
-    indices = {n.bit: (z - base)//4 for n, z in zip(physical.nets, routes.track_zs, strict=True)}
+    pitch = routes.track_spacing
+    if (pitch not in (3,4) or pitch != physical.track_pitch or
+            any((z-base) % pitch for z in routes.track_zs)):
+        raise ValueError("shell tracks disagree with the physical routing grid")
+    indices = {n.bit: (z - base)//pitch for n, z in zip(physical.nets, routes.track_zs, strict=True)}
     if len(indices) != len(routes.nets):
         raise ValueError("duplicate shell bit")
     original = LocalTile(physical, dict(routes.escapes), indices, base, routes.branch_y, routes.trunk_y)
@@ -396,7 +406,7 @@ def _program_shell(physical, partitions, routes):
     paths = _ack_links(tile, partitions)
     ack = _match_ack(tile, paths, schedule.queue if schedule else None)
     timing["programmed_blocks"] = len(tile.overrides)
-    tracks = tuple(tile.track_base_z + 4*tile.tracks[n.bit] for n in physical.nets)
+    tracks = tuple(tile.track_z(n.bit) for n in physical.nets)
     routes = replace(routes, track_zs=tracks, bounds=_bounds(routes.escapes, tracks,
                                                             routes.branch_y, routes.trunk_y))
     report = _routed_resources(tile, routes)
@@ -446,7 +456,7 @@ def shorten_data_trunks(wiring, routing, *, maximum_y):
         routes = interior_routes(wiring.routes, routing, fixed, maximum_y=maximum_y)
         if routes is wiring.routes:
             return wiring
-        tracks = {n.bit: (z-tile.track_base_z)//4
+        tracks = {n.bit: (z-tile.track_base_z)//tile.row_pitch
                   for n,z in zip(tile.physical.nets,routes.track_zs,strict=True)}
         trial = replace(tile, tracks=tracks, escapes=routes.escapes)
         after = delay_reader(trial)

@@ -260,7 +260,7 @@ def _tile_inventory(tile: LocalTile):
                 state = tile.overrides.get(operation.pos)
                 yield operation if state is None else replace(operation, block=state)
             continue
-        track_z = tile.track_base_z + tile.tracks[net.bit] * 4
+        track_z = tile.track_z(net.bit)
         component = f'local-tile:net-{net.bit}'
         source_trunk = Vec3(tile.escapes[net.source.pos].branch_x, tile.trunk_y, track_z)
         sinks = []

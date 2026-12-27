@@ -189,6 +189,15 @@ class LocalTile:
     clock_delays: dict[int, dict] = field(default_factory=dict)
     _balanced_positions: dict[int, set[Vec3]] = field(default_factory=dict, repr=False)
 
+    @property
+    def row_pitch(self):
+        # The three-block pitch is reserved for the checked shell trial.
+        # Ordinary local and archived tiles keep their original grid.
+        return 3 if self.physical.track_pitch == 3 else 4
+
+    def track_z(self, bit):
+        return self.track_base_z + self.row_pitch * self.tracks[bit]
+
     def direct_run(self, net: RoutedNet) -> Iterator[Placement]:
         """Trackless pairs point at each other in the ordinary escape table."""
         if net.bit in self.tracks or len(net.sinks) != 1:
@@ -202,7 +211,7 @@ class LocalTile:
     def _endpoint_operations(self, net: RoutedNet, endpoint: Endpoint, path):
         if net.bit not in self.tracks:
             raise ValueError("a direct data wire has no private clock branch")
-        track_z=self.track_base_z+self.tracks[net.bit]*4
+        track_z=self.track_z(net.bit)
         escape=self.escapes[endpoint.pos]
         source=endpoint==net.source
         branch=Vec3(escape.branch_x,self.branch_y,track_z-4*escape.branch_direction)
@@ -330,7 +339,7 @@ class LocalTile:
             if net.bit not in self.tracks:
                 yield from self.direct_run(net)
                 continue
-            track_z=self.track_base_z+self.tracks[net.bit]*4
+            track_z=self.track_z(net.bit)
             comp=f"local-tile:net-{net.bit}"
             source_trunk=Vec3(self.escapes[net.source.pos].branch_x,self.trunk_y,track_z)
             sink_trunks=[]

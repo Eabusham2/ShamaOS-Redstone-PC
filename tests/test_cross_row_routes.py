@@ -17,7 +17,7 @@ from test_fabric_routes import _check_emission, _literal_ticks
 from test_wall_routes import _check_isolation
 
 
-def _bus(width=16, span=800, *, reverse=False, clock=False):
+def _bus(width=16, span=800, *, reverse=False, clock=False, pitch=4):
     def pin(x, z, drive, name="datapath", label="d"):
         return Endpoint(f"macro:{name}[0]", label, Vec3(x,1,z), drive)
     nets = []
@@ -41,7 +41,7 @@ def _bus(width=16, span=800, *, reverse=False, clock=False):
         ends = tuple(pin(x,0,False,"receiver","clk") for x in (800,860))
         nets.append(RoutedNet(1000,pin(790,-span,True,"control","core_clk"),ends,999))
     physical = PhysicalNetlist("demo",Vec3(0,-60,0),{},{},{},{},tuple(nets),(),
-                               routing_branch_y=36, routing_trunk_y=40, minimum_build_y=-60)
+                               routing_branch_y=36, routing_trunk_y=40, minimum_build_y=-60, track_pitch=pitch)
     access = {p.pos:("south",) for n in nets for p in (n.source,*n.sinks)}
     routing = RoutingInterfaces(access,(),{},(),-60)
     old = wire_shell(physical,routing,parts,maximum_y=319,compact_links=True)
@@ -49,13 +49,14 @@ def _bus(width=16, span=800, *, reverse=False, clock=False):
     return old, new, routing
 
 
-def test_nearest_interior_gap_matches_exhaustive_search():
+@pytest.mark.parametrize('pitch', [3,4])
+def test_nearest_interior_gap_matches_exhaustive_search(pitch):
     rng = Random(4208)
     for _ in range(550):
         ends = tuple(rng.randrange(-90,90) for _ in range(rng.randrange(2,9)))
         original = min(ends)-rng.randrange(12,80)
         blocked = set(rng.choices(range(-90,90), k=50))
-        result = _between(ends,original,original%4,lambda z:z not in blocked)
+        result = _between(ends,original,original%pitch,lambda z:z not in blocked,pitch=pitch)
         def cost(z):
             return sum(abs(x-z) for x in ends),z
         def distances(z):
@@ -63,7 +64,7 @@ def test_nearest_interior_gap_matches_exhaustive_search():
         baseline = distances(original)
         choices = [original]
         for z in range(min(ends)+12,max(ends)-11):
-            if ((z-original)%4 or z in blocked or min(abs(p-z) for p in ends)<12):
+            if ((z-original)%pitch or z in blocked or min(abs(p-z) for p in ends)<12):
                 continue
             if all(x<=y for x,y in zip(distances(z),baseline,strict=True)):
                 choices.append(z)
@@ -82,8 +83,11 @@ def test_sweep_keeps_protected_trunks_and_separates_overlapping_intervals():
 
 
 @pytest.mark.parametrize("reverse", [False,True])
-def test_32_signal_multidrop_bus_preserves_every_directed_receiver(reverse):
-    old, new, _ = _bus(32,reverse=reverse)
+@pytest.mark.parametrize("pitch", [3,4])
+def test_32_signal_multidrop_bus_preserves_every_directed_receiver(reverse,pitch):
+    old, new, _ = _bus(32,reverse=reverse,pitch=pitch)
+    assert old.routes.track_spacing == new.tile.row_pitch == pitch
+    assert min(b-a for a,b in zip(sorted(new.routes.track_zs), sorted(new.routes.track_zs)[1:])) == pitch
     assert new.resources["interior_trunks"] == 32
     assert new.resources["emitted_route_placements"] < 0.60*old.resources["emitted_route_placements"]
     assert new.resources["exact_chunk_count"] < 0.60*old.resources["exact_chunk_count"]
@@ -95,8 +99,9 @@ def test_32_signal_multidrop_bus_preserves_every_directed_receiver(reverse):
     _check_emission(new.routes)
 
 
-def test_mixed_direction_tile_clock_delays_and_chunk_union_are_exact():
-    old,new,_ = _bus(4,320,reverse=True,clock=True)
+@pytest.mark.parametrize("pitch", [3,4])
+def test_mixed_direction_tile_clock_delays_and_chunk_union_are_exact(pitch):
+    old,new,_ = _bus(4,320,reverse=True,clock=True,pitch=pitch)
     assert new is not old
     assert new.timing==old.timing==check_clock_arrivals(new.tile,new.loads)
     assert new.timing["registers"]==12

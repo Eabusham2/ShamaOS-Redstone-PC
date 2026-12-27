@@ -313,7 +313,8 @@ def layer_components(parts, *, shell_origin, native_width, minimum_y, roof, stag
     return result
 
 
-def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, cross_rows=False):
+def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, cross_rows=False,
+                    refine_wiring=None):
     """Compare actual occupied XZ columns and routed operations after clock matching."""
     circuits = (baseline,*alternatives)
     projected = [ChunkFootprint() for _ in circuits]
@@ -327,7 +328,7 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
     measures = []
     def score(footprint, logic):
         wiring = logic.shell.wiring
-        if cross_rows:
+        if cross_rows or refine_wiring is not None:
             # Reuse the expensive component projection for the final wire
             # trial. Each route must be counted against the bare bodies.
             bare = footprint
@@ -337,6 +338,8 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
         report = footprint.report()
         measures.append(dict(layout=logic.shell.source.get("layout"), chunks=report["occupied_horizontal_chunks"],
                              width=report["chunk_width"], depth=report["chunk_depth"],
+                             wire_chunks=wiring.resources["exact_chunk_count"],
+                             track_pitch=wiring.routes.track_spacing,
                              branch_y=wiring.tile.branch_y, trunk_y=wiring.tile.trunk_y,
                              gate_y=logic.shell.physical.origin.y,
                              maximum_wire_ticks=wiring.resources["maximum_single_net_repeater_ticks"],
@@ -394,6 +397,7 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
         from .hardware.partition_placement import PlacementError
         reasons = [(m["layout"],m["timing_rejection"]) for m in measures]
         raise PlacementError(f"no connected layout meets the interface timing: {reasons}")
+    base_index = selected
     if cross_rows and qualify is not None:
         from .hardware.shell_clock import shorten_data_trunks
         from .hardware.short_clock import reclaim_clock_rows
@@ -424,10 +428,62 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
                         selected = trial_index
                     else:
                         measures[-1]["timing_rejection"] = "changed domain or longer critical register path"
+    if refine_wiring is not None and qualify is not None:
+        # The incumbent already includes any accepted clock and data moves.
+        # Arm each alternative independently, including clock matching, then
+        # compare the wire union as well as the union with all the bodies.
+        reference = selected
+        def cost(index):
+            row = measures[index]
+            return (row["wire_chunks"], row["wire_placements"], row["chunks"],
+                    row["width"] * row["depth"])
+        def consider(logic, bare):
+            nonlocal circuits, selected
+            j = len(circuits)
+            circuits = (*circuits, logic)
+            scores.append(score(bare, logic))
+            if (cost(j) >= cost(selected) or
+                    any(a > b for a,b in zip(cost(j), cost(selected), strict=True))):
+                return
+            trial, limits = periods(j), periods(reference)
+            if trial is None or limits is None:
+                return
+            if trial.keys() != limits.keys() or any(trial[b] > limits[b] for b in trial):
+                measures[j]["timing_rejection"] = "changed domain or longer critical register path"
+                return
+            selected = j
+
+        for trial in refine_wiring(circuits[base_index]):
+            parts = dict(trial.partitions)
+            if parts.keys() != variants[base_index].keys():
+                raise ValueError("wire refinement lost a complete component")
+            if all(p is variants[base_index][name] for name,p in parts.items()):
+                bare = projected[base_index]
+            else:
+                bare = ChunkFootprint()
+                for name, part in parts.items():
+                    if part.bounds.size != variants[base_index][name].bounds.size:
+                        raise ValueError("wire refinement changed a component size")
+                    bare.add_component(part)
+            consider(trial, bare)
+            if cross_rows:
+                for phase in ("interior","clock"):
+                    shell = trial.shell
+                    if phase == "interior":
+                        wiring = shorten_data_trunks(shell.wiring, shell.routing, maximum_y=shell.maximum_y)
+                    else:
+                        wiring = reclaim_clock_rows(shell.wiring, shell.routing)
+                    if wiring is shell.wiring:
+                        continue
+                    source = dict(shell.source, layout=shell.source["layout"]+"-"+phase)
+                    trial = replace(trial, shell=replace(shell, source=source, wiring=wiring))
+                    consider(trial, bare)
     if previous_count is not None:
         circuits[selected].shell.source["layout_comparison"] = dict(
             prior=measures[original]["layout"], selected=measures[selected]["layout"], trials=measures,
             scope="logic with routed shell before the final device alignment")
+        if refine_wiring is not None and qualify is not None:
+            circuits[selected].shell.source["layout_comparison"]["wiring_reference"] = measures[reference]["layout"]
     return circuits[selected]
 
 

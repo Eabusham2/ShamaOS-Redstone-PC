@@ -10,7 +10,7 @@ from .fabric_routes import _bounds, _check_upper, _wire_length
 from ..worldio import WorldWriteError
 
 
-def _between(landings, original, phase, free):
+def _between(landings, original, phase, free, *, pitch=4):
     """Closest available median on the original pitch, allowing both directions.
 
     Each end needs six blocks for the rise, four to reach the trunk
@@ -27,13 +27,13 @@ def _between(landings, original, phase, free):
     best = sum(p-original for p in z), original
     for left, right in zip(z, z[1:]):
         low, high = left+12, min(right-12, limit)
-        low += (phase-low) % 4
-        high -= (high-phase) % 4
+        low += (phase-low) % pitch
+        high -= (high-phase) % pitch
         if low > high:
             continue
         near = min(high, max(low, median))
-        below = near - (near-phase) % 4
-        for start, stop, step in ((below, low-1, -4), (below+4, high+1, 4)):
+        below = near - (near-phase) % pitch
+        for start, stop, step in ((below, low-1, -pitch), (below+pitch, high+1, pitch)):
             for row in range(start, stop, step):
                 if free(row):
                     best = min(best, (sum(abs(p-row) for p in z), row))
@@ -41,13 +41,15 @@ def _between(landings, original, phase, free):
     return best[1]
 
 
-def _positions(spans, original, fixed, *, separation=4):
+def _positions(spans, original, fixed, *, separation=4, pitch=4):
     """Move longer detours first. Free intervals on an existing row are reusable."""
     if not original:
         return tuple(original)
-    phase = original[0] % 4
-    if any(z % 4 != phase for z in original):
-        raise ValueError("cross-row paths require a single four-block phase")
+    if pitch not in (3,4):
+        raise ValueError("cross-row paths need at least three blocks of separation")
+    phase = original[0] % pitch
+    if any(z % pitch != phase for z in original):
+        raise ValueError("cross-row paths require a single track phase")
     tracks = list(original)
     occupied = defaultdict(list)
     for i, (left, right, _) in enumerate(spans):
@@ -65,7 +67,7 @@ def _positions(spans, original, fixed, *, separation=4):
             p = bisect_left(intervals, (left,))
             return ((p == 0 or intervals[p-1][1]+separation <= left) and
                     (p == len(intervals) or intervals[p][0] >= right+separation))
-        new = _between(landings, original[i], phase, free)
+        new = _between(landings, original[i], phase, free, pitch=pitch)
         if new != original[i]:
             occupied[original[i]].remove((left, right))
             intervals = occupied[new]
@@ -76,7 +78,7 @@ def _positions(spans, original, fixed, *, separation=4):
 
 def interior_routes(plan, routing, fixed, *, maximum_y=319):
     """Recheck all stair turns together. Any changed lower path is ineligible."""
-    if (not plan.nets or plan.track_spacing != 4 or plan.extra_ticks or plan.bus_timing
+    if (not plan.nets or plan.track_spacing not in (3,4) or plan.extra_ticks or plan.bus_timing
             or any(e.branch_direction != -1 or e.wall_lead_z is not None for e in plan.escapes.values())):
         return plan
     spans = []
@@ -84,7 +86,7 @@ def interior_routes(plan, routing, fixed, *, maximum_y=319):
         ends = [plan.escapes[p] for p in (net.source, *net.sinks)]
         xs = [e.branch_x for e in ends]
         spans.append((min(xs), max(xs), tuple(e.escape_z for e in ends)))
-    rows = _positions(spans, plan.track_zs, fixed)
+    rows = _positions(spans, plan.track_zs, fixed, pitch=plan.track_spacing)
     if rows == tuple(plan.track_zs):
         return plan
     targets = {p: row for net,row in zip(plan.nets,rows,strict=True) for p in (net.source,*net.sinks)}

@@ -397,7 +397,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     offset = Vec3(origin.x - native_right//2 - ordered.shell_origin.x, 0, origin.z)
     positioned = {name: part.translated(offset) for name, part in ordered.partitions.items()}
     shell_origin = ordered.shell_origin.offset(offset.x, 0, offset.z)
-    def connect(group, level, close):
+    def connect(group, level, close, *, close_tracks=False):
         # Match the gate row to the top of the surrounding stacks with
         # one routing pitch of headroom for the templates and their ties.
         # Keep the ground-level row unchanged for the reference layouts.
@@ -407,7 +407,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
             gate_origin = Vec3(shell_origin.x, gate_y, shell_origin.z)
         return prepare_bounded_logic(shell_mapped, shell_top=shell_top, partitions=group,
             shell_origin=gate_origin, branch_y=level, trunk_y=level+trunk_y-branch_y,
-            front_clearance=16, compact_routes=True, compact_links=close)
+            front_clearance=16, compact_routes=True, compact_links=close, close_tracks=close_tracks)
     from .fold_placement import fold_components
     from .shell_placement import use_clock_front
     choices, failed = [], []
@@ -466,7 +466,23 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     # layouts always carry the clock-control island and its actual domains.
     check = (qualify_interconnect if shell_top == "shama_soc" or "u_clock_control" in parts
              else external_clock_requirements)
-    best = compare_layouts(*choices, previous_count=previous_count, qualify=check, cross_rows=True)
+    from .worldio import WorldWriteError
+
+    def refine(logic):
+        if not logic.shell.source["layout"].startswith("tight-"):
+            return
+        group = dict(logic.partitions)
+        label = logic.shell.source["layout"]+"-close"
+        try:
+            candidate = connect(group, logic.shell.wiring.tile.branch_y, True, close_tracks=True)
+        except (ValueError, WorldWriteError) as error:
+            failed.append((label, str(error)[:400]))
+        else:
+            candidate.shell.source["layout"] = label
+            yield candidate
+
+    best = compare_layouts(*choices, previous_count=previous_count, qualify=check, cross_rows=True,
+                           refine_wiring=refine)
     best.shell.source["layout_candidates"] = [item["layout"] for item in best.shell.source["layout_comparison"]["trials"]]
     best.shell.source["rejected_layouts"] = failed
     return best

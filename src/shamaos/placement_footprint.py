@@ -136,7 +136,7 @@ class ChunkFootprint:
                 else:
                     self.vertical(a.x + dx, a.z + dz, b.z + dz)
                 continue
-            track = tile.track_base_z + tile.tracks[net.bit] * 4 + dz
+            track = tile.track_z(net.bit) + dz
             columns = []
             for endpoint in (net.source, *net.sinks):
                 escape = tile.escapes[endpoint.pos]

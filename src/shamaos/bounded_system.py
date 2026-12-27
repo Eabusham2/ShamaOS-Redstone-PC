@@ -398,7 +398,7 @@ class BoundedSystemLogic:
 def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, BoundedPartition],
                           shell_origin: Vec3, branch_y=300, trunk_y=304,
                           maximum_y=319, track_base_z=None, front_clearance=96, compact_routes=False,
-                          compact_links=False):
+                          compact_links=False, close_tracks=False):
     """Return the same ports/manifest/emitter seam consumed by system_build.
 
     All child artifacts must already be fully placed. Their original mapped
@@ -413,6 +413,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         raise ValueError("the shell exterior strip requires explicit clearance")
     if compact_routes and (track_base_z is not None or trunk_y != branch_y + 4):
         raise ValueError("compact shell routing uses automatic tracks and four-block planes")
+    if type(close_tracks) is not bool or close_tracks and not (compact_links and compact_routes):
+        raise ValueError("close tracks require compact automatic shell wiring")
     for part in partitions.values(): part.audit()
     if len({part.surface_y for part in partitions.values()}) != 1:
         raise ValueError("complete system partitions must share one protected grass surface")
@@ -440,6 +442,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     macros = {name: MacroInstance(name, part.top, part) for name, part in partitions.items()}
     physical = build_physical_netlist(shell_mapped, top=shell_top, origin=shell_origin,
         macro_instances=macros, routing_branch_y=branch_y, routing_trunk_y=trunk_y, minimum_build_y=minimum)
+    if close_tracks:
+        physical = replace(physical, track_pitch=3)
     local = tuple(physical._iter_local_placements("shell-native"))
     edge = max([*(box.max.z for box in boxes), *(block.pos.z for block in local)])
     contracts = [p.routing_interfaces() for p in partitions.values()]
@@ -449,7 +453,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     columns = None
     if compact_links:
         from .compact_placement import packed_front
-        columns = packed_front(unbound)
+        columns = packed_front(unbound, pitch=physical.track_pitch)
     while True:
         front = edge + gap
         # A six-block drop gives the stair two rising steps before its
@@ -484,6 +488,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     if compact_routes:
         source["front_clearance_blocks"] = gap
         source["raised_device_ports"] = compact_links
+        if close_tracks:
+            source["shell_track_pitch"] = physical.track_pitch
     return BoundedSystemLogic(BoundedShell(physical, routing, source, maximum_y, track_base_z, wiring),
                               tuple(partitions.items()))
 

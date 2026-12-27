@@ -56,7 +56,7 @@ def leaf_summary(tile: LocalTile) -> tuple[Box, int]:
 
     overrides = _RouteOverrides(tile.overrides) if tile.overrides else None
     for net in tile.physical.nets:
-        track_z = tile.track_base_z + tile.tracks[net.bit] * 4
+        track_z = tile.track_z(net.bit)
         source_trunk = Vec3(tile.escapes[net.source.pos].branch_x, tile.trunk_y, track_z)
         sinks = []
         for end in (net.source, *net.sinks):
