@@ -1,0 +1,176 @@
+"""Small mapped graphs only. No production placement, synthesis or world I/O."""
+import json
+from pathlib import Path
+from random import Random
+
+import pytest
+
+from shamaos.hardware.bounded_facade import audit_egress, place_with_egress
+from shamaos.hardware.partition_cuts import _tree_bank_count
+from shamaos.hardware.partition_density import _incidence, _profile, choose_tree
+from shamaos.hardware.partition_placement import (
+    _literal_states, audit_placement, balance_partition_clocks,
+)
+from shamaos.hardware.partition_planner import Graph, PlanningError, audit_plan, build_plan
+
+
+def _read(tmp_path, cells, ports):
+    path = tmp_path / "mapped.json"
+    path.write_text(json.dumps({"modules": {"fixture": {"cells": cells, "ports": ports}}}))
+    return Graph.read(path, "fixture")
+
+
+def _pipeline():
+    path = Path(__file__).resolve().parents[1] / "experiments/partition_placement"
+    return Graph.read(path / "raised_exports/evidence/pipeline-mapped.json", "pipeline")
+
+
+def _lanes():
+    # Overlapping two-input cones between registers. Cell names deliberately
+    # carry no information about which cones can share a local signal.
+    rng = Random(392)
+    lanes, depth = 32, 13
+    cells, outputs = {}, []
+    for lane in range(lanes):
+        previous = 10 + lane
+        for level in range(depth):
+            out = 10 + lanes + lane * depth + level
+            if level in (0, depth - 1):
+                gate = {"type": "$_DFF_P_", "connections": {"C": [2], "D": [previous], "Q": [out]}}
+            else:
+                adjacent = 10 + lanes + ((lane - 1) % lanes) * depth + level - 1
+                gate = {"type": "$_AND_", "connections": {"A": [previous], "B": [adjacent], "Y": [out]}}
+            cells[str(rng.random())] = gate
+            previous = out
+        outputs.append(previous)
+    return cells, {
+        "clk": {"direction": "input", "bits": [2]},
+        "d": {"direction": "input", "bits": list(range(10, 10 + lanes))},
+        "q": {"direction": "output", "bits": outputs},
+    }
+
+
+def _checked_cost(graph, plan):
+    assert audit_plan(graph, plan)["status"] == "passed"
+    tree = plan["clusters"], plan["entity_leaf"], plan["root_cluster"]
+    cost = _profile(tree, *_incidence(graph), True)
+    loads = [sum(parent["terminal_counts"]) for parent in plan["prefix_allocation"]["parents"]]
+    assert cost.links == plan["summary"]["signal_tree_links"]
+    assert cost.terminals == sum(loads)
+    assert cost.peak == max(loads, default=0)
+    return cost
+
+
+def test_connected_groups_reduce_hierarchy_wiring_under_same_budgets(tmp_path):
+    cells, ports = _lanes()
+    graph = _read(tmp_path, cells, ports)
+    options = dict(cell_budget=64, boundary_budget=128, domain_budget=128, arity=4,
+                   ports_at_root=True, port_budget=120, facade=True,
+                   shared_prefix_budget=4096, prefix_banks=None)
+    before = build_plan(graph, **options)
+    after = build_plan(graph, **options, dense_groups=True)
+    old, new = _checked_cost(graph, before), _checked_cost(graph, after)
+    assert new.links * 100 <= old.links * 65
+    assert new.terminals * 100 <= old.terminals * 65
+    assert new.peak <= old.peak and new.depth < old.depth
+    assert before["budgets"] == after["budgets"]
+    for name in ("native_cells", "original_port_bits", "original_signal_endpoints_sha256",
+                 "original_sink_uses", "clock_leaf_uses"):
+        assert before["summary"][name] == after["summary"][name]
+    assert after["summary"]["clock_leaf_uses"] == 64
+    for node in after["clusters"]:
+        if node["port_ids"]:
+            assert not node["cell_ids"] and node["parent"] == after["root_cluster"]
+    shuffled = _read(tmp_path, dict(reversed(cells.items())), dict(reversed(ports.items())))
+    again = build_plan(shuffled, **options, dense_groups=True)
+    assert {k: v for k, v in again.items() if k != "source"} == {
+        k: v for k, v in after.items() if k != "source"}
+    brief = build_plan(graph, **options, dense_groups=True, retain_signals=False)
+    assert not brief["signals"] and brief["clusters"] == after["clusters"]
+    assert brief["summary"]["signal_tree_links"] == new.links
+    after["signals"][0]["sinks"].pop()
+    with pytest.raises(PlanningError):
+        audit_plan(graph, after)
+
+
+@pytest.mark.parametrize("root_ports,cell_budget", [(True, 1), (False, 2)])
+def test_pipeline_uses_less_actual_wiring_and_keeps_both_clock_leaves(root_ports, cell_budget):
+    graph = _pipeline()
+    measures = []
+    for dense in (False, True):
+        plan = build_plan(graph, cell_budget=cell_budget, domain_budget=128, ports_at_root=root_ports,
+                          port_budget=120 if root_ports else None, facade=True,
+                          shared_prefix_budget=4096, prefix_banks=None, dense_groups=dense)
+        _checked_cost(graph, plan)
+        if dense and not root_ports:
+            assert any(node["port_ids"] and node["cell_ids"] for node in plan["clusters"])
+        placed = place_with_egress(graph, plan, surface_y=-61, maximum_y=285,
+                                   compact_routes=True, local_data_tracks=True)
+        assert audit_placement(graph, plan, placed)["native_sink_uses"] == 7
+        assert audit_egress(graph, placed)["original_port_bits"] == 6
+        clock, = balance_partition_clocks(plan, placed).values()
+        assert clock["clock_leaves"] == 2
+        blocks = _literal_states(placed.iter_placements())
+        chunks = {(p.x // 16, p.z // 16) for p in blocks}
+        measures.append((len(blocks), len(chunks), clock["balanced_repeater_delay"]))
+    old, new = measures
+    assert new[0] < old[0] and new[1] < old[1] and new[2] <= old[2]
+
+
+@pytest.mark.parametrize("banks", [1, None])
+def test_shorter_tree_does_not_require_an_extra_bank(banks):
+    graph = _pipeline()
+    options = dict(cell_budget=1, domain_budget=8, ports_at_root=True, port_budget=120,
+                   facade=True, prefix_banks=banks)
+    original = build_plan(graph, **options, shared_prefix_budget=20)
+    for dense in (True, False):
+        assert build_plan(graph, **options, dense_groups=dense, shared_prefix_budget=20) == original
+    roomy = build_plan(graph, **options, dense_groups=True, shared_prefix_budget=24)
+    assert roomy["summary"]["hierarchy_depth"] < original["summary"]["hierarchy_depth"]
+    assert audit_plan(graph, roomy)["status"] == "passed"
+
+
+@pytest.mark.parametrize("limit,before,after", [(8, 3, 4), (9, 3, 3)])
+def test_multibank_selection_respects_indivisible_graph_and_facade_domains(limit, before, after):
+    graph = _pipeline()
+    options = dict(cell_budget=1, boundary_budget=128, domain_budget=8, arity=4,
+                   ports_at_root=True, port_budget=120, facade=True)
+
+    def tree(dense):
+        plan = build_plan(graph, **options, dense_groups=dense)
+        return plan["clusters"], plan["entity_leaf"], plan["root_cluster"]
+
+    original, shorter = tree(False), tree(True)
+    for layout, count in ((original, before), (shorter, after)):
+        assert _tree_bank_count(graph, layout, domain_budget=8, limit=limit,
+                                facade=True, banks=None) == count
+    for banks in (None, before):
+        chosen = choose_tree(graph, original, **options, shared_prefix_budget=limit, prefix_banks=banks)
+        assert chosen == (original if after > before else shorter)
+
+
+@pytest.mark.parametrize("ports_only,cells_only", [(True, False), (False, True), (False, False)])
+def test_boundary_counts_for_aliases_tied_inputs_and_constants(tmp_path, ports_only, cells_only):
+    cells, ports = {}, {}
+    if not ports_only:
+        for i in range(17):
+            value = 9 + i if i else "1"
+            cells[str(i)] = {"type": "$_AND_", "connections": {
+                "A": [value], "B": [value], "Y": [10 + i]}}
+    if not cells_only:
+        bits = list(range(100, 117))
+        ports = {"a": {"direction": "input", "bits": bits},
+                 "b": {"direction": "output", "bits": bits + bits + ["0"]}}
+    graph = _read(tmp_path, cells, ports)
+    for at_root in (True, False):
+        plan = build_plan(graph, cell_budget=3, boundary_budget=3, domain_budget=5, arity=2,
+                          facade=True, shared_prefix_budget=4096, prefix_banks=None,
+                          dense_groups=True, ports_at_root=at_root)
+        _checked_cost(graph, plan)
+        assert plan["summary"]["maximum_leaf_boundary"] <= 3
+        assert plan["summary"]["original_sink_uses"] == (0 if ports_only else 32) + (0 if cells_only else 34)
+
+
+def test_grouping_requires_explicit_boolean():
+    with pytest.raises(PlanningError, match="dense_groups"):
+        build_plan(_pipeline(), dense_groups=1)

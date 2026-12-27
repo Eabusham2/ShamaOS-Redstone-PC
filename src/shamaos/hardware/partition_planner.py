@@ -282,7 +282,8 @@ def signal_links(source_leaf, sink_leaves, clusters):
 
 def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
                domain_budget=256, arity=4, retain_signals=True, ports_at_root=False,
-               shared_prefix_budget=None, facade=False, prefix_banks=1, port_budget=None):
+               shared_prefix_budget=None, facade=False, prefix_banks=1, port_budget=None,
+               dense_groups=False):
     if any(type(value) is not int for value in (cell_budget, boundary_budget, domain_budget, arity)):
         raise PlanningError("partition budgets must be finite integers")
     if cell_budget < 1 or boundary_budget < 1 or arity < 2 or domain_budget < arity + 1:
@@ -291,6 +292,8 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
         raise PlanningError("facade must be an explicit boolean")
     if type(ports_at_root) is not bool:
         raise PlanningError("ports_at_root must be an explicit boolean")
+    if type(dense_groups) is not bool:
+        raise PlanningError("dense_groups must be an explicit boolean")
     if port_budget is not None and (not ports_at_root or type(port_budget) is not int
                                     or not 1 <= port_budget <= boundary_budget):
         raise PlanningError("port-only groups require root ports and a positive size within the boundary budget")
@@ -315,6 +318,12 @@ def build_plan(graph: Graph, *, cell_budget=64, boundary_budget=128,
             cell_budget=cell_budget, boundary_budget=boundary_budget, arity=arity,
             limit=shared_prefix_budget, facade=facade, ports_at_root=ports_at_root,
             prefix_banks=prefix_banks, domain_budget=domain_budget, port_budget=group_size)
+    if dense_groups:
+        from .partition_density import choose_tree
+        clusters, entity_leaf, root = choose_tree(graph, (clusters, entity_leaf, root),
+            cell_budget=cell_budget, boundary_budget=boundary_budget, domain_budget=domain_budget,
+            arity=arity, port_budget=group_size, ports_at_root=ports_at_root, facade=facade,
+            shared_prefix_budget=shared_prefix_budget, prefix_banks=prefix_banks)
     incoming, outgoing = defaultdict(set), defaultdict(set)
     domains, domain_lists = [], defaultdict(list)
     signal_records, topology_hash, endpoint_hash = [], hashlib.sha256(), hashlib.sha256()
@@ -665,6 +674,8 @@ def main():
     parser.add_argument("--prefix-banks", type=int, default=1,
                         help="maximum number of independent physical banks per parent")
     parser.add_argument("--ports-at-root", action="store_true")
+    parser.add_argument("--dense-groups", action="store_true",
+                        help="compare groups by shared signals and actual parent terminal counts")
     parser.add_argument("--facade", action="store_true", help="include both ends of every original I/O handoff in prefix demand")
     args = parser.parse_args()
     started = time.monotonic()
@@ -673,7 +684,8 @@ def main():
     plan = build_plan(graph, cell_budget=args.cell_budget, boundary_budget=args.boundary_budget,
                       domain_budget=args.domain_budget, retain_signals=not args.summary_only,
                       shared_prefix_budget=args.shared_prefix_budget, facade=args.facade,
-                      prefix_banks=args.prefix_banks, ports_at_root=args.ports_at_root)
+                      prefix_banks=args.prefix_banks, ports_at_root=args.ports_at_root,
+                      dense_groups=args.dense_groups)
     if not args.summary_only:
         plan["independent_structural_audit"] = audit_plan(graph, plan)
     plan["elapsed_seconds"] = time.monotonic() - started

@@ -1,0 +1,254 @@
+"""Group a bounded netlist by the signals crossing each level of its tree."""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from heapq import heappop, heappush
+
+
+@dataclass(frozen=True)
+class _Cost:
+    links: int
+    terminals: int
+    peak: int
+    depth: int
+
+    def improves(self, other):
+        return (self.depth <= other.depth and self.links <= other.links
+                and self.terminals <= other.terminals
+                and (self.links, self.terminals, self.peak) <
+                    (other.links, other.terminals, other.peak))
+
+
+def _incidence(graph):
+    """Use one incidence per entity on a net, including tied input pins."""
+    incidence = [[] for _ in graph.entities]
+    population = []
+    for signal in graph.signals.values():
+        bit = len(population)
+        source = incidence[signal.source.entity]
+        source.append(bit)
+        owners = 1
+        for endpoint in signal.sinks:
+            # Incidence is built in signal order. The last entry marks any
+            # previous use by this same gate, even for nonconsecutive pins.
+            seen = incidence[endpoint.entity]
+            if not seen or seen[-1] != bit:
+                seen.append(bit)
+                owners += 1
+        if owners > 1:
+            population.append(owners)
+        else:
+            source.pop()
+    return incidence, population
+
+
+def _profile(tree, incidence, population, facade):
+    """Count each edge of every signal's minimal tree, without routing it.
+
+    A branch crosses the parent edge iff the node contains some, but
+    not all, entities on that signal. A port needs an additional inward
+    and outward contact at each parent between its leaf and the exterior.
+    """
+    clusters, _, root = tree
+    links = terminals = peak = 0
+
+    def visit(index):
+        nonlocal links, terminals, peak
+        node = clusters[index]
+        children = node["children"]
+        ports, demand = len(node["port_ids"]), 0
+        inside = Counter()
+        if children:
+            for child in children:
+                boundary, count = visit(child)
+                ports += count
+                demand += len(boundary)
+                inside.update(boundary)
+        else:
+            for entity in (*node["cell_ids"], *node["port_ids"]):
+                inside.update(incidence[entity])
+        boundary = {bit: count for bit, count in inside.items() if count < population[bit]}
+        links += len(boundary)
+        if children:
+            demand += len(boundary) + (2 * ports if facade else 0)
+            terminals += demand
+            peak = max(peak, demand)
+        return boundary, ports
+
+    visit(root)
+    return _Cost(links, terminals, peak, clusters[root]["level"])
+
+
+def _batches(nodes, coverage, population, capacity, *, boundary_budget=None):
+    """Grow groups through a sparse frontier. All nets count against the cut.
+
+    Limit neighborhood expansion on shared clocks and broadcasts. A net
+    receives a bounded total pull regardless of the number of sinks.
+    """
+    owners = defaultdict(list)
+    for i in nodes:
+        for bit in coverage[i]:
+            if len(owners[bit]) < 17:
+                owners[bit].append(i)
+    used = bytearray(len(nodes) if isinstance(nodes, range) else max(nodes, default=-1) + 1)
+    seed = assigned = 0
+    while assigned < len(nodes):
+        members, frontier, strengths = [], [], Counter()
+        inside = Counter()
+        while len(members) < capacity and assigned < len(nodes):
+            while frontier:
+                score, i = heappop(frontier)
+                if not used[i] and strengths[i] == -score:
+                    break
+            else:
+                while used[nodes[seed]]:
+                    seed += 1
+                i = nodes[seed]
+            # The first level has one vote per incident entity. Higher
+            # levels use counts inherited from the contracted groups.
+            incident = coverage[i]
+            if boundary_budget is not None:
+                projected = len(inside)
+                for bit in incident:
+                    if bit not in inside:
+                        projected += 1
+                    elif inside[bit] + 1 == population[bit]:
+                        projected -= 1
+                if projected > boundary_budget:
+                    if not members:
+                        return
+                    break
+            used[i] = 1
+            assigned += 1
+            members.append(i)
+            inside.update(incident)
+            for bit in incident:
+                if inside[bit] == population[bit]:
+                    del inside[bit]
+                    continue
+                neighbors = owners[bit]
+                if not 2 <= len(neighbors) <= 16:
+                    continue
+                weight = 256 // (len(neighbors) - 1)
+                for other in neighbors:
+                    if not used[other]:
+                        strengths[other] += weight
+                        heappush(frontier, (-strengths[other], other))
+        yield members, inside
+
+
+def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
+          arity, ports_at_root, port_budget):
+    """Coarsen actual remaining cuts after each level, keeping receivers intact."""
+    clusters, coverage = [], {}
+    leaves = [-1] * len(incidence)
+
+    def add(cells, ports, children, boundary):
+        index = len(clusters)
+        for i in (*cells, *ports):
+            leaves[i] = index
+        for i in children:
+            clusters[i]["parent"] = index
+            del coverage[i]
+        level = max((clusters[i]["level"] + 1 for i in children), default=0)
+        clusters.append(dict(id=index, parent=None, children=children, level=level,
+                             cell_ids=cells, port_ids=ports))
+        coverage[index] = boundary
+        return index
+
+    cells = []
+    for group, boundary in _batches(range(cell_count), incidence, population, cell_budget,
+                                    boundary_budget=boundary_budget):
+        cells.append(add(sorted(group), [], [], boundary))
+    if leaves.count(-1) > len(leaves) - cell_count:
+        return None
+
+    # In a general tree a single-consumer port can live in the same
+    # leaf as its gate. The root-port policy always keeps separate,
+    # shallow I/O groups even if the signal has only one consumer.
+    anchors = {}
+    if not ports_at_root:
+        for i in cells:
+            for bit in coverage[i]:
+                if population[bit] == 2:
+                    anchors[bit] = i
+    loose = []
+    for port in range(cell_count, len(leaves)):
+        bits = incidence[port]
+        peer = anchors.get(bits[0]) if len(bits) == 1 else None
+        if (peer is not None and len(clusters[peer]["port_ids"]) < port_budget
+                and len(coverage[peer]) + len(clusters[peer]["port_ids"]) <= boundary_budget):
+            clusters[peer]["port_ids"].append(port)
+            leaves[port] = peer
+            del coverage[peer][bits[0]]
+        else:
+            loose.append(port)
+
+    pins = []
+    for start in range(0, len(loose), port_budget):
+        group = loose[start:start+port_budget]
+        counts = Counter(bit for i in group for bit in incidence[i])
+        boundary = Counter({b: n for b, n in counts.items() if n < population[b]})
+        pins.append(add([], group, [], boundary))
+
+    def reduce(nodes):
+        result = []
+        for children, boundary in _batches(nodes, coverage, population, arity):
+            if len(children) == 1:
+                result.append(children[0])
+            else:
+                result.append(add([], [], children, boundary))
+        return result
+
+    if ports_at_root:
+        while len(pins) > arity - bool(cells):
+            pins = reduce(pins)
+        # Use spare root positions for logic. This can remove a whole
+        # routing level without increasing the arity or moving any port down.
+        while len(cells) > arity - len(pins):
+            cells = reduce(cells)
+    active = cells + pins
+    while len(active) > 1:
+        active = reduce(active)
+    return clusters, leaves, active[0]
+
+
+def choose_tree(graph, original, *, cell_budget, boundary_budget, domain_budget, arity,
+                port_budget, ports_at_root, facade, shared_prefix_budget, prefix_banks):
+    """Prefer a shorter audited tree only when it fits the same prefix banks."""
+    incidence, population = _incidence(graph)
+    candidate = _tree(incidence, population, cell_count=graph.cell_count, cell_budget=cell_budget,
+                      boundary_budget=boundary_budget, arity=arity, ports_at_root=ports_at_root,
+                      port_budget=port_budget)
+    if candidate is None:
+        return original
+    current = _profile(original, incidence, population, facade)
+    trial = _profile(candidate, incidence, population, facade)
+    del incidence, population
+    if not trial.improves(current):
+        return original
+    if shared_prefix_budget is not None and trial.peak > shared_prefix_budget:
+        if prefix_banks == 1 or current.peak <= shared_prefix_budget:
+            return original
+        # Avoid reconstructing millions of directed paths when ordinary
+        # least-loaded packing is guaranteed to fit. To overflow on a domain
+        # of size d, every bank must already contain at least limit - d + 1.
+        minimum = (current.peak + shared_prefix_budget - 1) // shared_prefix_budget
+        if (domain_budget <= shared_prefix_budget
+                and trial.peak < minimum * (shared_prefix_budget - domain_budget + 1) + domain_budget):
+            return candidate
+        from .partition_cuts import _tree_bank_count
+
+        # An indivisible routing domain can require an additional bank
+        # even with fewer total terminals. Recount the actual assignment.
+        def banks(tree):
+            return _tree_bank_count(graph, tree, domain_budget=domain_budget, limit=shared_prefix_budget,
+                                    facade=facade, banks=prefix_banks)
+        count = banks(candidate)
+        if count is None:
+            return original
+        previous = banks(original)
+        if previous is None or count > previous:
+            return original
+    return candidate
