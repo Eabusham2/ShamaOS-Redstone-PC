@@ -30,6 +30,37 @@ def write_png(rows, destination, *, scale=1):
         +chunk(b"IDAT",zlib.compress(data,9))+chunk(b"IEND",b""))
 
 
+def build_compact_testbench(folder, stimulus, image):
+    """Compile a test stimulus on the production SoC and passive storage pins."""
+    import subprocess
+    from shamaos import system_build as system
+    from shamaos.flash_os import render_flash_parameters
+    from shamaos.os_image import render_boot_parameters
+
+    root = Path(__file__).resolve().parents[1]
+    rtl = root/"rtl"
+    if render_flash_parameters(image)!=(rtl/"shama_flash_params.svh").read_text():
+        raise ValueError("flash OS extent differs from the hardware")
+    if render_boot_parameters(image)!=(rtl/"shama_boot_params.svh").read_text():
+        raise ValueError("firmware boot parameters differ from the hardware")
+    harness = (rtl/"tb_soc.sv").read_text().split("    integer cycles=0,boot_count=0;",1)[0]
+    if "CORE_DIV_BIT(0)" not in harness or "vram_store" not in harness or harness.count("#5 clk=~clk")!=1:
+        raise ValueError("unexpected controller harness or test clock")
+    source = folder/"screen.sv"
+    source.write_text(harness.replace("#5 clk=~clk","#35 clk=~clk")+stimulus)
+    units = system._flash_os_sources([root / f for f in system.SOC_RTL_FILES],root)
+    binary = folder/"screen.vvp"
+    result = subprocess.run(["iverilog","-g2012","-I",rtl,"-DSHAMA_REAL_ADAPTERS",
+        "-s","tb_soc","-o",binary,*units,root/"tests/rtl/persistent_bank_models.sv",source],
+        capture_output=True,text=True,timeout=40,cwd=root)
+    if result.returncode:
+        raise RuntimeError(result.stderr[-2000:])
+    flash = folder/"firmware.hex"
+    flash.write_text("".join(f"{int.from_bytes(image.image[i:i+4],'little'):08x}\n"
+                            for i in range(0,len(image.image),4)))
+    return binary, flash
+
+
 def run_session(output, *, full=False, program=False, timeout=1800):
     """Use the real compact RTL with a short simulation divider and passive cells."""
     from hashlib import sha256
@@ -37,34 +68,16 @@ def run_session(output, *, full=False, program=False, timeout=1800):
     import re
     import subprocess
     import tempfile
-    from shamaos import system_build as system
-    from shamaos.os_image import build_default_os_image, render_boot_parameters
+    from shamaos.flash_os import build_flash_os_image
 
     root = Path(__file__).resolve().parents[1]
-    rtl = root/"rtl"
     output = Path(output).resolve()
     output.mkdir(parents=True,exist_ok=True)
-    image = build_default_os_image()
-    if render_boot_parameters(image)!=(rtl/"shama_boot_params.svh").read_text():
-        raise ValueError("firmware boot parameters differ from the hardware")
-    harness = (rtl/"tb_soc.sv").read_text().split("    integer cycles=0,boot_count=0;",1)[0]
-    if "CORE_DIV_BIT(0)" not in harness or "vram_store" not in harness or harness.count("#5 clk=~clk")!=1:
-        raise ValueError("unexpected controller harness or test clock")
+    image = build_flash_os_image()
     stimulus = (root/"tests/rtl/compact_session.sv").read_text()
     with tempfile.TemporaryDirectory(prefix="shamaos-screen-") as work:
         folder = Path(work)
-        source = folder/"screen.sv"
-        source.write_text(harness.replace("#5 clk=~clk","#35 clk=~clk")+stimulus)
-        units = system._private_store_sources([root / f for f in system.SOC_RTL_FILES],root)
-        binary = folder/"screen.vvp"
-        result = subprocess.run(["iverilog","-g2012","-I",rtl,"-DSHAMA_REAL_ADAPTERS",
-            "-s","tb_soc","-o",binary,*units,root/"tests/rtl/persistent_bank_models.sv",source],
-            capture_output=True,text=True,timeout=40,cwd=root)
-        if result.returncode:
-            raise RuntimeError(result.stderr[-2000:])
-        flash = folder/"firmware.hex"
-        flash.write_text("".join(f"{int.from_bytes(image.image[i:i+4],'little'):08x}\n"
-                                for i in range(0,len(image.image),4)))
+        binary, flash = build_compact_testbench(folder, stimulus, image)
         # Collect the simulated rows in the new working directory. Publish
         # completed frames after checking the exit and pass markers.
         with (output/"session.log").open("w",encoding="utf8") as log:

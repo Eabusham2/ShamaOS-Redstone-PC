@@ -48,6 +48,7 @@ def verify_hierarchy(modules):
     if {k for k in cells if k.startswith("u_")} != implementations.keys() | macros.keys():
         raise ValueError("unexpected compact component inventory")
     top = dict(soc, cells=cells)
+    system_build.verify_flash_bus(top)
     if verify_panel_links(top) != InputSchedule(0):
         raise ValueError("source must start with input timer tap 0")
     return {
@@ -65,7 +66,7 @@ def verify_hierarchy(modules):
 
 def check(yosys="yosys"):
     tool = machine_build._tool(yosys)
-    sources = system_build._private_store_sources([ROOT / name for name in system_build.SOC_RTL_FILES], ROOT)
+    sources = system_build._flash_os_sources([ROOT / name for name in system_build.SOC_RTL_FILES], ROOT)
     before = machine_build._sources(ROOT)
     with tempfile.TemporaryDirectory(prefix="shamaos-source-") as directory:
         output = Path(directory) / "soc.json"

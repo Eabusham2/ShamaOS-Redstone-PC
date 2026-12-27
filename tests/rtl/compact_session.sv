@@ -17,17 +17,17 @@
         if(!dut.rst && (debug_fault!==0 || dut.gpu_capacity_fault!==0 || input_overflow!==0))
             $fatal(1,"fault at PC %x CPU %x GPU %b overflow %b",debug_pc,debug_fault,dut.gpu_capacity_fault,input_overflow);
         if(ticks%250000==1000) begin
-            $display("clock %0d pc=%x svc=%0d fs=%0d gpu=%0d flash=%0d load=%b app=%0d rows=%0d",
-                 ticks,debug_pc,dut.u_services.state,dut.u_fs.state,dut.u_gpu.state,flash_store.read_samples,
-                 dut.os_loaded,debug_app,rows);
+            $display("clock %0d pc=%x ir=%x gpu=%0d flash=%0d supervisor=%b app=%0d rows=%0d",
+                 ticks,debug_pc,debug_instruction,dut.u_gpu.state,flash_store.read_samples,
+                 dut.supervisor,debug_app,rows);
             $fflush();
         end
-        if(ticks>16000000) $fatal(1,"core clock watchdog");
+        if(ticks>32000000) $fatal(1,"core clock watchdog");
     end
     integer raw_ticks=0;
     always @(posedge clk) begin
         raw_ticks<=raw_ticks+1;
-        if(raw_ticks>33000000) $fatal(1,"raw clock watchdog");
+        if(raw_ticks>66000000) $fatal(1,"raw clock watchdog");
     end
 
     task automatic capture(input [8*48-1:0] label);
@@ -45,9 +45,11 @@
     endtask
     task automatic idle(input [3:0] app);
         begin
-            wait(dut.os_loaded && debug_app==app && dut.sys_valid && dut.sys_id==12'h003 &&
-                 dut.u_services.state==0 && !dut.event_ack && !dut.event_valid && !dut.input_capture_busy);
-            repeat(8) @(negedge dut.core_clk);
+            // Observe SYS_GET_EVENT at an application instruction boundary.
+            // Supervisor temporaries are not application register values.
+            wait(!dut.supervisor && debug_app==app && debug_instruction==32'h60000003 &&
+                 dut.u_cpu.debug_state==2 && !dut.event_ack && !dut.event_valid && !dut.input_capture_busy);
+            @(negedge dut.core_clk);
         end
     endtask
     task automatic press_control(input integer bit_number);

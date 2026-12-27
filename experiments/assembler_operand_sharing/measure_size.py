@@ -251,7 +251,7 @@ def measured(command: list[str], output: Path, *, cwd: Path) -> dict:
 
 def prepare(args) -> dict:
     from shamaos.synthesis import _portable_mapping, _quote_yosys
-    from shamaos.system_build import SOC_RTL_FILES, partition_mapping_mode
+    from shamaos.system_build import REFERENCE_SOC_RTL_FILES as SOC_RTL_FILES, partition_mapping_mode
 
     assert Path(_portable_mapping.__code__.co_filename).resolve() == ROOT / "src/shamaos/synthesis.py", "wrong checkout supplies synthesis"
     assert Path(partition_mapping_mode.__code__.co_filename).resolve() == ROOT / "src/shamaos/system_build.py", "wrong checkout supplies partition settings"

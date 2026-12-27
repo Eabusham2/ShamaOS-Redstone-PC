@@ -372,7 +372,7 @@ def test_component_cache_must_be_outside_the_world(tmp_path):
 
 def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(machine, "_tool", lambda command: {"version": "Yosys 0.33","path":"pinned"})
-    monkeypatch.setattr(machine, "_check_rtl", lambda root,command: 17 if command=="pinned" else 0)
+    monkeypatch.setattr(machine, "_check_rtl", lambda root,command: 12 if command=="pinned" else 0)
     def forbidden(*args, **kw):
         pytest.fail("check-only started a build or touched the destination")
     monkeypatch.setattr(cli, "build_plan", forbidden)
@@ -381,8 +381,9 @@ def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, m
     assert cli.main(["generate", "--check-only", "--world", str(tmp_path / "save"),
                      "--build-dir", str(tmp_path / "intermediate")]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert len(report["direct_components"]) == 13 and report["firmware_apps"] == 9
-    assert report["parsed_compact_units"] == 17 and report["private_bytes"] == 8192
+    assert len(report["direct_components"]) == 9 and report["firmware_apps"] == 9
+    assert report["parsed_compact_units"] == 12 and report["private_bytes"] == 6144
+    assert report["supervisor_file"] == "os.sys" and 0 < report["supervisor_bytes"] < 65536
     assert report["stack_depth_each"] == report["gpu_commands"] == 256
     assert (report["minimum_block_y"], report["maximum_block_y"]) == (-60, 319)
     assert report["physical_bytes"] == {"ram":98304, "vram":16384, "flash":204800, "cache":4096}
@@ -395,6 +396,14 @@ def test_compact_plan_defers_unmeasured_logic_instead_of_claiming_empty_reservat
     assert cli.main(["plan", "--manifest", str(destination)]) == 0
     report = json.loads(destination.read_text())
     assert report["pending_logic"] == [name for name, _ in system.PARTITION_SPECS]
+    from shamaos.flash_os import supervisor_manifest
+    from shamaos.os_image import build_default_os_image
+    installed = build_default_os_image()
+    assert report["boot"]["cache_boot_bytes"] == 0
+    assert report["boot"]["supervisor"] == supervisor_manifest(installed)
+    inventory = report["pending_logic"] + report["pending_internal_hardware"]
+    assert len(inventory) == len(set(inventory)) == 18
+    assert not set(inventory) & {"u_fs", "u_services", "u_kernel", "u_asm", "u_asm_hash", "u_asm_value"}
     assert not any(row["kind"] == "synthesized-logic" for row in report["components"])
     assert report["capacity_contract"]["status"] == "passed"
     assert not list(tmp_path.rglob("level.dat"))
@@ -431,7 +440,8 @@ def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, m
     printed = capsys.readouterr().out
     assert "Device union" in printed and "Fixed devices only" in printed
     result = json.loads(target.read_bytes())
-    assert len(result["pending_internal_hardware"]) == 11
+    assert len(result["pending_internal_hardware"]) == 9
+    assert not {"u_asm_hash","u_asm_value"}.intersection(result["pending_internal_hardware"])
     floor = result["machine_lower_bound"]
     assert not floor["measured_complete_machine"] and floor["clock_control"]["checked_alignments"] == 256
     assert floor["minimum_chunk_width"] == 1494 and floor["minimum_chunk_depth"]==830
@@ -484,7 +494,7 @@ def test_preflight_only_parses_compact_source_without_elaboration(monkeypatch):
         assert command[:3] == ["yosys-checked","-Qq","-p"]
         read, = command[3].split(";")
         assert read.startswith("read_verilog -sv -defer -I rtl ")
-        assert "shama_compact_machine.svh" in read and "shama_compact_display.svh" in read
+        assert "shama_flash_machine.svh" in read and "shama_compact_display.svh" in read
         assert "shama_compact_memory.svh" in read and "shama_compact_input.svh" in read
         return SimpleNamespace(returncode=1,stderr="bad declaration")
     monkeypatch.setattr(machine.subprocess,"run",read)

@@ -22,7 +22,7 @@ def _ports(tmp_path):
     yosys = shutil.which("yosys", path=str(Path(sys.executable).parent)) or shutil.which("yosys")
     if not yosys or not shutil.which("iverilog"):
         pytest.skip("interface elaboration requires Icarus and Yosys")
-    sources = system._private_store_sources([ROOT / path for path in system.SOC_RTL_FILES], ROOT)
+    sources = system._flash_os_sources([ROOT / path for path in system.SOC_RTL_FILES], ROOT)
     text = subprocess.check_output(
         ["iverilog", "-g2012", "-DSYNTHESIS", "-I", "rtl", "-E", "-o", "-", *sources],
         cwd=ROOT, text=True)
@@ -59,13 +59,14 @@ def test_hierarchy_check_refuses_an_interface_only_circuit_and_simulation_divide
 def test_compact_source_wiring(tmp_path):
     initial = _ports(tmp_path)
     module = json.loads(initial.read_bytes())["modules"]["shama_soc"]
-    assert verify_stack_links(module, full=True)["private_signals"] == 516
+    assert verify_stack_links(module, full=True)["private_signals"] == 379
     assert verify_panel_links(module) == InputSchedule(0)
+    system.verify_flash_bus(module)
     assert verify_memory_links(module) == 383
     selected = InputSchedule(8)
     rebound = bind_panel_clocks(initial, tmp_path/"bound.json", selected)
     actual = json.loads(rebound.read_bytes())["modules"]["shama_soc"]
-    assert verify_stack_links(actual, full=True)["private_signals"] == 516
+    assert verify_stack_links(actual, full=True)["private_signals"] == 379
     assert verify_panel_links(actual) == selected
     assert verify_memory_links(actual) == 383
     assert verify_display_links(actual) == 510
@@ -75,21 +76,21 @@ def test_compact_source_wiring(tmp_path):
     # Faults are introduced one at a time into the original, elaborated pins.
     from copy import deepcopy
     for fault in ("clock", "extra", "short", "swap", "reset", "detached", "alias", "public", "ack", "event",
-                  "release", "fs-clock", "gpu-reset", "buttons", "shutdown", "counter-alias"):
+                  "release", "ram-clock", "gpu-reset", "buttons", "shutdown", "counter-alias"):
         broken = deepcopy(actual)
         nets = {k: cell["connections"] for k, cell in broken["cells"].items()}
         bridge = nets["u_input_capture"]
         if fault == "clock":
             nets["u_input"]["clk"] = bridge["clk"]
-        elif fault == "fs-clock":
-            nets["u_fs"]["clk"] = nets["u_clock_control"]["clk"]
+        elif fault == "ram-clock":
+            nets["u_ram"]["clk"] = nets["u_clock_control"]["clk"]
         elif fault == "gpu-reset":
             nets["u_gpu"]["rst"] = bridge["queue_reset"]
         elif fault == "buttons":
             ctrl = nets["u_clock_control"]
             ctrl["reset_button"], ctrl["step_button"] = ctrl["step_button"], ctrl["reset_button"]
         elif fault == "shutdown":
-            nets["u_services"]["shutdown_ready"] = ["1"]
+            nets["u_cpu"]["external_hold"] = ["1"]
         elif fault == "counter-alias":
             nets["u_clock_control"]["time_counter"][10] = nets["u_cpu"]["clk"][0]
         elif fault == "extra":
@@ -103,11 +104,11 @@ def test_compact_source_wiring(tmp_path):
         elif fault == "detached":
             bridge["input_busy"] = ["0"]
         elif fault == "alias":
-            nets["u_services"]["tap"] = bridge["controller_out"]
+            nets["u_cpu"]["tap"] = bridge["controller_out"]
         elif fault == "ack":
             nets["u_input"]["event_ack_data"].reverse()
         elif fault == "event":
-            nets["u_services"]["event_code"] = nets["u_input"]["key_code"]
+            nets["u_cpu"]["event_code"] = nets["u_input"]["key_code"]
         elif fault == "release":
             nets["u_panel_pulse"]["feedback"].reverse()
         else:
@@ -170,7 +171,7 @@ def test_every_declared_compact_pin_has_a_device(tmp_path, command_defaults):
 
 @pytest.mark.skipif(not shutil.which("iverilog"), reason="source elaboration needs Icarus")
 def test_compact_headers_and_actual_modules_elaborate_as_one_unit():
-    sources = system._private_store_sources([ROOT / path for path in system.SOC_RTL_FILES], ROOT)
+    sources = system._flash_os_sources([ROOT / path for path in system.SOC_RTL_FILES], ROOT)
     result = subprocess.run(["iverilog","-g2012","-tnull","-I","rtl","-s","shama_soc",*sources],
                             cwd=ROOT,capture_output=True,text=True,timeout=30)
     assert result.returncode == 0, result.stderr[-1800:]
@@ -190,7 +191,7 @@ def test_clock_receipt_all_macro_bindings_and_exact_shell_cut(tmp_path):
     synthesize_json([tmp_path/"ports.sv"], top="shama_soc", output_json=mapped, repo_root=ROOT, yosys=yosys)
     instances = [name for name,_ in (*system.PARTITION_SPECS,*system.INPUT_HELPERS)]
     instances += [bank for group in system.PRIVATE_BANKS.values() for bank in group]+["u_panel_pulse"]
-    assert len(instances)==24
+    assert len(instances)==18
     raw = json.loads(mapped.read_bytes())
     _strict_shell(mapped,"shama_soc",_bindings(raw,"shama_soc",instances))
     pins,body = tmp_path/"pins.json",tmp_path/"body.json"

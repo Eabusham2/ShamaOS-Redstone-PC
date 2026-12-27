@@ -10,7 +10,7 @@ import subprocess
 import pytest
 
 from shamaos import system_build as system
-from shamaos.os_image import build_default_os_image
+from shamaos.os_image import build_reference_os_image as build_default_os_image
 
 ROOT = Path(__file__).resolve().parents[1]
 RTL = ROOT/"rtl"

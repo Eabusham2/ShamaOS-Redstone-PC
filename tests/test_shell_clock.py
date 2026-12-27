@@ -99,12 +99,12 @@ def test_ack_waits_for_latest_physical_payload_and_register_paths():
             end = start.offset(dx=12, dz=60)
             sends[pin].append(start)
             receives[pin].append(end)
-            nets.append(RoutedNet(len(nets), Endpoint(f"macro:u_services[{i}]", pin, start, True),
+            nets.append(RoutedNet(len(nets), Endpoint(f"macro:u_cpu[{i}]", pin, start, True),
                 (Endpoint(f"macro:u_input[{i}]", pin, end, False),), 0))
             row = dict(port=pin, index=i, clock={"port":"clk", "index":0})
             launch.append(dict(row, min_ticks=7, max_ticks=7+10*i))
             capture.append(dict(row, min_ticks=2, max_ticks=2+i))
-    parts = {"u_services": SimpleNamespace(output_ports=sends,
+    parts = {"u_cpu": SimpleNamespace(output_ports=sends,
                  register_timing=lambda: {"register_to_output":launch}),
              "u_input": SimpleNamespace(input_ports=receives,
                  register_timing=lambda: {"input_to_register":capture})}

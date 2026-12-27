@@ -72,7 +72,7 @@ def _sources(root):
 
 def _check_rtl(root, executable):
     """Read the selected compilation units. No hierarchy, mapping or layout."""
-    sources = system._private_store_sources([root / name for name in system.SOC_RTL_FILES],root)
+    sources = system._flash_os_sources([root / name for name in system.SOC_RTL_FILES],root)
     # These paths come from the package's fixed source list. They are
     # relative to the checkout so a directory with spaces is unambiguous.
     files = " ".join(f'"{source.relative_to(root).as_posix()}"' for source in sources)
@@ -109,6 +109,8 @@ def check_inputs(config, world_path):
     from .hardware.clock_control import TEMPLATE, TEMPLATE_SHA
     from .hardware import raw_counter
     from .os_image import APP_IDS, build_default_os_image, render_boot_parameters
+    from .flash_os import OS_FILE, RESIDENT_BYTES, render_flash_parameters
+    from .flashfs import ShamaFS
     from .worldio import WorldWriteError
     settings = config["generator"]
     destination = Path(world_path).resolve()
@@ -145,6 +147,7 @@ def check_inputs(config, world_path):
     required = set(system.SOC_RTL_FILES)
     required.update(f"rtl/{top}.sv" for _, top in system.INPUT_HELPERS)
     required.update(("rtl/shama_private_stacks.svh", "rtl/shama_compact_machine.svh", "rtl/shama_compact_memory.svh",
+                     "rtl/shama_flash_machine.svh", "rtl/shama_flash_params.svh", "rtl/shama_flash_bus.svh",
                      "rtl/shama_compact_input.svh", "rtl/shama_compact_display.svh",
                      "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
     missing = required - inputs.keys()
@@ -160,7 +163,8 @@ def check_inputs(config, world_path):
     if set(image.app_pc_words) != set(APP_IDS) or set(APP_IDS.values()) != set(range(9)):
         raise ValueError("the physical image must contain all nine application entries")
     if ((root / "rtl/shama_boot_params.svh").read_text() != render_boot_parameters(image)
-            or len(image.boot_binary) > geometry.cache_bytes):
+            or (root / "rtl/shama_flash_params.svh").read_text() != render_flash_parameters(image)
+            or image.boot_binary):
         raise ValueError("boot firmware, physical cache and mapped RTL parameters disagree")
     tool = _tool(settings.get("yosys", "yosys"))
     units = _check_rtl(root,tool["path"])
@@ -172,6 +176,8 @@ def check_inputs(config, world_path):
         return shutil.disk_usage(path).free
     banks = [key for group in system.PRIVATE_BANKS.values() for key in group]
     return dict(source_inputs="passed", yosys=tool["version"], rtl_files=len(inputs),
+        supervisor_file=OS_FILE, supervisor_bytes=len(ShamaFS.deserialize(image.image).read_file(OS_FILE)),
+        supervisor_ram_bytes=RESIDENT_BYTES,
         parsed_compact_units=units, cpu_word_bits=32, architectural_registers=16,
         stack_depth_each=256, gpu_commands=256, display_buffers=2, input_event_slots=16,
         direct_components=[name for name, _ in system.PARTITION_SPECS],

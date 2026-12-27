@@ -40,7 +40,7 @@ class InputSchedule:
 def choose_schedule(capture, fifo, *, delivery=0, feedback=0):
     """Choose the first registered producer tap that leaves both receivers safe."""
     if fifo["acknowledgment_clock"] != "core_clk":
-        raise ValueError("input ACK must be registered by services on the consumer clock")
+        raise ValueError("input ACK must be registered by the CPU on the consumer clock")
     if not capture["controls_ok"]:
         raise ValueError("invalid mailbox synchronizer or read/write authority")
     if not capture["hold_ok"] or not fifo["hold_ok"]:
@@ -73,8 +73,8 @@ def _verify_core_controls(cells, public, controller):
             direction = "output" if pin in ("clock_hold", "shutdown_ready") else "input"
             if port.get("direction") != direction or port.get("bits") != bits:
                 raise ValueError(f"wrong controller contact at {pin}")
-    if cells["u_services"]["connections"].get("shutdown_ready") != controller["shutdown_ready"]:
-        raise ValueError("service shutdown acknowledgment is disconnected")
+    if cells["u_cpu"]["connections"].get("external_hold") != controller["shutdown_ready"]:
+        raise ValueError("CPU shutdown acknowledgment is disconnected")
     for name, _ in PARTITION_SPECS:
         if name == "u_clock_control":
             continue
@@ -131,19 +131,19 @@ def verify_panel_links(module):
         raise ValueError("input lanes are aliased or disconnected")
     if len(bridge["clk"]) != 1 or len(fifo["clk"]) != 1:
         raise ValueError("input clock pin must be scalar")
-    service = cells["u_services"]["connections"]
+    cpu = cells["u_cpu"]["connections"]
     event_wires = set()
     for field, width in (("event_ack",1), ("event_ack_data",26), ("event_valid",1),
                          ("key_code",8), ("event_code",8), ("controller_latched",10),
                          ("keyboard_shift",1), ("queued_count",8)):
         peer = "input_queued_count" if field == "queued_count" else field
         bits = fifo[field]
-        if (bits != service[peer] or len(bits) != width or len(set(bits)) != width
+        if (bits != cpu.get(peer) or len(bits) != width or len(set(bits)) != width
                 or any(type(i) is not int for i in bits) or event_wires.intersection(bits)):
             raise ValueError(f"wrong event handoff at {field}")
         event_wires.update(bits)
-    if service["input_overflow"] != public["input_overflow"]["bits"]:
-        raise ValueError("services cannot observe both input overflow sources")
+    if cpu.get("input_overflow") != public["input_overflow"]["bits"]:
+        raise ValueError("CPU cannot observe both input overflow sources")
     schedule = InputSchedule(timer.index(bridge["clk"][0]))
     allowed = {("u_input_capture","clk"), ("u_clock_control","time_counter")}
     selected = {timer[schedule.capture_bit]}
@@ -153,7 +153,7 @@ def verify_panel_links(module):
         raise ValueError("selected input clocks have undeclared sinks")
     # These internal signals are point-to-point. A hidden extra driver,
     # swapped pair or live debug tap changes the actual transport.
-    private = {bit for pin in ("sample", "held", "held_reset","feedback","feedback_reset") for bit in bank[pin]}
+    private = event_wires | {bit for pin in ("sample", "held", "held_reset","feedback","feedback_reset") for bit in bank[pin]}
     private.update(bit for pin in ("rows_out", "cols_out", "controller_out", "queue_reset")
                    for bit in bridge[pin])
     from collections import Counter

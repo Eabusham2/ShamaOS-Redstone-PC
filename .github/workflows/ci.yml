@@ -200,37 +200,13 @@ jobs:
           assert m["routing_tracks"] > 0
           print(m)
           PY
-      - name: Test ShamaOS boot and app lifecycle services
-        run: |
-          iverilog -g2012 -Wall -I rtl -s tb_services -o build_services.vvp \
-            rtl/shama_services.sv rtl/tb_services.sv
-          timeout 20s vvp build_services.vvp
-      - name: Test ShamaFS accelerator
-        run: |
-          iverilog -g2012 -Wall -I rtl -s tb_fs_accel -o build_fs.vvp \
-            rtl/shama_fs_accel.sv rtl/tb_fs_accel.sv
-          timeout 30s vvp build_fs.vvp
-      - name: Test in-world assembler accelerator
-        run: |
-          iverilog -g2012 -Wall -I rtl -s tb_asm_accel -o build_asm.vvp \
-            rtl/shama_asm_accel.sv rtl/tb_asm_accel.sv
-          timeout 30s vvp build_asm.vvp
-      - name: Compile GUI kernel accelerator
-        run: |
-          iverilog -g2012 -Wall -I rtl -s shama_kernel_accel -o build_kernel.vvp rtl/shama_kernel_accel.sv
-      - name: Compile integrated ShamaOS SoC
-        run: |
-          iverilog -g2012 -Wall -I rtl -s shama_soc -o build_soc.vvp \
-            rtl/sha256_compress.sv rtl/sha256_fixed64.sv rtl/bitcoin_dsha256.sv \
-            rtl/shama_cpu.sv rtl/shama_font5x7.sv rtl/shama_gpu.sv \
-            rtl/shama_display_bridge.sv rtl/shama_input.sv \
-            rtl/shama_onehot_ring.sv rtl/shama_ring_memctl.sv \
-            rtl/shama_memory_adapter.sv rtl/shama_services.sv \
-            rtl/shama_kernel_accel.sv rtl/shama_fs_accel.sv \
-            rtl/shama_asm_accel.sv rtl/shama_startup_control.sv \
-            rtl/shama_raw_counter.sv rtl/shama_counter_release.sv \
-            rtl/shama_clock_control.sv rtl/shama_soc.sv
-
+      - name: Exercise the flash supervisor and the real CPU bus
+        run: >-
+          python -m pytest -q tests/test_flash_supervisor.py tests/test_flash_vectors.py
+          tests/test_flash_assembler.py::test_flash_assembler_executes_on_the_actual_cpu_with_stalled_reads_and_writes
+          tests/test_flash_filesystem.py::test_live_cpu_runs_shamafs_from_its_own_flash_and_recovers_a_committed_write
+          tests/test_flash_gui.py::test_real_cpu_executes_gui_from_flash_and_drives_the_gpu
+          tests/test_compact_ports.py::test_compact_headers_and_actual_modules_elaborate_as_one_unit
 
   behavioral-partitions:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-synth]')
@@ -455,30 +431,18 @@ jobs:
           - instance: u_vram
             module: shama_vram_adapter
             index: 4
-          - instance: u_services
-            module: shama_services
-            index: 5
-          - instance: u_kernel
-            module: shama_kernel_accel
-            index: 6
-          - instance: u_fs
-            module: shama_fs_accel
-            index: 7
-          - instance: u_asm
-            module: shama_asm_accel
-            index: 8
           - instance: u_cache
             module: shama_cache_adapter
-            index: 9
+            index: 5
           - instance: u_ram
             module: shama_ram_adapter
-            index: 10
+            index: 6
           - instance: u_flash
             module: shama_flash_adapter
-            index: 11
+            index: 7
           - instance: u_clock_control
             module: shama_clock_control
-            index: 12
+            index: 8
     steps:
       - uses: actions/checkout@v4
       - name: Install Yosys and package

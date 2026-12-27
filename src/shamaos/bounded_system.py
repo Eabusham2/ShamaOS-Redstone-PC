@@ -200,9 +200,12 @@ def _strict_shell(path, top, partitions):
     raw = json.loads(Path(path).read_text(), object_pairs_hook=unique)
     module = raw["modules"][top]
     _expand_sequential_cells(module)
+    if top == "shama_soc" and "u_clock_control" in partitions and "u_cpu" in partitions:
+        from .system_build import verify_flash_bus
+        verify_flash_bus(module)
     if top == "shama_soc" and any(k in partitions for k in ("u_call_stack", "u_data_stack")):
         from .stack_links import verify_stack_links
-        verify_stack_links(module, full="u_gpu" in partitions or "u_asm" in partitions)
+        verify_stack_links(module, full="u_gpu" in partitions)
     if top == "shama_soc" and "u_input_capture" in partitions:
         from .input_schedule import verify_panel_links
         from .memory_timing import verify_memory_links

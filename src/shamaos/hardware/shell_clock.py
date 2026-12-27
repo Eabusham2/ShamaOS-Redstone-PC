@@ -176,13 +176,13 @@ def _port_paths(part, label):
 
 
 def _ack_links(tile, partitions):
-    """Bind every payload bit to its own physical service and input contacts."""
-    if "u_input" not in partitions or "u_services" not in partitions:
+    """Bind every payload bit to its own physical CPU and queue contacts."""
+    if "u_input" not in partitions or "u_cpu" not in partitions:
         return ()
-    service, queue = partitions["u_services"], partitions["u_input"]
-    launch = _port_paths(service, "register_to_output")
+    cpu, queue = partitions["u_cpu"], partitions["u_input"]
+    launch = _port_paths(cpu, "register_to_output")
     capture = _port_paths(queue, "input_to_register")
-    sources, receivers = service.output_ports, queue.input_ports
+    sources, receivers = cpu.output_ports, queue.input_ports
     by_driver = {net.source.pos: net for net in tile.physical.nets}
     paths = []
     for pin, width in (("event_ack", 1), ("event_ack_data", 26)):

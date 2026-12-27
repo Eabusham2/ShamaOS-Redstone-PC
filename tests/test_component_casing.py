@@ -34,7 +34,7 @@ def test_all_components_have_materials_rails_corners_and_tinted_panels():
         p = Vec3(i*32+3, 20, 3)
         regions.append(AppearanceRegion(name, Box(p,p.offset(9,9,9)), palette))
         blocks.append(Placement(p, SUPPORT, name))
-    assert len(regions) == 24
+    assert len(regions) == 18
     result, report = _run(AppearancePlan(tuple(regions)), blocks)
     assert all(report["region_blocks"].values())
     for region in regions:

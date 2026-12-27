@@ -1,4 +1,4 @@
-"""Full-system firmware integration with fast and real-controller backends."""
+"""Reference accelerator system for comparison with the flash-only CPU implementation."""
 from pathlib import Path
 import re
 import shutil
@@ -10,8 +10,8 @@ from shamaos.assembler import assemble, assemble_file
 from shamaos.flashfs import FileType, ShamaFS
 from shamaos.machine_spec import CACHE_BYTES, FLASH_BYTES, RAM_BYTES
 from shamaos.memory_map import APP_BACKING_BYTES, HEAP_BASE, RUN_STAGING
-from shamaos.os_image import build_default_os_image, render_boot_parameters
-from shamaos.system_build import SOC_RTL_FILES
+from shamaos.os_image import build_reference_os_image, render_boot_parameters
+from shamaos.system_build import REFERENCE_SOC_RTL_FILES as SOC_RTL_FILES
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,7 +60,7 @@ def real_adapter_soc_executable(tmp_path_factory, os_image):
 
 @pytest.fixture(scope="module")
 def os_image():
-    return build_default_os_image()
+    return build_reference_os_image()
 
 
 def run_soc(executable, image, tmp_path, *arguments, timeout=600):

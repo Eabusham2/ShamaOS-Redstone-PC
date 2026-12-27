@@ -1,4 +1,4 @@
-"""Private CPU, GPU and assembler memory port conservation and timing checks."""
+"""Private CPU and GPU memory port conservation and timing checks."""
 from collections import defaultdict
 
 from .hardware.logic import template_for
@@ -13,7 +13,9 @@ def _links(owner, lane):
                 ("write_data", "stack_write_data", 32, "input", 0),
                 ("write_commit", f"{group}_write_commit", 1, "input", 0),
                 ("selected_word", f"{group}_selected_word", 32, "output", 0))
-    group = {"u_gpu": "queue", "u_asm": "table"}[owner]
+    if owner != "u_gpu":
+        raise ValueError(f"no private stores for {owner}")
+    group = "queue"
     return (("row_address", f"{group}_row_address", 8, "input", 0),
             ("write_data", f"{group}_write_data", 32, "input", lane*32),
             ("write_commit", f"{group}_write_commit", 1, "input", 0),
@@ -30,7 +32,7 @@ def verify_stack_links(module, *, full=False):
     required = defaultdict(set)
     signals = {}
     groups = PRIVATE_BANKS if full else {"u_cpu": PRIVATE_BANKS["u_cpu"]}
-    expected_types = {"u_cpu":"shama_cpu", "u_gpu":"shama_gpu", "u_asm":"shama_asm_accel"}
+    expected_types = {"u_cpu":"shama_cpu", "u_gpu":"shama_gpu"}
     allowed = {name for banks in groups.values() for name in banks}
     if {name for name, cell in cells.items() if cell.get("type") == "shama_stack_bank"} != allowed:
         raise ValueError("private stack bank set differs from its owners")

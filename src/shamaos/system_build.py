@@ -24,7 +24,9 @@ from .synthesis import (
 )
 
 
-SOC_RTL_FILES = (
+# Explicit reference list for the pre-firmware regression benches. Neither
+# production backend uses its service, GUI, filesystem or assembler circuits.
+REFERENCE_SOC_RTL_FILES = (
     "rtl/sha256_compress.sv",
     "rtl/sha256_fixed64.sv",
     "rtl/bitcoin_dsha256.sv",
@@ -47,6 +49,12 @@ SOC_RTL_FILES = (
     "rtl/shama_soc.sv",
 )
 
+RETIRED_OS_MODULES = frozenset({
+    "shama_services", "shama_kernel_accel", "shama_fs_accel", "shama_asm_accel",
+})
+SOC_RTL_FILES = tuple(path for path in REFERENCE_SOC_RTL_FILES
+                      if Path(path).stem not in RETIRED_OS_MODULES | {"shama_onehot_ring", "shama_ring_memctl"})
+
 
 # Each direct child of shama_soc is synthesized independently. The top shell is
 # then synthesized with these modules black-boxed and physically connected to
@@ -58,10 +66,6 @@ PARTITION_SPECS: tuple[tuple[str, str], ...] = (
     ("u_gpu", "shama_gpu"),
     ("u_display_bridge", "shama_display_bridge"),
     ("u_vram", "shama_vram_adapter"),
-    ("u_services", "shama_services"),
-    ("u_kernel", "shama_kernel_accel"),
-    ("u_fs", "shama_fs_accel"),
-    ("u_asm", "shama_asm_accel"),
     ("u_cache", "shama_cache_adapter"),
     ("u_ram", "shama_ram_adapter"),
     ("u_flash", "shama_flash_adapter"),
@@ -75,10 +79,8 @@ CLOCK_CONTROL_CHILDREN = (
     ("u_step", "shama_step_control"),
 )
 
-# The two memory-heavy accelerators intentionally bypass ABC. Their inferred
-# workspace/metadata memories are already behavior-validated in RTL; direct
-# AIG mapping preserves the exact Boolean/sequential network while avoiding
-# expensive liberty optimization of enormous mux cones.
+# Isolated reference maps retain their original logic synthesis policy.
+# Neither accelerator is a partition of the flash computer.
 AIG_PARTITION_MODULES = frozenset({
     "shama_fs_accel",
     "shama_asm_accel",
@@ -113,7 +115,6 @@ STACK_INSTANCES = ("u_call_stack", "u_data_stack")
 PRIVATE_BANKS = {
     "u_cpu": STACK_INSTANCES,
     "u_gpu": tuple(f"u_gpu_queue_{i}" for i in range(4)),
-    "u_asm": ("u_asm_hash", "u_asm_value"),
 }
 INPUT_HELPERS = (("u_panel_sample", "shama_panel_sample"), ("u_input_capture", "shama_input_capture"))
 MEMORY_ADAPTERS = {f"u_{key}": f"shama_{key}_adapter" for key in ("cache", "ram", "vram", "flash")}
@@ -126,14 +127,31 @@ def _private_stack_sources(sources, root):
             if source != root / "rtl/shama_soc.sv"]
 
 
-def _private_store_sources(sources, root):
-    unit = root / "rtl/shama_compact_machine.svh"
+def _compact_sources(sources, root, unit):
     replace_unit = {root / "rtl/shama_cpu.sv": unit,
                     root / "rtl/shama_input.sv": root / "rtl/shama_compact_input.svh",
                     root / "rtl/shama_display_bridge.sv": root / "rtl/shama_compact_display.svh",
                     root / "rtl/shama_memory_adapter.sv": root / "rtl/shama_compact_memory.svh"}
     return [replace_unit.get(source, source) for source in sources
             if source.name not in ("shama_gpu.sv", "shama_soc.sv", "shama_asm_accel.sv")]
+
+
+def _private_store_sources(sources, root):
+    """Legacy all-accelerator input for differential simulation only."""
+    sources = list(sources)
+    for path in REFERENCE_SOC_RTL_FILES:
+        if Path(path).stem in RETIRED_OS_MODULES and root / path not in sources:
+            sources.append(root / path)
+    return _compact_sources(sources, root, root / "rtl/shama_compact_machine.svh")
+
+
+def _flash_os_sources(sources, root, *, compact=True):
+    """Select the flash OS before parsing either CPU or shell in all production paths."""
+    sources = [source for source in sources if source.stem not in RETIRED_OS_MODULES]
+    if compact:
+        return _compact_sources(sources, root, root / "rtl/shama_flash_machine.svh")
+    return [root / "rtl/shama_flash_flat.svh" if source == root / "rtl/shama_cpu.sv" else source
+            for source in sources if source != root / "rtl/shama_soc.sv"]
 
 
 def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys",
@@ -160,13 +178,19 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
         blackboxes = tuple(child for _, child in CLOCK_CONTROL_CHILDREN)
     sources = partition_rtl_files(root, module_type)
     if private_stores:
-        if module_type not in ("shama_gpu", "shama_asm_accel", "shama_cpu"):
+        if module_type not in ("shama_gpu", "shama_cpu"):
             raise ValueError("no private memory binding for this partition")
-        sources = _private_store_sources(sources, root)
+        sources = _flash_os_sources(sources, root)
     elif private_stacks:
         if module_type != "shama_cpu":
             raise ValueError("the private stack interface belongs only to the CPU")
         sources = _private_stack_sources(sources, root)
+    elif module_type in RETIRED_OS_MODULES:
+        # The standalone reference helper can still map a named regression
+        # module. It cannot add it to PARTITION_SPECS or the machine shell.
+        sources = [root / name for name in REFERENCE_SOC_RTL_FILES]
+    elif module_type in ("shama_cpu", "shama_gpu", "shama_input", "shama_display_bridge"):
+        sources = _flash_os_sources(sources, root, compact=False)
     return synthesize_json(sources, top=module_type,
         output_json=output, yosys=yosys, repo_root=root,
         mapping_mode=partition_mapping_mode(module_type), blackbox_modules=blackboxes)
@@ -202,18 +226,70 @@ def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mappe
                          + ",\n".join(ports) + "\n);\nendmodule\n")
     sources = [interface if name == "rtl/shama_clock_control.sv" else root / name
                for name in SOC_RTL_FILES]
-    if private_stores:
-        sources = _private_store_sources(sources, root)
-    elif private_stacks:
-        sources = _private_stack_sources(sources, root)
+    if private_stacks and not private_stores:
+        raise ValueError("the complete flash machine requires matching CPU and GPU private stores")
+    sources = _flash_os_sources(sources, root, compact=private_stores)
     macros = (*PARTITION_SPECS, *INPUT_HELPERS) if private_stores else PARTITION_SPECS
     result = synthesize_json(sources, top="shama_soc", output_json=output,
         yosys=yosys, repo_root=root,
         blackbox_modules=tuple(module for _, module in macros))
-    cell = json.loads(output.read_text())["modules"]["shama_soc"]["cells"]["u_clock_control"]
+    module = json.loads(output.read_text())["modules"]["shama_soc"]
+    verify_flash_bus(module)
+    cell = module["cells"]["u_clock_control"]
     if cell["type"] != "shama_clock_control" or cell.get("parameters", {}) != parameters:
         raise ValueError("SoC shell changed the mapped clock control identity or parameters")
     return result
+
+
+def verify_flash_bus(module):
+    """Require the CPU-owned OS bus and its core-clocked shutdown receipt."""
+    cells = {key.lstrip("\\"): value for key, value in module["cells"].items()}
+    if (len(cells) != len(module["cells"]) or
+            {"u_services", "u_kernel", "u_fs", "u_asm", "u_asm_hash", "u_asm_value"} & cells.keys() or
+            any(c["type"].lstrip("\\") in RETIRED_OS_MODULES for c in cells.values())):
+        raise ValueError("stale or duplicate hardware instance in flash machine")
+    cpu_cell = cells.get("u_cpu", {})
+    pins = cpu_cell.get("connections", {})
+    if (cpu_cell.get("type") != "shama_cpu" or "sys_valid" in pins or "sys_args" in pins or
+            any(field not in pins for field in ("supervisor", "event_ack", "event_ack_data",
+                                                "shutdown_request", "gpu_capacity_fault", "flash_notice"))):
+        raise ValueError("flash machine requires the CPU supervisor interface")
+    controller = cells["u_clock_control"]["connections"]
+    shutdown = controller["shutdown_ready"]
+    if (shutdown != module["ports"]["shutdown_ready"]["bits"] or shutdown != pins["external_hold"]
+            or len(shutdown) != 1 or type(shutdown[0]) is not int):
+        raise ValueError("CPU hold and physical shutdown acknowledgment differ")
+    # Check both the process-lowered source and the mapped, gate-only shell.
+    drivers = []
+    for cell in cells.values():
+        for pin, bits in cell["connections"].items():
+            direction = cell.get("port_directions", {}).get(pin, "output" if pin in ("Q", "Y") else "input")
+            if direction == "output" and shutdown[0] in bits:
+                drivers.append((cell, pin))
+    if len(drivers) != 1 or drivers[0][1] != "Q":
+        raise ValueError("shutdown acknowledgment needs exactly one register driver")
+    reg = drivers[0][0]
+    q = reg["connections"]
+    if (reg["type"].lstrip("\\") not in ("DFF", "$dff", "$sdff", "$dffe", "$sdffe")
+            or q.get("CLK", q.get("C")) != controller["core_clk"] or q.get("Q") != shutdown):
+        raise ValueError("shutdown acknowledgment lost its core clock")
+    controls = [pins[key] for key in ("mem_valid", "mem_we", "mem_ready", "supervisor",
+                                     "shutdown_request", "gpu_capacity_fault", "flash_notice", "external_hold")]
+    if (any(len(bits) != 1 or type(bits[0]) is not int for bits in controls)
+            or len({bits[0] for bits in controls}) != len(controls)):
+        raise ValueError("CPU firmware controls are detached or aliased")
+    gpu = cells["u_gpu"]["connections"]
+    if (gpu["capacity_fault"] != pins["gpu_capacity_fault"] or gpu["mmio_addr"] != pins["mem_addr"][:12]
+            or gpu["mmio_we"] != pins["mem_we"]):
+        raise ValueError("CPU/GPU firmware bus mismatch")
+    for name in ("u_cache", "u_ram", "u_flash", "u_gpu"):
+        device = cells[name]["connections"]
+        prefix = "mmio" if name == "u_gpu" else "req"
+        for field, width in (("wdata", 32), ("wstrb", 4)):
+            bits = pins["mem_"+field]
+            if (device[prefix+"_"+field] != bits or len(bits) != width or len(set(bits)) != width or
+                    any(type(bit) is not int for bit in bits)):
+                raise ValueError(f"CPU bus wiring changed on {name}.{field}")
 
 
 @dataclass(frozen=True)
