@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, insort
-from collections import defaultdict
+from collections import Counter,defaultdict
 
 from .local_router import _axis_ticks
 
@@ -43,7 +43,7 @@ def _ticks(ends, row):
     return total
 
 
-def bundled_rows(points, original, fixed, *, pitch, prior):
+def _slide_bends(points, original, fixed, *, pitch, prior):
     """Slide bends of two-terminal wires between their existing stair landings.
 
     The trunk stays between both ends. Moving one end of a flat run
@@ -119,3 +119,63 @@ def bundled_rows(points, original, fixed, *, pitch, prior):
         record(points[i],a,b,new)
         result[i] = new
     return tuple(result)
+
+
+def _busy_columns(points, original, fixed, pitch, prior):
+    """Route the long leg through the end with the most nearby contacts.
+
+    Release movable pairs together, so a whole group can change sides
+    without temporarily colliding with its own previous X paths.
+    """
+    used = defaultdict(list)
+    density = Counter(x//16 for arms in points for x,z in arms)
+    pairs = []
+    for i,(arms,z) in enumerate(zip(points,original,strict=True)):
+        xs,ends = zip(*arms)
+        left,right = min(xs),max(xs)
+        if i in fixed or len(ends)!=2 or not min(ends)+12 <= z <= max(ends)-12:
+            insort(used[z],(left,right))
+            continue
+        (north,a),(south,b) = sorted(arms,key=lambda p:p[1])
+        pairs.append((a-b,left,i,right,a,b,density[north//16]>=density[south//16]))
+    output = list(original)
+    for _,left,i,right,a,b,near_south in sorted(pairs):
+        low,high = a+12,b-12
+        low += (original[i]-low)%pitch
+        high -= (high-original[i])%pitch
+        limit = _ticks((a,b),prior[i])
+        rows = range(high,low-1,-pitch) if near_south else range(low,high+1,pitch)
+        for z in rows:
+            intervals = used.get(z,())
+            k = bisect_left(intervals,(left,))
+            if ((k and intervals[k-1][1]+4 > left) or
+                    (k < len(intervals) and right+4 > intervals[k][0]) or _ticks((a,b),z) > limit):
+                continue
+            insort(used[z],(left,right))
+            output[i] = z
+            break
+        else:
+            # The old assignment was feasible. Never strand a short link
+            # in order to make a long link look better.
+            return tuple(original)
+    return tuple(output)
+
+
+def bundled_rows(points, original, fixed, *, pitch, prior):
+    """Compare the two placements without expanding individual wire blocks."""
+    from ..placement_footprint import ChunkFootprint
+
+    def cost(rows):
+        union = ChunkFootprint()
+        for ends,z in zip(points,rows,strict=True):
+            xs = []
+            for x,start in ends:
+                union.vertical(x,start,z)
+                xs.append(x)
+            union.horizontal(z,min(xs),max(xs))
+        return sum(mask.bit_count() for mask in union.regions.values())
+    slid = _slide_bends(points,original,fixed,pitch=pitch,prior=prior)
+    grouped = _busy_columns(points,original,fixed,pitch,prior)
+    if grouped == tuple(original) or grouped == slid:
+        return slid
+    return min((slid,grouped),key=cost)

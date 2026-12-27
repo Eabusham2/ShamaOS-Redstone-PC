@@ -179,6 +179,41 @@ def _wire_cost(spans, shifts):
     return cost
 
 
+def _under_gates(columns, heights, gate, south, shifts):
+    """Keep the gate row above the lower modules it can safely cover.
+
+    The gate origin sits four blocks below the tallest stack. Leave a
+    further fourteen blocks for native gates and their stair approaches.
+    Preserve each other side and face gap in front-to-back order.
+    """
+    roof = max(heights)-18
+    boxes = [(a+dx,b+dx,north,gap) for (a,b,north,gap),(dx,_) in zip(columns,shifts[:-1],strict=True)]
+    def crosses(i):
+        a,b,_,_ = boxes[i]
+        return a<=gate[1]+SIDE_GAP and b>=gate[0]-SIDE_GAP
+
+    opening = max((-dz for i,(_,dz) in enumerate(shifts[:-1])
+                   if crosses(i) and heights[i]<=roof and south+dz+boxes[i][3]==gate[2]),default=0)
+    if not opening:
+        return shifts
+    next_steps = list(shifts)
+    placed = []
+    for i in sorted(range(len(columns)),key=lambda i:-shifts[i][1]):
+        a,b,north,gap = boxes[i]
+        dx,dz = shifts[i]
+        face = min(south,south+dz+opening)
+        if crosses(i) and heights[i]>roof:
+            face = min(face,gate[2]-gap)
+        for left,right,back in placed:
+            if a<=right+SIDE_GAP and b>=left-SIDE_GAP:
+                face = min(face,back-gap)
+        if face < south+dz:
+            return shifts
+        next_steps[i] = dx,face-south
+        placed.append((a,b,north+face-south))
+    return tuple(next_steps)
+
+
 def gpu_shelf(columns, heights, south, shelf, owner):
     """Fit intact video storage contacts above the low western counter cells.
 
@@ -232,6 +267,8 @@ def overpass_offsets(columns, heights, gate, south, spans, clock, low, *, shelf_
         fixed = {**reserved,i:delta}
         compact, paths, ids = _bundle(columns,spans,clock,fixed)
         compact[ids[clock]] = envelope
+        tops = [high for j,(_,high,_) in enumerate(heights) if j not in fixed]
+        tops[ids[clock]] = max(tops[ids[clock]],*(heights[j][1]+v.y for j,v in fixed.items()))
         width = max(b-a+1 for a,b,_,_ in compact)
         connectivity = Counter(tuple(sorted((j,n) for j,a,b,z,t,n in net)) for net in paths)
         edges = Counter()
@@ -251,6 +288,9 @@ def overpass_offsets(columns, heights, gate, south, spans, clock, low, *, shelf_
                     continue
                 seen.add(offsets)
                 offsets = tighten_columns(compact,gate,south,paths,offsets,clock=ids[clock])
+                tucked = _under_gates(compact,tops,gate,south,offsets)
+                if tucked != offsets and _wire_cost(paths,tucked) <= _wire_cost(paths,offsets):
+                    offsets = tucked
                 steps = []
                 for k in range(len(columns)):
                     dx,dz = offsets[ids[clock if k in fixed else k]]

@@ -86,3 +86,17 @@ def test_controller_and_queue_tiers_fit_above_the_counter_without_sharing_contac
     assert gpu_shelf(columns,heights,0,shelf,dict(owner,unrelated=1)) is None
     assert gpu_shelf(columns,heights,0,Box(shelf.min,shelf.max.offset(dz=-12)),owner) is None
     assert gpu_shelf(columns,[(-60,251,287),*heights[1:]],0,shelf,owner) is None
+
+
+def test_low_front_stack_can_recover_its_recess_but_a_tall_stack_cannot():
+    from shamaos.infill_placement import _under_gates
+    columns = [(-58,57,-80,12),(-140,125,-120,14)]
+    shifts = ((0,-36),(0,-130),(0,0))
+    gate = (-12,12,-24)
+    assert _under_gates(columns,[101,119],gate,0,shifts) == ((0,0),(0,-94),(0,0))
+    assert _under_gates(columns,[102,119],gate,0,shifts) == shifts
+    # A third stack beside the gate, already flush with the front, can
+    # still block part of the rear stack's march toward the interface.
+    with_side = [*columns,(65,105,-93,12)]
+    steps = (shifts[0],shifts[1],(0,0),(0,0))
+    assert _under_gates(with_side,[101,119,74],gate,0,steps)[1] == (0,-107)
