@@ -34,10 +34,18 @@ module shama_display_bridge #(
         // Each crossed multiple of five contributes one row to the quotient.
         wire [9:0] pair = pixel_index[15:6];
         wire [5:0] folded = pair[9:8] + pair[7:4] + pair[3:0];
-        wire [2:0] carry = (folded>=5) + (folded>=10) + (folded>=15) +
-                           (folded>=20) + (folded>=25) + (folded>=30);
-        wire [2:0] pair_slot = folded - 5*carry;
-        assign address_row = 51*pair[9:8] + 3*pair[7:4] + carry;
+        // Encode the six ordered thresholds directly, avoiding a chain
+        // of additions. Only three low bits of the remainder can be set.
+        wire t1 = folded >= 6'd5,  t2 = folded >= 6'd10;
+        wire t3 = folded >= 6'd15, t4 = folded >= 6'd20;
+        wire t5 = folded >= 6'd25, t6 = folded >= 6'd30;
+        wire [2:0] carry = {t4, (t2 && !t4) || t6,
+                            (t1 && !t2) || (t3 && !t4) || (t5 && !t6)};
+        wire [2:0] pair_slot = folded[2:0] - 3'd5*carry;
+        // 51*h = 16*(3*h) + 3*h. Even at h=3 both nibbles fit.
+        wire [3:0] high = 4'd3*pair[9:8];
+        wire [5:0] middle = 6'd3*pair[7:4];
+        assign address_row = {high,high} + middle + carry;
         assign slot = {pair_slot,pixel_index[5]};
     end else begin : general_address
         assign slot = (pixel_index / SCAN_BITS) % ROW_BEATS;
@@ -46,6 +54,53 @@ module shama_display_bridge #(
     localparam bit INVERT_ON_ODD = (HEIGHT % 2 == 0);
     wire row_inverted = UPRIGHT_PANEL && (address_row[0] == INVERT_ON_ODD);
     wire [SCAN_BITS-1:0] encoded = pixel_data ^ {SCAN_BITS{row_inverted}};
+
+`ifdef SHAMA_GUARDED_PANEL
+    // The lamp locks are closed throughout accumulation. Stage each
+    // accepted beat directly on the registered column pins. Only the
+    // first accepted beat clears untouched slots, including when a
+    // sparse row consists of just the last beat.
+    assign pixel_ready = !waiting_commit && !row_commit;
+    wire accept = !rst && pixel_valid && pixel_ready;
+    wire retain = !rst && (!accept || pixels_pending);
+    wire write_output = accept && slot == ROW_BEATS-1;
+    for (genvar i = 0; i < ROW_BEATS; i++) begin : columns
+        wire write_word = accept && slot == i;
+        wire keep_word = retain && !write_word;
+        logic [SCAN_BITS-1:0] word_data;
+        always_ff @(posedge clk)
+            word_data <= (word_data & {SCAN_BITS{keep_word}}) |
+                         (encoded & {SCAN_BITS{write_word}});
+        assign row_data[i*SCAN_BITS +: SCAN_BITS] = word_data;
+    end
+
+    // E0 finishes the row. Acknowledgment opens the locks at E1,
+    // E2 closes them, and E3 is the earliest new accepted word.
+    // Share address decoding among groups of sixteen physical locks.
+    localparam integer GROUPS = (HEIGHT + 15)/16;
+    wire [GROUPS-1:0] group_strobe;
+    wire [3:0] row_offset = row_index;
+    wire [15:0] offset_miss;
+    if (HEIGHT > 16) begin : grouped_rows
+        // Only one group can pass the registered strobe. Each branch
+        // drives at most 16 guards, including a partial final group.
+        for (genvar i=0; i<GROUPS; i++) begin : group_driver
+            wire group_miss = row_index[$clog2(HEIGHT)-1:4] != i;
+            WRITE_GUARD enable(.A(row_commit), .B(group_miss), .Y(group_strobe[i]));
+        end
+    end else begin : short_rows
+        assign group_strobe[0] = row_commit;
+    end
+    for (genvar i=0; i<16; i++)
+        assign offset_miss[i] = row_offset != i;
+    for (genvar row=0; row<HEIGHT; row++) begin : row_driver
+        // Every final diode is unpowered until the commit pulse.
+        WRITE_GUARD qualify(.A(group_strobe[row/16]), .B(offset_miss[row%16]), .Y(row_select[row]));
+    end
+`else
+    // The unguarded interface can accept the next word during commit.
+    // Its parallel row therefore retains a separate holding register.
+    assign pixel_ready = !waiting_commit;
     wire [WIDTH-1:0] completed_row;
     assign completed_row[WIDTH-1 -: SCAN_BITS] = encoded;
     // Share a pair of enables across each word. Storing the complement
@@ -66,27 +121,6 @@ module shama_display_bridge #(
         assign completed_row[i*SCAN_BITS +: SCAN_BITS] = ~stored_n;
     end
 
-`ifdef SHAMA_GUARDED_PANEL
-    // E0 captures the word and row number. Acknowledgment opens that
-    // row on E1 and closes it on E2. Do not replace the output on the
-    // closing edge, even for consecutive single-beat or partial rows.
-    assign pixel_ready = !waiting_commit && !row_commit;
-    for (genvar row=0; row<HEIGHT; row++) begin : row_driver
-        // Each final diode starts unpowered, even while the address
-        // decoder is settling. No other output can bypass the strobe.
-        wire mismatch=(row_index!=row);
-        wire selected;
-        WRITE_GUARD qualify(.A(row_commit), .B(mismatch), .Y(selected));
-        assign row_select[row]=selected;
-    end
-`else
-    assign pixel_ready = !waiting_commit;
-`endif
-    // A ready input can accept more data while an earlier row commit is
-    // visible. Drained means every accepted pixel has reached that commit,
-    // including any partial row still being assembled.
-    assign pixel_drained = !pixels_pending && !row_commit;
-
     logic [WIDTH-1:0] row_n;
     logic keep_output, write_output;
     always_comb begin
@@ -95,9 +129,13 @@ module shama_display_bridge #(
         else {keep_output,write_output} = 2'b10;
     end
     assign row_data = ~row_n;
-    always_ff @(posedge clk) begin
+    always_ff @(posedge clk)
         row_n <= (row_n | {WIDTH{!keep_output}}) &
                  (~completed_row | {WIDTH{!write_output}});
+`endif
+    // Partial rows and an active strobe both prevent fence retirement.
+    assign pixel_drained = !pixels_pending && !row_commit;
+    always_ff @(posedge clk) begin
         if (rst) begin
             row_index <= '0;
             row_commit <= 1'b0;
