@@ -354,9 +354,12 @@ def _encode(line: SourceLine, symbols: dict[str, int]) -> list[int]:
     raise AssemblyError(f"line {line.line_no}: unsupported format {spec.fmt}")
 
 
-def assemble(source: str) -> AssemblyResult:
+def assemble(source: str, *, origin_word: int = 0) -> AssemblyResult:
+    """Assemble at a word PC without padding the binary up to that PC."""
+    if type(origin_word) is not int or not 0 <= origin_word <= 0xffffffff:
+        raise AssemblyError("invalid base word address")
     lines, defs = parse_source(source)
-    labels = _resolve_layout(lines)
+    labels = {name: offset + origin_word for name, offset in _resolve_layout(lines).items()}
     symbols = {**defs, **labels, **{k: v for k, v in SYSCALLS.items()}}
 
     words: list[int] = []
@@ -371,7 +374,9 @@ def assemble(source: str) -> AssemblyResult:
             if isinstance(exc, AssemblyError) and str(exc).startswith("line "):
                 raise
             raise AssemblyError(f"line {line.line_no}: {exc}") from exc
-        addr = len(words)
+        addr = len(words) + origin_word
+        if addr + len(emitted) > 1 << 32:
+            raise AssemblyError("program exceeds the word address space")
         words.extend(emitted)
         listing.append(
             f"{addr:08x}: "
