@@ -220,6 +220,11 @@ def cluster_trials(parts, *, provisional, shell_origin, left, right, north):
                                clock=owner.get("u_clock_control"))
     if adjusted != offsets:
         yield "tight-neighbors", move(adjusted)
+    from .band_placement import band_offsets
+    bands = band_offsets(columns, (left, right, north), shell_origin.z, spans, adjusted,
+                         clock=owner.get("u_clock_control"))
+    if bands is not None:
+        yield "tight-bands", move(bands)
 
 
 def cluster_components(parts, **geometry):

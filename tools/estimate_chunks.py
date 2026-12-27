@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 from shamaos import system_build as system
 from shamaos.cli import _use_compact_geometry
+from shamaos.band_placement import band_offsets
 from shamaos.cluster_placement import pack_columns, tighten_columns
 from shamaos.clock_placement import counter_offsets
 from shamaos.compact_placement import _stacks
@@ -241,8 +242,9 @@ def _layouts(names, nets, sizes):
         yield "row", straight, []
     else:
         adjusted = tighten_columns(columns, (-96,95,-64), 0, spans, offsets, clock=clock)
-        for label, shifts in (("cluster", offsets), ("neighbors", adjusted)):
-            if label == "neighbors" and shifts == offsets:
+        bands = band_offsets(columns, (-96,95,-64), 0, spans, adjusted, clock=clock)
+        for label, shifts in (("cluster", offsets), ("neighbors", adjusted), ("bands", bands)):
+            if shifts is None or (label == "neighbors" and shifts == offsets):
                 continue
             yield label, {
                 name: (round(cx + shifts[owner[name]][0]/16), round(shifts[owner[name]][1]/16))
