@@ -11,14 +11,17 @@ module sha256_compress (
     output logic [255:0] debug_state
 );
 
-    logic [31:0] w [0:15];
+    // A moving window presents the same four fixed word lanes each edge.
+    // Load it once per block. No round-indexed read or write network.
+    logic [511:0] schedule;
     logic [31:0] a,b,c,d,e,f,g,h;
     logic [31:0] h0,h1,h2,h3,h4,h5,h6,h7;
-    logic [6:0] round;
-    assign debug_round = round[5:0];
+    logic [5:0] round;
+    assign debug_round = round;
     assign debug_state = {a,b,c,d,e,f,g,h};
 
-    logic [31:0] wt, new_w;
+    wire [31:0] wt = schedule[511:480];
+    wire [31:0] new_w;
     logic [31:0] t1, t2, next_a, next_e;
 
     function automatic logic [31:0] rotr(input logic [31:0] x, input integer n);
@@ -70,35 +73,28 @@ module sha256_compress (
         endcase
     endfunction
 
+    // While consuming W[t], append W[t+16]. The final sixteen rounds
+    // only drain the valid prefix. All lanes reload on the next start.
+    assign new_w = (ssig1(schedule[63:32]) + schedule[223:192])
+                 + (ssig0(schedule[479:448]) + wt);
+
     always_comb begin
-        if (round < 16) begin
-            wt = w[round[3:0]];
-            new_w = wt;
-        end else begin
-            new_w = ssig1(w[(round-2) & 15])
-                  + w[(round-7) & 15]
-                  + ssig0(w[(round-15) & 15])
-                  + w[(round-16) & 15];
-            wt = new_w;
-        end
-        t1 = h + bsig1(e) + ch(e,f,g) + kval(round[5:0]) + wt;
+        t1 = h + bsig1(e) + ch(e,f,g) + kval(round) + wt;
         t2 = bsig0(a) + maj(a,b,c);
         next_a = t1 + t2;
         next_e = d + t1;
     end
 
-    integer i;
     always_ff @(posedge clk) begin
         if (rst) begin
             busy <= 1'b0;
             done <= 1'b0;
-            round <= 7'd0;
+            round <= 6'd0;
             state_out <= '0;
             a <= 0; b <= 0; c <= 0; d <= 0;
             e <= 0; f <= 0; g <= 0; h <= 0;
             h0 <= 0; h1 <= 0; h2 <= 0; h3 <= 0;
             h4 <= 0; h5 <= 0; h6 <= 0; h7 <= 0;
-            for (i=0; i<16; i=i+1) w[i] <= 0;
         end else begin
             done <= 1'b0;
 
@@ -121,14 +117,12 @@ module sha256_compress (
                 g <= state_in[63:32];
                 h <= state_in[31:0];
 
-                for (i=0; i<16; i=i+1)
-                    w[i] <= block_in[511 - i*32 -: 32];
+                schedule <= block_in;
 
                 round <= 0;
                 busy <= 1'b1;
             end else if (busy) begin
-                if (round >= 16)
-                    w[round[3:0]] <= new_w;
+                schedule <= {schedule[479:0], new_w};
 
                 h <= g;
                 g <= f;
