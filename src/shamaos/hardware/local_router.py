@@ -1,4 +1,4 @@
-"""Experimental bounded routing; not selected by the machine generator.
+"""Bounded gate routing and optional short handoffs for the machine generator.
 
 Native cells are unchanged. Connected cells share a small placement domain,
 endpoint escape allocation restarts in each tile, and electrically separated
@@ -135,13 +135,14 @@ def connected_order(physical: PhysicalNetlist) -> list[str]:
     return order
 
 
-def _direct_escapes(a, b):
+def _direct_escapes(a, b, *, cells=False):
     if a.z == b.z:
-        return {p: _Escape(p, p.z - 2, q.x, branch_direction=0) for p, q in ((a, b), (b, a))}
+        return {p: _Escape(p, p.z + (2 if cells else -2), q.x, branch_direction=0)
+                for p, q in ((a, b), (b, a))}
     return {p: _Escape(p, q.z, p.x, branch_direction=0) for p, q in ((a, b), (b, a))}
 
 
-def _direct_blocks(net: RoutedNet) -> Iterator[Placement]:
+def _direct_blocks(net: RoutedNet, *, cells=False) -> Iterator[Placement]:
     """Drive facing data terminals along Z, with a diode next to each tap.
 
     Start the stair at the outer contact so the flat part stays low by
@@ -153,12 +154,12 @@ def _direct_blocks(net: RoutedNet) -> Iterator[Placement]:
     component = f"local-tile:net-{net.bit}"
     a, b = net.source.pos, sink.pos
     if a.z == b.z:
-        # A port-only leaf already has the two terminals side by side.
-        # Turn behind them on the same level. Each end keeps a diode
-        # and the four intervening dust points need no further refresh.
-        if a.y != b.y or abs(a.x-b.x) != 3:
-            raise ValueError("short port turns require adjacent equal-height pins")
-        left, right = a.offset(dz=-2), b.offset(dz=-2)
+        # Turn in front of adjacent gates or behind adjacent ports. The
+        # four or five dust positions between the diodes need no refresh.
+        if a.y != b.y or abs(a.x-b.x) not in ((3,4) if cells else (3,)):
+            raise ValueError("short turns require adjacent equal-height pins")
+        dz = 2 if cells else -2
+        left, right = a.offset(dz=dz), b.offset(dz=dz)
         yield from _wire_z(a, left, signal_forward=True, component=component, include_end=False)
         for x in range(min(a.x, b.x), max(a.x, b.x) + 1):
             p = Vec3(x, left.y, left.z)
@@ -193,9 +194,10 @@ class LocalTile:
         if net.bit in self.tracks or len(net.sinks) != 1:
             raise ValueError("direct data routes need a single trackless sink")
         a, b = net.source.pos, net.sinks[0].pos
-        if any(self.escapes.get(p) != e for p, e in _direct_escapes(a, b).items()):
+        cells = net.source.name in self.physical.cell_types and net.sinks[0].name in self.physical.cell_types
+        if any(self.escapes.get(p) != e for p, e in _direct_escapes(a, b, cells=cells).items()):
             raise ValueError("missing or inconsistent direct data escapes")
-        return _direct_blocks(net)
+        return _direct_blocks(net, cells=cells)
 
     def _endpoint_operations(self, net: RoutedNet, endpoint: Endpoint, path):
         if net.bit not in self.tracks:
@@ -446,12 +448,13 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         raise ValueError("compact_tile accepts native cells; use stack_tiles for boundary routing")
     order=connected_order(physical)
     origin = physical.origin
-    # All cell templates fit within their declared width. Even at the
-    # tight pitch, facing pins of neighboring cells stay four blocks apart.
-    gap = 3 if low_profile else 8
     dense = low_profile and any(physical.cell_template(name).width == 9 for name in order)
     all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
-    register_front = 26 if dense_leaf else 28
+    # Two clear columns suffice between uniform nine-block registers.
+    # Mixed gates retain their four-block pin pitch and aligned turns.
+    compact_registers = dense_leaf and all_storage
+    gap = 2 if compact_registers else 3 if low_profile else 8
+    register_front = 20 if compact_registers else 28
     front = front_clearance or (register_front if all_storage else 20 if low_profile else 48)
     pitches = {name: physical.cell_template(name).width + gap for name in physical.cell_types}
     stride = max(pitches.values(), default=32)
@@ -498,6 +501,18 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         port_pitch = 3 if dense_leaf else 4
         positions.update({p: origin.offset(port_pitch*i, 1, front) for i, p in enumerate(pins)})
         all_ports = []
+    if compact_registers:
+        from .parent_density import export_columns
+        requests = []
+        for pin in all_ports:
+            xs = sorted(pin_cells[pin])
+            requests.append((xs[len(xs)//2] if xs else origin.x, pin))
+        positions.update({p: Vec3(x,origin.y+1,origin.z+front) for p,x in export_columns(requests).items()})
+        all_ports = []
+    elif dense_leaf and order:
+        # Make the original one-to-one handoffs line up before a large
+        # fanout has a chance to claim their columns.
+        all_ports.sort(key=lambda p: len(pin_cells[p]) != 1)
     for pin in dict.fromkeys(all_ports):
         xs=sorted(pin_cells[pin]);target=xs[len(xs)//2] if xs else origin.x
         target=origin.x+4*max(0,round((target-origin.x)/4))
@@ -522,6 +537,21 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     if compact_cell_pitch and not updated.nets:
         return LocalTile(updated, {}, {}, 0, branch_y, trunk_y)
     access={p:("north",) for p in positions.values() if p.z==origin.z+front}
+    if dense_leaf and order:
+        from .parent_density import gate_handoffs
+        direct, remaining = gate_handoffs(updated, native, clock_bits)
+        if direct:
+            if not remaining:
+                if front_clearance is None and access and all(p in direct for p in access):
+                    # Every exporting wire is flat. Strip the now-unused
+                    # stair corridor and replay all native contact checks.
+                    return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=True,
+                        group_port_nets=group_port_nets, low_profile=True, dense_leaf=True,
+                        clock_bits=clock_bits, front_clearance=6)
+                return LocalTile(updated, direct, {}, 0, branch_y, trunk_y)
+            tile = plan_existing_layout(replace(updated, nets=remaining), branch_y=branch_y,
+                trunk_y=trunk_y, obstacles=native, access=access, dense_columns=True)
+            return replace(tile, physical=updated, escapes={**tile.escapes, **direct})
     if dense_leaf and group_port_nets and not order:
         direct, remaining = {}, []
         for net in updated.nets:

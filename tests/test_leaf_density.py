@@ -160,3 +160,34 @@ def test_complete_mixed_logic_preserves_register_timing(tmp_path, monkeypatch):
     states = placement._literal_states(after.placed.iter_placements())
     assert len(states) == after.placed.unique_blocks < before.placed.unique_blocks
     assert len({(p.x // 16, p.z // 16) for p in states}) == new < old
+
+
+def test_adjacent_narrow_gates_expose_six_block_handoffs_without_a_trunk(tmp_path):
+    from itertools import product
+    from test_logic_cells import BoundedRedstone
+    from test_partition_density import _read
+
+    graph = _read(tmp_path, {
+        "g1": {"type": "$_AND_", "connections": {"A": [2], "B": [3], "Y": [5]}},
+        "g2": {"type": "$_NOR_", "connections": {"A": [5], "B": [4], "Y": [6]}},
+    }, {"a": {"direction": "input", "bits": [2,3,4]}, "y": {"direction": "output", "bits": [6]}})
+    plan = build_plan(graph, ports_at_root=True, facade=True)
+    ctx = bounded_facade._Context(plan,-61,287)
+    ctx.compact_routes = ctx.low_profile = ctx.group_port_nets = True
+    ctx.finalize_tracks = partial(compact_data_branches,clock_bits=set(),short_landings=True,
+                                  clock_port_entities=set())
+    old, new = _row(ctx,dense=False), _row(ctx,dense=True)
+    before, after = _literal_paths(old), _literal_paths(new)
+    assert after[0] < before[0]
+    assert new.unique_blocks < old.unique_blocks and new.bounds.max.z == 6
+    tile, = new.modules.values()
+    assert not tile.tracks and len(after[1]) == 5
+    circuit = BoundedRedstone(tile.iter_placements())
+    paths = {net.bit:net for net in tile.physical.nets}
+    for bits in product((0,1), repeat=3):
+        for i, value in enumerate(bits, 2):
+            circuit.set_pin(paths[i].source.pos, value)
+        circuit.advance(32)
+        a,b,c = bits
+        assert bool(circuit.level(paths[5].sinks[0].pos)) == bool(a and b)
+        assert bool(circuit.level(paths[6].sinks[0].pos)) == (not ((a and b) or c))

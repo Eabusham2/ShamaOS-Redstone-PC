@@ -69,11 +69,11 @@ def _candidate(net, access, front, branch_y):
     return a, b
 
 
-def _reserve(net, a, b, reservations):
+def _reserve(net, a, b, reservations, *, cells=False, native=False):
     """Reserve a handoff only when all previously routed stairs stay clear."""
     from .local_router import _direct_blocks
     try:
-        path = [p.pos for p in _direct_blocks(net) if p.block != SUPPORT]
+        path = [p.pos for p in _direct_blocks(net, cells=cells) if p.block != SUPPORT]
     except ValueError:
         return None
     heads = _climb_headroom(path)
@@ -84,6 +84,10 @@ def _reserve(net, a, b, reservations):
     wires.discard(b)
     try:
         for p in path:
+            # A gate's own internal driver or receiver intentionally
+            # touches its declared tap. Only the outward wire is new.
+            if native and p in (a, b):
+                continue
             if wires.nearby(p) or p in reservations.heads:
                 return None
             if p != a and p != b and (p in reservations.placed
@@ -98,6 +102,29 @@ def _reserve(net, a, b, reservations):
     reservations.reserved.update(path)
     reservations.heads.update(heads)
     return True
+
+
+def gate_handoffs(physical, native, clocks):
+    """Route the closest neighbors on the open side of a real gate row."""
+    from .local_router import _direct_blocks, _direct_escapes
+    pins = [ep.pos for net in physical.nets for ep in (net.source, *net.sinks)]
+    if len(pins) != len(set(pins)):
+        raise ValueError("a gate row cannot share terminals between independent paths")
+    reservations = _PrefixReservations(pins, native)
+    direct, remaining = {}, []
+    for net in physical.nets:
+        if len(net.sinks) == 1 and net.bit not in clocks:
+            a, b = net.source.pos, net.sinks[0].pos
+            gate_a = net.source.name in physical.cell_types
+            gate_b = net.sinks[0].name in physical.cell_types
+            pair = gate_a and gate_b and a.z == b.z and abs(a.x-b.x) in (3, 4)
+            aligned = gate_a != gate_b and a.x == b.x and (a.z < b.z) == gate_a
+            if (pair or aligned) and _reserve(net, a, b, reservations, cells=pair, native=True):
+                native.extend(_direct_blocks(net, cells=pair))
+                direct.update(_direct_escapes(a, b, cells=pair))
+                continue
+        remaining.append(net)
+    return direct, tuple(remaining)
 
 
 def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits, clock_port_entities,

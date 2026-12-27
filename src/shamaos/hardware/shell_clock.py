@@ -62,7 +62,7 @@ def _move_track(tile, net, missing):
     track = tile.tracks[net.bit] - max(1, (missing + 11) // 12)
     blocked = set()
     for other in tile.physical.nets:
-        if other.bit == net.bit or tile.tracks[other.bit] > track:
+        if other.bit == net.bit or other.bit not in tile.tracks or tile.tracks[other.bit] > track:
             continue
         lo, hi = span(other)
         if left <= hi + 3 and lo <= right + 3:

@@ -166,3 +166,23 @@ def test_whole_small_hierarchy_compacts_with_the_same_registers_and_ports(tmp_pa
     assert status["registers"] == count and status["setup_ok"] and status["hold_ok"] and status["clock_period_ok"]
     if count == 32:
         assert after.placed.packing["horizontal_layout"] == "stacked-io"
+
+
+def test_real_leaf_budgets_keep_the_narrow_gate_row_after_a_blocked_stair(tmp_path):
+    from test_partition_density import _read, _lanes
+    graph = _read(tmp_path, *_lanes(8))
+    params = dict(low=True, budget=64, domain_budget=128, port_budget=120)
+    before, n = _routed(graph, **params)
+    after, m = _routed(graph, dense=True, **params)
+    assert m < n and after.placed.unique_blocks < before.placed.unique_blocks
+    assert before.plan["summary"]["native_cells"] == after.plan["summary"]["native_cells"] == 104
+    assert before.plan["summary"]["original_signal_endpoints_sha256"] == (
+        after.plan["summary"]["original_signal_endpoints_sha256"])
+    leaf, = [t for t in after.placed.all_modules().values() if len(t.physical.cell_types) == 40]
+    assert leaf.physical.narrow_gates and len(leaf.tracks) < len(leaf.physical.nets)
+    _literal(leaf)
+    previous = analyze_register_timing(before.plan, before.placed)
+    timing = analyze_register_timing(after.plan, after.placed, period_ticks=period_for("u_cpu"))
+    assert timing["registers"] == previous["registers"] == 16
+    assert timing["minimum_period_ticks"] <= previous["minimum_period_ticks"]
+    assert timing["setup_ok"] and timing["hold_ok"] and timing["clock_period_ok"]

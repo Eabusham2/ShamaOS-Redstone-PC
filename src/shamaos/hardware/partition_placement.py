@@ -1,12 +1,12 @@
-"""Experimental complete-plan placement with bounded native routing domains.
+"""Complete-plan placement with bounded native routing domains.
 
 Every native cell, original port and graph boundary keeps its planner identity.
 Child routes use the north face of a boundary contact; enclosing routes use its
 south face. Ancestor route tiers are reserved before stacking, and extra child
 groups move horizontally instead of clipping against the world height limit.
 
-This module is not selected by the production generator. Literal geometry,
-structural conservation and scheduled-engine timing are separate gates.
+The generator uses these gate rows and hierarchy checks. Literal geometry,
+structural conservation and scheduled-engine timing are separate checks.
 """
 from __future__ import annotations
 
@@ -212,15 +212,28 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
     # Retry that same leaf at uniform pitch through all the same routing checks.
     rejection = None
     if getattr(context, "low_profile", False):
+        dense = getattr(context, "dense_leaves", False) and getattr(context, "compact_routes", False)
         try:
             tight = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True,
                                 group_port_nets=getattr(context, "group_port_nets", False),
                                 low_profile=True)
         except ValueError as error:
             rejection = str(error)
+            if dense:
+                # A blocked ordinary stair need not widen a whole gate row.
+                # The local handoff may avoid that stair altogether.
+                try:
+                    result = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True,
+                        group_port_nets=getattr(context, "group_port_nets", False), low_profile=True,
+                        dense_leaf=True)
+                except ValueError:
+                    pass
+                else:
+                    result.packing.update(low_profile=True, dense_leaf=True, low_profile_rejection=rejection)
+                    return result
         else:
             tight.packing["low_profile"] = True
-            if getattr(context, "dense_leaves", False) and getattr(context, "compact_routes", False):
+            if dense:
                 return _dense_leaf(context, cluster_id, finalize_tracks, tight)
             return tight
     if getattr(context, "group_port_nets", False) and not context.clusters[cluster_id]["cell_ids"]:

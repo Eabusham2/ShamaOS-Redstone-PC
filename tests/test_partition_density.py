@@ -25,11 +25,10 @@ def _pipeline():
     return Graph.read(path / "raised_exports/evidence/pipeline-mapped.json", "pipeline")
 
 
-def _lanes():
+def _lanes(lanes=32, depth=13):
     # Overlapping two-input cones between registers. Cell names deliberately
     # carry no information about which cones can share a local signal.
     rng = Random(392)
-    lanes, depth = 32, 13
     cells, outputs = {}, []
     for lane in range(lanes):
         previous = 10 + lane
