@@ -225,3 +225,7 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
                                        left=left, right=right, north=north, roof=roof)
         if overhead is not None:
             yield "tight-over-counter", overhead
+        raised = share_counter_space(nearest, provisional=provisional, shell_origin=shell_origin,
+                                     left=left, right=right, north=north, roof=roof, underpass=True)
+        if raised is not None:
+            yield "tight-counter-deck", raised

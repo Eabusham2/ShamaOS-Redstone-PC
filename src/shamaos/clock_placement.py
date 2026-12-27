@@ -88,23 +88,23 @@ def counter_offsets(columns, heights, gate, south, spans, clock, low):
     return best[1]
 
 
-def share_counter_space(parts, *, provisional, shell_origin, left, right, north, roof):
+def share_counter_space(parts, *, provisional, shell_origin, left, right, north, roof, underpass=False):
     """Offer one clock-sharing candidate to the same router and timing checks."""
     from .hardware.clock_control import ClockControlPartition
 
     name = "u_clock_control"
     if type(parts.get(name)) is not ClockControlPartition:
         return None
-    clock = replace(parts[name], share_counter_space=True)
+    clock = replace(parts[name], share_counter_space=True, counter_underpass=underpass)
     boxes = clock.collision_boxes
-    if len(boxes) != 3:
+    if len(boxes) != (2 if underpass else 3):
         return None
     gate = Vec3(left, shell_origin.y, shell_origin.z)
     stacks = _groups(parts, gate, right-left)
     owners = {key: i for i,(_,_,group) in enumerate(stacks) for key in group}
     if stacks[owners[name]][2] != [name]:
         return None
-    spans = tuple(_spans(provisional, parts, owners, shell_origin))
+    spans = tuple(_spans(provisional, parts, owners, shell_origin, port_pitch=3 if underpass else None))
     columns, heights = [], []
     for a, b, group in stacks:
         levels = {pin.y for key in group
@@ -114,8 +114,9 @@ def share_counter_space(parts, *, provisional, shell_origin, left, right, north,
         heights.append((min(parts[key].bounds.min.y for key in group),
                         max(parts[key].bounds.max.y for key in group),
                         min(roof, *(parts[key].maximum_y for key in group))))
-    moves = counter_offsets(columns, heights, (left,right,north), shell_origin.z, spans,
-                            owners[name], boxes[1])
+    from .infill_placement import overpass_offsets
+    choose = overpass_offsets if underpass else counter_offsets
+    moves = choose(columns, heights, (left,right,north), shell_origin.z, spans, owners[name], boxes[1])
     if moves is None:
         return None
     result = _translate({**parts, name: clock}, {key: moves[i] for key,i in owners.items()})

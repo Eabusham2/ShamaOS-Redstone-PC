@@ -51,8 +51,7 @@ def test_overhead_region_clears_every_pinned_block_and_all_counter_contacts():
                 for x,y,z,_ in component.RECORD.iter_unpack(block):
                     if x+delta.x > west.max.x:
                         assert z+delta.z <= strip.max.z
-                        if z+delta.z < strip.min.z:
-                            assert y+delta.y <= low.max.y
+                        assert y+delta.y <= low.max.y
                     seen += 1
         assert seen == header["assigned"]
     assert all(p.x+delta.x <= west.max.x for p in raw_counter._receipt_states())
@@ -64,6 +63,37 @@ def test_overhead_region_clears_every_pinned_block_and_all_counter_contacts():
     assert not any(upper.intersects(box) for box in routes.obstacle_bounds)
     with pytest.raises(ValueError,match="unknown counter"):
         clock_control._counter_profile(raw.layout+b"bad")
+
+    # The alternative keeps the flat time-bus leads under a full-depth
+    # upper component and starts all of their stairs beyond its front.
+    from shamaos.hardware.external_router import _plan_escapes
+    control.counter_underpass = True
+    control.metadata, control.point = main, point
+    control.output_ports = clock_control.ClockControlPartition.output_ports.fget(control)
+    control.collision_boxes = clock_control.ClockControlPartition.collision_boxes.fget(control)
+    tower, base = control.collision_boxes
+    assert tower == west and base.max.y == low.max.y and base.max.z == control.bounds.max.z
+    upper = Box(base.min.offset(dy=base.size.y+4), base.max.offset(dx=1024,dy=270))
+    buried = clock_control.ClockControlPartition._counter_interfaces(control,raw)
+    assert set(routes.endpoint_bounds) == set(buried.endpoint_bounds)
+    assert not any(upper.intersects(box) for box in buried.obstacle_bounds)
+    outlets = {p for p,box in buried.endpoint_bounds.items() if box == base}
+    assert outlets == {p for p in control.output_ports["time_counter"] if p.x > tower.max.x}
+    assert len(outlets) >= 40
+    def escapes(extra=()):
+        return _plan_escapes(outlets, 301, buried.obstacles, access=buried.access,
+            minimum_y=buried.minimum_y, maximum_y=319, endpoint_bounds=buried.endpoint_bounds,
+            obstacle_bounds=(*buried.obstacle_bounds,upper,*extra))
+    landed = escapes()
+    assert set(landed) == outlets and all(e.escape_z >= upper.max.z+3 for e in landed.values())
+    assert all(p.y+2 < upper.min.y for p in outlets)
+    # A third circuit blocking the tunnel is never an exempt owner.
+    obstruction = min(outlets).offset(dz=500)
+    with pytest.raises(ValueError,match="cannot isolate"):
+        escapes([Box(obstruction,obstruction)])
+    main["access"]["time_counter"] = [["north"]]*64
+    with pytest.raises(ValueError,match="cannot run"):
+        clock_control.ClockControlPartition._counter_interfaces(control,raw)
 
 
 def test_merge_preserves_signal_end_counts_and_relative_pin_extrema():

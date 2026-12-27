@@ -455,10 +455,26 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         if folded is not None and offer(label,folded):
             break
     from .compact_placement import compact_rows
+    from .worldio import WorldWriteError
     previous_count = len(choices)
+    moves = []
     for label, group in compact_rows(positioned, provisional=provisional, shell_origin=shell_origin,
                                      minimum_y=minimum_y, roof=limits["roof"]):
-        offer(label, group, close=True)
+        if label == "tight-counter-deck":
+            # Measure this pose against the previous winner after that
+            # winner has had its own data paths and clocks shortened.
+            level = max(p.bounds.max.y for p in group.values()) + SHELL_BRANCH_CLEARANCE
+            try:
+                candidate = connect(group, level, True, close_tracks=True)
+            except (ValueError, WorldWriteError) as error:
+                failed.append((label, str(error)[:400]))
+            else:
+                candidate.shell.source["layout"] = label
+                moves.append(candidate)
+        else:
+            offer(label, group, close=True)
+    if not choices and moves:
+        choices.append(moves.pop())
     if not choices:
         raise PlacementError(f"no connected machine layout passed the shell checks: {failed}")
     from .machine_timing import external_clock_requirements, qualify_interconnect
@@ -466,10 +482,9 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     # layouts always carry the clock-control island and its actual domains.
     check = (qualify_interconnect if shell_top == "shama_soc" or "u_clock_control" in parts
              else external_clock_requirements)
-    from .worldio import WorldWriteError
 
     def refine(logic):
-        if not logic.shell.source["layout"].startswith("tight-"):
+        if not logic.shell.source["layout"].startswith("tight-") or logic.shell.physical.track_pitch == 3:
             return
         group = dict(logic.partitions)
         label = logic.shell.source["layout"]+"-close"
@@ -482,7 +497,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
             yield candidate
 
     best = compare_layouts(*choices, previous_count=previous_count, qualify=check, cross_rows=True,
-                           refine_wiring=refine)
+                           refine_wiring=refine, moved_layouts=moves)
     best.shell.source["layout_candidates"] = [item["layout"] for item in best.shell.source["layout_comparison"]["trials"]]
     best.shell.source["rejected_layouts"] = failed
     return best

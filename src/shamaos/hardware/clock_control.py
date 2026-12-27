@@ -197,6 +197,7 @@ class ClockControlPartition:
     maximum_y: int
     wrapper_net_count: int
     share_counter_space: bool = False
+    counter_underpass: bool = False
     top = TOP
 
     @property
@@ -219,10 +220,10 @@ class ClockControlPartition:
         """Reserve the clock body and leave the eastern front corner clear.
 
         The counter spans most of X. The reset receiver, startup circuit,
-        STEP and the connecting wires occupy only its west end. Keep 128
-        blocks clear south of the counter for its 69 terminals, and 16
-        blocks east of the last wrapper circuit. Actual stairs are routed
-        against all endpoints and obstacles before a candidate can win.
+        STEP and the connecting wires occupy only its west end. Keep a
+        16-block tower margin and either a full-height terminal strip or
+        an extended low corridor for the southbound counter wires. Both
+        options still need the full endpoint and stair checks.
         """
         children = dict(self.children)
         raw = children.pop("u_raw_counter").bounds
@@ -233,6 +234,9 @@ class ClockControlPartition:
         if east>=box.max.x or south>=box.max.z:
             return (box,)
         west = Box(box.min, Vec3(east,box.max.y,box.max.z))
+        covered = getattr(self, "counter_underpass", False)
+        if covered and not getattr(self, "share_counter_space", False):
+            raise ValueError("a counter underpass requires a checked low counter")
         if not getattr(self, "share_counter_space", False):
             return (west, Box(Vec3(east+1,box.min.y,box.min.z), Vec3(box.max.x,box.max.y,south)))
         # Only the area above the bare counter can be occupied. Keep the
@@ -243,6 +247,12 @@ class ClockControlPartition:
         limit = raw.max.z - COUNTER_ACCESS
         if last_receipt+core.translation.x >= east or not box.min.y <= top < box.max.y or limit <= box.min.z:
             raise ValueError("clock tower or counter does not fit its published envelope")
+        if covered:
+            # Every block above this level, including the reset receipt,
+            # is in the west tower. Reserve the low outlet corridor all
+            # the way to the front. No stair may rise through its roof.
+            floor = Box(Vec3(east+1, box.min.y, box.min.z), Vec3(box.max.x, top, box.max.z))
+            return west, floor
         low = Box(Vec3(east+1, box.min.y, box.min.z), Vec3(box.max.x, top, limit-1))
         strip = Box(Vec3(east+1, box.min.y, limit), Vec3(box.max.x, box.max.y, south))
         return west, low, strip
@@ -252,8 +262,28 @@ class ClockControlPartition:
         interface = child.routing_interfaces()
         if not self.share_counter_space:
             return interface
-        west, low, strip = self.collision_boxes
         raw = child.bounds
+        if getattr(self, "counter_underpass", False):
+            west, low = self.collision_boxes
+            left = Box(raw.min, Vec3(west.max.x, raw.max.y, raw.max.z))
+            faces = dict(zip(self.output_ports["time_counter"],
+                             self.metadata["access"]["time_counter"], strict=True))
+            owners = {}
+            for p in interface.endpoint_bounds:
+                if p.z != raw.max.z:
+                    raise ValueError("counter underpass requires a clear south face")
+                if p.x <= west.max.x:
+                    owners[p] = left
+                    continue
+                if (p.y > low.max.y or tuple(faces.get(p, ())) != ("south",)
+                        or interface.access[p] != ("south",)):
+                    raise ValueError("counter outlet cannot run beneath a raised tier")
+                # The normal escape planner uses this box to set minimum
+                # flat run length. It still checks all blocks, live wire
+                # halos, support, headroom and neighboring components.
+                owners[p] = low
+            return replace(interface, endpoint_bounds=owners, obstacle_bounds=(left, low))
+        west, low, strip = self.collision_boxes
         # The routing volumes end at the actual terminal face. The extra
         # isolation reserved around that face is for the escaping stairs.
         left = Box(raw.min, Vec3(west.max.x, raw.max.y, raw.max.z))
@@ -404,6 +434,7 @@ class ClockControlPartition:
         child_blocks = self.metadata["child_blocks"] | {"u_raw_counter": COUNTER_BLOCKS}
         return {"top": self.top, "strategy": "native-clock-control-island", "bounds": asdict(self.bounds),
                 "shared_counter_space": self.share_counter_space,
+                "counter_underpass": self.counter_underpass,
                 "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),

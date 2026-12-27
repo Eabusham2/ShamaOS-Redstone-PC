@@ -1,0 +1,221 @@
+"""Fit bus-connected modules between wide components and above the counter."""
+from __future__ import annotations
+
+from collections import Counter
+from itertools import combinations
+from statistics import median_low
+
+from .compact_placement import SIDE_GAP
+from .model import Vec3
+
+
+def _cuts(columns, gate, south, connectivity, width):
+    """Keep the widest two components in separate rows, nearer the I/O first.
+
+    Grouping the narrower components by depth avoids reserving a whole
+    row for a single deep stack. Score the vertical run of each bus once
+    per signal. Leave a short list for the more expensive X alignment.
+    """
+    widths = [b-a+1 for a,b,_,_ in columns]
+    slabs = [i for i,w in enumerate(widths) if 3*w >= 2*width]
+    if len(slabs) != 2 or not 4 <= len(columns) <= 18:
+        return []
+    sizes = [south-north+1+gap for _,_,north,gap in columns]
+    others = [i for i in range(len(columns)) if i not in slabs]
+    total = sum(widths[i]+SIDE_GAP for i in others)
+    if total > 2*(width+SIDE_GAP):
+        return []
+    load = Counter()
+    for ends, count in connectivity.items():
+        if any(i == -1 for i,n in ends):
+            for i,n in ends:
+                load[i] += n*count
+    first, last = sorted(slabs, key=lambda i:(-load[i],i))
+    results = []
+    for k in range(1,len(others)):
+        for front in combinations(others,k):
+            used = sum(widths[i]+SIDE_GAP for i in front)
+            if max(used,total-used) > width+SIDE_GAP:
+                continue
+            middle = tuple(i for i in others if i not in front)
+            depth = max(sizes[i] for i in front)
+            back = depth + sizes[first]
+            rear = back + max(sizes[i] for i in middle)
+            distance = [0]*len(columns)+[0]
+            distance[first], distance[last] = depth, rear
+            for i in middle:
+                distance[i] = back
+            length = 0
+            for ends, count in connectivity.items():
+                if len(ends) == 2:
+                    (i,a),(j,b) = ends
+                    length += count*abs(distance[i]-distance[j])
+                else:
+                    taps = sorted(distance[i] for i,n in ends for _ in range(n))
+                    center = taps[len(taps)//2]
+                    length += count*sum(abs(center-d) for d in taps)
+            results.append((rear+sizes[last],length,(front,(first,),middle,(last,))))
+    return tuple(rows for _,_,rows in sorted(results)[:4])
+
+
+def _align(columns, gate, south, edges, bands, *, reflected=False):
+    """Slide and reorder complete stacks at their true widths and side gaps."""
+    widths = [b-a+1 for a,b,_,_ in columns]
+    width = max(widths)
+    center = (gate[0]+gate[1]+1)//2
+    west = center-width//2
+    x = [center-w//2 for w in widths]+[0]
+    def place(row):
+        # Each net that crosses the row has a flat interval of optimal
+        # starting positions. The median interval end minimizes their sum.
+        local, end = {}, 0
+        for i in row:
+            local[i] = end
+            end += widths[i]+SIDE_GAP
+        right = west+width-end+SIDE_GAP
+        internal = 0
+        limits = []
+        lengths = []
+        for pins,count in edges.items():
+            inside, outside = [], []
+            for i,lo,hi in pins:
+                if i in local:
+                    inside.append((local[i]+lo,local[i]+hi))
+                else:
+                    outside.append((x[i]+lo,x[i]+hi))
+            if not inside:
+                continue
+            a,b = min(inside)[0],max(v for _,v in inside)
+            if outside:
+                p,q = min(outside)[0],max(v for _,v in outside)
+                limits.extend(((p-a,count),(q-b,count)))
+                lengths.append((a,b,p,q,count))
+            else:
+                internal += (b-a)*count
+        target = sum(n for _,n in limits)//2
+        start = (west+right)//2
+        for value,n in sorted(limits):
+            target -= n
+            if target <= 0:
+                start = min(right,max(west,value))
+                break
+        length = internal + sum(n*(max(d+start,q)-min(a+start,p)) for a,d,p,q,n in lengths)
+        return length, {i:left+start for i,left in local.items()}
+
+    for sweep in range(2):
+        for row in bands:
+            if len(row) == 1:
+                x[row[0]] = place(row)[1][row[0]]
+                continue
+            current = tuple(sorted(row, key=x.__getitem__,reverse=reflected and sweep == 0))
+            score, placed = place(current)
+            for _ in range(len(row)):
+                best = score
+                for k,i in enumerate(current):
+                    rest = current[:k]+current[k+1:]
+                    for j in range(len(current)):
+                        if j == k:
+                            continue
+                        trial = rest[:j]+(i,)+rest[j:]
+                        value, proposed = place(trial)
+                        if value < best:
+                            best, placed, picked = value, proposed, trial
+                if best == score:
+                    break
+                score, current = best, picked
+            for i in row:
+                x[i] = placed[i]
+
+    front = south
+    shifts = [(0,0)]*(len(columns)+1)
+    for r,row in enumerate(bands):
+        rear = front
+        for i in row:
+            a,b,north,gap = columns[i]
+            if r == 0:
+                # Only the occupied gate row is a barrier. Modules beside
+                # it may reach right up to the common face of the machine.
+                face = south if x[i] > gate[1]+SIDE_GAP or x[i]+widths[i]+SIDE_GAP <= gate[0] else gate[2]-gap
+            else:
+                face = front-gap
+            shifts[i] = x[i]-a,face-south
+            rear = min(rear,north+face-south)
+        front = rear
+    return tuple(shifts)
+
+def _supports(columns, heights, clock, low, south):
+    """Keep the tower grounded. A rigid upper tier may project past the low base."""
+    floor = low.max.y+SIDE_GAP+1
+    left = low.min.x+SIDE_GAP
+    limit = max(b-a+1 for a,b,*_ in columns)
+    cw,ce,cn,cg = columns[clock]
+    for i,(a,b,north,gap) in enumerate(columns):
+        start,end,roof = heights[i]
+        if i == clock or start > floor or end+floor-start > roof:
+            continue
+        if left+b-a-cw+1 > limit or left > ce-SIDE_GAP:
+            continue
+        # The lower time signals run out to the front of the clock.
+        # Both sets of stairs emerge outside their own cases.
+        delta = Vec3(left-a, floor-start, low.max.z-south-gap)
+        envelope = cw, max(ce,b+delta.x), min(cn,north+delta.z), max(cg,gap)
+        area = (min(ce,b+delta.x)-left+1)*(south-max(cn,north+delta.z)+1)
+        yield area,i,delta,envelope
+
+
+def _wire_cost(spans, shifts):
+    """X span plus the shortest shared row on Z for an unprogrammed bus."""
+    cost = 0
+    for pins in spans:
+        zs = []
+        x0,x1 = None,None
+        for i,a,b,z,total,count in pins:
+            dx,dz = shifts[i]
+            x0 = a+dx if x0 is None else min(x0,a+dx)
+            x1 = b+dx if x1 is None else max(x1,b+dx)
+            zs.extend([total//count+dz]*count)
+        c = median_low(zs)
+        cost += x1-x0+sum(abs(z-c) for z in zs)
+    return cost
+
+
+def overpass_offsets(columns, heights, gate, south, spans, clock, low):
+    """Rank a bounded set of rigid moves before calling the actual router."""
+    from .clock_placement import _bundle
+    from .cluster_placement import tighten_columns
+
+    best = []
+    choices = sorted(_supports(columns,heights,clock,low,south),key=lambda v:(-v[0],v[1]))
+    for _,i,delta,envelope in choices[:2]:
+        seen = set()
+        compact, paths, ids = _bundle(columns,spans,clock,{i:delta})
+        compact[ids[clock]] = envelope
+        width = max(b-a+1 for a,b,_,_ in compact)
+        connectivity = Counter(tuple(sorted((j,n) for j,a,b,z,t,n in net)) for net in paths)
+        edges = Counter()
+        # Compress nearby bus pins for the insertion search only. The
+        # subsequent slides and final rank use the original pin spans.
+        unit = max(16, width//200)
+        for net in paths:
+            p = []
+            for j,a,b,z,t,n in net:
+                left = 0 if j == -1 else compact[j][0]
+                p.append((j,round((a-left)/unit)*unit,round((b-left)/unit)*unit))
+            edges[tuple(sorted(p))] += 1
+        for rows in _cuts(compact,gate,south,connectivity,width):
+            for flip in (False,True):
+                offsets = _align(compact,gate,south,edges,rows,reflected=flip)
+                if offsets in seen:
+                    continue
+                seen.add(offsets)
+                offsets = tighten_columns(compact,gate,south,paths,offsets,clock=ids[clock])
+                steps = []
+                for k in range(len(columns)):
+                    dx,dz = offsets[ids[clock if k==i else k]]
+                    steps.append(delta.offset(dx=dx,dz=dz) if k == i else Vec3(dx,0,dz))
+                depth = 1+south-min(t+step.z for (_,_,t,_),step in zip(columns,steps,strict=True))
+                length = _wire_cost(spans,[(v.x,v.z) for v in steps]+[(0,0)])
+                best.append((length*depth,length,depth,steps))
+    if not best:
+        return None
+    return min(best,key=lambda x:x[:3])[-1]

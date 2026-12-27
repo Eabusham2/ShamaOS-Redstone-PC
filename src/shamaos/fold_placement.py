@@ -29,9 +29,16 @@ def _groups(parts, shell, width):
     return stacks
 
 
-def _spans(provisional, parts, owner, shell):
+def _spans(provisional, parts, owner, shell, *, port_pitch=None):
     """Keep the actual pin ordering on each shared clock, bus and fanout."""
     ports = {name:(part.input_ports,part.output_ports) for name,part in parts.items()}
+    contacts = {}
+    if port_pitch is not None:
+        pins = sorted(p for bank in (provisional.input_ports,provisional.output_ports)
+                      for vector in bank.values() for p in vector)
+        if pins:
+            start = (pins[0].x + pins[-1].x - (len(pins)-1)*port_pitch)//2
+            contacts = {p:start+i*port_pitch for i,p in enumerate(pins)}
     for net in provisional.nets:
         spans = {}
         for end in chain((net.source,),net.sinks):
@@ -44,7 +51,8 @@ def _spans(provisional, parts, owner, shell):
                 i,x,z = owner[name],p.x,p.z
             else:
                 i = -1
-                x = shell.x+end.pos.x-provisional.origin.x
+                pin = contacts.get(end.pos,end.pos.x) if end.name.startswith("port:") else end.pos.x
+                x = shell.x+pin-provisional.origin.x
                 z = shell.z+(16 if end.name.startswith("port:") else end.pos.z-provisional.origin.z)
             a,b,c,total,count = spans.get(i,(x,x,z,0,0))
             spans[i] = min(x,a), max(x,b), min(c,z),total+z,count+1

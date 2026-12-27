@@ -449,6 +449,21 @@ def test_tight_row_compares_real_wires_and_positions_under_the_io_strip(shell_ca
         return {n.bit: sorted((p.name,p.pin,p.is_source) for p in (n.source,*n.sinks))
                 for n in logic.shell.physical.nets}
     assert bindings(previous) == bindings(selected)
+    # Feed an independently placed, fully checked alternative through
+    # the phase-sharing path used by the raised counter layout.
+    from shamaos.machine_timing import external_clock_requirements
+    result = compare_layouts(previous, previous_count=1, qualify=external_clock_requirements,
+                             refine_wiring=lambda _: (), moved_layouts=(selected,))
+    assert result is selected
+    def longer_path(candidate):
+        values = external_clock_requirements(candidate)
+        if candidate is selected:
+            return [dict(v,minimum_period_ticks=v["minimum_period_ticks"]+10000) for v in values]
+        return values
+    result = compare_layouts(previous, previous_count=1, qualify=longer_path,
+                             refine_wiring=lambda _: (), moved_layouts=(selected,))
+    assert result is previous
+    assert "longer critical" in result.shell.source["layout_comparison"]["trials"][-1]["timing_rejection"]
     for name, part in selected.partitions:
         source = parts[name]
         a, b = source.bounds.min, part.bounds.min

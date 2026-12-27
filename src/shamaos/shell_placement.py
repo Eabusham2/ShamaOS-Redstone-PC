@@ -314,17 +314,23 @@ def layer_components(parts, *, shell_origin, native_width, minimum_y, roof, stag
 
 
 def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, cross_rows=False,
-                    refine_wiring=None):
+                    refine_wiring=None, moved_layouts=()):
     """Compare actual occupied XZ columns and routed operations after clock matching."""
     circuits = (baseline,*alternatives)
-    projected = [ChunkFootprint() for _ in circuits]
-    variants = [dict(logic.partitions) for logic in circuits]
+    if moved_layouts and (qualify is None or refine_wiring is None):
+        raise ValueError("a moved layout needs wire comparison and timing validation")
+    # Read each component archive once, including the sub-chunk phases
+    # of any rigid moves that will be checked against the routed winner.
+    variants = [dict(logic.partitions) for logic in (*circuits,*moved_layouts)]
+    projected = [ChunkFootprint() for _ in variants]
     if any(parts.keys() != variants[0].keys() for parts in variants):
         raise ValueError("layout comparison lost a complete component")
     for name, _ in baseline.partitions:
         masks = component_projections([parts[name] for parts in variants])
         for union, (mask, dx, dz) in zip(projected, masks, strict=True):
             union.merge(mask, dx=dx, dz=dz)
+    moved_masks = projected[len(circuits):]
+    del projected[len(circuits):]
     measures = []
     def score(footprint, logic):
         wiring = logic.shell.wiring
@@ -437,6 +443,13 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
             row = measures[index]
             return (row["wire_chunks"], row["wire_placements"], row["chunks"],
                     row["width"] * row["depth"])
+        def rank(index):
+            # Compare proportional gains in wiring footprint, physical
+            # length and overall area. No dimension of cost may regress
+            # against the previously timed, fully routed reference.
+            wires, steps, occupied, area = cost(index)
+            return max(1,wires)*max(1,steps)*area, occupied, wires, steps, area
+
         def consider(logic, bare):
             nonlocal circuits, selected
             j = len(circuits)
@@ -445,8 +458,8 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
             for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks"):
                 if key in logic.shell.wiring.resources:
                     measures[j][key] = logic.shell.wiring.resources[key]
-            if (cost(j) >= cost(selected) or
-                    any(a > b for a,b in zip(cost(j), cost(selected), strict=True))):
+            if (rank(j) >= rank(selected) or
+                    any(a > b for a,b in zip(cost(j), cost(reference), strict=True))):
                 return
             trial, limits = periods(j), periods(reference)
             if trial is None or limits is None:
@@ -456,18 +469,16 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
                 return
             selected = j
 
-        for trial in refine_wiring(circuits[base_index]):
-            parts = dict(trial.partitions)
-            if parts.keys() != variants[base_index].keys():
-                raise ValueError("wire refinement lost a complete component")
-            if all(p is variants[base_index][name] for name,p in parts.items()):
-                bare = projected[base_index]
-            else:
-                bare = ChunkFootprint()
-                for name, part in parts.items():
-                    if part.bounds.size != variants[base_index][name].bounds.size:
-                        raise ValueError("wire refinement changed a component size")
-                    bare.add_component(part)
+        def refinements():
+            for trial in refine_wiring(circuits[base_index]):
+                parts = dict(trial.partitions)
+                if (parts.keys() != variants[base_index].keys() or
+                        any(p is not variants[base_index][name] for name,p in parts.items())):
+                    raise ValueError("in-place wiring changed a component")
+                yield trial, projected[base_index]
+            yield from zip(moved_layouts, moved_masks, strict=True)
+
+        for trial, bare in refinements():
             consider(trial, bare)
             if cross_rows:
                 shell = trial.shell
