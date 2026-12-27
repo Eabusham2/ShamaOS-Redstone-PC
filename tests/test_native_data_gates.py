@@ -95,7 +95,7 @@ def test_generator_uses_compact_data_cells_only_for_private_data_paths(tmp_path,
     calls = []
     monkeypatch.setattr(system_build,"synthesize_json",lambda *a,**kw: calls.append(kw))
     system_build.synthesize_partition(root,top,tmp_path/"mapped.json",private_stores=True)
-    assert calls[0]["mapping_mode"] == "abc-data"
+    assert calls[0]["mapping_mode"] == ("abc-capture" if top=="shama_input_capture" else "abc-data")
     assert system_build.partition_mapping_mode("shama_clock_control") == "abc"
     assert all(system_build.partition_mapping_mode(name) == "abc"
                for _,name in system_build.CLOCK_CONTROL_CHILDREN)

@@ -91,4 +91,10 @@ def test_whole_capture_reader_with_all_26_lanes(tmp_path):
         results.append(_measure(json.loads(output.read_bytes())["modules"]["readout"]))
     (before,old_delay),(after,new_delay) = results
     assert after < before and new_delay < old_delay, results
+    output = tmp_path/"compact-reader.json"
+    synthesize_json([tmp_path/"decoded.sv"], top="readout", output_json=output,
+                    repo_root=ROOT, yosys=yosys, mapping_mode="abc-capture")
+    compact = _measure(json.loads(output.read_bytes())["modules"]["readout"])
+    assert compact[0] < after and compact[1] <= new_delay, (results, compact)
+    results.append(compact)
     print("capture reader (cells, logic ticks)", results)

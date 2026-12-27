@@ -68,7 +68,7 @@ def lowered_verilog(module, width):
     return "\n".join(lines) + "\nendmodule\n"
 
 
-@pytest.mark.parametrize("mapping", ["abc", "aig", "abc-data"])
+@pytest.mark.parametrize("mapping", ["abc", "aig", "abc-data", "abc-capture"])
 def test_real_synthesis_preserves_register_bank_behavior(tmp_path, mapping):
     yosys = shutil.which("yosys") or shutil.which("yowasp-yosys")
     iverilog = shutil.which("iverilog")

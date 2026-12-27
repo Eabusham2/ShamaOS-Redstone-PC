@@ -247,6 +247,14 @@ def _portable_mapping(mapping: str, *, fast: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
+_DATA_GATES = {
+    "abc-data": "NAND,NOR,AND,OR,XOR,XNOR,MUX,ANDNOT,ORNOT,NMUX,AOI3,OAI3,AOI4,OAI4",
+    # The capture ring crosses into a second clock domain. Its isolated
+    # reader has a shorter longest logic path with this smaller gate set.
+    "abc-capture": "NAND,NOR,AND,OR,MUX,NMUX,ORNOT,AOI3,OAI3,AOI4,OAI4",
+}
+
+
 def synthesize_json(
     rtl_files: Sequence[str | Path],
     *,
@@ -270,8 +278,7 @@ def synthesize_json(
     yosys = str(Path(found).resolve())
     root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[2]
     mapping_files = {
-        "abc": root / "synth" / "redstone.ys",
-        "abc-data": root / "synth" / "redstone.ys",
+        **dict.fromkeys(("abc", *_DATA_GATES), root / "synth" / "redstone.ys"),
         "aig": root / "synth" / "redstone_aig.ys",
     }
     try:
@@ -283,14 +290,13 @@ def synthesize_json(
         ) from exc
     mapping = _portable_mapping(
         mapping_path.read_text(encoding="utf-8"),
-        fast=mapping_mode in ("abc","abc-data") and _abc_supports_fast(yosys),
+        fast=mapping_mode != "aig" and _abc_supports_fast(yosys),
     )
-    if mapping_mode == "abc-data":
+    if mapping_mode in _DATA_GATES:
         # Preserve the original mapped clock and shell contracts. Ordinary
         # data partitions have native parity, OR and selector templates.
         mapping, changes = re.subn(r"(?m)^(\s*abc(?: -fast)? -g )NAND,NOR$",
-                                   r"\g<1>NAND,NOR,AND,OR,XOR,XNOR,MUX,ANDNOT,ORNOT,NMUX,AOI3,OAI3,AOI4,OAI4",
-                                   mapping)
+                                   r"\g<1>" + _DATA_GATES[mapping_mode], mapping)
         if changes != 1:
             raise SynthesisError("the compact data gate set requires one ABC gate-family command")
     output = Path(output_json).resolve()

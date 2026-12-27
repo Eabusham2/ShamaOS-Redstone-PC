@@ -176,7 +176,7 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
     if module_type in dict(INPUT_HELPERS).values():
         return synthesize_json([root / "rtl" / f"{module_type}.sv"], top=module_type,
             output_json=output, yosys=yosys, repo_root=root,
-            mapping_mode="abc-data" if private_stores else "abc")
+            mapping_mode="abc-capture" if private_stores and module_type == "shama_input_capture" else "abc")
     if module_type == "shama_clock_control":
         artifacts = clock_control_artifacts(output)
         for name, child in CLOCK_CONTROL_CHILDREN:
