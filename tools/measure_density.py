@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -19,6 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from shamaos.bounded_checkpoint import seal_placement
 from shamaos.component_build import place_component
 from shamaos.hardware.logic import normalize_cell_type
+from shamaos.hardware.register_timing import _GATE
 from shamaos.machine_build import _tool, _variants
 from shamaos.machine_timing import period_for
 from shamaos.placement_footprint import ChunkFootprint
@@ -71,11 +73,71 @@ def measure(path, top, workspace, profile):
         part.close()
 
 
+def _tag_metrics(module):
+    cells = tuple(module["cells"].values())
+    drivers, loads = {}, Counter()
+    for cell in cells:
+        kind = normalize_cell_type(cell["type"])
+        for pin, bits in cell["connections"].items():
+            for bit in bits:
+                if type(bit) is not int:
+                    continue
+                if pin in ("Q","Y"):
+                    drivers[bit] = cell
+                elif kind != "DFF" or pin != "C":
+                    loads[bit] += 1
+
+    @lru_cache(None)
+    def delay(bit):
+        if bit not in drivers:
+            return 0
+        cell = drivers[bit]
+        kind = normalize_cell_type(cell["type"])
+        if kind == "DFF":
+            return 0
+        return _GATE[kind] + max(delay(b) for p,bits in cell["connections"].items()
+                                 if p!="Y" for b in bits)
+    registers = [c for c in cells if normalize_cell_type(c["type"]) == "DFF"]
+    return dict(cells=len(cells), registers=len(registers), data_input_loads=sum(loads.values()),
+                largest_data_fanout=max(loads.values()),
+                longest_logic_ticks=max(delay(c["connections"]["D"][0]) for c in registers))
+
+
+def _queue_tags(root, tool):
+    """Isolate the 129th command bit, including its final pop register."""
+    gpu = (ROOT/"rtl/shama_gpu.sv").read_text()
+    first = gpu.index("    localparam integer TAG_GROUPS")
+    current = gpu[first:gpu.index("`else", first)]
+    old = """
+        always_ff @(posedge clk) begin
+            if(!rst && push_event && mmio_ready) queue_tags[q_tail]<=submitted[128];
+            if(rst) current<=0;
+            else if(pop_event) current<=queue_tags[q_head];
+        end"""
+    new = current + """
+        always_ff @(posedge clk)
+            if(rst) current<=0;
+            else if(pop_event) current<=read_tag;"""
+    results = {}
+    for name, logic, mode in (("indexed", old, "abc"), ("grouped", new, "abc-data")):
+        source = root/(name+".sv")
+        source.write_text("""module tag_bit(input clk,rst,push_event,mmio_ready,queue_start_read,pop_event,
+            input [7:0] q_head,q_tail, input [128:0] submitted, output reg current);
+            localparam QUEUE_DEPTH=256;
+            logic [QUEUE_DEPTH-1:0] queue_tags;
+        """+logic+"\nendmodule\n")
+        output = synthesize_json([source], top="tag_bit", output_json=source.with_suffix(".json"),
+            yosys=tool["path"], mapping_mode=mode)
+        results[name] = _tag_metrics(json.loads(output.read_bytes())["modules"]["tag_bit"])
+    return results
+
+
 def compare(yosys):
     tool = _tool(yosys)
     records = {}
     with tempfile.TemporaryDirectory(prefix="shama-small-gates-") as directory:
         root = Path(directory)
+        tags = _queue_tags(root, tool)
         for top, body in {**MAPPING_ONLY, **REGISTERED}.items():
             source = root/(top+".sv")
             source.write_text(f"module {top} {body}\nendmodule\n")
@@ -96,7 +158,7 @@ def compare(yosys):
                 raise ValueError("registered comparison changed the storage count")
     return dict(scope="Small isolated gate maps and routed register fixtures only",
                 full_machine_measured=False, in_game_verified=False, tool=tool["version"],
-                period_ticks=period_for("u_cpu"), examples=records)
+                period_ticks=period_for("u_cpu"), examples=records, gpu_command_tag=tags)
 
 
 def main():

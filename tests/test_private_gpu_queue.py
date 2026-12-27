@@ -51,7 +51,7 @@ def private_gpu(tmp_path_factory):
     return build
 
 
-@pytest.mark.parametrize('depth', [1, 3, 256])
+@pytest.mark.parametrize('depth', [1, 3, 15, 16, 17, 31, 255, 256])
 def test_private_bank_timing_contention_cancellation_and_reset(private_gpu, depth):
     result = subprocess.run(['vvp', private_gpu(None, None, depth)],
                             capture_output=True, text=True, timeout=15)

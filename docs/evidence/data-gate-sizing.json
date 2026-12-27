@@ -347,6 +347,22 @@
     }
   },
   "full_machine_measured": false,
+  "gpu_command_tag": {
+    "grouped": {
+      "cells": 1383,
+      "data_input_loads": 2814,
+      "largest_data_fanout": 16,
+      "longest_logic_ticks": 41,
+      "registers": 258
+    },
+    "indexed": {
+      "cells": 4178,
+      "data_input_loads": 7808,
+      "largest_data_fanout": 512,
+      "longest_logic_ticks": 59,
+      "registers": 257
+    }
+  },
   "in_game_verified": false,
   "period_ticks": 18350080,
   "scope": "Small isolated gate maps and routed register fixtures only",

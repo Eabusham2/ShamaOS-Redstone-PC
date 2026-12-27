@@ -487,27 +487,36 @@ module shama_gpu #(
     wire queue_start_read=queue_available && !queue_read_pending &&
                           state==ST_IDLE && q_count!=0;
     wire pop_event=queue_read_pending && state==ST_IDLE && q_count!=0;
-    // An address launch and an accepted write are mutually exclusive.
-    // Sample the tag on the launch edge and consume it with the bank
-    // data one edge later. A simultaneous pop/submit sees the saved tag.
-    // Both directions share a pair of four-bit decoders, rather than a
-    // variable write mask and a separate 256-input read multiplexer.
-    wire [7:0] tag_address = queue_start_read ? q_head : q_tail;
-    wire [15:0] tag_group, tag_slot;
-    wire [QUEUE_DEPTH-1:0] tag_select;
+    // Keep the high tag bit beside its sixteen neighboring commands.
+    // The write enable and tag each feed at most sixteen groups. Address
+    // decoding and the read reduction are local to a group. Sample on
+    // address launch so a simultaneous pop/submit still sees the old tag.
+    localparam integer TAG_GROUPS = (QUEUE_DEPTH+15)/16;
+    wire [7:0] tag_read = q_head, tag_write = q_tail;
+    wire [15:0] read_column, write_column;
+    wire [TAG_GROUPS-1:0] tag_enable, tag_value, tag_hit;
+    wire [TAG_GROUPS*16-1:0] tag_matches;
     logic read_tag;
-    for (genvar nibble=0; nibble<16; nibble++) begin : tag_decode
-        assign tag_group[nibble] = tag_address[7:4] == nibble;
-        assign tag_slot[nibble] = tag_address[3:0] == nibble;
+    for (genvar slot=0; slot<16; slot++) begin : tag_columns
+        assign read_column[slot] = tag_read[3:0] == slot;
+        assign write_column[slot] = tag_write[3:0] == slot;
     end
-    for (genvar entry=0; entry<QUEUE_DEPTH; entry++) begin : clip_tag
-        assign tag_select[entry] = tag_group[entry/16] && tag_slot[entry%16];
-        always_ff @(posedge clk)
-            if (!rst && push_event && mmio_ready && tag_select[entry])
-                queue_tags[entry] <= submitted[128];
+    for (genvar group=0; group<TAG_GROUPS; group++) begin : tag_rows
+        wire writing = tag_write[7:4] == group;
+        assign tag_enable[group] = !rst && push_event && mmio_ready && writing;
+        assign tag_value[group] = writing && submitted[128];
+        assign tag_hit[group] = tag_read[7:4] == group && |tag_matches[group*16+:16];
+    end
+    for (genvar entry=0; entry<TAG_GROUPS*16; entry++) begin : clip_tag
+        if (entry < QUEUE_DEPTH) begin
+            assign tag_matches[entry] = queue_tags[entry] && read_column[entry%16];
+            always_ff @(posedge clk)
+                if (tag_enable[entry/16] && write_column[entry%16])
+                    queue_tags[entry] <= tag_value[entry/16];
+        end else assign tag_matches[entry] = 1'b0;
     end
     always_ff @(posedge clk)
-        if (queue_start_read) read_tag <= |(queue_tags & tag_select);
+        if (queue_start_read) read_tag <= |tag_hit;
 `else
     wire pop_event=(state==ST_IDLE) && (q_count!=0);
 
