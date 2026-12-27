@@ -655,10 +655,10 @@ LDW r1 r11 16
 LEA r2 r0 29
 CALLS .line_hex32
 LEA r1 r0 37
-LEA r2 r0 48
+LEA r2 r0 44
 CALLS .line_submit
 LEA r8 r11 48
-LEA r9 r0 64
+LEA r9 r0 56
 LEA r10 r0 4
 .draw_digest_rows
 CALLS .line_clear
@@ -678,7 +678,7 @@ LEA r1 r0 34
 MOV r2 r9
 CALLS .line_submit
 LEA r8 r8 16
-LEA r9 r9 16
+LEA r9 r9 12
 DEC r10
 BRS.NE .draw_digest_rows
 CALLS .line_clear
@@ -702,7 +702,7 @@ LEA r1 r0 1
 LEA r2 r0 'V'
 CALLS .draw_field
 LEA r1 r0 39
-LEA r2 r0 128
+LEA r2 r0 104
 CALLS .line_submit
 CALLS .line_clear
 MOV r9 r0
@@ -735,7 +735,7 @@ LDW r1 r15 236
 LEA r2 r0 'C'
 CALLS .draw_field
 LEA r1 r0 39
-LEA r2 r0 144
+LEA r2 r0 116
 CALLS .line_submit
 CALLS .line_clear
 MOV r9 r0
@@ -752,7 +752,7 @@ LDW r1 r11 120
 LEA r2 r0 29
 CALLS .line_hex32
 LEA r1 r0 37
-LEA r2 r0 160
+LEA r2 r0 128
 CALLS .line_submit
 JMPS .draw_finish
 .draw_empty_history

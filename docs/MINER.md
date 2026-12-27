@@ -23,8 +23,8 @@ bytes beyond that line are unchanged.
 
 The complete workspace now uses **1,376 contiguous bytes**, down from 5,376.
 All simultaneously live header, digest, target, snapshot, history, edit and
-software-SHA regions remain distinct. Together with the 12-byte kernel and
-executable backing, the current app uses **6,392 bytes / 6.5023% of 96 KiB RAM** and leaves
+software-SHA regions remain distinct. Together with 1,920 bytes of supervisor
+state and executable backing, Miner uses **8,300 bytes / 8.4432% of 96 KiB RAM** and leaves
 80 KiB of allocatable heap. Neighbor-guard tests exercise native/software hashing,
 configuration and full digest comparison without writes outside this workspace.
 
@@ -189,7 +189,7 @@ table slot. The 95% flash guard rejects new saves while allowing recovery of a
 previously committed record. See [FILESYSTEM.md](FILESYSTEM.md) for the exact
 journal format, recovery order and full-disk behavior.
 
-The complete installed image occupies **144.50 KiB / 72.250% of 200 KiB flash**.
+The complete installed image occupies **160.50 KiB / 80.250% of 200 KiB flash**.
 A history save does not increase that allocation. State saves temporarily need
 one additional 256-byte data block and reclaim the old block after commit.
 

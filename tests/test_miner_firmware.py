@@ -86,6 +86,18 @@ def test_compact_miner_workspace_preserves_neighbors_in_both_hash_modes():
     assert machine.memory[end:end+16]==b'\x5a'*16
 
 
+def test_miner_draws_every_record_field_between_help_and_usage_meters():
+    machine = MinerMachine()
+    machine.settle()
+    rows = [(args[3], payload) for opcode, args, payload in machine.draws if opcode == 12]
+    assert bytes(data[0] for _, data in rows) == b"GHHTTSNE"
+    assert min(y for y,_ in rows) >= 36
+    assert max(y for y,_ in rows) + 7 <= 140
+    assert all(top+7 < bottom for (top,_), (bottom,_) in zip(rows,rows[1:]))
+    assert b"".join(data[2:] for _,data in rows[1:3]) == b"0"*64
+    assert b"".join(data[2:] for _,data in rows[3:5]) == b"00" + b"F"*62
+
+
 def test_miner_line_clear_packs_writes_and_preserves_following_text_bytes():
     source=(ROOT/'src/shamaos/firmware/miner.asm').read_text()
     routine=source.split('\n.line_clear\n',1)[1].split('\n.line_char\n',1)[0]
