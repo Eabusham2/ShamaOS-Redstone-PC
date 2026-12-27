@@ -65,8 +65,8 @@ def test_step_receives_actual_startup_edge_and_divider(mappings):
     assert qualifier["Q"] == start["reset_button"]
     assert counter_qualifier["B"] == step["rst"]
     assert counter_qualifier["Q"] == control["cells"]["u_raw_counter"]["connections"]["rst"]
-    for instance in ("u_cpu", "u_services"):
-        assert shell["cells"][instance]["connections"]["time_counter"] == ["0"] * 17 + ["1"] + island["time_counter"][18:]
+    assert "u_services" not in shell["cells"]
+    assert shell["cells"]["u_cpu"]["connections"]["time_counter"] == ["0"] * 17 + ["1"] + island["time_counter"][18:]
     for pin in ("power_switch", "pause_switch", "step_button"):
         assert step[pin] == control["ports"][pin]["bits"]
         assert island[pin] == shell["ports"][pin]["bits"]

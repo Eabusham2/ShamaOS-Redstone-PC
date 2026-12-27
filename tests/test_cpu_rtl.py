@@ -265,6 +265,44 @@ def test_cpu_native_sha_full_digest_compare_nonce_and_debug_hold(rtl,hold_sha):
     assert actual(0x10300)==hashlib.sha256(hashlib.sha256(data).digest()).digest()
 
 
+@pytest.mark.parametrize("stall,hold_sha", [(0, False), (2, True)])
+def test_alternating_and_repeated_digest_commands_wait_for_their_own_result(rtl, stall, hold_sha):
+    source = ["LDI r1 0x10000", "LDI r2 0x10600"]
+    initial = {}
+    expected = bytearray()
+    for index, opcode in enumerate(("SHA256", "SHA256", "DSHA256", "DSHA256", "SHA256", "DSHA256")):
+        data = bytes((17 * index + 7 * j) % 256 for j in range(80))
+        initial[0x10000 + index*80] = data
+        expected += (hashlib.sha256(data[:64]).digest() if opcode == "SHA256" else
+                     hashlib.sha256(hashlib.sha256(data).digest()).digest())
+        source.extend([f"{opcode} r2 r1", "ADDIS r1 80", "ADDIS r2 32"])
+    source.append("HLT")
+    _, memory, _, fault = rtl("\n".join(source), initial, dump_base=0x10600,
+                              dump_words=len(expected)//4, stall=stall, hold_sha=hold_sha)
+    assert fault == 0
+    assert b"".join(memory[0x10600+i].to_bytes(4, "little")
+                    for i in range(0, len(expected), 4)) == expected
+
+
+def test_streamed_comparison_uses_the_first_different_byte_and_all_eight_words(rtl):
+    pairs = [(bytes(32), bytes(32)), (bytes([255])*32, bytes([255])*32)]
+    for position in range(32):
+        # Every following byte contradicts the first differing byte.
+        smaller = bytes(position) + b"\x7f" + bytes([255]) * (31-position)
+        larger = bytes(position) + b"\x80" + bytes(31-position)
+        pairs.extend(((smaller, larger), (larger, smaller)))
+    source = ["LDI r1 0x10000", "LDI r2 0x10020", "LDI r4 0x13000"]
+    for _ in pairs:
+        source.extend(["HASHCMP r1 r2", "RDPMC r3 34", "STW r4 r3 0",
+                       "ADDIS r1 64", "ADDIS r2 64", "ADDIS r4 4"])
+    source.append("HLT")
+    data = b"".join(a+b for a,b in pairs)
+    _, memory, _, fault = rtl("\n".join(source), {0x10000: data}, dump_base=0x13000,
+                              dump_words=len(pairs), stall=2)
+    assert fault == 0
+    assert [bool(memory[0x13000+4*i] & 16) for i in range(len(pairs))] == [a<=b for a,b in pairs]
+
+
 def test_architectural_sha_round_register_contract(rtl):
     source='\n'.join([f'LDI r{i} {i*0x1234567}' for i in range(1,11)]+['SHAROUND']*65+['RDPMC r11 36','HLT'])
     cpu=reference(source);regs,_,_,fault=rtl(source)

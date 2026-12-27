@@ -121,38 +121,6 @@ module shama_cpu (
     logic [63:0] retired_counter;
     logic [31:0] cycle_snapshot_hi,retired_snapshot_hi,time_snapshot_hi;
 
-    logic [511:0] sha64_message;
-    logic [639:0] dsha_header;
-    logic [255:0] sha_digest;
-    logic [255:0] dsha_digest;
-    logic sha64_start, sha64_busy, sha64_done;
-    logic dsha_start, dsha_busy, dsha_done;
-    logic sha64_complete, dsha_complete;
-    logic [5:0] sha64_debug_round, dsha_debug_round;
-    logic [255:0] sha64_debug_state, dsha_debug_state;
-    logic [4:0] sha_word_index;
-    logic [31:0] sha_src_ptr, sha_dst_ptr;
-
-    logic [255:0] hash_buf, target_buf;
-    logic [3:0] hash_word_index;
-
-    logic [31:0] nonce_word;
-    logic [31:0] ra_value, rb_value, rd_value;
-
-    logic [5:0] round_counter;
-
-    sha256_fixed64 u_sha64(
-        .clk(clk), .rst(rst), .start(sha64_start), .message(sha64_message),
-        .busy(sha64_busy), .done(sha64_done), .digest(sha_digest),
-        .debug_round(sha64_debug_round), .debug_state(sha64_debug_state)
-    );
-
-    bitcoin_dsha256 u_dsha(
-        .clk(clk), .rst(rst), .start(dsha_start), .header(dsha_header),
-        .busy(dsha_busy), .done(dsha_done), .digest(dsha_digest),
-        .debug_round(dsha_debug_round), .debug_state(dsha_debug_state)
-    );
-
 `ifdef SHAMA_FLASH_OS
     // Only the supervisor can commit a foreground replacement. Ordinary
     // SYS instructions enter the fixed trap vector and never drive DMA.
@@ -232,14 +200,85 @@ module shama_cpu (
 `else
     wire [31:0] load_word = mem_rdata;
 `endif
-    assign sha_busy = sha64_busy | dsha_busy;
+    // These instructions are mutually exclusive. Every accepted read shifts
+    // in one word. Stalls keep all lanes fixed. Sixteen reads replace the
+    // block completely, then the longer form takes four more words in tail.
+    logic [511:0] input_block;
+    logic [127:0] input_tail;
+    logic [4:0] sha_word_index;
+    // Bulk operations already own the load/store latches until retirement.
+    // Validate the original full-width pointers in EXEC, then address the
+    // installed RAM with one shared word adder.
+    localparam integer RAM_W = $clog2(`SHAMA_RAM_BYTES);
+    wire hash_dst = state == S_SHA64_WRITE || state == S_DSHA_WRITE || state == S_HASH_LOAD_TARGET;
+    wire [RAM_W-1:2] hash_base = hash_dst ? store_value[RAM_W-1:2] : effective_addr[RAM_W-1:2];
+    wire [4:0] hash_index = (state == S_NONCE_READ || state == S_NONCE_WRITE) ? 5'd19 : sha_word_index;
+    wire [RAM_W-1:2] hash_row = hash_base + hash_index;
+    wire [31:0] hash_addr = {hash_row, 2'b00};
+    logic [31:0] ra_value, rb_value, rd_value;
+    logic [5:0] round_counter;
+    logic comparison_decided, comparison_less;
+
+    localparam [255:0] HASH_IV = {
+        32'h6a09e667,32'hbb67ae85,32'h3c6ef372,32'ha54ff53a,
+        32'h510e527f,32'h9b05688c,32'h1f83d9ab,32'h5be0cd19
+    };
+    localparam [1:0] H_IDLE=0, H_FIRST=1, H_PAD=2, H_SECOND=3;
+    logic [1:0] hash_phase;
+    logic hash_start, core_start, hash_complete;
+    wire core_done;
+    wire [255:0] core_result, hash_debug_state;
+    wire [5:0] hash_debug_round;
+    wire long_message = opcode == OP_DSHA256;
+    // The instruction and input registers are stable until all eight
+    // result stores finish. Reuse the core's result register between
+    // blocks and during output stalls, including a debug hold.
+    wire [255:0] hash_state = hash_phase == H_PAD ? core_result : HASH_IV;
+    wire [511:0] pad_block = long_message ?
+        {input_tail, 8'h80, 312'd0, 64'd640} : {8'h80, 440'd0, 64'd512};
+    wire [511:0] hash_block = hash_phase == H_FIRST ? input_block :
+        hash_phase == H_PAD ? pad_block : {core_result, 8'h80, 184'd0, 64'd256};
+
+    sha256_compress u_hash(
+        .clk(clk), .rst(rst || external_jump_valid), .start(core_start),
+        .state_in(hash_state), .block_in(hash_block), .busy(), .done(core_done),
+        .state_out(core_result), .debug_round(hash_debug_round), .debug_state(hash_debug_state)
+    );
+
+    // Each request consumes its own completion. Never reuse a previous
+    // done pulse on the first wait edge of a second instruction.
+    always_ff @(posedge clk) begin
+        if (rst || external_jump_valid) begin
+            hash_phase <= H_IDLE;
+            core_start <= 0;
+            hash_complete <= 0;
+        end else begin
+            core_start <= 0;
+            if (hash_start) begin
+                hash_phase <= H_FIRST;
+                core_start <= 1;
+            end else if (core_done) begin
+                if (hash_phase == H_FIRST) begin
+                    hash_phase <= H_PAD;
+                    core_start <= 1;
+                end else if (hash_phase == H_PAD && long_message) begin
+                    hash_phase <= H_SECOND;
+                    core_start <= 1;
+                end else begin
+                    hash_phase <= H_IDLE;
+                    hash_complete <= 1;
+                end
+            end else if (!external_hold && (state == S_SHA64_WAIT || state == S_DSHA_WAIT))
+                hash_complete <= 0;
+        end
+    end
+
+    assign sha_busy = hash_phase != H_IDLE;
     assign debug_pc = pc;
     assign debug_instruction = ir;
     assign debug_flags = {flag_valid,flag_v,flag_n,flag_c,flag_z};
-    assign debug_sha_round = dsha_busy ? dsha_debug_round :
-                             sha64_busy ? sha64_debug_round : round_counter;
-    assign debug_sha_state = dsha_busy ? dsha_debug_state :
-                             sha64_busy ? sha64_debug_state :
+    assign debug_sha_round = sha_busy ? hash_debug_round : round_counter;
+    assign debug_sha_state = sha_busy ? hash_debug_state :
                              {regs[1],regs[2],regs[3],regs[4],regs[5],regs[6],regs[7],regs[8]};
     assign debug_state = state;
 `ifdef SHAMA_PRIVATE_STACKS
@@ -294,18 +333,6 @@ module shama_cpu (
     generate for(register_index=0;register_index<16;register_index=register_index+1) begin: debug_regs
         assign debug_registers[register_index*32 +:32] = register_index==0 ? 32'd0 : regs[register_index];
     end endgenerate
-
-    // Accelerators may finish while a debug hold pauses the CPU. Retain their
-    // completion pulse until the next invocation, so resuming cannot hang.
-    always_ff @(posedge clk) begin
-        if(rst || external_jump_valid) begin sha64_complete<=0;dsha_complete<=0;end
-        else begin
-            if(sha64_start) sha64_complete<=0;
-            else if(sha64_done) sha64_complete<=1;
-            if(dsha_start) dsha_complete<=0;
-            else if(dsha_done) dsha_complete<=1;
-        end
-    end
 
     function automatic logic [31:0] rreg(input logic [3:0] idx);
         rreg = (idx == 0) ? 32'd0 : regs[idx];
@@ -368,14 +395,14 @@ module shama_cpu (
     function automatic logic ram_range_ok(input logic [31:0] addr, input logic [6:0] size);
         ram_range_ok = addr <= `SHAMA_RAM_BYTES - size;
 `ifdef SHAMA_FLASH_OS
-        if (!supervisor && ((addr < 32'h2400 && addr + size > 32'h2000) ||
-                            (addr < 32'h3000 && addr + size > 32'h2700)))
+        if (!supervisor && ((addr < 32'h2400 && addr > 32'h2000 - size) ||
+                            (addr < 32'h3000 && addr > 32'h2700 - size)))
             ram_range_ok = 0;
 `endif
     endfunction
 
     function automatic logic data_address_ok(input logic [31:0] addr, input logic [2:0] size);
-        data_address_ok = ((addr < `SHAMA_RAM_BYTES && {1'b0,addr}+size <= {1'b0,`SHAMA_RAM_BYTES})
+        data_address_ok = ((addr <= `SHAMA_RAM_BYTES - size)
 `ifdef SHAMA_FLASH_OS
                          ||(supervisor && addr >= 32'h20000 && addr < 32'h21000)
                          ||(supervisor && addr >= 32'h40000
@@ -385,8 +412,8 @@ module shama_cpu (
                             && addr < 32'h50000)
 `endif
 `endif
-                         ||(addr >= 32'h01000000 && {1'b0,addr}+size <= 33'h01000000+{1'b0,`SHAMA_FLASH_BYTES})
-                         ||(addr >= 32'h02000000 && {1'b0,addr}+size <= 33'h02010000));
+                         ||(addr >= 32'h01000000 && addr <= 32'h01000000 + `SHAMA_FLASH_BYTES - size)
+                         ||(addr >= 32'h02000000 && addr <= 32'h02010000 - size));
 `ifdef SHAMA_FLASH_OS
         if (!supervisor && ((addr>=32'h2000 && addr<32'h2400) ||
                             (addr>=32'h2700 && addr<32'h3000)))
@@ -475,35 +502,41 @@ module shama_cpu (
             end
             S_SHA64_LOAD, S_DSHA_LOAD: begin
                 mem_valid = 1;
-                mem_addr = sha_src_ptr + (sha_word_index << 2);
+                mem_addr = hash_addr;
             end
             S_SHA64_WRITE, S_DSHA_WRITE: begin
                 mem_valid = 1;
                 mem_we = 1;
-                mem_addr = sha_dst_ptr + (sha_word_index << 2);
+                mem_addr = hash_addr;
                 mem_wstrb = 4'b1111;
-                if (state == S_SHA64_WRITE)
-                    mem_wdata = bswap32(sha_digest[255 - sha_word_index*32 -: 32]);
-                else
-                    mem_wdata = bswap32(dsha_digest[255 - sha_word_index*32 -: 32]);
+                case (sha_word_index[2:0])
+                    3'd0: mem_wdata = bswap32(core_result[255:224]);
+                    3'd1: mem_wdata = bswap32(core_result[223:192]);
+                    3'd2: mem_wdata = bswap32(core_result[191:160]);
+                    3'd3: mem_wdata = bswap32(core_result[159:128]);
+                    3'd4: mem_wdata = bswap32(core_result[127:96]);
+                    3'd5: mem_wdata = bswap32(core_result[95:64]);
+                    3'd6: mem_wdata = bswap32(core_result[63:32]);
+                    3'd7: mem_wdata = bswap32(core_result[31:0]);
+                endcase
             end
             S_HASH_LOAD_HASH: begin
                 mem_valid = 1;
-                mem_addr = sha_src_ptr + (hash_word_index << 2);
+                mem_addr = hash_addr;
             end
             S_HASH_LOAD_TARGET: begin
                 mem_valid = 1;
-                mem_addr = sha_dst_ptr + (hash_word_index << 2);
+                mem_addr = hash_addr;
             end
             S_NONCE_READ: begin
                 mem_valid = 1;
-                mem_addr = sha_src_ptr + 32'd76;
+                mem_addr = hash_addr;
             end
             S_NONCE_WRITE: begin
                 mem_valid = 1;
                 mem_we = 1;
-                mem_addr = sha_src_ptr + 32'd76;
-                mem_wdata = nonce_word + 1'b1;
+                mem_addr = hash_addr;
+                mem_wdata = store_value + 1'b1;
                 mem_wstrb = 4'b1111;
             end
             default: begin end
@@ -579,10 +612,10 @@ module shama_cpu (
 `ifdef SHAMA_COMPACT_ARITHMETIC
             arithmetic_pair <= 0;
 `endif
-            sha64_message <= 0; dsha_header <= 0;
-            sha64_start <= 0; dsha_start <= 0;
-            sha_word_index <= 0; sha_src_ptr <= 0; sha_dst_ptr <= 0;
-            hash_buf <= 0; target_buf <= 0; hash_word_index <= 0; nonce_word <= 0;
+            input_block <= 0; input_tail <= 0;
+            hash_start <= 0;
+            sha_word_index <= 0;
+            comparison_decided <= 0; comparison_less <= 0;
             for (i=0;i<16;i=i+1) regs[i] <= 0;
         end else if(external_jump_valid) begin
 `ifdef SHAMA_FLASH_OS
@@ -600,18 +633,15 @@ module shama_cpu (
             data_sp <= 0;
             flag_z <= 0;flag_c <= 0;flag_n <= 0;flag_v <= 0;flag_valid <= 0;
             cache_flush <= 0;
-            sha64_start <= 0;
-            dsha_start <= 0;
+            hash_start <= 0;
             for (i=0;i<16;i=i+1) regs[i] <= 0;
         end else if(external_hold) begin
             cache_flush <= 0;
-            sha64_start <= 0;
-            dsha_start <= 0;
+            hash_start <= 0;
         end else begin
             cycle_counter <= cycle_counter + 1'b1;
             cache_flush <= 0;
-            sha64_start <= 0;
-            dsha_start <= 0;
+            hash_start <= 0;
             regs[0] <= 0;
 
 `ifdef SHAMA_FLASH_OS
@@ -857,24 +887,24 @@ module shama_cpu (
                         end
 
                         OP_SHA256: begin
-                            sha_src_ptr<=rreg(ra); sha_dst_ptr<=rreg(rd); sha_word_index<=0;
+                            effective_addr <= ra_value; store_value <= rd_value; sha_word_index<=0;
                             if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
                             else if(!ram_range_ok(ra_value,64) || !ram_range_ok(rd_value,32)) fault(8'd8);
                             else state<=S_SHA64_LOAD;
                         end
                         OP_DSHA256: begin
-                            sha_src_ptr<=rreg(ra); sha_dst_ptr<=rreg(rd); sha_word_index<=0;
+                            effective_addr <= ra_value; store_value <= rd_value; sha_word_index<=0;
                             if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
                             else if(!ram_range_ok(ra_value,80) || !ram_range_ok(rd_value,32)) fault(8'd8);
                             else state<=S_DSHA_LOAD;
                         end
                         OP_HASHCMP: begin
-                            sha_src_ptr<=rreg(rd); sha_dst_ptr<=rreg(ra); hash_word_index<=0;
+                            effective_addr <= rd_value; store_value <= ra_value; sha_word_index<=0;
                             if(|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
                             else if(!ram_range_ok(ra_value,32) || !ram_range_ok(rd_value,32)) fault(8'd8);
                             else state<=S_HASH_LOAD_HASH;
                         end
-                        OP_INCNONCE: begin sha_src_ptr<=rreg(rd); if(|rd_value[1:0]) fault(8'd7); else if(!ram_range_ok(rd_value,80)) fault(8'd8); else state<=S_NONCE_READ; end
+                        OP_INCNONCE: begin effective_addr <= rd_value; if(|rd_value[1:0]) fault(8'd7); else if(!ram_range_ok(rd_value,80)) fault(8'd8); else state<=S_NONCE_READ; end
                         default: fault(8'd1);
                     endcase
                 end
@@ -921,7 +951,7 @@ module shama_cpu (
 
 `endif
                 S_SHA64_LOAD: if(mem_ready) begin
-                    sha64_message[511-sha_word_index*32 -: 32] <= bswap32(mem_rdata);
+                    input_block <= {input_block[479:0], bswap32(mem_rdata)};
                     if(sha_word_index==15) begin sha_word_index<=0; state<=S_SHA64_START; end
                     else sha_word_index<=sha_word_index+1'b1;
                 end
@@ -931,38 +961,48 @@ module shama_cpu (
                 // leaves all of the next EXEC cycle for post-write hold.
                 S_STACK_SETUP: state<=S_FETCH;
 `endif
-                S_SHA64_START: begin sha64_start<=1; state<=S_SHA64_WAIT; end
-                S_SHA64_WAIT: if(sha64_done || sha64_complete) begin sha_word_index<=0; state<=S_SHA64_WRITE; end
-                S_SHA64_WRITE: if(mem_ready) begin
-                    if(sha_word_index==7) begin sha_word_index<=0; state<=S_FETCH; end
-                    else sha_word_index<=sha_word_index+1'b1;
-                end
-
                 S_DSHA_LOAD: if(mem_ready) begin
-                    dsha_header[639-sha_word_index*32 -: 32] <= bswap32(mem_rdata);
+                    if (sha_word_index[4]) input_tail <= {input_tail[95:0], bswap32(mem_rdata)};
+                    else input_block <= {input_block[479:0], bswap32(mem_rdata)};
                     if(sha_word_index==19) begin sha_word_index<=0; state<=S_DSHA_START; end
                     else sha_word_index<=sha_word_index+1'b1;
                 end
-                S_DSHA_START: begin dsha_start<=1; state<=S_DSHA_WAIT; end
-                S_DSHA_WAIT: if(dsha_done || dsha_complete) begin sha_word_index<=0; state<=S_DSHA_WRITE; end
-                S_DSHA_WRITE: if(mem_ready) begin
+                S_SHA64_START, S_DSHA_START: begin
+                    hash_start <= 1;
+                    if (long_message) state <= S_DSHA_WAIT;
+                    else state <= S_SHA64_WAIT;
+                end
+                S_SHA64_WAIT, S_DSHA_WAIT: if(hash_complete) begin
+                    sha_word_index <= 0;
+                    if (long_message) state <= S_DSHA_WRITE;
+                    else state <= S_SHA64_WRITE;
+                end
+                S_SHA64_WRITE, S_DSHA_WRITE: if(mem_ready) begin
                     if(sha_word_index==7) begin sha_word_index<=0; state<=S_FETCH; end
                     else sha_word_index<=sha_word_index+1'b1;
                 end
 
                 S_HASH_LOAD_HASH: if(mem_ready) begin
-                    hash_buf[255-hash_word_index*32 -: 32] <= bswap32(mem_rdata);
-                    if(hash_word_index==7) begin hash_word_index<=0; state<=S_HASH_LOAD_TARGET; end
-                    else hash_word_index<=hash_word_index+1'b1;
+                    input_block <= {input_block[479:0], bswap32(mem_rdata)};
+                    comparison_decided <= 0;
+                    comparison_less <= 0;
+                    if(sha_word_index==7) begin sha_word_index<=0; state<=S_HASH_LOAD_TARGET; end
+                    else sha_word_index<=sha_word_index+1'b1;
                 end
                 S_HASH_LOAD_TARGET: if(mem_ready) begin
-                    target_buf[255-hash_word_index*32 -: 32] <= bswap32(mem_rdata);
-                    if(hash_word_index==7) begin hash_word_index<=0; state<=S_HASH_COMPARE; end
-                    else hash_word_index<=hash_word_index+1'b1;
+                    // Most significant word first. Retain the first
+                    // unequal word, reading all eight even on mismatch.
+                    if (!comparison_decided && input_block[255:224] != bswap32(mem_rdata)) begin
+                        comparison_decided <= 1;
+                        comparison_less <= input_block[255:224] < bswap32(mem_rdata);
+                    end
+                    input_block <= {input_block[479:0], bswap32(mem_rdata)};
+                    if(sha_word_index==7) begin sha_word_index<=0; state<=S_HASH_COMPARE; end
+                    else sha_word_index<=sha_word_index+1'b1;
                 end
-                S_HASH_COMPARE: begin flag_valid <= (hash_buf <= target_buf); state<=S_FETCH; end
+                S_HASH_COMPARE: begin flag_valid <= !comparison_decided || comparison_less; state<=S_FETCH; end
 
-                S_NONCE_READ: if(mem_ready) begin nonce_word<=mem_rdata; state<=S_NONCE_WRITE; end
+                S_NONCE_READ: if(mem_ready) begin store_value<=mem_rdata; state<=S_NONCE_WRITE; end
                 S_NONCE_WRITE: if(mem_ready) state<=S_FETCH;
 
                 S_HALTED: begin halted<=1; end

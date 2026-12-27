@@ -52,8 +52,11 @@ REFERENCE_SOC_RTL_FILES = (
 RETIRED_OS_MODULES = frozenset({
     "shama_services", "shama_kernel_accel", "shama_fs_accel", "shama_asm_accel",
 })
-SOC_RTL_FILES = tuple(path for path in REFERENCE_SOC_RTL_FILES
-                      if Path(path).stem not in RETIRED_OS_MODULES | {"shama_onehot_ring", "shama_ring_memctl"})
+# The CPU schedules both message lengths on one sha256_compress engine.
+_REFERENCE_ONLY = RETIRED_OS_MODULES | {
+    "shama_onehot_ring", "shama_ring_memctl", "sha256_fixed64", "bitcoin_dsha256",
+}
+SOC_RTL_FILES = tuple(path for path in REFERENCE_SOC_RTL_FILES if Path(path).stem not in _REFERENCE_ONLY)
 
 
 # Each direct child of shama_soc is synthesized independently. The top shell is
