@@ -91,6 +91,36 @@ def test_overhead_region_clears_every_pinned_block_and_all_counter_contacts():
     obstruction = min(outlets).offset(dz=500)
     with pytest.raises(ValueError,match="cannot isolate"):
         escapes([Box(obstruction,obstruction)])
+
+    control.counter_shelf = True
+    control.collision_boxes = clock_control.ClockControlPartition.collision_boxes.fget(control)
+    tower,base,rail,shelf = control.collision_boxes
+    assert not any(a.intersects(b) for a,b in combinations(control.collision_boxes,2))
+    assert shelf.max.y == low.max.y and shelf.size.x > 319*16 and shelf.size.z > 264*16
+    assert shelf.max.z < raw.bounds.max.z-128 and shelf.max.x < base.min.x
+    assert rail.max.x >= max(p.x+delta.x for p in raw_counter._receipt_states()
+                             if p.z+delta.z <= shelf.max.z)
+    above = Box(shelf.min.offset(dy=shelf.size.y+4),shelf.max.offset(dy=276))
+    assert not any(above.intersects(region) for region in control.collision_boxes)
+    reserved = clock_control.ClockControlPartition._counter_interfaces(control,raw)
+    assert set(reserved.endpoint_bounds) == set(buried.endpoint_bounds)
+    assert not any(above.intersects(b) for b in reserved.obstacle_bounds)
+    for point,owner in reserved.endpoint_bounds.items():
+        assert owner.min.x <= point.x <= owner.max.x
+        assert owner.min.y <= point.y <= owner.max.y
+        assert owner.min.z <= point.z <= owner.max.z
+    # All retained blocks, including the raised reset-receipt overlay,
+    # must lie in the reduced set of protective boxes.
+    def covered(x,y,z):
+        return any(b.min.x<=x<=b.max.x and b.min.y<=y<=b.max.y and b.min.z<=z<=b.max.z
+                   for b in control.collision_boxes)
+    for component in (clock_control,raw_counter):
+        with lzma.open(component.TEMPLATE) as stream:
+            stream.readline()
+            while block := stream.read(component.RECORD.size*8192):
+                assert all(covered(x+delta.x,y+delta.y,z+delta.z)
+                           for x,y,z,_ in component.RECORD.iter_unpack(block))
+    assert all(covered(p.x+delta.x,p.y+delta.y,p.z+delta.z) for p in raw_counter._receipt_states())
     main["access"]["time_counter"] = [["north"]]*64
     with pytest.raises(ValueError,match="cannot run"):
         clock_control.ClockControlPartition._counter_interfaces(control,raw)

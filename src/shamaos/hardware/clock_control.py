@@ -66,6 +66,23 @@ def _east_edge(layout):
     return edge
 
 
+@lru_cache(maxsize=2)
+def _receipt_edge(layout, counter, last_z):
+    """Measure the west edge occupied above the low counter north of the taps."""
+    from . import raw_counter
+    _counter_profile(counter)
+    _east_edge(layout)
+    high = [p.x for p in raw_counter._receipt_states() if p.z <= last_z]
+    with lzma.open(BytesIO(layout),"rb") as stream:
+        header = json.loads(stream.readline())
+        edge = max([header["min"][0],*high])
+        while rows := stream.read(RECORD.size*8192):
+            for x,_,z,_ in RECORD.iter_unpack(rows):
+                if z <= last_z:
+                    edge = max(edge,x)
+    return edge
+
+
 class JoinedStartupPartition(StartupPartition):
     """Preserve a complete low phase when the joined divider returns to raw."""
 
@@ -198,6 +215,7 @@ class ClockControlPartition:
     wrapper_net_count: int
     share_counter_space: bool = False
     counter_underpass: bool = False
+    counter_shelf: bool = False
     top = TOP
 
     @property
@@ -252,6 +270,24 @@ class ClockControlPartition:
             # is in the west tower. Reserve the low outlet corridor all
             # the way to the front. No stair may rise through its roof.
             floor = Box(Vec3(east+1, box.min.y, box.min.z), Vec3(box.max.x, top, box.max.z))
+            if getattr(self, "counter_shelf", False):
+                if core.translation != self.translation:
+                    raise ValueError("the counter and wrapper must use one coordinate frame")
+                edge = self.translation.x + _receipt_edge(
+                    self.layout,core.layout,limit-1-self.translation.z)
+                for part in children.values():
+                    if part.bounds.min.z < limit:
+                        edge = max(edge,part.bounds.max.x)
+                edge += 16
+                if not raw.min.x <= edge < east:
+                    return west,floor
+                # Keep the tall western receipt and the southern control
+                # tower. The remaining northern rectangle contains only
+                # the low raw cells. Its front stays behind all 69 taps.
+                rail = Box(box.min, Vec3(edge,box.max.y,limit-1))
+                tower = Box(Vec3(box.min.x,box.min.y,limit),west.max)
+                shelf = Box(Vec3(edge+1,box.min.y,box.min.z),Vec3(east,top,limit-1))
+                return tower,floor,rail,shelf
             return west, floor
         low = Box(Vec3(east+1, box.min.y, box.min.z), Vec3(box.max.x, top, limit-1))
         strip = Box(Vec3(east+1, box.min.y, limit), Vec3(box.max.x, box.max.y, south))
@@ -264,8 +300,8 @@ class ClockControlPartition:
             return interface
         raw = child.bounds
         if getattr(self, "counter_underpass", False):
-            west, low = self.collision_boxes
-            left = Box(raw.min, Vec3(west.max.x, raw.max.y, raw.max.z))
+            west, low, *corner = self.collision_boxes
+            left = Box(Vec3(raw.min.x,raw.min.y,west.min.z),Vec3(west.max.x,raw.max.y,raw.max.z))
             faces = dict(zip(self.output_ports["time_counter"],
                              self.metadata["access"]["time_counter"], strict=True))
             owners = {}
@@ -282,7 +318,7 @@ class ClockControlPartition:
                 # flat run length. It still checks all blocks, live wire
                 # halos, support, headroom and neighboring components.
                 owners[p] = low
-            return replace(interface, endpoint_bounds=owners, obstacle_bounds=(left, low))
+            return replace(interface, endpoint_bounds=owners, obstacle_bounds=(left,low,*corner))
         west, low, strip = self.collision_boxes
         # The routing volumes end at the actual terminal face. The extra
         # isolation reserved around that face is for the escaping stairs.
@@ -435,6 +471,7 @@ class ClockControlPartition:
         return {"top": self.top, "strategy": "native-clock-control-island", "bounds": asdict(self.bounds),
                 "shared_counter_space": self.share_counter_space,
                 "counter_underpass": self.counter_underpass,
+                "counter_shelf": self.counter_shelf,
                 "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),

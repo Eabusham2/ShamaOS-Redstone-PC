@@ -170,7 +170,7 @@ def _adjust_tiers(stacks, names, parts, nets, shifts):
     return {name: Vec3(offsets[i],shifts[name].y,0) for i,name in enumerate(names)}
 
 
-def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
+def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof, device_slots=None):
     """Choose a few high-value trials before running the physical router.
 
     Rank both edges and the center of each stack using the real endpoints
@@ -233,10 +233,12 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof):
                                        left=left, right=right, north=north, roof=roof)
         if overhead is not None:
             yield "tight-over-counter", overhead
-        raised = share_counter_space(nearest, provisional=provisional, shell_origin=shell_origin,
-                                     left=left, right=right, north=north, roof=roof, underpass=True)
-        if raised is not None:
-            yield "tight-counter-deck", raised
+        for suffix,shelf in (("deck",False),("shelf",True)):
+            raised = share_counter_space(nearest, provisional=provisional, shell_origin=shell_origin,
+                left=left,right=right,north=north,roof=roof,underpass=True,shelf=shelf,
+                device_slots=device_slots)
+            if raised is not None:
+                yield "tight-counter-"+suffix, raised
 
 def tier_order(logic):
     """Put wide modules below narrow ones, with busy faces near the wiring.

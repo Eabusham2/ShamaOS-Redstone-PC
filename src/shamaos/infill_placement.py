@@ -179,16 +179,58 @@ def _wire_cost(spans, shifts):
     return cost
 
 
-def overpass_offsets(columns, heights, gate, south, spans, clock, low):
+def gpu_shelf(columns, heights, south, shelf, owner):
+    """Fit intact video storage contacts above the low western counter cells.
+
+    Place the VRAM controller on the south side and keep the queue's
+    contacts near the GPU on the north. Never separate a vertically
+    stacked group or cover the clock's rising reset line.
+    """
+    from .system_build import PRIVATE_BANKS
+    banks = PRIVATE_BANKS["u_gpu"]
+    names = {"u_vram",*banks}
+    if not names.issubset(owner):
+        return None
+    adapter = owner["u_vram"]
+    queue = list(dict.fromkeys(owner[n] for n in banks))
+    selected = {adapter,*queue}
+    if adapter in queue or any(i in selected and n not in names for n,i in owner.items()):
+        return None
+    floor = shelf.max.y + SIDE_GAP+1
+    if any(not start <= floor or high+floor-start > roof
+           for start,high,roof in (heights[i] for i in selected)):
+        return None
+    west, east = shelf.min.x+SIDE_GAP, shelf.max.x-SIDE_GAP
+    a,b,n,g = columns[adapter]
+    length = sum(columns[i][1]-columns[i][0]+1+SIDE_GAP for i in queue)-SIDE_GAP
+    if max(b-a+1,length) > east-west+1:
+        return None
+    shifts = {adapter:Vec3((west+east-a-b)//2, floor-heights[adapter][0], shelf.max.z-south-g)}
+    stop = n+shifts[adapter].z
+    left = (west+east+1-length)//2
+    for i in queue:
+        a,b,n,g = columns[i]
+        v = Vec3(left-a, floor-heights[i][0], shelf.min.z+SIDE_GAP-n)
+        if south+v.z+g > stop:
+            return None
+        shifts[i] = v
+        left += b-a+1+SIDE_GAP
+    return shifts
+
+
+def overpass_offsets(columns, heights, gate, south, spans, clock, low, *, shelf_moves=None):
     """Rank a bounded set of rigid moves before calling the actual router."""
     from .clock_placement import _bundle
     from .cluster_placement import tighten_columns
 
     best = []
-    choices = sorted(_supports(columns,heights,clock,low,south),key=lambda v:(-v[0],v[1]))
+    reserved = shelf_moves or {}
+    choices = sorted((row for row in _supports(columns,heights,clock,low,south)
+                      if row[1] not in reserved),key=lambda v:(-v[0],v[1]))
     for _,i,delta,envelope in choices[:2]:
         seen = set()
-        compact, paths, ids = _bundle(columns,spans,clock,{i:delta})
+        fixed = {**reserved,i:delta}
+        compact, paths, ids = _bundle(columns,spans,clock,fixed)
         compact[ids[clock]] = envelope
         width = max(b-a+1 for a,b,_,_ in compact)
         connectivity = Counter(tuple(sorted((j,n) for j,a,b,z,t,n in net)) for net in paths)
@@ -211,8 +253,8 @@ def overpass_offsets(columns, heights, gate, south, spans, clock, low):
                 offsets = tighten_columns(compact,gate,south,paths,offsets,clock=ids[clock])
                 steps = []
                 for k in range(len(columns)):
-                    dx,dz = offsets[ids[clock if k==i else k]]
-                    steps.append(delta.offset(dx=dx,dz=dz) if k == i else Vec3(dx,0,dz))
+                    dx,dz = offsets[ids[clock if k in fixed else k]]
+                    steps.append(fixed[k].offset(dx=dx,dz=dz) if k in fixed else Vec3(dx,0,dz))
                 depth = 1+south-min(t+step.z for (_,_,t,_),step in zip(columns,steps,strict=True))
                 length = _wire_cost(spans,[(v.x,v.z) for v in steps]+[(0,0)])
                 best.append((length*depth,length,depth,steps))

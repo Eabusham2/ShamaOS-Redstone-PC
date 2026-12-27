@@ -66,3 +66,23 @@ def test_short_ceiling_and_wide_counter_keep_the_original_layout():
     columns, heights, gate, face, spans, clock, base = example(0,0)
     assert overpass_offsets(columns,[(-60,235,280)]*len(columns),gate,face,spans,clock,base) is None
     assert overpass_offsets(columns,heights,gate,face,spans,clock,Box(base.max,base.max)) is None
+
+
+def test_controller_and_queue_tiers_fit_above_the_counter_without_sharing_contacts():
+    from shamaos.infill_placement import gpu_shelf
+    columns = [(0,318,-164,12),(321,338,-97,15),(343,360,-97,15)]
+    heights = [(-60,217,287),(-60,119,287),(-60,119,287)]
+    shelf = Box(Vec3(-791,-60,-395),Vec3(-415,1,-100))
+    owner = {"u_vram":0,**{f"u_gpu_queue_{i}":i//2+1 for i in range(4)}}
+    moves = gpu_shelf(columns,heights,0,shelf,owner)
+    assert moves and set(moves) == {0,1,2}
+    for i,(a,b,n,g) in enumerate(columns):
+        v = moves[i]
+        assert a+v.x >= shelf.min.x+4 and b+v.x <= shelf.max.x-4
+        assert n+v.z >= shelf.min.z+4 and v.z+g <= shelf.max.z
+        assert heights[i][0]+v.y == 6 and heights[i][1]+v.y <= 287
+    assert columns[1][1]+moves[1].x+4 < columns[2][0]+moves[2].x
+    assert moves[1].z+15 <= columns[0][2]+moves[0].z
+    assert gpu_shelf(columns,heights,0,shelf,dict(owner,unrelated=1)) is None
+    assert gpu_shelf(columns,heights,0,Box(shelf.min,shelf.max.offset(dz=-12)),owner) is None
+    assert gpu_shelf(columns,[(-60,251,287),*heights[1:]],0,shelf,owner) is None

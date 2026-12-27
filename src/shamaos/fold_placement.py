@@ -29,11 +29,15 @@ def _groups(parts, shell, width):
     return stacks
 
 
-def _spans(provisional, parts, owner, shell, *, port_pitch=None):
+def _spans(provisional, parts, owner, shell, *, port_pitch=None, device_slots=None):
     """Keep the actual pin ordering on each shared clock, bus and fanout."""
     ports = {name:(part.input_ports,part.output_ports) for name,part in parts.items()}
     contacts = {}
-    if port_pitch is not None:
+    if device_slots:
+        pins = sorted(device_slots)
+        start = (pins[0].x+pins[-1].x-min(device_slots.values())-max(device_slots.values()))//2
+        contacts = {p:start+x for p,x in device_slots.items()}
+    elif port_pitch is not None:
         pins = sorted(p for bank in (provisional.input_ports,provisional.output_ports)
                       for vector in bank.values() for p in vector)
         if pins:
