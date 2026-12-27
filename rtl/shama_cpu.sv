@@ -12,6 +12,15 @@ module shama_cpu (
     input  logic         mem_ready,
     input  logic [31:0]  mem_rdata,
 
+`ifdef SHAMA_FLASH_OS
+    output logic         supervisor,
+    input  wire          event_valid, keyboard_shift, input_overflow,
+    input  wire [7:0]    event_code, key_code, input_queued_count,
+    input  wire [9:0]    controller_latched,
+    output logic         event_ack,
+    output logic [25:0]  event_ack_data,
+    input  wire          shutdown_request, gpu_capacity_fault, flash_notice,
+`else
     output logic         sys_valid,
     output logic [11:0]  sys_id,
     output logic [191:0] sys_args,
@@ -21,10 +30,13 @@ module shama_cpu (
     input  logic [31:0]  sys_jump_pc,
 
     output logic         cache_flush,
+`endif
     input  logic [63:0]  time_counter,
     input  logic         external_hold,
+`ifndef SHAMA_FLASH_OS
     input  logic         external_jump_valid,
     input  logic [31:0]  external_jump_pc,
+`endif
     output logic         halted,
     output logic         sha_busy,
     output logic [7:0]   fault_code,
@@ -141,6 +153,72 @@ module shama_cpu (
         .debug_round(dsha_debug_round), .debug_state(dsha_debug_state)
     );
 
+`ifdef SHAMA_FLASH_OS
+    // Only the supervisor can commit a foreground replacement. Ordinary
+    // SYS instructions enter the fixed trap vector and never drive DMA.
+    wire external_jump_valid = supervisor && state == S_EXEC && ir == 32'h60000fff;
+    wire [31:0] external_jump_pc = 0;
+    wire sys_valid = 0, sys_ready = 0;
+    logic cache_flush;
+    logic [31:0] saved_pc, saved_r15;
+    logic [4:0] saved_flags;
+    logic saved_halt, resume_once;
+    // Supervisor calls and pushes use reserved RAM, keeping the two user
+    // stacks intact even when a program makes a syscall at full depth.
+    logic [5:0] kernel_calls;
+    logic [6:0] kernel_data;
+    wire universal = event_valid && (event_code>=8'h16 && event_code<=8'h19);
+    wire [12:0] irq = fault_code != 0 ? 13'h1003 :
+                      gpu_capacity_fault ? 13'h1002 :
+                      shutdown_request ? 13'h1000 :
+                      flash_notice ? 13'h1004 :
+                      universal ? 13'h1001 : 0;
+    wire [25:0] payload = {controller_latched,key_code,event_code};
+    wire read_input = effective_addr[31:12] == 20'h02001;
+    wire take_event = supervisor && event_valid &&
+        (effective_addr[11:0]==12'h018 ||
+        (effective_addr[11:0]==12'h01c && event_code==8'h01) ||
+        (effective_addr[11:0]==12'h020 && universal));
+    wire valid_fetch = supervisor ? (pc[31:14]==18'h4) : pc < (`SHAMA_APP_BACKING_BYTES>>2);
+    logic [31:0] load_word;
+    always_comb begin
+        load_word = mem_rdata;
+        if (read_input) begin
+            case (effective_addr[11:0])
+                0: load_word = {22'd0,controller_latched};
+                4: load_word = {24'd0,key_code};
+                8: load_word = {23'd0,event_valid,event_code};
+                12: load_word = {22'd0,keyboard_shift,input_overflow,input_queued_count};
+                20: load_word = event_valid ? {6'd0,payload} : 0;
+                24,28,32: load_word = take_event ? {6'd0,payload} : 0;
+                default: load_word = mem_rdata;
+            endcase
+        end
+    end
+    always_ff @(posedge clk) begin
+        event_ack <= !rst && !external_hold && state==S_LOAD && mem_ready && read_input && take_event;
+        if (rst) event_ack_data <= 0;
+        else if (!external_hold && state==S_LOAD && mem_ready && read_input && take_event)
+            event_ack_data <= payload;
+    end
+    task automatic enter_firmware(input logic [12:0] reason);
+        begin
+            saved_pc <= pc;
+            saved_flags <= {flag_valid,flag_v,flag_n,flag_c,flag_z};
+            saved_r15 <= regs[15];
+            saved_halt <= halted;
+            regs[15] <= {19'd0,reason};
+            supervisor <= 1;
+            kernel_calls <= 0;
+            kernel_data <= 0;
+            halted <= 0;
+            pc <= 32'h10001;
+            state <= S_FETCH;
+        end
+    endtask
+`else
+    wire [31:0] load_word = mem_rdata;
+`endif
     assign sha_busy = sha64_busy | dsha_busy;
     assign debug_pc = pc;
     assign debug_instruction = ir;
@@ -276,8 +354,17 @@ module shama_cpu (
 
     function automatic logic data_address_ok(input logic [31:0] addr, input logic [2:0] size);
         data_address_ok = ((addr < `SHAMA_RAM_BYTES && {1'b0,addr}+size <= {1'b0,`SHAMA_RAM_BYTES})
+`ifdef SHAMA_FLASH_OS
+                         ||(supervisor && addr >= 32'h20000 && addr < 32'h21000)
+                         ||(supervisor && addr >= 32'h40000 && addr < 32'h50000)
+`endif
                          ||(addr >= 32'h01000000 && {1'b0,addr}+size <= 33'h01000000+{1'b0,`SHAMA_FLASH_BYTES})
                          ||(addr >= 32'h02000000 && {1'b0,addr}+size <= 33'h02010000));
+`ifdef SHAMA_FLASH_OS
+        if (!supervisor && ((addr>=32'h2000 && addr<32'h2400) ||
+                            (addr>=32'h2700 && addr<32'h3000)))
+            data_address_ok = 0;
+`endif
     endfunction
 
     task automatic fault(input logic [7:0] code);
@@ -313,17 +400,27 @@ module shama_cpu (
         mem_wdata = 32'd0;
         mem_wstrb = 4'b0000;
 
+`ifndef SHAMA_FLASH_OS
         sys_valid = (state == S_SYS);
         sys_id = (opcode==OP_CFLUSH)?12'h014:ir[11:0];
         sys_args = {rreg(4'd6),rreg(4'd5),rreg(4'd4),rreg(4'd3),rreg(4'd2),rreg(4'd1)};
+`endif
 
         case (state)
             S_FETCH: begin
+`ifdef SHAMA_FLASH_OS
+                mem_valid = valid_fetch;
+`else
                 mem_valid = 1;
+`endif
                 mem_addr = pc << 2;
             end
             S_FETCH_EXT: begin
+`ifdef SHAMA_FLASH_OS
+                mem_valid = valid_fetch;
+`else
                 mem_valid = 1;
+`endif
                 mem_addr = pc << 2;
             end
             S_LOAD: begin
@@ -430,7 +527,14 @@ module shama_cpu (
     always_ff @(posedge clk) begin
         if (rst) begin
             state <= S_FETCH;
+`ifdef SHAMA_FLASH_OS
+            pc <= 32'h10000;
+            supervisor <= 1;
+            saved_pc <= 0; saved_r15 <= 0; saved_flags <= 0; saved_halt <= 0;
+            kernel_calls <= 0; kernel_data <= 0; resume_once <= 0;
+`else
             pc <= 0;
+`endif
             ir <= 0;
             ext_word <= 0;
             // Empty pointers hide old stack words until a push overwrites them.
@@ -454,6 +558,12 @@ module shama_cpu (
             hash_buf <= 0; target_buf <= 0; hash_word_index <= 0; nonce_word <= 0;
             for (i=0;i<16;i=i+1) regs[i] <= 0;
         end else if(external_jump_valid) begin
+`ifdef SHAMA_FLASH_OS
+            supervisor <= 0;
+            resume_once <= 0;
+            kernel_calls <= 0;
+            kernel_data <= 0;
+`endif
             pc <= external_jump_pc;
             state <= S_FETCH;
             halted <= 1'b0;
@@ -477,8 +587,19 @@ module shama_cpu (
             dsha_start <= 0;
             regs[0] <= 0;
 
+`ifdef SHAMA_FLASH_OS
+            // Always finish an accepted fetch. An asynchronous request
+            // discards the fetched word and resumes at the same PC.
+            if ((state==S_FETCH || state==S_FETCH_EXT) && !valid_fetch) fault(8'd8);
+            else if (!supervisor && irq!=0 && (state==S_HALTED ||
+                    (state==S_FETCH && mem_ready && !resume_once))) enter_firmware(irq);
+            else
+`endif
             case(state)
                 S_FETCH: if (mem_ready) begin
+`ifdef SHAMA_FLASH_OS
+                    resume_once <= 0;
+`endif
                     ir <= mem_rdata;
                     pc <= pc + 1'b1;
                     if (needs_ext(mem_rdata[31:24]))
@@ -539,6 +660,17 @@ module shama_cpu (
                         OP_JMP, OP_JMPS: begin pc<=branch_target; state<=S_FETCH; end
                         OP_BR, OP_BRS: begin if(rd>11) fault(8'd2); else begin if(cond_true(rd)) pc<=branch_target; state<=S_FETCH; end end
                         OP_CALL, OP_CALLS: begin
+`ifdef SHAMA_FLASH_OS
+                            if (supervisor) begin
+                                if (kernel_calls==32) fault(8'd3);
+                                else begin
+                                    effective_addr <= 32'h2040 + {25'd0,kernel_calls[4:0],2'b0};
+                                    mem_size <= 2; store_value <= pc;
+                                    kernel_calls <= kernel_calls + 1'b1;
+                                    pc <= branch_target; state <= S_STORE;
+                                end
+                            end else
+`endif
                             if(call_sp==256) fault(8'd3);
                             else begin
                                 call_sp<=call_sp+1'b1; pc<=branch_target;
@@ -551,6 +683,26 @@ module shama_cpu (
                             end
                         end
                         OP_RET, OP_IRET: begin
+`ifdef SHAMA_FLASH_OS
+                            if (supervisor && opcode==OP_IRET) begin
+                                if (kernel_calls!=0 || kernel_data!=0) fault(8'd4);
+                                else begin
+                                    supervisor <= 0; resume_once <= 1;
+                                    regs[15] <= saved_r15; pc <= saved_pc;
+                                    {flag_valid,flag_v,flag_n,flag_c,flag_z} <= saved_flags;
+                                    halted <= saved_halt;
+                                    if (saved_halt) state <= S_HALTED;
+                                    else state <= S_FETCH;
+                                end
+                            end else if (supervisor) begin
+                                if (kernel_calls==0) fault(8'd4);
+                                else begin
+                                    effective_addr <= 32'h203c + {24'd0,kernel_calls,2'b0};
+                                    kernel_calls <= kernel_calls - 1'b1;
+                                    mem_size <= 2; state <= S_LOAD;
+                                end
+                            end else
+`endif
                             if(call_sp==0) fault(8'd4);
                             else begin
                                 call_sp<=call_sp-1'b1; state<=S_FETCH;
@@ -563,6 +715,17 @@ module shama_cpu (
                             end
                         end
                         OP_PUSH: begin
+`ifdef SHAMA_FLASH_OS
+                            if (supervisor) begin
+                                if (kernel_data==64) fault(8'd5);
+                                else begin
+                                    effective_addr <= 32'h2200 + {24'd0,kernel_data[5:0],2'b0};
+                                    mem_size <= 2; store_value <= rd_value;
+                                    kernel_data <= kernel_data + 1'b1;
+                                    state <= S_STORE;
+                                end
+                            end else
+`endif
                             if(data_sp==256) fault(8'd5);
                             else begin
                                 data_sp<=data_sp+1'b1;
@@ -575,6 +738,16 @@ module shama_cpu (
                             end
                         end
                         OP_POP: begin
+`ifdef SHAMA_FLASH_OS
+                            if (supervisor) begin
+                                if (kernel_data==0) fault(8'd6);
+                                else begin
+                                    effective_addr <= 32'h21fc + {23'd0,kernel_data,2'b0};
+                                    kernel_data <= kernel_data - 1'b1;
+                                    mem_size <= 2; load_dest <= rd; state <= S_LOAD;
+                                end
+                            end else
+`endif
                             if(data_sp==0) fault(8'd6);
                             else begin
                                 data_sp<=data_sp-1'b1; state<=S_FETCH;
@@ -607,9 +780,16 @@ module shama_cpu (
                         end
                         OP_LEA: begin regs[rd]<=alu_value; state<=S_FETCH; end
 
+`ifdef SHAMA_FLASH_OS
+                        OP_SYS, OP_CFLUSH: begin
+                            if (supervisor) fault(8'd1);
+                            else enter_firmware(opcode==OP_CFLUSH ? 13'h1014 : {1'b0,ir[11:0]});
+                        end
+`else
                         OP_SYS: state <= S_SYS;
-                        OP_FENCE: state <= S_FETCH;
                         OP_CFLUSH: begin cache_flush<=1; state<=S_SYS; end
+`endif
+                        OP_FENCE: state <= S_FETCH;
                         OP_RDTIME: begin regs[rd]<=time_counter[31:0]; time_snapshot_hi<=time_counter[63:32]; state<=S_FETCH; end
                         OP_RDPMC: begin
                             case(ir[11:0])
@@ -684,15 +864,20 @@ module shama_cpu (
                 end
 `endif
                 S_LOAD: if(mem_ready) begin
+`ifdef SHAMA_FLASH_OS
+                    if (supervisor && opcode==OP_RET) pc <= load_word;
+                    else
+`endif
                     case(mem_size)
-                        0: regs[load_dest] <= (mem_rdata >> (8*effective_addr[1:0])) & 32'hff;
-                        1: regs[load_dest] <= (mem_rdata >> (8*effective_addr[1:0])) & 32'hffff;
-                        default: regs[load_dest] <= mem_rdata;
+                        0: regs[load_dest] <= (load_word >> (8*effective_addr[1:0])) & 32'hff;
+                        1: regs[load_dest] <= (load_word >> (8*effective_addr[1:0])) & 32'hffff;
+                        default: regs[load_dest] <= load_word;
                     endcase
                     state <= S_FETCH;
                 end
                 S_STORE: if(mem_ready) state <= S_FETCH;
 
+`ifndef SHAMA_FLASH_OS
                 S_SYS: if(sys_ready) begin
                     if(opcode!=OP_CFLUSH) begin
                         regs[1] <= sys_ret[31:0];
@@ -703,6 +888,7 @@ module shama_cpu (
                     state <= S_FETCH;
                 end
 
+`endif
                 S_SHA64_LOAD: if(mem_ready) begin
                     sha64_message[511-sha_word_index*32 -: 32] <= bswap32(mem_rdata);
                     if(sha_word_index==15) begin sha_word_index<=0; state<=S_SHA64_START; end

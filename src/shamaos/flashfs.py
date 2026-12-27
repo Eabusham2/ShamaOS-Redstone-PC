@@ -221,8 +221,8 @@ class ShamaFS:
 
     @staticmethod
     def _check_mutable(name: str) -> None:
-        if name == "boot.bundle":
-            raise BootBundleReadOnlyError("boot.bundle is private loader data and cannot be changed")
+        if name in ("boot.bundle", "os.sys"):
+            raise BootBundleReadOnlyError(f"{name} is private loader data and cannot be changed")
 
     def _find_extent(self, blocks: int) -> int:
         if blocks == 0:

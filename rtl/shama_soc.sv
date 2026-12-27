@@ -97,20 +97,34 @@ module shama_soc #(
     logic cpu_mem_valid,cpu_mem_we,cpu_mem_ready;
     logic [31:0] cpu_mem_addr,cpu_mem_wdata,cpu_mem_rdata;
     logic [3:0] cpu_mem_wstrb;
+    logic sha_busy;
+    logic [2:0] bus_owner;
+    logic event_valid,event_ack;
+    logic [25:0] event_ack_data;
+    logic [7:0] event_code,key_code;
+    logic [9:0] controller_latched;
+    logic [7:0] input_queued_count;
+    logic keyboard_shift;
+    logic gpu_capacity_fault,clear_gpu_capacity_fault;
+    logic flash_write_protected, raw_flash_write_blocked;
+`ifdef SHAMA_FLASH_OS
+    wire supervisor;
+    logic shutdown_pending,flash_notice;
+`else
     logic sys_valid,sys_ready,sys_jump_valid;
     logic [11:0] sys_id;
     logic [191:0] sys_args;
     logic [63:0] sys_ret;
     logic [31:0] sys_jump_pc;
     logic cache_flush;
-    logic sha_busy;
     logic cpu_hold,svc_cpu_hold,cpu_force_jump;
-    logic [2:0] bus_owner,bus_choice;
+    logic [2:0] bus_choice;
     logic bus_complete,bus_active;
     // Drain an already accepted CPU transaction before holding it. Neither a
     // DMA requester nor a snapshot may steal the memory adapter's response.
     assign cpu_hold=svc_cpu_hold && bus_owner!=3'd4;
     logic [31:0] cpu_force_pc;
+`endif
 
 `ifdef SHAMA_PRIVATE_STACKS
     wire [7:0] call_row_address, data_row_address;
@@ -129,11 +143,18 @@ module shama_soc #(
         .mem_valid(cpu_mem_valid),.mem_we(cpu_mem_we),.mem_addr(cpu_mem_addr),
         .mem_wdata(cpu_mem_wdata),.mem_wstrb(cpu_mem_wstrb),
         .mem_ready(cpu_mem_ready),.mem_rdata(cpu_mem_rdata),
+`ifdef SHAMA_FLASH_OS
+        .supervisor, .event_valid, .event_code, .key_code, .controller_latched, .input_overflow,
+        .keyboard_shift, .input_queued_count, .event_ack, .event_ack_data,
+        .shutdown_request(shutdown_pending), .gpu_capacity_fault, .flash_notice,
+        .time_counter(core_time), .external_hold(shutdown_ready),
+`else
         .sys_valid,.sys_id,.sys_args,.sys_ready,.sys_ret,
         .sys_jump_valid,.sys_jump_pc,
         .cache_flush,.time_counter(core_time),
         .external_hold(cpu_hold),.external_jump_valid(cpu_force_jump),
         .external_jump_pc(cpu_force_pc),
+`endif
         .halted,.sha_busy,.fault_code(debug_fault),
         .debug_pc,.debug_instruction,.debug_flags,.debug_sha_round,.debug_sha_state
         ,.debug_registers,.debug_state,.debug_stall
@@ -144,13 +165,6 @@ module shama_soc #(
     );
 
     // ---------------- Physical input ----------------
-    logic event_valid,event_ack;
-    logic [25:0] event_ack_data;
-    logic [7:0] event_code,key_code;
-    logic [9:0] controller_latched;
-    logic [7:0] input_queued_count;
-    logic keyboard_shift;
-
 `ifdef SHAMA_BUFFERED_INPUT
     // The wiring pass chooses the fastest safe producer tap. Everything
     // downstream of the toggle synchronizers uses the same CPU clock.
@@ -197,9 +211,6 @@ module shama_soc #(
     logic [31:0] gpu_disp_data;
     logic [15:0] gpu_disp_index;
     logic gpu_busy;
-    logic gpu_capacity_fault,clear_gpu_capacity_fault;
-    logic [7:0] notice_code;
-    logic notice_busy,notice_ready,flash_write_protected,raw_flash_write_blocked;
     logic gpu_vram_valid,gpu_vram_we,gpu_vram_ready;
     logic [14:0] gpu_vram_addr;
     logic [31:0] gpu_vram_wdata,gpu_vram_rdata;
@@ -273,7 +284,10 @@ module shama_soc #(
         .write_data(vram_write_data),.selected_word(vram_selected_word)
     );
 
-    // ---------------- ShamaOS services ----------------
+`ifndef SHAMA_FLASH_OS
+    // Reference accelerator topology, retained for differential tests.
+    logic [7:0] notice_code;
+    logic notice_busy,notice_ready;
     logic svc_dma_valid,svc_dma_we,svc_dma_flash,svc_dma_cache,svc_dma_ready;
     logic [31:0] svc_dma_addr,svc_dma_wdata,svc_dma_rdata;
     logic [3:0] svc_dma_wstrb;
@@ -394,6 +408,7 @@ module shama_soc #(
         .dma_ready(asm_dma_ready),.dma_rdata(asm_dma_rdata)
     );
 
+`endif
     // ---------------- Physical memory adapters ----------------
     logic cache_req_valid,cache_req_we,cache_req_ready;
     logic [31:0] cache_req_addr,cache_req_wdata,cache_req_rdata;
@@ -437,6 +452,9 @@ module shama_soc #(
         .write_data(flash_write_data),.selected_word(flash_selected_word)
     );
 
+`ifdef SHAMA_FLASH_OS
+    `include "shama_flash_bus.svh"
+`else
     // ---------------- CPU/GPU and DMA arbitration ----------------
     logic cpu_gpu_request;
     assign cpu_gpu_request =
@@ -616,6 +634,7 @@ module shama_soc #(
                          cpu_cache_address?cache_req_rdata:cpu_ram_address?ram_req_rdata:
                          cpu_flash_address?(raw_flash_write_blocked?32'd0:flash_req_rdata):cpu_gpu_address?gpu_mmio_rdata:
                          cpu_input_address?input_read_data:0;
+`endif
 
 endmodule
 

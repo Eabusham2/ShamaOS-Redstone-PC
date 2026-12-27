@@ -1,0 +1,96 @@
+"""Production image for the Shama CPU's flash-resident supervisor."""
+from __future__ import annotations
+
+from dataclasses import replace
+from importlib.resources import files
+from struct import pack
+
+from .flash_link import FLASH_ADDRESS, KERNEL_WORD, link
+from .flashfs import FileType, ShamaFS
+from .machine_spec import FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES
+from .memory_map import APP_HEAP_RESERVED_SPANS, HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES
+from .os_image import APP_IDS, OSImage, build_reference_os_image
+from .softasm import assembler_tables
+from .softfs import filesystem_tables
+from .softgui import gui_tables
+
+OS_FILE = "os.sys"
+# Saved registers and supervisor stacks, control pages, FS workspace.
+RESIDENT_BYTES = 0x300 + 0x480
+SOURCES = ("services.asm", "filesystem.asm", "assembler.asm", "gui.asm")
+
+
+def service_source():
+    folder = files("shamaos").joinpath("firmware", "system")
+    return "\n".join(folder.joinpath(name).read_text(encoding="ascii") for name in SOURCES)
+
+
+def _app_table(image):
+    # One record per app. The executable is copied from the immutable
+    # bundle. The reserved page mask reflects its largest legal workspace.
+    from .software_resources import APP_WORKSPACE_BYTES
+    data = bytearray()
+    for name in sorted(APP_IDS, key=APP_IDS.get):
+        blocked = 0
+        for start, count in APP_HEAP_RESERVED_SPANS.get(name, ()):
+            for i in range(HEAP_PAGES):
+                base = HEAP_BASE + i*HEAP_PAGE_BYTES
+                if base < start+count and start < base+HEAP_PAGE_BYTES:
+                    blocked |= 1<<i
+        data.extend(pack("<4I", FLASH_ADDRESS+image.slot_flash_offsets[name],
+                         image.slot_binary_lengths[name],APP_WORKSPACE_BYTES[name],blocked))
+    return bytes(data)
+
+
+def system_inputs(base: OSImage):
+    fs = ShamaFS.deserialize(base.image)
+    # The distribution image is allocated in one run. Verify the actual
+    # start and length after inserting the linked payload.
+    indices = {name:i for i,name in enumerate(sorted((*base.files, OS_FILE),key=str.lower))}
+    constants = dict(OS_BUNDLE_BYTES=base.bundle_bytes, OS_SYS_INDEX=indices[OS_FILE],
+                     OS_SYS_BLOCK=fs.used_bytes//fs.block_size, OS_SYS_BYTES=0, OS_SYS_BLOCKS=0,
+                     OS_HISTORY_INDEX=indices["miner-history.log"], OS_STATE_INDEX=indices["miner-state.cfg"],
+                     OS_RESIDENT=RESIDENT_BYTES)
+    tables = {"OS_APP_RECORDS": _app_table(base)}
+    for group in (assembler_tables(), filesystem_tables(), gui_tables()):
+        if tables.keys() & group.keys():
+            raise ValueError("duplicate table in the supervisor image")
+        tables.update(group)
+    source = service_source()
+    initial = link(source, tables=tables, constants=constants)
+    constants["OS_SYS_BYTES"] = len(initial.binary)
+    constants["OS_SYS_BLOCKS"] = (len(initial.binary) + fs.block_size - 1)//fs.block_size
+    return source, tables, constants
+
+
+def build_flash_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
+    """Install executable system code in an immutable ShamaFS file."""
+    if flash_bytes != FLASH_BYTES:
+        raise ValueError("CPU firmware requires the 200 KiB ShamaFS layout")
+    base = build_reference_os_image(flash_bytes)
+    source, tables, constants = system_inputs(base)
+    linked = link(source, tables=tables, constants=constants)
+    if linked.labels[".OS_RESET"] != KERNEL_WORD or linked.labels[".OS_TRAP"] != KERNEL_WORD + 1:
+        raise ValueError("supervisor entry vectors moved")
+    fs = ShamaFS.deserialize(base.image)
+    fs.create_file(OS_FILE, linked.binary, FileType.SYS)
+    os_entry = fs.stat(OS_FILE)
+    entries = {e.name: i for i,e in enumerate(fs.list_files())}
+    if (os_entry.start_block != constants["OS_SYS_BLOCK"] or len(linked.binary) != constants["OS_SYS_BYTES"]
+            or os_entry.block_count != constants["OS_SYS_BLOCKS"] or entries[OS_FILE] != constants["OS_SYS_INDEX"]):
+        raise ValueError("flash kernel location differs from link-time address")
+    if fs.used_bytes >= FLASH_WRITE_LIMIT_BYTES:
+        raise ValueError("the system image must leave write space on flash")
+    return replace(base, image=fs.serialize(), files=tuple(entries), file_entry_indices=entries,
+                   boot_binary=b"")
+
+
+def render_flash_parameters(image=None):
+    image = image or build_flash_os_image()
+    fs = ShamaFS.deserialize(image.image)
+    entry = fs.stat(OS_FILE)
+    return (
+        "// Generated from the physical extent of os.sys by shamaos.flash_os.\n"
+        f"\x60define SHAMA_OS_FLASH 32'h{entry.start_block * fs.block_size:08x}\n"
+        f"\x60define SHAMA_OS_BYTES 32'h{len(entry.data):08x}\n"
+    )

@@ -86,6 +86,13 @@ def _firmware_source(filename: str) -> str:
 
 
 def build_default_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
+    """The installed computer runs its supervisor directly from flash."""
+    from .flash_os import build_flash_os_image
+    return build_flash_os_image(flash_bytes)
+
+
+def build_reference_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
+    """App files, immutable loader records and the isolated accelerator test image."""
     fs = ShamaFS(flash_bytes)
 
     sources: dict[str, str] = {}
