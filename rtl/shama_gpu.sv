@@ -112,8 +112,11 @@ module shama_gpu #(
     logic pending_cursor;
     logic [$clog2(HEIGHT+1)-1:0] push_row,presented_rows;
     integer clip_x0,clip_y0,clip_x1,clip_y1;
-    logic [31:0] readback;
     logic [31:0] fence_count;
+    // Only a fence or a single pixel publishes a readback. Every fence
+    // advances the same counter, so it already holds the full result.
+    logic read_fence, read_pixel;
+    wire [31:0] readback = read_fence ? fence_count : {31'd0, read_pixel};
     logic queue_error;
     logic [7:0] notice_code;
     logic notice_glyph;
@@ -303,7 +306,16 @@ module shama_gpu #(
         assign center_mask[row] = row_high[KEY[CENTER_BITS-1:LOW_BITS]] && row_low[KEY[LOW_BITS-1:0]];
     end
     wire [HEIGHT-1:0] row_mask = center_mask[HEIGHT+1:2];
-    wire cursor_row = scan_y>=cursor_y-2 && scan_y<=cursor_y+2;
+    // Preserve all 32 bits for MMIO and off-screen rejection. Only an
+    // in-range X or a center within two rows of the panel is compared
+    // in the overlay path. Both distances include a signed guard bit.
+    wire cursor_near_y = cursor_y>=-2 && cursor_y<=HEIGHT+1;
+    wire cursor_visible = cursor_enabled && in_screen(cursor_x,cursor_y);
+    wire signed [CENTER_BITS:0] cursor_dy =
+        $signed({1'b0,push_row}) - $signed(cursor_y[CENTER_BITS:0]);
+    wire signed [X_BITS:0] cursor_dx =
+        $signed({1'b0,scan_x[X_BITS-1:0]}) - $signed({1'b0,cursor_x[X_BITS-1:0]});
+    wire cursor_row = cursor_near_y && cursor_dy>=-2 && cursor_dy<=2;
     wire notice_row = scan_y>=NOTICE_Y && scan_y<NOTICE_Y+72;
     wire send_row = (|pending_centers[4:0]) || (pending_cursor && cursor_row) ||
                     (cur_op==GPU_SWAP_BUFFER && |(buffer_diff_rows & row_mask)) ||
@@ -542,9 +554,7 @@ module shama_gpu #(
         disp_index=scan_index;
         // During a word read push_bit_index is zero. Only words intersecting
         // a visible overlay need to visit the existing pixel/font compositor.
-        word_has_overlay=(cursor_enabled && in_screen(cursor_x,cursor_y) &&
-                          cursor_row &&
-                          scan_x+31>=cursor_x-2 && scan_x<=cursor_x+2) ||
+        word_has_overlay=(cursor_visible && cursor_row && cursor_dx>=-33 && cursor_dx<=2) ||
                          (notice_code!=0 && notice_row &&
                           scan_x+31>=NOTICE_X && scan_x<NOTICE_X+272);
 
@@ -676,10 +686,9 @@ module shama_gpu #(
         end
 
         visible_pixel=(SCAN_BITS==32) ? selected_bit : push_word[push_bit_index];
-        if(cursor_enabled && in_screen(cursor_x,cursor_y) &&
-           ((cursor_single && scan_y==cursor_y && scan_x==cursor_x) ||
-            (!cursor_single && ((scan_y==cursor_y && scan_x>=cursor_x-2 && scan_x<=cursor_x+2) ||
-                                (scan_x==cursor_x && cursor_row)))))
+        if(cursor_visible && ((cursor_single && cursor_dy==0 && cursor_dx==0) ||
+           (!cursor_single && ((cursor_dy==0 && cursor_dx>=-2 && cursor_dx<=2) ||
+                               (cursor_dx==0 && cursor_row)))))
             visible_pixel=~visible_pixel;
         if(notice_code!=0 && scan_x>=NOTICE_X && scan_x<NOTICE_X+272 && notice_row)
             visible_pixel=notice_glyph?font_bits[4-notice_column]:1'b0;
@@ -726,7 +735,7 @@ module shama_gpu #(
             pending_centers<='1;pending_cursor<=0;
             push_row<=0;presented_rows<=0;
             clip_x0<=0;clip_y0<=0;clip_x1<=WIDTH-1;clip_y1<=HEIGHT-1;
-            readback<=0;fence_count<=0;queue_error<=0;capacity_fault<=0;notice_code<=0;
+            read_fence<=0;read_pixel<=0;fence_count<=0;queue_error<=0;capacity_fault<=0;notice_code<=0;
             command_reg<=0;
             for(i=0;i<8;i=i+1) arg_reg[i]<=0;
             q_head<=0;q_tail<=0;q_count<=0;current<=0;
@@ -823,7 +832,7 @@ module shama_gpu #(
                         end
                         GPU_READ_PIXEL:begin
                             if(in_screen(raster_x,raster_y)) start_pixel(PIX_READ,0,ST_IDLE);
-                            else begin readback<=0;state<=ST_IDLE;end
+                            else begin read_fence<=0;read_pixel<=0;state<=ST_IDLE;end
                         end
 
                         GPU_LINE:begin
@@ -942,7 +951,7 @@ module shama_gpu #(
                             // Each new center either becomes the old center
                             // of the next move or stays in cursor_y through
                             // presentation. Mark old positions just once.
-                            if(cursor_enabled && cursor_y>=-2 && cursor_y<=HEIGHT+1)
+                            if(cursor_enabled && cursor_near_y)
                                 pending_centers<=pending_centers | center_mask;
                             pending_cursor<=ca[2][0];
                             cursor_x<=ca[0];cursor_y<=ca[1];cursor_enabled<=ca[2][0];
@@ -961,7 +970,7 @@ module shama_gpu #(
                             // send_row adds the overlay band to cursor changes.
                             push_row<=0;presented_rows<=0;state<=ST_PUSH_FIND;
                         end
-                        GPU_FENCE:begin fence_count<=fence_count+1'b1;readback<=fence_count+1'b1;state<=ST_IDLE;end
+                        GPU_FENCE:begin fence_count<=fence_count+1'b1;read_fence<=1;state<=ST_IDLE;end
                         default:begin queue_error<=1;state<=ST_IDLE;end
                     endcase
                 end
@@ -974,7 +983,7 @@ module shama_gpu #(
 
                 ST_PIXEL_READ:if(vram_ready) begin
                     if(pixel_action==PIX_READ) begin
-                        readback<={31'd0,selected_bit};
+                        read_fence<=0;read_pixel<=selected_bit;
                         state<=pixel_return;
                     end else begin
                         pixel_word<=edited_word;

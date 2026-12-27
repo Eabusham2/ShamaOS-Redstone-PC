@@ -135,3 +135,56 @@ def test_native_scroll_notice_and_clip_arithmetic(tmp_path):
     result = subprocess.run(['vvp', binary], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'GPU arithmetic passed' in result.stdout
+
+
+def test_fence_and_pixel_readback_alternate_across_wrap_and_stalls(tmp_path):
+    if not shutil.which("iverilog") or not shutil.which("vvp"):
+        pytest.skip("Icarus Verilog required for GPU tests")
+    fixture = tmp_path / "readback.sv"
+    fixture.write_text(r"""
+module readback_test;
+    reg clk=0, rst=1, ready=0;
+    reg [31:0] value;
+    always #5 clk=~clk;
+    shama_gpu #(.QUEUE_DEPTH(1)) dut(.clk(clk),.rst(rst),.mmio_valid(1'b0),
+        .vram_ready(ready),.vram_rdata(value),.clear_capacity_fault(1'b0));
+    task automatic fence(input [31:0] expected);
+        begin
+            dut.current=0; dut.current[127:123]=5'h16;
+            dut.state=dut.ST_DISPATCH;
+            @(negedge clk);
+            if(dut.readback!==expected || dut.fence_count!==expected) $fatal(1,"fence");
+        end
+    endtask
+    initial begin
+        repeat(2) @(negedge clk);
+        if(dut.readback!==0) $fatal(1,"reset");
+        rst=0;
+        dut.fence_count=32'hfffffffe;
+        fence(32'hffffffff);
+        dut.state=dut.ST_PIXEL_READ; dut.pixel_action=dut.PIX_READ;
+        dut.pixel_return=dut.ST_IDLE; dut.pixel_bit_index=31;
+        value=32'h80000000;
+        repeat(3) @(negedge clk);
+        if(dut.readback!==32'hffffffff) $fatal(1,"stalled pixel");
+        ready=1;
+        @(negedge clk);
+        if(dut.readback!==1 || dut.fence_count!==32'hffffffff) $fatal(1,"pixel");
+        fence(0); fence(1); fence(2);
+        dut.state=dut.ST_DISPATCH;
+        dut.current=0;dut.current[127:123]=5'h05;dut.current[31:0]=32'h80000000;
+        @(negedge clk);
+        if(dut.readback!==0 || dut.fence_count!==2) $fatal(1,"clipped read");
+        fence(3);
+        $display("READBACK PASS");
+        $finish;
+    end
+endmodule
+""")
+    out = tmp_path / "readback.vvp"
+    built = subprocess.run(["iverilog", "-g2012", "-s", "readback_test", "-o", out,
+                            RTL/"shama_font5x7.sv", RTL/"shama_gpu.sv", fixture],
+                           text=True, capture_output=True, timeout=20)
+    assert built.returncode == 0, built.stderr
+    run = subprocess.run(["vvp", out], text=True, capture_output=True, timeout=10)
+    assert run.returncode == 0 and "READBACK PASS" in run.stdout, run.stdout + run.stderr
