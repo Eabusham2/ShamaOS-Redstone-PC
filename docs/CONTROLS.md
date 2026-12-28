@@ -1,12 +1,13 @@
 # Physical controls and GUI navigation
 
-## Power, reset, pause and step
+## Power, reset, speed, pause and step
 
 | Control | Behavior |
 |---|---|
 | Power lever on | Fetch the reset vector from `os.sys`, mount persistent flash, and load Desktop |
 | Power lever off | Request orderly save/cleanup; gate the core only after shutdown completion |
 | Reset button | Immediately reset logic and restart boot while powered; this is recovery, not orderly save |
+| Pink Turbo lever | Off selects Normal. On admits twice as many complete clock pulses. |
 | Pause lever | Stop the divided core clock while preserving CPU state |
 | Step button while paused | Permit one complete core clock pulse per press |
 
@@ -33,7 +34,8 @@ image, then reset. The machine does not silently format invalid persistent data.
 The compact generator also exposes the eight-bit display row index and its
 commit signal in unused positions on the flag row. From the lowest X end,
 columns 8 through 15 show row bits 0 through 7 and column 16 shows commit.
-Column numbering starts at zero. The panel retains all previous indicators.
+Column 17 shows input capture busy and column 18 shows the CPU SHA engine busy.
+Column numbering starts at zero.
 
 ## Controller and universal actions
 
@@ -283,7 +285,8 @@ route skew remains a separate release requirement.
 
 ## Desktop and Editor
 
-Desktop uses Up/Down to select a visibly marked app and A to open it. Editor's
+Desktop uses Up/Down to select an app and A to open it. Continue past
+Settings to see installed programs under their saved names. Editor's
 initial menu offers New Text, New Program and Open. New files prompt for a name;
 Enter confirms, Backspace edits, and B cancels. Full paths must fit 43 bytes.
 
@@ -332,6 +335,13 @@ not delete anything. The filesystem syscall itself assumes the caller already
 obtained this confirmation.
 
 ## Utility apps and Miner
+
+System Monitor uses Left/Right to switch between seven pages. Press Left
+from activity for the live allocation breakdown. Press Right from activity
+for per-app memory history, then continue through the four read-only hex views. Up/Down steps by 128 bytes. The + and − keys jump 4 KiB.
+A refreshes the current view and B exits. Activity bars show the live sample
+and up to eight prior app sessions. A nonzero sample below one percent
+reads `<1%`. A dash means there was no usable interval.
 
 Paint moves its non-destructive cursor with the D-pad. A draws a pixel, B erases,
 and keyboard C clears the canvas. Use a universal button to leave Paint.

@@ -7,11 +7,12 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
-The [clock and processor changes](COMPACT_WIRING.md#shorter-processor-data-paths)
-reduce the [whole-PC forecast](CHUNK_ESTIMATE.md) to 3,067 × 2,449 chunks.
-The lower bound from the two clock templates includes the folded receipt. Historical
-clock geometry and timing tests below refer to the original arrangement.
-The folded clock and complete connected computer still need native tests.
+The [whole-PC forecast](CHUNK_ESTIMATE.md) is 3,028 × 2,466 chunks with
+4,143,879 occupied. The generator connects a speed lever, tries earlier
+divider taps and checks the resulting paths before accepting a faster
+clock. The [timing report](PERFORMANCE.md) distinguishes core cycles
+from physical elapsed time. Actual clock speed, wiring integrity and
+a complete running save still require native testing.
 
 The production CPU resets into [flash firmware](FLASH_OS.md). Boot,
 lifecycle services, GUI drawing requests, ShamaFS and assembly share
@@ -23,22 +24,22 @@ The GPU shares write decoding between painting and cursor changes. A separate
 read path handles scanout.
 All app, memory, queue and display capacities remain in place.
 
-[The current wiring comparison](COMPACT_WIRING.md) includes the direct
-routes between rows, the clock placement options and the smaller CPU and
-I/O logic. Both app workflows reproduced their original frames and cycle
-counts in RTL simulation. The [chunk model](CHUNK_ESTIMATE.md) reports
-separate estimates from the full routing and run-time acceptance checks.
+The [connected RTL sessions](COMPACT_RTL.md) cover all nine applications,
+including a saved and reopened document, an assembled user program and
+a return to Desktop. The hardware counters track active CPU, SHA and GPU
+cycles over the same interval. The firmware supports an eight-session
+history, four memory views, on-demand Editor pages and installation of
+new or updated executables.
 
 ### Generator wiring and compaction
 
-The generator tries aligning the GPU command banks with both the CPU
-and display contacts. It checks the real reset rail and keeps the older
-alignments as alternatives. In [13 isolated checks](CHUNK_ESTIMATE.md#measured-circuits),
-the wire-only chunk total fell from 4,263 to 1,587. The register counts
-and signal endpoints match. Four minimum register periods increased by
-one to four ticks. The [whole-PC estimate](CHUNK_ESTIMATE.md)
-keeps the old density scale. The small examples do not establish a
-full-processor density.
+The generator aligns the GPU queue and VRAM above a low part of the
+clock. It checks the reset rail and keeps earlier placements as options.
+It then tries moving eligible data bends into columns already used by
+another wire. In [13 isolated checks](CHUNK_ESTIMATE.md#measured-circuits),
+the total number of wire-only chunks fell from 1,587 to 1,502. All 766
+registers and signal endpoints remain present. No minimum register period
+increased. The PC forecast uses the same density assumptions as before.
 
 The generator now tries fitting whole stacks behind the external contacts
 and lowering the shared wiring over shorter components. These measurements
@@ -65,9 +66,10 @@ and checks the interfaces of six physical storage banks and the input latch
 bank. A separate test maps the
 outer logic with only their port declarations, partitions the connecting
 gates and checks the complete wiring again after setting the input clock.
-That test covers 1,919 top-level bits and 1,996 physical device contacts,
-including the new input busy indicator. Checkpoints below with 1,918 bits
-predate that lamp.
+The [device fixture](evidence/speed-comparison.json) covers 1,921
+top-level bits and 1,998 physical device contacts. This includes input
+busy, SHA busy and Turbo. Earlier checkpoints predate one or more of
+these controls and lamps.
 
 The generator checks individual bit assignments against physical contacts
 after moving the logic. It rejects a swapped display column, reversed memory

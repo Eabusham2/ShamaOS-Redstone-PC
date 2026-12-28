@@ -114,17 +114,17 @@ The ordinary command runs these stages when invoked.
    Use Y315 and Y319 for the final crossings. Match parallel
    keyboard, display and memory wires within their signal groups, respecting
    the reversed drivers on shared read-return buses. A complete shell exposes
-   1,919 external bits and 1,996 device contacts. The row index, commit and
-   input busy lamps fit in the existing flag row on the diagnostic panel.
+   1,921 external bits and 1,998 device contacts. The row index, commit,
+   input busy and SHA busy lamps fit in the existing flag row on the diagnostic panel.
 
 ## Storage and timing
 
-The physical controller uses counter bit 17. With the 70-tick oscillator,
-that gives a nominal **18,350,080 redstone ticks per unpaused core cycle**
-after startup. This is a major speed constraint. The fast divider used by
-the software test bench is independent of the production wiring. Shortening
-the data paths helps timing margin. A faster physical clock would require
-rechecking clock distribution, startup and STEP as well as data delivery.
+The compact controller begins with tap 17 as a ceiling. A routing pass
+tries faster taps that fit local register timing and the input producer.
+It recomputes shell paths, STEP timing, memory and display margins and
+physical footprint after rewiring. The first admissible candidate wins.
+The slow layout remains available if the faster alternatives fail.
+See [clock selection and limits](PERFORMANCE.md).
 
 The CPU has separate 256 × 32-bit CALL and PUSH stores. Four banks hold
 the 128-bit GPU payload of each command. Its clip flag stays in the GPU.
@@ -200,11 +200,11 @@ The folded clock controller has a 20,709 × 2,314 block X/Z envelope.
 The generator reads the [packed counter](../src/shamaos/hardware/data/folded_counter.blocks.xz)
 with its reset receipt and the [shorter wrapper](../src/shamaos/hardware/data/folded_clock_control.blocks.xz).
 STEP matching checks the wrapper's contacts, unchanged turns and diode
-sequences against the original asset. The planner unions the two packed
-templates at all 256 chunk alignments. They occupy at least 16,771 chunks. A chunk boundary and
+sequences against the original asset. The planner includes the new selector leads when it unions both packed
+templates at all 256 chunk alignments. They occupy at least 16,785 chunks. A chunk boundary and
 at least four clear blocks separate the logic envelope from the devices
 in Z. Longer approaches are allowed when the wiring requires them. At the default
-origin that gives **a minimum of 37,398 occupied chunks** and **a minimum
+origin that gives **a minimum of 37,412 occupied chunks** and **a minimum
 enclosing rectangle of 1,295 × 267 chunks**. The rectangle includes empty
 space. Actual placement of the remaining hardware and wiring determines
 the final size. The compiler compares complete projected footprints

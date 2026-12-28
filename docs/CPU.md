@@ -22,7 +22,27 @@ The CPU district contains:
 
 ## Pipeline/timing
 
-The final physical timing may be multicycle or pipelined. Unlike the MattBatWings teaching CPU, ShamaOS is not required to remain single-cycle.
+The flash CPU has four overlapping stages. Fetch reads the next legal word,
+decode predicts the next PC, execute resolves the operation, and writeback
+commits a scalar result. A register dependency holds decode until the last
+write is visible. The control path also interlocks implicit SHA operands,
+system calls and interrupt state. Long arithmetic, loads and SHA compression
+use extra cycles.
+
+The predictor takes backward branches and lets forward branches fall through.
+An incorrect prediction cancels the younger instruction. Potential side effects
+such as a controller acknowledgment or store wait for execution of a valid
+instruction. A held memory request must finish before another request uses
+the shared bus.
+
+The instruction cache holds eight words in four tagged pairs with individual
+valid bits. A separate automatically filled data word reuses repeated reads,
+including byte accesses in the same aligned word. Writes reach the underlying
+device and invalidate conflicting words. MMIO bypasses this cache. Reset,
+app replacement, `FENCE` and `CFLUSH` invalidate both caches. The existing
+4 KiB executable bank remains separate and its contents are still included
+in the FAST meter. [Pipeline and coherence tests](../tests/test_cpu_pipeline.py)
+exercise hazards, privilege, branches, code changes and waits.
 
 Architectural requirements:
 

@@ -113,14 +113,23 @@ the private bank write. The two full-depth stacks occupy 2 KiB together
 outside main RAM. An in-progress operation cannot write after a reset or
 replacement jump.
 
-## Compact arithmetic timing
+## Pipeline and arithmetic timing
 
-`MUL`, `DIV` and `MOD` use the same two arithmetic stages. Each pair of bits
-takes one active clock. With immediate instruction fetch, the instruction
-takes 18 active clocks including fetch, issue and 16 arithmetic steps. A
-hold freezes the partial result. A replacement jump or reset cancels the
-operation. Division by zero returns `0xffffffff` and remainder by zero
-returns the dividend. These instructions retire once each.
+The flash CPU overlaps fetch, decode, execution and writeback where the
+instructions permit it. Backward branches predict taken. Incorrect predictions
+invalidate speculative instructions before they can commit. Loads and
+stores remain ordered. Read-only instruction fetches may overlap execution.
+
+Eight automatically cached instruction words share four address tags.
+The data cache holds one aligned word. Writes go through to the physical
+adapter and invalidate conflicts. Device reads always reach the device.
+These two caches are internal CPU state. The executable prefix in the
+4 KiB fast bank is still separately loaded and flushed.
+
+`MUL`, `DIV` and `MOD` share hardware that advances two bits per active
+arithmetic step. Each needs 16 such steps in addition to fetching and issuing
+the instruction. A hold freezes the partial result. An app replacement or
+reset cancels it. The instruction retires once.
 
 ## Loads and stores
 

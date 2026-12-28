@@ -18,7 +18,7 @@ state and resumes the new executable at PC 0.
 | `006` | SYS_APP_LAUNCH | r1 app ID; r2 bit 0 explicitly requests forced discard, normally 0 |
 | `007` | SYS_APP_EXIT_FOREGROUND | Same normal close path as SYS_EXIT |
 | `008` | SYS_BOOT_MOUNT | Mount/recover/validate persistent ShamaFS |
-| `009` | SYS_BOOT_LOAD_OS | Load Desktop from the executable bundle |
+| `009` | SYS_BOOT_LOAD_OS | Resolve and launch Desktop from flash |
 | `00A` | SYS_APP_EVENT | Process an app's packed universal event in r1 |
 | `00B` | SYS_LIFECYCLE_STATUS | r1 last close error; r2 low nibble target app, bit 4 closing for shutdown |
 | `00C` | SYS_SHUTDOWN | Complete persistence/cleanup before permitting clock gating |
@@ -28,9 +28,25 @@ state and resumes the new executable at PC 0.
 | `013` | SYS_CACHE_USAGE | r1 used cached-prefix bytes, r2 physical total (4,096); the complete executable is also counted in RAM |
 | `014` | SYS_CACHE_FLUSH_APP | Copy only the active cached prefix to its RAM backing; retain executable contents and the direct-RAM tail; return copied bytes |
 | `015` | SYS_EDITOR_RESIZE | Editor only. Request 0–65,536 document bytes in r1. Returns the actual size in whole 4 KiB pages, or −7 and r2 = −1 on a heap conflict. New and released pages are cleared. |
+| `016` | SYS_PEEK_WORD | Monitor only. r1 aligned byte address. Returns the word and status zero, or −1 on invalid access. |
+| `017` | SYS_MONITOR_SAMPLE | r1 completed app index 0–7, newest first. r2 field 0–7. Returns one value and status zero, or −1 if unavailable. |
+| `018` | SYS_NEXT_PROGRAM | Desktop only. r1 one-based slot or 0 before first. r2 direction +1 or −1. Returns slot and flash entry address, or two zeros at the end. |
 | `030` | SYS_GET_KEY | Consume a queued key event and return its byte, otherwise 0 |
 | `031` | SYS_GET_CONTROLLER | Current/presented 10-bit controller state |
 | `032` | SYS_INPUT_STATUS | r1 bits 0–7 queued count, bit 8 sticky overflow, bit 9 keyboard Shift state |
+
+Read the total at input MMIO offset 64 before reading the CPU, SHA and
+GPU activity counts at offsets 52, 56 and 60. That read latches all three
+values on the same core edge. All four counters wrap at 32 bits.
+`SYS_MONITOR_SAMPLE` fields are app ID, elapsed cycles, active CPU cycles,
+busy SHA cycles, busy GPU cycles, RAM bytes, FAST bytes and flash bytes.
+The eight records occupy protected RAM at `0x2300..0x23FF`. The entire
+preceding page belongs to the supervisor data stack.
+
+`SYS_PEEK_WORD` accepts RAM, the backing alias at `0x20000..0x20FFF`,
+and the flash aperture. It cannot access MMIO or write anything.
+`SYS_NEXT_PROGRAM` skips the installed shortcut names and non-executable
+files. The returned address expires on a filesystem mutation.
 
 A packed event has event code in bits 10–17 and key byte in bits 18–25.
 Controller bits occupy bits 26–35, so the top four bits are in r2. Events are
@@ -48,12 +64,13 @@ reports reserved pages in usage. Free/exit clears them before reuse.
 
 | App | Initially allocatable heap | Largest contiguous allocation |
 |---|---:|---:|
-| Editor | 20 KiB | 16 KiB |
+| Editor menu | 84 KiB | 84 KiB |
+| Editor with all 16 pages | 20 KiB | 16 KiB |
 | File Explorer | 84 KiB | 84 KiB |
-| Miner | 80 KiB | 76 KiB |
+| Miner / Monitor | 80 KiB | 76 KiB |
 | Terminal | 80 KiB | 72 KiB |
 | Paint / Settings | 80 KiB | 76 KiB |
-| Desktop / Monitor / Calculator / staged user code | 84 KiB | 84 KiB |
+| Desktop / Calculator / staged user code | 84 KiB | 84 KiB |
 
 Close/save errors preserve the live app and appear in `SYS_LIFECYCLE_STATUS`.
 Normal GUI launch calls use a zero forced-discard flag. If saving fails, the
@@ -65,7 +82,7 @@ restore fence completes. Cancel preserves the buffers, handles and ownership.
 `SYS_RAM_USAGE` counts 1,920 bytes of supervisor state, the loaded app
 code, live page-rounded heap allocations and the foreground app's assigned
 workspace below. It does not count nonzero bytes or the length of the current
-document. An empty Editor therefore still reserves its full editing workspace.
+document. Editor reserves one page for an open empty document and none on its menu.
 Unused heap pages, unfilled code-slot capacity and unassigned RAM ranges are not
 reported as used. The table above gives available page capacity for each app;
 `total - used` is not a contiguous allocation promise. Each allocated 4 KiB page
@@ -73,13 +90,14 @@ adds 4.1667 percentage points to RAM use.
 
 | Foreground app | Assigned workspace bytes | RAM ranges |
 | --- | ---: | --- |
-| Editor | 65,748 | `0x2400..0x248F`, `0x2600..0x2643`, `0x4000..0x13FFF` |
+| Editor | 212 + requested pages | `0x2400..0x248F`, `0x2600..0x2643`, up to `0x4000..0x13FFF` |
+| Monitor | 64 | `0x4000..0x403F` |
 | File Explorer | 212 | `0x2400..0x248F`, `0x2600..0x2643` |
 | Miner | 1,376 | `0x4000..0x455F` |
 | Terminal | 1,024 | `0x5000..0x53FF` |
 | Settings | 272 | `0x4000..0x410F` |
 | Paint | 272 | `0x4200..0x430F` |
-| Desktop / Monitor / Calculator / staged user code (app 15) | 0 | No fixed main-RAM workspace |
+| Desktop / Calculator / staged user code (app 15) | 0 | No fixed main-RAM workspace |
 
 Fast-memory usage counts the executable prefix up to 4,096 bytes. The CPU
 stacks and GPU queue use private banks. Filesystem state is included in the
@@ -88,10 +106,10 @@ backing page under the cache, then restores all 4 KiB before returning.
 See [the transient Editor peak](MEMORY.md#current-software-usage-snapshot).
 
 Files reads text directly from its flash extent. Editor receives the open handle
-and loads its own editable copy. Sources up to 49,152 bytes share Editor's
-64 KiB buffer with aligned assembly output. Longer sources use the committed
-flash file as input and the start of the same RAM buffer as output. On return
-Editor restores the overwritten words, including after an assembly or save error.
+and loads its own editable copy. For short programs Editor tries the
+unused aligned tail of a single page. For longer sources or an overflow
+it reads from committed flash, temporarily reusing the start of its text
+buffer as output. Returning to editing restores the changed prefix.
 A close requested during an edit lets the writer finish its external calls
 before the CPU supervisor saves or clears its workspace.
 
@@ -191,13 +209,20 @@ memory writes, but ordinary calls enforce ownership and buffer bounds.
 | `047` | SYS_UI_FILE_LIST | r1 selected table slot, r2 mode, r3 confirmation choice, r4 error |
 | `048` | SYS_UI_EDITOR_VIEW | r1 mode, r2 action/confirmation choice, r3 diagnostic |
 | `049` | SYS_UI_MINER_VIEW | Miner view; app supplies full data pages |
-| `04A` | SYS_UI_MONITOR_VIEW | r1 cycle count, r2 retired instructions |
+| `04A` | SYS_UI_MONITOR_VIEW | Draw the Monitor header and usage. When Monitor passes r1 = 6, draw current allocation details from the counters and mounted directory |
 | `04B` | SYS_UI_TERMINAL_VIEW | r1 unknown-command flag |
 | `04C` | SYS_UI_PAINT_VIEW | Paint view |
 | `04D` | SYS_UI_SETTINGS_VIEW | r1 selected action, r2 cursor flags, r3 save-error flag |
 | `04E` | SYS_UI_CALCULATOR_VIEW | r1 mode (0 first operand, 1 second, 2 result), r2 ASCII operator, r3 error (0 none, 1 zero divisor, 2 overflow) |
+| `04F` | SYS_GPU_BATCH | r1 aligned RAM address, r2 command count 0–256. Returns the count once submitted. |
 
-Text offsets refer to GPU text staging, not arbitrary RAM pointers. Applications
+Each RAM command consists of six 32-bit words. The first holds the opcode and
+the next five hold its arguments. The supervisor checks the entire buffer,
+rejects inaccessible ranges and unknown opcodes before queuing any commands,
+and submits the records through the GPU's independent FIFO. The CPU can reuse
+the RAM list after return. Use a fence before relying on the rendered result.
+
+Text offsets refer to GPU text staging. Applications
 write staging through MMIO before drawing and must respect queued-use lifetime.
 Full UI views present and fence before returning. [GPU.md](GPU.md) defines all
 commands, presentation/clip/color/cursor semantics, bounds, and queue status.

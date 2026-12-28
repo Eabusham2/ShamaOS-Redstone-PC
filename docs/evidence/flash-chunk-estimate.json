@@ -145,7 +145,7 @@
       "u_vram"
     ],
     "scope": "RTL hierarchy, drivers, control and bus bindings before physical placement",
-    "source_digest": "65266b17856db5efae96ea552a12c853916477b31db6f526e11bbed9a45e7bd2",
+    "source_digest": "2ce17cd144239d8aa35ee526ca1d474e587f31142f9948d13df0908399ef40d1",
     "warnings": [
       "Warning: Replacing memory \\arg_reg with list of registers. See rtl/shama_gpu.sv:1008",
       "Warning: Replacing memory \\compact_fifo with list of registers. See rtl/shama_input.sv:616",
@@ -181,7 +181,7 @@
     "u_shell_logic": 2309.3999999999996,
     "u_vram": 376.75
   },
-  "planning_digest": "936f3fef1216b82b407954bd0367568869c44a8da068c087d8670ace4a9572ce",
+  "planning_digest": "6bad2485053c70f25d6e2f3399fa86d0b47e27c92f5fe30dd657b5bb26aa4b86",
   "scenarios": {
     "central": {
       "area_scale": 1.0,

@@ -2,7 +2,9 @@
 
 Components use a body color with two-block alignment stripes every 64 blocks.
 The console has a dark deck, alternating light keyboard rows and colored
-action controls. The original support color pass keeps every block in place.
+action controls. The pink Turbo lever shares the 16 × 16 control deck with
+the original 79 controls. Debug flag 18 shows SHA busy. The support color
+pass keeps every existing block in place.
 
 The generator adds a separate `component-casings` stage after all wiring.
 Tinted glass panels have concrete perimeter rails, accent corners and
@@ -95,7 +97,8 @@ the colors of the first and last bank in every memory pool, and actual console
 actuator positions. Its runtime checks exercise all 16 concrete colors in a
 real MCHPRS latch, then save and independently reopen colored memory, display
 and console fixtures before exercising their actual redstone. The console
-checks all 79 actuators; memory checks addressed writes, read masking and
+fixture covers the original 79 actuators. The current 80-control deck
+has separate geometry and selector checks. Memory checks addressed writes, read masking and
 retained neighboring words; display checks every pixel during repeated row
 updates. These fixture proofs do not assert complete-machine timing or runtime.
 

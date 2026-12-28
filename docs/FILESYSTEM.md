@@ -7,6 +7,17 @@ to the RAM and flash adapters. [flashfs.py](../src/shamaos/flashfs.py) creates
 and inspects the same media format on the host. Foreground code uses numeric
 handles, separate from the host's file objects.
 
+## Working memory
+
+The mounted filesystem reserves 896 bytes of supervisor RAM. The 64-byte
+parent check table is live only during mount. Later path queries reuse
+those bytes. A 128-bucket directory index uses one byte per head and a
+link for each of the 64 slots. The lookup compares the full name on a hit,
+including UTF-8 bytes. The [filesystem tests](../tests/test_flash_filesystem.py)
+exercise colliding names, rename, deletion, replay and a full directory.
+This leaves a separate 256-byte page for Monitor history and keeps all
+64 supervisor data stack words available.
+
 ## Default image geometry
 
 The flash supervisor accepts this version-1 geometry:
@@ -281,14 +292,33 @@ reached 195,072 bytes, 512 bytes above the 194,560-byte write guard. The
 separate 256-byte Miner state save still uses ordinary copy-on-write.
 [Earlier resource ledger](evidence/software-usage-2026-11-25.json); regenerate current usage with `shamaos software-usage`.
 
+## Paired Miner checkpoint
+
+Home, Exit, app switches and shutdown save the resumable state and history
+slot under one commit marker, `JRN3`. The state file reserves one new
+256-byte data block. Its first 128 bytes are exactly the history record.
+Offsets 68–136 of the superblock contain the normal post-image entry and
+checksum. Offsets 140, 144 and 148 contain the history file index, start
+block and old generation. The seal at 152 covers the entry checksum, those
+fields and all 64 state words. A store at byte 64 commits the pair.
+
+Recovery checks directory ownership, both file identities, ranges and
+checksums first. It uses the low generation byte at state offset 8 as the
+record index. Updating the record again sets the same next generation,
+even if power failed while finishing the prior replay. Finally it publishes
+the state entry, clears the marker and reconstructs the bitmap. The
+[interruption tests](../tests/test_miner_checkpoint.py) replay both host
+and CPU recovery at each original write and interrupt recovery itself.
+
 ## Source, executables and persistent app data
 
-`boot.bundle` and `os.sys` have fixed addresses in the generated image.
-WRITE, TRUNCATE (including zero length), RENAME and DELETE return
-**`E_READONLY = -9`** before any mutation. Mount checks both names, SYS types, extent starts and lengths before
-accepting ordinary transactions. The CPU checks the entry vector during fetch. Other installed `.ASM`, `.BIN` and `.SYS` files remain
-ordinary editable files. This preserves user source editing without relocating
-the bundle that the boot loader reads by its generated offsets.
+`boot.bundle` and `os.sys` have fixed addresses. Normal file operations cannot
+overwrite, truncate, rename or delete them. The bundle contains a recovery
+kernel record and rescue copies of Desktop, Editor and Files. The CPU looks
+up each installed binary in the live directory, so a successful reassembly
+changes what its shortcut launches. The six remaining apps use a single
+executable allocation each. User program binaries appear after Settings
+on Desktop as well as in File Explorer.
 
 ASM and BIN are separate files. Editor saves source before assembly and replaces
 a BIN only after successful assembly. Diagnostic failures and destination-type

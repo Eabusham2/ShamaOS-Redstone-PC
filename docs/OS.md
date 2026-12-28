@@ -47,10 +47,22 @@ asynchronous close cannot save half an insertion.
 
 ## Desktop
 
-D-pad selects; A opens. Launchers: Editor, File Explorer, Bitcoin Miner, System
-Monitor, Terminal, Calculator, Paint and Settings. Views identify the selected
-action and display used/total RAM, fast memory and flash in explicitly labelled
-hexadecimal bytes. Status-only refresh preserves the foreground canvas.
+Use the D-pad to select an app and press A to open it. Desktop presents
+Editor, File Explorer, Bitcoin Miner, System Monitor, Terminal, Calculator,
+Paint and Settings. Continue past Settings for installed programs. These
+entries show the full file path. The launcher skips malformed, empty and
+oversized binaries and excludes duplicate built-in shortcuts.
+
+After editing an installed source, select Assemble. The next launch reads
+the committed binary by name even when a save moved the file. The protected
+boot bundle keeps recovery copies of Desktop, Editor and File Explorer.
+A missing or malformed copy of one of these three apps falls back to the
+protected image. Arbitrary replacement code remains the user's responsibility.
+
+The GUI shows used and total RAM, executable memory and flash in hexadecimal
+bytes. It preserves unchanged title, hint and meter rows while switching
+selection. A foreground change resets the clip rectangle, cursor, font,
+color and any active notice after the application accepts closing.
 
 ## Editor
 
@@ -59,16 +71,17 @@ Enter creates the file exclusively. Names without a final three-character
 extension receive `.TXT`/`.ASM`. Full canonical paths must fit 43 bytes.
 Duplicate names and invalid parents report errors without replacing another file.
 
-The source workspace is 64 KiB at `0x4000`, with **65,535 editable bytes** and a
-reserved guard byte. All shipped app sources fit and are editable in full.
-Oversized files are refused explicitly; saving never replaces a complete file
-with a truncated display prefix. Binaries must fit **16,380 bytes**, the executable
-slot payload after its length word. Sources up to 49,152 bytes use the aligned
-tail of the source buffer for output. For a longer document Editor saves the
-source, assembles directly from its current flash extent, and uses the start
-of its existing buffer for output. Before editing resumes it restores that
-prefix from the committed source, including after a failed assembly or BIN
-save. Executing a result requires it to fit the 8 KiB RAM-backed program window.
+The Editor menu uses **6,216 bytes** including its executable and the
+resident supervisor. Creating a file adds a 4 KiB page. Editor can grow
+to 16 pages, accepting 65,535 bytes plus a guard byte. Returning pages clears
+them. Requests that conflict with a live allocation fail before text moves.
+
+For short programs the assembler first uses aligned space in the current
+page. If it runs out of room, or the source already fills the page, Editor
+reads the saved source directly from flash and borrows up to four pages for
+output. It restores overwritten source bytes on return, including errors.
+The output limit is 16,380 bytes. Execution requires a binary of at most
+8,192 bytes, and saving requires available flash space.
 
 Keyboard input inserts at the visible cursor. Left/Right moves by byte;
 Up/Down moves between logical lines while preserving the column where possible.
@@ -135,7 +148,28 @@ state ABI.
 
 ## System Monitor
 
-Displays live RAM/cache/flash usage, CPU cycle/retired counters, CPU halt/run, SHA busy/idle and GPU busy/idle.
+Use Left and Right to move through seven pages. The activity page has
+percentages and bars for the current interval and the last eight app sessions.
+CPU activity counts running cycles without a stall, SHA counts active hardware
+hash cycles, and GPU counts busy cycles including queued work. The values
+may overlap. The memory page shows current free bytes and each prior app's
+RAM, fast memory and flash usage at close.
+
+Press Left from activity to see allocation details. Each value is a
+hexadecimal byte count. The page shows supervisor, executable and working
+RAM, the active fast prefix, reserved video memory and free bytes. It
+reads all 64 flash directory slots and sums allocated blocks by file
+type. META is reserved filesystem space. SYSTEM includes the supervisor
+and boot files. PROGRAM and SOURCE cover BIN and ASM. FILES covers
+documents and other data. STATE includes logs and configuration.
+F FREE includes the reserve. TO CAP shows how many more bytes can be
+allocated before the 95% write guard. A refreshes these figures.
+
+The remaining pages show aligned hexadecimal words from the CPU memory map,
+active fast bank, hidden RAM backing and flash. Up and Down move by 128 bytes.
+The + and − keys move by 4 KiB. Press A to sample again, B to exit.
+The browser is read-only and cannot fetch device registers. The history is
+stored in volatile supervisor RAM. The monitor reserves 64 bytes of app data.
 
 ## Utility apps
 

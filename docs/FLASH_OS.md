@@ -33,9 +33,9 @@ and mapped-shell checks reject the retired hardware interfaces.
 ## Boot and execution
 
 The [linker](../src/shamaos/flash_link.py) resolves absolute word-PC branches
-and byte-addressed read-only data. The current system file contains **12,748
-bytes of instructions and 5,500 bytes of tables**. Its 18,248 bytes occupy
-72 blocks, or 18,432 bytes, beginning at flash byte offset `0x23A00`.
+and byte-addressed read-only data. The current system file contains **15,340
+bytes of instructions and 6,084 bytes of tables**. Its 21,424 bytes occupy
+84 blocks, or 21,504 bytes, starting at flash offset `0x24A00`.
 The compatibility files `kernel.sys` and `boot.sys` remain on the installation
 media. Reset and trap dispatch use the first two words of `os.sys`.
 
@@ -47,16 +47,19 @@ media. Reset and trap dispatch use the first two words of `os.sys`.
 | Byte `0x0000..0x0FFF` | Physical cache with the active program prefix |
 | Byte `0x1000..0x1FFF` | Executable tail in RAM |
 | Byte `0x20000..0x20FFF` | Supervisor access to the underlying RAM prefix |
-| Byte `0x40000..0x44747` | Read-only supervisor mapping of the installed system file |
+| Byte `0x40000..0x453AF` | Read-only supervisor mapping of the installed system file |
 | Byte `0x01000000..0x01031FFF` | 200 KiB persistent flash |
 
 The CPU checks both vector instructions and the executable boundary.
 The data tables cannot be fetched as instructions. Mount checks the fixed
 loader and supervisor extents. The host image editor preserves existing
 physical directory slots when adding, removing or renaming files. Its
-alphabetical listing remains independent of those slots. Launch checks
-the selected packed record's length against the app table, copies the
-program, prepares the cache and transfers control at PC zero.
+alphabetical listing remains independent of those slots. The launcher reads
+the current BIN from its committed directory entry and checks the type,
+alignment and size before execution. The protected bundle stores the kernel
+and recovery copies of Desktop, Editor and Files. The other six applications
+need only one copy of their machine code. Each launch writes the new code
+once, clears both unused tails and enters the foreground at PC zero.
 
 The supervisor reserves **1,920 RAM bytes** for its frame, stacks, app
 state and filesystem workspace. Its protected address ranges include

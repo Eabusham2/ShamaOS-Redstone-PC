@@ -1,10 +1,15 @@
 # Running ShamaOS and increasing simulation speed
 
-The compact physical controller is configured for a nominal 18,350,080
-redstone ticks per core cycle after startup. The [RTL captures](COMPACT_RTL.md)
-use a much faster test divider. Their cycle counts and frame times give no
-evidence of interactive Minecraft speed. Actual full-machine throughput,
-loaded area and RAM requirements remain unmeasured.
+The physical controller has a pink Turbo lever. With it off, Normal mode
+uses every second eligible clock pulse. With it on, Turbo uses every eligible
+pulse. The generator selects the counter tap from the actual routed timing
+report. Look for `clock_profile.normal_period_ticks` and
+`clock_profile.turbo_period_ticks` in `wired-timing.json`.
+
+The previous fixed delay of 18,350,080 redstone ticks per core cycle is now
+the upper bound for the Turbo search. Even much shorter intervals can make
+normal game speed impractical. [Performance evidence](PERFORMANCE.md)
+distinguishes measured logical work from the unverified full installation.
 
 **An increased game tick rate or a compatible redstone acceleration mod/server is
 recommended.** A large physical redstone computer can take a long time at normal

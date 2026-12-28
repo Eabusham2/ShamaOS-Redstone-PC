@@ -7,33 +7,16 @@ operations. The software path does not call a native SHA opcode or a host hash
 function. Python `hashlib` is an independent test oracle, not a Minecraft runtime
 service.
 
-The current executable is **5,004 bytes**, down from 6,904 (27.52%). Its first
-4,096 bytes occupy the smaller physical cache; the remaining 908 execute from
-the already allocated RAM backing. Native mining, controls and UI code occupy
-bytes 0..3,163. The independent software-SHA library crosses into the RAM tail.
+The 5,440-byte program uses the 4 KiB executable bank and a 1,344-byte
+RAM tail. The first 3,600 bytes contain its user interface and native path.
+It uses 1,376 bytes of private workspace and shares the 1,920-byte supervisor,
+for **8,736 bytes of RAM** including the executable backing.
 
-The preceding source-only checkpoint produced **5,944 bytes** (13.90% smaller),
-before the explicit one-word instruction forms were applied. Shared hexadecimal field drawing, loops for the four digest/configuration
-rows and common snapshot/save tails remove duplicated code. Private helper
-scratch registers avoid unnecessary stack work. Aligned workspace copies and
-clears use word accesses. The native and independent software SHA paths, every
-displayed digit and the saved record format remain intact. Clearing a
-53-character display line still uses thirteen word stores and one byte store;
-bytes beyond that line are unchanged.
-
-The complete workspace now uses **1,376 contiguous bytes**, down from 5,376.
-All simultaneously live header, digest, target, snapshot, history, edit and
-software-SHA regions remain distinct. Together with 1,920 bytes of supervisor
-state and executable backing, Miner uses **8,300 bytes / 8.4432% of 96 KiB RAM** and leaves
-80 KiB of allocatable heap. Neighbor-guard tests exercise native/software hashing,
-configuration and full digest comparison without writes outside this workspace.
-
-The [source compaction measurements](evidence/miner-source-compaction-2026-11-14.json)
-retain both source and executable hashes. Reproduce them with
-`python tools/benchmark_miner_compaction.py`. Reference first boot falls from
-12,405 to 6,498 instruction steps, and a live redraw from 6,655 to 4,707.
-These counts measure firmware work in the reference model; physical cache size,
-hardware timing and Minecraft wall-clock speed require separate measurements.
+The loop polls for input on each attempt. It publishes the latest coherent
+counter, nonce and digest before polling again. It refreshes live fields
+after 262,144 core cycles and repaints only changing spans. A completed
+result, Stop and explicit controls bypass that delay. The independent CPU
+implementation of SHA-256 remains selectable.
 
 ## Controls
 
@@ -50,7 +33,7 @@ hardware timing and Minecraft wall-clock speed require separate measurements.
 | Keyboard T | Edit the full 256-bit target as exactly 64 hexadecimal digits. |
 | Keyboard H | Edit all 80 header bytes as exactly 160 hexadecimal digits. |
 | Enter / Backspace / Escape | Commit an exactly complete hex edit / move back one digit / cancel without changing the live value. |
-| Home / Exit / power off | Request the common app lifecycle, which snapshots/saves before clearing the foreground workspace. |
+| Home / Exit / power off | Commit the paused run and its history slot together before clearing the workspace. |
 
 Commands accept either letter case. Invalid hex characters and incomplete Enter
 are ignored without partially replacing the current header/target. Editing uses
@@ -91,7 +74,7 @@ Numeric fields are hexadecimal. Each full hash/target occupies two lines.
 | D | Number of leading zero bits in the target |
 | V | Whether the displayed hash is at or below the displayed target |
 | N / S on performance line | Last native / software CPU-cycle sample |
-| R | Measured microhashes per raw-clock period, computed from the latest attempt; `ffffffff` means no elapsed sample is available. |
+| R | `R1H/` followed by a 16-digit hexadecimal period count and `P` means one hash per that many raw periods. `R-` means no elapsed sample. |
 | C | Comparison: 0 not performed, 1 identical complete digests, 2 mismatch |
 | E | Last save error; zero after a successful save |
 | X | Resume marker: 0 ordinary, 1 advance after a found nonce, 2 exhausted |
@@ -174,7 +157,7 @@ the app does not resume a partially typed edit.
 `SYS_MINER_SAVE_STATE`/`LOAD_STATE` use this 256-byte contract. History operations
 use 128-byte records; no digest or target is truncated to fit a smaller record.
 The state file uses copy-on-write data replacement and journaled metadata commit.
-History saves stage only one **128-byte complete record** in the filesystem's
+Stop and explicit log calls stage only one **128-byte complete record** in the filesystem's
 already reserved superblock, commit its checksum and identity, then replay it
 into its existing slot. This removes the old 32 KiB temporary history copy
 without shrinking the 32 KiB history, its 256 slots or the saved data in each
@@ -189,11 +172,11 @@ table slot. The 95% flash guard rejects new saves while allowing recovery of a
 previously committed record. See [FILESYSTEM.md](FILESYSTEM.md) for the exact
 journal format, recovery order and full-disk behavior.
 
-The complete installed image occupies **160.50 KiB / 80.250% of 200 KiB flash**.
+The complete installed image occupies **167.5 KiB / 83.75% of 200 KiB flash**.
 A history save does not increase that allocation. State saves temporarily need
 one additional 256-byte data block and reclaim the old block after commit.
 
-### Measured history save work
+### Earlier hardware history save measurements
 
 A controlled RTL comparison uses the same complete 250 KiB fixture for both
 implementations so the former 32 KiB copy fits, an unaligned 128-byte RAM source,

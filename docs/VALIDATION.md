@@ -120,7 +120,8 @@ redstone updates, and rejects conflicting block placements before simulation:
   70 possible power-change offsets. A cold disabled clock stays low, including
   after its signal travels through a long external route. Hold keeps cleanup
   clocked after the power request is removed.
-- All 79 compact-console actuators are operated in the engine. Real stone
+- The earlier run operated all 79 original console actuators in the engine.
+  The added speed lever needs a fresh native test. Real stone
   buttons produce continuous 94-tick controller pulses; all 64 matrix keys and
   the dedicated Shift produce 119-tick row/column pulses with at least 101 ticks
   of native overlap. The 30-output routed console now checks all 79 actuators
@@ -220,10 +221,10 @@ candidate still passes collision, electrical-neighborhood, envelope and height
 checks. This does not infer full-wall electrical behavior or complete-system
 route closure from escape geometry.
 
-The console's 79 activation positions occupy 16×16 X/Z blocks. A separate
+The console's 80 activation positions occupy 16×16 X/Z blocks. A separate
 literal-geometry test proves a connected player deck, two-block headroom and
-ordinary steps from above-grass supports. The final backend has **13,254 emitted
-placements / 13,006 unique blocks / 47 occupied chunks**, while all 79 actuators
+ordinary steps from above-grass supports. The final backend has **13,260 emitted
+placements / 13,012 unique blocks / 47 occupied chunks**, while all 80 actuators
 remain in the same 16×16 activation area. A connected nearby lip provides a
 standing eye at (967.5,-53.38,64.5). A conservative unit-cube ray model sees all
 57,600 lamps past the native console, debug/clock and thirty console export
@@ -239,12 +240,13 @@ Full clock-tree skew, minimum data-path delay, maximum combinational delay,
 matrix overlap after global routing and loaded/ticking chunks still require
 validation on the exact complete placement.
 
-The current default raw period of 70 redstone ticks and `CORE_DIV_BIT=17` give
-`70 × 2^18 = 18,350,080` redstone ticks per core cycle: about 21.24 days at normal
-10-redstone-tick/s operation. This is a configured delay, not a measured safe
-frequency or a practical execution-speed claim. A shorter setting requires
-route-derived clock-skew, setup and hold closure; a larger setting alone cannot
-repair a hold-time failure.
+The compact generator searches the taps of a 70-tick raw clock.
+A ceiling of bit 17 limits the Turbo interval to 18,350,080 ticks.
+The two modes use the same high phases. A rejection on setup, hold,
+memory phases or the STEP receipt cannot be fixed by selecting Turbo.
+The [tests](../tests/test_clock_profile.py) verify the tap binding,
+selector leads, both mode counts, switching during pulses and rejection
+of unsafe timing alternatives. Complete native qualification remains open.
 
 ## CI jobs and artifacts
 

@@ -36,7 +36,7 @@
       "x": 477,
       "z": 171
     },
-    "hierarchy": "65266b17856db5efae96ea552a12c853916477b31db6f526e11bbed9a45e7bd2",
+    "hierarchy": "2ce17cd144239d8aa35ee526ca1d474e587f31142f9948d13df0908399ef40d1",
     "inter_module": {
       "occupied": 314540,
       "x": 1910,
@@ -49,7 +49,7 @@
       "u_input": 6284.7,
       "u_input_capture": 6103.45
     },
-    "planning_digest": "936f3fef1216b82b407954bd0367568869c44a8da068c087d8670ace4a9572ce",
+    "planning_digest": "6bad2485053c70f25d6e2f3399fa86d0b47e27c92f5fe30dd657b5bb26aa4b86",
     "register_bits": {
       "u_cpu": 2469,
       "u_display_bridge": 331,
@@ -156,9 +156,9 @@
       "track_pitch": 3
     }
   },
-  "firmware_sha256": "39398326e45cf128178c758bbc14958fa36514fb945f35530be37503dccdf465",
+  "firmware_sha256": "89904ac4225cc2165d14d19b9802982e75f8038f98cfe517aac260f0dc6bea96",
   "full_placement": false,
-  "hardware_revision": "d01678971069fdd1aac38d6899549752f47d61f2",
+  "hardware_revision": "6831e00fc4bef4e07174650380ed516bac1f69c8",
   "in_game_verified": false,
   "matched_layouts": {
     "counts": {

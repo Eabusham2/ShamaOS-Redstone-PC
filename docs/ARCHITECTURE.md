@@ -19,29 +19,23 @@ flowchart TD
 
 ## Timing
 
-A fast raw clock feeds input/event capture. Core divider bit 17 is the default
-for the CPU, GPU, display, input queue and physical memory controllers. The named startup
-controller retains complete raw reset pulses until a generated-clock receipt
-and a physical held-inhibit acknowledgment permit the divided clock. Its four
-registers stay in one measured local routing domain in both build backends.
-The separate STEP controller holds one request ticket until the actual generated
-core edge reaches its delivery register. Its grant remains stable through the
-divider's high phase. Both builders preserve the measured local STEP layout;
-the complete console, counter and downstream clock routes still need validation.
+The 70-redstone-tick oscillator drives the input sampler and the binary counter.
+The generator selects a separate input capture tap, then matches local clock
+branches across the CPU, GPU, queue, memory and display. These components share
+synchronous transactions. Each branch must reach its registers in the same
+phase. The input producer uses an asynchronous mailbox.
 
-The physical raw clock has a 70-redstone-tick period. Bit 17 divides by
-262,144, so the current default core period is 18,350,080 redstone ticks
-(about 21.24 days at normal 10 redstone ticks per second). This is an extremely
-slow provisional setting, not a measured usable machine speed or proof of
-safe timing. Reducing it requires actual route-delay, clock-skew and hold-time
-validation. Local routing and memory-controller work target those costs; a
-faster file exporter does not make a running CPU instruction faster.
+After placing the circuits, the generator tries faster pairs of counter
+outputs. It rewires the pulse and phase inputs together with the CPU timestamp,
+then checks the new paths all the way to the memory banks and lamp latches.
+The pink **Turbo** lever admits every fast pulse. Normal admits alternate pulses.
+A phase-held inhibit prevents changing the selection during a high pulse.
+Startup, manual Step and orderly shutdown retain the returned clock ticket.
 
-The local startup domain has passed native timing and save/reopen tests.
-The counter, oscillator, clock distribution and input crossing still need
-end-to-end verification. The compact shell has nine principal components,
-two input helpers, six private banks and one input latch bank. Checking
-their connections is separate from measuring signal timing.
+The source divider at bit 17 sets the slowest allowed Turbo interval.
+The period selected for a particular machine is recorded in
+`wired-timing.json`. See [clock selection](PERFORMANCE.md). Neither the maximum
+budget nor the accelerated RTL test divider establishes real playing speed.
 
 ## Memory
 
