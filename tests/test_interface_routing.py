@@ -52,7 +52,7 @@ def test_complete_console_export_clears_its_stacked_backend():
     bounds=control_bounds(origin)
     escapes=_plan_escapes(access,96,iter_controls(origin),access=access,
         endpoint_bounds=dict.fromkeys(access,bounds),obstacle_bounds=(bounds,))
-    assert len(escapes)==30
+    assert len(escapes)==31
     for pin,escape in escapes.items():
         if access[pin]==("wall-south",):
             assert escape.branch_x>=bounds.max.x+3
@@ -69,7 +69,7 @@ def test_clock_and_all_console_exports_clear_the_wider_native_console():
     obstacles=[*iter_controls(origin),*iter_clock(clock_base)]
     escapes=_plan_escapes(access,314,obstacles,access=access,minimum_y=-60,
         endpoint_bounds=dict.fromkeys(console_pins,bounds),obstacle_bounds=(bounds,))
-    assert len(escapes)==33
+    assert len(escapes)==34
 
 
 def test_complete_debug_wall_escape_geometry_clears_console_and_clock():

@@ -46,7 +46,7 @@ def test_default_upright_full_resolution_bounds_and_terminal_contract():
     assert count == 2371162 and len(chunks) == 108
 
 
-def test_operator_view_contains_every_pixel_with_native_console_and_thirty_exports(tmp_path):
+def test_operator_view_contains_every_pixel_with_native_console_and_all_exports(tmp_path):
     geometry = geometry_from_config(load_config("configs/default.toml"))
     view = screen_visibility(geometry, operator_obstacles(geometry))
     assert view["visible_pixels"] == 57600 and view["blocked_pixels"] == 0

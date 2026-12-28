@@ -67,7 +67,7 @@ def test_opt_in_reduces_regular_bounds_without_losing_hardware_or_the_operator_v
     assert after["cache"].min.y == after["input"].min.y == after["display"].min.y == geometry.minimum_build_y
     assert after["debug-panel"].max.z == origins.input.z - 224
     assert after["input"].max.z < after["display"].min.z
-    assert control_interaction_descriptor(origins.input)["activation_count"] == 79
+    assert control_interaction_descriptor(origins.input)["activation_count"] == 80
     assert 16 <= after["flash"].min.x - after["cache"].max.x - 1 < 512
     panel = LampPanelSpec(320, 180, 3, 2, "upright")
     for p in panel_route_access(origins.display, panel):
@@ -102,7 +102,7 @@ def test_real_escapes_for_all_five_small_tiles_console_screen_clock_and_constant
     access = {p: modes for p, modes in routing.access.items() if p not in debug}
     escapes = _plan_escapes(access, 314, routing.obstacles, access=access, minimum_y=routing.minimum_y,
                             endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds)
-    assert len(escapes) == len(access) == 156
+    assert len(escapes) == len(access) == 157
     assert escapes[constant].escape_z > constant.z
     for name, fabric in zip(("cache", "ram", "flash", "vram"), (*memory_specs(geometry), vram_spec(geometry))):
         for pins in fabric_tile_ports(getattr(origins, name), fabric):

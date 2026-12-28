@@ -13,6 +13,7 @@ from .routing import iter_stair
 BUTTON_FLOOR = BlockState.of("minecraft:stone_button", face="floor", facing="north", powered="false")
 CONTROLLER_NAMES = ("UP","DOWN","LEFT","RIGHT","A","B","HOME","EXIT","EDITOR","FILES")
 SIDE_NAMES = ("EDITOR","FILES","RESET","STEP","POWER","PAUSE","SHIFT")
+SWITCH_NAMES = ("POWER","PAUSE","TURBO")
 CONTROL_SIZE = (205,44,135)
 CONTROL_BOUNDS = ((2,-4,0),(206,39,134))
 KEYBOARD_OFFSET = Vec3(60,0,52)
@@ -28,6 +29,7 @@ class ControlPorts:
     reset: Vec3
     pause: Vec3
     step: Vec3
+    turbo: Vec3
 
 
 def _keyboard_origin(origin: Vec3) -> Vec3:
@@ -57,7 +59,8 @@ def control_interaction_bounds(origin: Vec3) -> Box:
 def control_actuators(origin: Vec3) -> dict[str,Vec3]:
     kb=_keyboard_origin(origin)
     return ({name:kb.offset(2*i,2,-1) for i,name in enumerate(CONTROLLER_NAMES[:8])}
-            | {name:kb.offset(15,2,2*i+1) for i,name in enumerate(SIDE_NAMES)})
+            | {name:kb.offset(15,2,2*i+1) for i,name in enumerate(SIDE_NAMES)}
+            | {"TURBO":kb.offset(15,2,-1)})
 
 
 def controller_buttons(origin: Vec3) -> dict[str,Vec3]:
@@ -67,7 +70,7 @@ def controller_buttons(origin: Vec3) -> dict[str,Vec3]:
 
 def control_switches(origin: Vec3) -> dict[str,Vec3]:
     controls=control_actuators(origin)
-    return {name:controls[name] for name in ("POWER","PAUSE")}
+    return {name:controls[name] for name in SWITCH_NAMES}
 
 
 def keyboard_buttons(origin: Vec3) -> tuple[tuple[Vec3,...],...]:
@@ -78,7 +81,9 @@ def keyboard_buttons(origin: Vec3) -> tuple[tuple[Vec3,...],...]:
 def control_interaction_descriptor(origin: Vec3) -> dict[str,object]:
     kb=_keyboard_origin(origin)
     bounds=control_interaction_bounds(origin)
-    return {"keyboard_buttons":64,"perimeter_controls":15,"activation_count":79,
+    perimeter = control_actuators(origin)
+    return {"keyboard_buttons":64,"perimeter_controls":len(perimeter),"activation_count":64+len(perimeter),
+            "speed_lever":{"name":"TURBO","off":"normal","on":"turbo","position":vars(perimeter["TURBO"])},
             "activation_bounds":{"min":vars(bounds.min),"max":vars(bounds.max)},
             "activation_span_xz":[bounds.size.x,bounds.size.z],
             "within_16_by_16_envelope":True,"deck_entry":vars(kb.offset(1,1,-1)),
@@ -86,7 +91,7 @@ def control_interaction_descriptor(origin: Vec3) -> dict[str,object]:
             "screen_viewing_feet":vars(kb.offset(7,1,20)),
             "screen_viewing_eye":[kb.x+7.5,kb.y+2.62,kb.z+20.5],
             "dedicated_shift_duplicates_matrix_key":[7,7],
-            "verification":"actual-engine all-input regression and connected two-block player-clearance deck test"}
+            "verification":"connected deck with two blocks of clearance, physical outputs checked, Turbo runtime unverified"}
 
 
 def control_ports(origin: Vec3) -> ControlPorts:
@@ -96,7 +101,7 @@ def control_ports(origin: Vec3) -> ControlPorts:
     return ControlPorts(tuple(momentary[name] for name in CONTROLLER_NAMES),
         tuple(kb.offset(-4,2+4*i,2*i-3) for i in range(8)),
         tuple(kb.offset(2*i-3+96,11+4*i,28) for i in range(8)),
-        kb.offset(21,21,9),momentary["RESET"],kb.offset(21,25,11),momentary["STEP"])
+        kb.offset(21,21,9),momentary["RESET"],kb.offset(21,25,11),momentary["STEP"],kb.offset(18,2,-1))
 
 
 def control_route_access(origin: Vec3) -> dict[Vec3,tuple[str,...]]:
@@ -105,7 +110,7 @@ def control_route_access(origin: Vec3) -> dict[Vec3,tuple[str,...]]:
             | {pin:("wall-south",) for pin in (*ports.controller[8:],ports.reset,ports.step)}
             | {pin:("north",) for pin in ports.keyboard_rows}
             | {pin:("west",) for pin in ports.keyboard_cols}
-            | {ports.power:("east",),ports.pause:("east",)})
+            | {ports.power:("east",),ports.pause:("east",),ports.turbo:("east",)})
 
 
 def _wire(point: Vec3, component: str, state: BlockState = DUST) -> Iterator[Placement]:
@@ -182,7 +187,7 @@ def iter_controller_panel(origin: Vec3, *, component: str = "controller") -> Ite
         front=index<8
         support=button.offset(dz=-1) if front else button.offset(dx=1)
         yield Placement(support,SUPPORT,component)
-        yield Placement(button,BlockState.of("minecraft:lever" if name in ("POWER","PAUSE") else "minecraft:stone_button",
+        yield Placement(button,BlockState.of("minecraft:lever" if name in SWITCH_NAMES else "minecraft:stone_button",
                          face="wall",facing="south" if front else "west",powered="false"),component)
         diode=support.offset(dz=-1) if front else support.offset(dx=1)
         pin=diode.offset(dz=-1) if front else diode.offset(dx=1)
@@ -200,12 +205,14 @@ def iter_controller_panel(origin: Vec3, *, component: str = "controller") -> Ite
         for distance in range(2,7):
             yield from _wire(top.offset(dz=-distance),component)
         yield from iter_pulse_stretcher(top.offset(0,-1,-7),component=component)
+    # The northeast corner has a clear east lane two blocks north of
+    # Editor. TURBO's diode drives its pin directly, without a tower.
     for index,name in enumerate(SIDE_NAMES[:6]):
         base=raw[name].offset(dx=1);height=4*index+3;top=base.offset(dy=height)
         yield from _tower(base,height,component)
         yield from _wire(top.offset(dx=1),component,repeater("east"))
         yield from _wire(top.offset(dx=2),component)
-        if name not in ("POWER","PAUSE"):
+        if name not in SWITCH_NAMES:
             # Export these four low signals outside the viewing cone. Their
             # routed south legs must not become bars across the monitor.
             yield from _wire_x(top.offset(dx=3),top.offset(dx=86),signal_forward=True,component=component)
@@ -236,7 +243,7 @@ def iter_controls(origin: Vec3, *, component: str = "input") -> Iterator[Placeme
     for x in range(16):
         yield Placement(kb.offset(x,0,-1),SUPPORT,component)
         # A short extension beyond the keyboard roof provides a clear view
-        # below both native circuits and the thirty routed console outputs.
+        # below both native circuits and all routed console outputs.
         # Leave the existing odd-Z key-torch cells at z+15 untouched.
         for z in range(16,21):
             yield Placement(kb.offset(x,0,z),SUPPORT,component)

@@ -27,7 +27,7 @@ def test_compact_floorplan_preserves_surface_console_and_routing_corridors():
     console = next(component for component in plan.components if component.name == "input")
     descriptor = console.metadata["player_interaction"]
     assert descriptor["activation_span_xz"] == [16, 16]
-    assert descriptor["activation_count"] == 79
+    assert descriptor["activation_count"] == 80
 
 
 def test_saved_compact_console_debug_clock_preserve_every_block_and_grass(tmp_path):

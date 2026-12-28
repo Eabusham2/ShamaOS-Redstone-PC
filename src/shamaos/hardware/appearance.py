@@ -55,7 +55,7 @@ CONTROL_COLORS = MappingProxyType({
     "UP": "light_blue", "DOWN": "light_blue", "LEFT": "light_blue", "RIGHT": "light_blue",
     "A": "lime", "B": "red", "HOME": "white", "EXIT": "orange",
     "EDITOR": "magenta", "FILES": "yellow", "RESET": "red", "STEP": "orange",
-    "POWER": "lime", "PAUSE": "yellow", "SHIFT": "cyan",
+    "POWER": "lime", "PAUSE": "yellow", "SHIFT": "cyan", "TURBO": "pink",
 })
 
 

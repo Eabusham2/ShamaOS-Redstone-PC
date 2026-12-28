@@ -172,23 +172,30 @@ The earlier all-actuator route had a minimum 81-tick overlap against its
 hold, for a total of **94 ticks** including one raw period. The earlier
 measurement cannot certify this stricter target.
 
-All **79 actuators fit within a 16×16 walking area**: 64 matrix keys, ten
-controller buttons, Reset, Step, Power, Pause, and a dedicated Shift button.
-The dedicated Shift duplicates matrix key R7/C7; it does not remove any key.
+All **80 actuators fit within a 16×16 walking area**. There are 64 matrix keys,
+ten controller buttons, Reset, Step, Power, Pause, Turbo and a dedicated Shift
+button. Shift duplicates matrix key R7/C7.
+
+The pink **Turbo** lever is at the northeast corner beside Exit. Stand one
+block south of it on the deck and look toward its pink backing. Off requests
+Normal. On requests Turbo. The lever stays in the selected position. Its own
+eastbound repeater sends the level directly to a separate output pin.
+The lever does not consume a keyboard or controller event.
+
 A connected deck and four ordinary steps provide access from the grass, with
 two blocks of player headroom. The physical pulse circuits are stacked behind
 and above the controls. Their exact bounds relative to the input origin are
 `(2,-4,0)` through `(206,39,134)` (**205×44×135**); the lowest support is one block
-above the selected grass surface. This backend emits **13,254 placements** at
-**13,006 unique block positions** and occupies **47 X/Z chunks** at the production alignment, separately from the small
+above the selected grass surface. This backend emits **13,260 placements** at
+**13,012 unique block positions** and occupies **47 X/Z chunks** at the production alignment, separately from the small
 player activation area. Exports use explicit open faces and climb outside the
 backend envelope; input-tower and pulse-output clearance is tested.
 
 Eight column pulse circuits sit 96 blocks farther east, and four side-control
 pulse circuits sit 80 blocks farther east. This clears their native bodies and
 their export leads from the screen view. Existing repeaters add 14 ticks of
-common row delay to balance the longer column path; neither pulse widths nor
-the 79 activation positions change. The clock sits 48 blocks north of its old
+common row delay to balance the longer column path. The original 79 controls
+retain their positions. The clock sits 48 blocks north of its old
 position, outside the console envelope, with unchanged occupied chunk count.
 
 The measured native column rise times are 26–40 redstone ticks. The earlier
@@ -224,7 +231,7 @@ lip. Stand at **X967.5, feet Y−55, Z64.5**, looking toward **+Z**. A standing 
 height of 1.62 gives eye Y−53.38. The 16×16 activation area stays unchanged; the
 viewing extension is a short walk beyond its south edge and has two-block
 standing clearance. All **57,600 lamp-center rays** are clear from this exact
-position, including the native console, debug/clock cells and all 30 planned
+position, including the native console, debug/clock cells and all 31 planned
 console export paths. Other key positions are not guaranteed to show every
 pixel unobstructed.
 

@@ -436,7 +436,7 @@ def test_actual_controller_buttons_and_maintained_switches_are_independent():
     origin = Vec3(32,32,32)
     pins = control_ports(origin)
     outputs = dict(zip(CONTROLLER_NAMES,pins.controller)) | {
-        "RESET":pins.reset,"STEP":pins.step,"POWER":pins.power,"PAUSE":pins.pause,
+        "RESET":pins.reset,"STEP":pins.step,"POWER":pins.power,"PAUSE":pins.pause,"TURBO":pins.turbo,
     }
     steps = []
     for name,button in controller_buttons(origin).items():
@@ -493,7 +493,7 @@ def compact_console_case(origin):
     """Shared literal/saved-world fixture, including every physical actuator."""
     pins=control_ports(origin)
     outputs=dict(zip(CONTROLLER_NAMES,pins.controller)) | {
-        "RESET":pins.reset,"STEP":pins.step,"POWER":pins.power,"PAUSE":pins.pause,
+        "RESET":pins.reset,"STEP":pins.step,"POWER":pins.power,"PAUSE":pins.pause,"TURBO":pins.turbo,
     } | {f"R{i}":pin for i,pin in enumerate(pins.keyboard_rows)} | {
         f"C{i}":pin for i,pin in enumerate(pins.keyboard_cols)}
     buttons=keyboard_buttons(origin)
@@ -525,14 +525,14 @@ def assert_compact_console_trace(result,selected):
     assert min(overlaps)==101
 
 
-def test_actual_compact_console_all_79_actuators_preserve_pulses_and_isolation():
+def test_actual_compact_console_all_80_actuators_preserve_pulses_and_isolation():
     origin=Vec3(96,32,5000)
     outputs,steps,selected=compact_console_case(origin)
     result=run_case(iter_controls(origin),{},outputs,steps,initial_ticks=128,capture_trace=True)
     assert_compact_console_trace(result,selected)
 
 
-def test_actual_compiled_compact_console_all_79_actuators_preserve_pulses_and_isolation(compiled_runner):
+def test_actual_compiled_compact_console_all_80_actuators_preserve_pulses_and_isolation(compiled_runner):
     origin = Vec3(96, 32, 5000)
     outputs, steps, selected = compact_console_case(origin)
     result = run_case(iter_controls(origin), {}, outputs, steps, initial_ticks=128, capture_trace=True,
@@ -871,7 +871,7 @@ def test_actual_routed_console_preserves_row_column_overlap_and_all_output_isola
     cell=list(iter_controls(origin))
     sources={f"R{i}":pin for i,pin in enumerate(pins.keyboard_rows)} | {f"C{i}":pin for i,pin in enumerate(pins.keyboard_cols)}
     sources |= dict(zip(CONTROLLER_NAMES,pins.controller)) | {
-        "RESET":pins.reset,"STEP":pins.step,"POWER":pins.power,"PAUSE":pins.pause,
+        "RESET":pins.reset,"STEP":pins.step,"POWER":pins.power,"PAUSE":pins.pause,"TURBO":pins.turbo,
     }
     outputs={name:Vec3(2400+i*8,33,5200) for i,name in enumerate(sources)}
     nets=[ExternalNet(name,pin,(outputs[name],)) for name,pin in sources.items()]
@@ -905,8 +905,8 @@ def test_actual_routed_console_preserves_row_column_overlap_and_all_output_isola
         result.pop("traces",None)
         directory=Path(report_directory)
         directory.mkdir(parents=True,exist_ok=True)
-        report={"kind":"routed-console-all-79-actuators","runtime":result,
-                "actuators":79,"minimum_row_column_overlap_rt":min(overlaps),
+        report={"kind":"routed-console-all-80-actuators","runtime":result,
+                "actuators":80,"minimum_row_column_overlap_rt":min(overlaps),
                 "required_overlap_rt":minimum,"matrix_pulse_rt":119,"controller_pulse_rt":94,
                 "source":source_provenance(),"complete_machine_runtime_verified":False}
         (directory/"routed-console-runtime.json").write_text(json.dumps(report,indent=2)+"\n")

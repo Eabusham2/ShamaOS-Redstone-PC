@@ -132,7 +132,7 @@ def test_actual_all_concrete_colors_preserve_powered_support_and_latch(color):
     run_case(blocks, {p: pins[p] for p in ("C", "D")}, {"Q": pins["Q"]}, steps)
 
 
-def test_actual_saved_colored_console_all_79_actuators(tmp_path):
+def test_actual_saved_colored_console_all_80_actuators(tmp_path):
     origin = Vec3(96, 32, 5000)
     blocks = list(iter_controls(origin))
     plan = AppearancePlan((region_for(blocks, "input"),), origin)

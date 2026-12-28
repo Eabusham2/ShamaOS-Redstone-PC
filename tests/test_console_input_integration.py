@@ -56,7 +56,8 @@ def measured_console(request, tmp_path_factory):
         sources = {f"R{i}": pin for i, pin in enumerate(pins.keyboard_rows)} | {
             f"C{i}": pin for i, pin in enumerate(pins.keyboard_cols)}
         sources |= dict(zip(CONTROLLER_NAMES, pins.controller)) | {
-            "RESET": pins.reset, "STEP": pins.step, "POWER": pins.power, "PAUSE": pins.pause}
+            "RESET": pins.reset, "STEP": pins.step, "POWER": pins.power, "PAUSE": pins.pause,
+            "TURBO": pins.turbo}
         outputs = {name: Vec3(2400 + i * 8, 33, 5200) for i, name in enumerate(sources)}
         nets = [ExternalNet(name, pin, (outputs[name],)) for name, pin in sources.items()]
         bounds = control_bounds(origin)
