@@ -237,7 +237,15 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
             if dense:
                 normal = _dense_leaf(context, cluster_id, finalize_tracks, tight)
                 if getattr(context,"dense_logic",False) and context.clusters[cluster_id]["cell_ids"]:
-                    return _dense_leaf(context, cluster_id, finalize_tracks, normal, packed=True)
+                    from .local_router import data_order
+                    packed = _dense_leaf(context, cluster_id, finalize_tracks, normal, packed=True)
+                    physical = packed.modules[("leaf", cluster_id)].physical
+                    order = sorted(physical.cell_origins, key=lambda n: physical.cell_origins[n].x)
+                    trial = data_order(replace(physical, packed_cells=True), order)
+                    if trial == order:
+                        return packed
+                    return _dense_leaf(context, cluster_id, finalize_tracks, packed,
+                                       packed=True, cell_order=trial)
                 return normal
             return tight
     if getattr(context, "group_port_nets", False) and not context.clusters[cluster_id]["cell_ids"]:
@@ -260,7 +268,7 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
 
 
 def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
-                baseline: PlacedCluster, *, packed=False) -> PlacedCluster:
+                baseline: PlacedCluster, *, packed=False, cell_order=None) -> PlacedCluster:
     """Bound both longest and total directed delay on a smaller gate row."""
     from ..placement_footprint import ChunkFootprint
     from .route_timing import delay_reader
@@ -272,7 +280,7 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
     try:
         trial = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True,
                            group_port_nets=getattr(context, "group_port_nets", False),
-                           low_profile=True, dense_leaf=True, packed_cells=packed)
+                           low_profile=True, dense_leaf=True, packed_cells=packed, cell_order=cell_order)
     except ValueError:
         return baseline
     a, b = baseline.bounds.size, trial.bounds.size
@@ -301,6 +309,7 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
     if new_max > old_max or added_ticks > 0:
         return baseline
     trial.packing.update(low_profile=True, dense_leaf=True, packed_cells=packed,
+                         reordered=cell_order is not None,
                          previous_blocks=baseline.unique_blocks,
                          previous_chunks=footprints[0], occupied_chunks=footprints[1])
     return trial
@@ -308,7 +317,7 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
 
 def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool,
                 group_port_nets: bool = False, low_profile: bool = False,
-                dense_leaf: bool = False, packed_cells: bool = False) -> PlacedCluster:
+                dense_leaf: bool = False, packed_cells: bool = False, cell_order=None) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -383,7 +392,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
     if nets or compact_cell_pitch:
         options = dict(max_cells=context.plan["budgets"]["native_cells_per_leaf"],
                        compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,
-                       low_profile=low_profile, dense_leaf=dense_leaf,
+                       low_profile=low_profile, dense_leaf=dense_leaf, cell_order=cell_order,
                        clock_bits=getattr(context, "clock_signals", ()))
         tile = None
         if dense_leaf and any(not template_for(kind).edge_triggered for kind in kinds.values()):

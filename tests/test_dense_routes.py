@@ -190,3 +190,30 @@ def test_real_leaf_budgets_keep_the_narrow_gate_row_after_a_blocked_stair(tmp_pa
     assert timing["registers"] == previous["registers"] == 16
     assert timing["minimum_period_ticks"] <= previous["minimum_period_ticks"]
     assert timing["setup_ok"] and timing["hold_ok"] and timing["clock_period_ok"]
+
+
+def test_data_order_follows_short_paths_and_preserves_feedback_and_unused_cells():
+    from shamaos.hardware.local_router import compact_tile, data_order
+
+    origin = Vec3(0, -60, 0)
+    names = ["a", "e", "c", "d", "b", "f", "idle"]
+    cells = {name: "DFF" for name in names}
+    points = {name: origin.offset(24*i) for i, name in enumerate(names)}
+    def edge(bit, first, last):
+        driver = Endpoint(first, "Q", points[first].offset(6, 1), True)
+        sink = Endpoint(last, "D", points[last].offset(0, 1), False)
+        return RoutedNet(bit, driver, (sink,), 0)
+
+    nets = tuple(edge(i, *pair) for i, pair in enumerate(("ab", "bc", "de", "ef"), 2))
+    body = PhysicalNetlist("two-pipes", origin, points, cells, {}, {}, nets, (),
+                           narrow_registers=True, packed_cells=True)
+    result = data_order(body, names)
+    assert all(result.index(out) == result.index(inp)+1 for inp, out in ("ab","bc","de","ef"))
+    cycle = replace(body, nets=(*nets, edge(6, "c", "a")))
+    alternative = data_order(cycle, names)
+    assert sorted(alternative) == sorted(names)
+    assert alternative == data_order(replace(cycle, nets=cycle.nets[::-1]), names)
+    with pytest.raises(ValueError, match="every native cell"):
+        compact_tile(body, cell_order=result[:-1])
+    with pytest.raises(ValueError, match="every native cell"):
+        compact_tile(body, cell_order=result+[result[0]])

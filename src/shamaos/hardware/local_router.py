@@ -135,6 +135,87 @@ def connected_order(physical: PhysicalNetlist) -> list[str]:
     return order
 
 
+def data_order(physical: PhysicalNetlist, initial: list[str]) -> list[str]:
+    """Group each short data cone, putting a driver's Q or Y near pin A."""
+    if len(initial) < 3:
+        return initial
+    templates = {name: physical.cell_template(name) for name in initial}
+    inputs = {name: [] for name in initial}
+    outputs = set()
+    sources = set()
+    spans = []
+    for net in physical.nets:
+        a = net.source
+        if a.name not in templates:
+            continue
+        ends = [(a.name, templates[a.name].pins[a.pin].x)]
+        for b in net.sinks:
+            if b.name not in templates:
+                outputs.add(a.name)
+            elif b.name != a.name and not (b.pin == "C" and templates[b.name].edge_triggered):
+                x = templates[b.name].pins[b.pin].x
+                inputs[b.name].append((x, a.name))
+                sources.add(a.name)
+                ends.append((b.name, x))
+        if len(ends) > 1:
+            spans.append(ends)
+    if not spans:
+        return initial
+    for row in inputs.values():
+        row.sort()
+    roots = [n for n in initial if n in outputs or n not in sources]
+
+    def visit(roots, right_first):
+        # Iterative postorder also handles register feedback without
+        # following the same register or reconverging gate twice.
+        result, seen = [], set()
+        for root in (*roots, *initial):
+            stack = [(root, False)]
+            while stack:
+                n, emit = stack.pop()
+                if emit:
+                    result.append(n)
+                elif n not in seen:
+                    seen.add(n)
+                    stack.append((n, True))
+                    stack.extend((source, False) for _, source in
+                                 (inputs[n] if right_first else reversed(inputs[n])))
+        return result
+
+    def cost(order):
+        # Rank a bounded set of walks before routing one alternative.
+        # Near handoffs can skip both stairs. Count the other spans and
+        # the maximum number of trunks passing any one gate boundary.
+        offset, index, x = {}, {}, 0
+        for i, n in enumerate(order):
+            offset[n] = x
+            index[n] = i
+            x += templates[n].width + 2
+        loads = [0]*len(order)
+        run = overall = worst = 0
+        for ends in spans:
+            points = [offset[n]+pin for n, pin in ends]
+            width = max(points) - min(points)
+            if len(ends) == 2 and width <= 4:
+                continue
+            ids = [index[n] for n,pin in ends]
+            loads[min(ids)] += 1
+            loads[max(ids)] -= 1
+            overall += width + 18
+            worst = max(worst, width)
+        peak = 0
+        for amount in loads:
+            run += amount
+            peak = max(peak, run)
+        return overall + 2*worst + 24*peak
+
+    candidates = [initial, initial[::-1]]
+    for sequence in (roots, roots[::-1]):
+        for right in (True, False):
+            candidates.append(visit(sequence, right))
+    return min(candidates, key=cost)
+
+
 def _direct_escapes(a, b, *, cells=False):
     if a.z == b.z:
         return {p: _Escape(p, p.z + (2 if cells else -2), q.x, branch_direction=0)
@@ -450,7 +531,7 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
 
 def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False,
                  group_port_nets: bool = False, low_profile: bool = False, front_clearance=None,
-                 dense_leaf: bool = False, clock_bits=()) -> LocalTile:
+                 dense_leaf: bool = False, clock_bits=(), cell_order=None) -> LocalTile:
     """Plan a bounded native row. With per-cell spacing, cell_stride is its maximum pitch."""
     if max_cells<1:
         raise ValueError("tile cell budget must be positive")
@@ -461,7 +542,9 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     if any(endpoint.name.startswith("macro:") for net in physical.nets
            for endpoint in (net.source,*net.sinks)):
         raise ValueError("compact_tile accepts native cells; use stack_tiles for boundary routing")
-    order=connected_order(physical)
+    order = connected_order(physical) if cell_order is None else list(cell_order)
+    if len(order) != len(physical.cell_types) or set(order) != physical.cell_types.keys():
+        raise ValueError("a gate row must contain every native cell exactly once")
     origin = physical.origin
     dense = low_profile and any(physical.cell_template(name).width in (7,9) for name in order)
     all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
@@ -558,7 +641,7 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
                     # stair corridor and replay all native contact checks.
                     return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=True,
                         group_port_nets=group_port_nets, low_profile=True, dense_leaf=True,
-                        clock_bits=clock_bits, front_clearance=6)
+                        clock_bits=clock_bits, front_clearance=6, cell_order=cell_order)
                 return LocalTile(updated, direct, {}, 0, branch_y, trunk_y)
             tile = plan_existing_layout(replace(updated, nets=remaining), branch_y=branch_y,
                 trunk_y=trunk_y, obstacles=native, access=access, dense_columns=True)
@@ -590,7 +673,8 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
             raise
         new_front = 28 if front == 20 else front+12
         return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=compact_cell_pitch,
-                            group_port_nets=group_port_nets, low_profile=low_profile, front_clearance=new_front)
+                            group_port_nets=group_port_nets, low_profile=low_profile, front_clearance=new_front,
+                            cell_order=cell_order)
 
 
 def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: int,

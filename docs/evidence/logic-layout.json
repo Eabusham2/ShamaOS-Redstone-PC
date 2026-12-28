@@ -3,11 +3,11 @@
     "add4": {
       "after": {
         "height_blocks": 15,
-        "minimum_hold_margin_ticks": 25,
-        "minimum_period_ticks": 137,
-        "occupied_chunks": 78,
+        "minimum_hold_margin_ticks": 31,
+        "minimum_period_ticks": 106,
+        "occupied_chunks": 77,
         "registers": 13,
-        "unique_blocks": 10850,
+        "unique_blocks": 10034,
         "x": 20,
         "z": 4
       },
@@ -73,13 +73,13 @@
     "combined4": {
       "after": {
         "height_blocks": 31,
-        "minimum_hold_margin_ticks": 47,
-        "minimum_period_ticks": 97,
-        "occupied_chunks": 73,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 63,
+        "occupied_chunks": 61,
         "registers": 11,
-        "unique_blocks": 10158,
+        "unique_blocks": 8100,
         "x": 14,
-        "z": 6
+        "z": 5
       },
       "before": {
         "height_blocks": 43,
@@ -102,13 +102,13 @@
     "combined8": {
       "after": {
         "height_blocks": 31,
-        "minimum_hold_margin_ticks": 44,
-        "minimum_period_ticks": 108,
-        "occupied_chunks": 175,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 55,
+        "occupied_chunks": 105,
         "registers": 23,
-        "unique_blocks": 21708,
-        "x": 33,
-        "z": 6
+        "unique_blocks": 15662,
+        "x": 29,
+        "z": 4
       },
       "before": {
         "height_blocks": 41,
@@ -239,11 +239,11 @@
     "xor16": {
       "after": {
         "height_blocks": 15,
-        "minimum_hold_margin_ticks": 28,
-        "minimum_period_ticks": 50,
+        "minimum_hold_margin_ticks": 17,
+        "minimum_period_ticks": 38,
         "occupied_chunks": 119,
         "registers": 48,
-        "unique_blocks": 16316,
+        "unique_blocks": 13568,
         "x": 40,
         "z": 3
       },
@@ -266,13 +266,13 @@
     "xor8": {
       "after": {
         "height_blocks": 15,
-        "minimum_hold_margin_ticks": 37,
-        "minimum_period_ticks": 51,
-        "occupied_chunks": 59,
+        "minimum_hold_margin_ticks": 17,
+        "minimum_period_ticks": 38,
+        "occupied_chunks": 40,
         "registers": 24,
-        "unique_blocks": 9028,
+        "unique_blocks": 6432,
         "x": 20,
-        "z": 3
+        "z": 2
       },
       "before": {
         "height_blocks": 27,
