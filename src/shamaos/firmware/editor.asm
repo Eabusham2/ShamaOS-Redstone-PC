@@ -32,23 +32,29 @@ LDW r7 r14 8
 LDW r6 r14 16
 LDW r15 r14 24
 STW r14 r0 12
+; Detect growth during handoff. Reserve the guard byte only during the read.
+LEA r3 r7 1
+MOV r1 r3
+SYS SYS_EDITOR_RESIZE
+CMP r2 r0
+BRS.NE .handoff_short
 MOV r1 r10
 LDIS r2 TEXT
-; A one-byte lookahead detects handoff growth. The buffer includes its guard.
-LEA r3 r7 1
 SYS SYS_FILE_READ
 CMP r2 r0
 BRS.NE .handoff_error
 CMP r1 r7
 BRS.NE .handoff_short
-LEA r8 r0 3
-JMPS .redraw
+CALLS .trim
+JMPS .back_edit
 .handoff_short
 LEA r2 r0 9
 .handoff_error
 MOV r4 r2
 MOV r1 r10
 SYS SYS_FILE_CLOSE
+MOV r1 r0
+SYS SYS_EDITOR_RESIZE
 MOV r10 r0
 MOV r6 r0
 MOV r7 r0
@@ -131,10 +137,17 @@ JMPS .new_document
 .new_program
 LEA r4 r0 2
 .new_document
-; Keep the current mode and file type until saving the old document succeeds.
+; Keep the old document until the new file really exists.
 CALLS .save
 CMP r2 r0
 BRS.NE .error
+CMP r10 r0
+BRS.NE .new_ready
+LEA r1 r0 1
+SYS SYS_EDITOR_RESIZE
+CMP r2 r0
+BRS.NE .capacity_error
+.new_ready
 LDIS r14 CTX
 STW r14 r11 60
 MOV r11 r4
@@ -187,6 +200,9 @@ LDW r11 r14 60
 .name_cancel_ready
 CMP r10 r0
 BRS.GT .back_edit
+.release
+MOV r1 r0
+SYS SYS_EDITOR_RESIZE
 MOV r8 r0
 MOV r9 r0
 JMPS .redraw
@@ -222,6 +238,7 @@ CALLS .commit_name
 MOV r7 r0
 MOV r15 r0
 MOV r5 r0
+CALLS .trim
 LDIS r14 CTX
 STW r14 r0 20
 JMPS .back_edit
@@ -307,6 +324,17 @@ BRS.GT .redraw
 LDIS r14 CAPACITY
 CMP r7 r14
 BRS.GE .capacity_error
+; Never shift the tail until the next page is owned.
+MOV r1 r7
+ANDIS r1 4095
+BRS.NE .insert_fits
+CMP r7 r0
+BRS.EQ .insert_fits
+LEA r1 r7 1
+SYS SYS_EDITOR_RESIZE
+CMP r2 r0
+BRS.NE .capacity_error
+.insert_fits
 LDIS r2 TEXT
 ADD r1 r2 r7
 ADD r2 r2 r15
@@ -342,6 +370,11 @@ STB r1 r3 -1
 JMPS .delete_shift
 .delete_done
 DEC r7
+MOV r1 r7
+ANDIS r1 4095
+BRS.NE .delete_keep
+CALLS .trim
+.delete_keep
 CALLS .dirty
 JMPS .show_cursor
 .left
@@ -504,23 +537,32 @@ BRS.NE .type_error
 CALLS .save
 CMP r2 r0
 BRS.NE .error
-; Short sources leave an aligned output buffer at the end of the text.
-; A long source has just been committed; assemble its flash extent directly.
-; Keep its address in r12 to restore overwritten words before resuming editing.
+; Use any aligned tail of a single-page document first. On output overflow
+; retry with the full staging capacity, reading from the committed source.
 LDIS r1 TEXT
 MOV r12 r0
-LDIS r14 49152
+LDIS r14 4092
 CMP r7 r14
 BRS.GT .assembly_from_file
 ADD r3 r1 r7
 LEA r3 r3 3
-ANDIS r3 0xfffffffc
+ANDIS r3 -4
+LDIS r4 0x5000
+SUB r4 r4 r3
 JMPS .assembly_buffer_ready
 .assembly_from_file
+LDIS r4 0x3ffc
+CMP r7 r4
+BRS.GE .source_saved
+MOV r1 r4
+SYS SYS_EDITOR_RESIZE
+CMP r2 r0
+BRS.NE .capacity_error
+.source_saved
 MOV r1 r10
 SYS SYS_FILE_STAT
 CMP r2 r7
-BRS.NE .capacity_error
+BRS.NE .source_changed
 ; STAT packs the block number in bits 31..16; flash blocks are 256 bytes.
 ANDIS r1 0xffff0000
 LEA r3 r0 8
@@ -532,11 +574,18 @@ LDIS r3 TEXT
 LDIS r14 CTX
 STW r14 r3 64
 MOV r2 r7
-LDIS r4 0x3ffc
 MOV r13 r4
 SYS SYS_ASSEMBLE
 CMP r2 r0
+BRS.EQ .assembled
+CMP r12 r0
 BRS.NE .restore_assembly
+MOV r3 r2
+ANDIS r3 255
+SUBIS r3 7
+BRS.EQ .assembly_from_file
+JMPS .error
+.assembled
 MOV r13 r1
 LDIS r14 CTX
 STW r14 r1 48
@@ -551,13 +600,20 @@ LDW r2 r14 48
 LDW r1 r14 64
 CALLS .sync
 SYS SYS_RUN_BUFFER
+JMPS .restore_assembly
+.source_changed
+LEA r2 r0 9
+JMPS .trim_assembly
 .restore_assembly
 CMP r12 r0
 BRS.EQ .assembly_result
-; A failed second pass can have written any prefix of the output capacity.
-; Reads from the still-open committed source cannot fail due to flash pressure.
+; Restore only the overlapped source, even after partial assembly failure.
+CMP r13 r7
+BRS.LE .restore_prefix
+MOV r13 r7
+.restore_prefix
 CMP r13 r0
-BRS.EQ .assembly_result
+BRS.EQ .trim_assembly
 LDIS r3 TEXT
 .restore_word
 LDW r1 r12 0
@@ -567,6 +623,10 @@ LEA r3 r3 4
 LEA r13 r13 -4
 CMP r13 r0
 BRS.GT .restore_word
+.trim_assembly
+MOV r4 r2
+CALLS .trim
+MOV r2 r4
 .assembly_result
 CMP r2 r0
 BRS.NE .error
@@ -595,11 +655,9 @@ MOV r6 r0
 MOV r7 r0
 MOV r15 r0
 MOV r5 r0
-MOV r8 r0
-MOV r9 r0
 LDIS r14 CTX
 STW r14 r0 20
-JMPS .redraw
+JMPS .release
 .cancel_select
 MOV r9 r0
 JMPS .redraw
@@ -736,7 +794,15 @@ BRS.EQ .commit_done
 DEC r3
 JMPS .commit_loop
 .commit_done
-JMPS .sync
+RET
+.trim
+MOV r1 r7
+CMP r1 r0
+BRS.NE .resize
+INC r1
+.resize
+SYS SYS_EDITOR_RESIZE
+RET
 .save_binary
 ; Only reached after a successful complete assembly. Last good BIN is retained
 ; if compilation or replacement write fails. Name length excludes its NUL.
@@ -767,33 +833,50 @@ BRS.GT .binary_conflict
 LEA r14 r0 46
 STB r1 r14 0
 LEA r1 r1 4
-JMPS .binary_suffix
+JMPS .binary_upper
 .binary_replace
-; Never replace the source itself when an ASM file was named with .BIN.
-LDB r3 r1 -3
-LEA r14 r0 66
-CMP r3 r14
-BRS.NE .binary_suffix
-LDB r3 r1 -2
-LEA r14 r0 73
-CMP r3 r14
-BRS.NE .binary_suffix
+; The filesystem is case-sensitive. Match factory .asm to its .bin,
+; and refuse any case of .bin as a source name.
+LEA r14 r0 8
 LDB r3 r1 -1
-LEA r14 r0 78
+SHL r3 r3 r14
+LDB r2 r1 -2
+OR r3 r3 r2
+SHL r3 r3 r14
+LDB r2 r1 -3
+OR r3 r3 r2
+LDI r14 0x6d7361
+CMP r3 r14
+BRS.EQ .binary_lower
+ORI r3 0x202020
+LDI r14 0x6e6962
 CMP r3 r14
 BRS.EQ .binary_conflict
-.binary_suffix
-LEA r14 r0 66
-STB r1 r14 -3
-LEA r14 r0 73
-STB r1 r14 -2
-LEA r14 r0 78
-STB r1 r14 -1
-STB r1 r0 0
-LDIS r1 BIN_NAME
+.binary_upper
+LDI r14 0x4e4942
+JMPS .binary_open
+.binary_lower
+LDI r14 0x6e6962
+.binary_open
+CALLS .binary_suffix
 SYS SYS_FILE_OPEN
 CMP r2 r0
 BRS.EQ .binary_check_type
+; Keep a previously assembled uppercase sibling on older installations.
+SUBIS r14 110
+BRS.NE .binary_create
+LDIS r1 BIN_NAME
+ADD r1 r1 r6
+LDI r14 0x4e4942
+CALLS .binary_suffix
+SYS SYS_FILE_OPEN
+CMP r2 r0
+BRS.EQ .binary_check_type
+LDIS r1 BIN_NAME
+ADD r1 r1 r6
+LDI r14 0x6e6962
+CALLS .binary_suffix
+.binary_create
 LDIS r1 BIN_NAME
 LEA r2 r0 3
 SYS SYS_FILE_CREATE
@@ -827,6 +910,16 @@ MOV r2 r4
 RET
 .binary_conflict
 LEA r2 r0 11
+RET
+.binary_suffix
+LEA r3 r0 8
+STB r1 r14 -3
+SHR r14 r14 r3
+STB r1 r14 -2
+SHR r14 r14 r3
+STB r1 r14 -1
+STB r1 r0 0
+LDIS r1 BIN_NAME
 RET
 
 .draw_content

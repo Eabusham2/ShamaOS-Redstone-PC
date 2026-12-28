@@ -10,7 +10,7 @@ from pathlib import Path
 from shamaos.assembler import AssemblyError, assemble
 from shamaos.flashfs import FileType, ShamaFS
 from shamaos.isa import SYSCALLS
-from shamaos.memory_map import APP_BACKING_BYTES
+from shamaos.memory_map import APP_BACKING_BYTES, EDIT_BUF, EDIT_BUFFER_BYTES, HEAP_PAGE_BYTES
 from shamaos.simulator import CPUReference
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,11 +30,13 @@ class FirmwareMachine(CPUReference):
         self.views = []
         self.file_writes = []
         self.assembly_requests = []
+        self.editor_resizes = []
         self.pending_app = None
         self.pending_binary = None
         self.load_app(app)
 
     def load_app(self, name):
+        self.editor_bytes = 0
         self.app = name
         self.owner = {'desktop':0,'editor':1,'files':2,'miner':3,'monitor':4,
                       'terminal':5,'calculator':6,'paint':7,'settings':8}[name]
@@ -98,6 +100,15 @@ class FirmwareMachine(CPUReference):
                     self.pending_binary=bytes(self.memory[a:a+b]);self.halted=True
             elif sid==SYSCALLS['SYS_APP_EVENT']:
                 pass
+            elif sid==SYSCALLS['SYS_EDITOR_RESIZE']:
+                if self.app != 'editor' or a > EDIT_BUFFER_BYTES:
+                    r1=r2=0xffffffff
+                else:
+                    r1=(a+HEAP_PAGE_BYTES-1)//HEAP_PAGE_BYTES*HEAP_PAGE_BYTES
+                    start,end=sorted((self.editor_bytes,r1))
+                    self.memory[EDIT_BUF+start:EDIT_BUF+end]=bytes(end-start)
+                    self.editor_bytes=r1
+                    self.editor_resizes.append(r1)
             elif sid==SYSCALLS['SYS_FILE_CREATE']:
                 name=self.cstring(a)
                 self.fs.create_file(name,file_type=FileType(b))
@@ -146,8 +157,10 @@ class FirmwareMachine(CPUReference):
                 self.assembly_requests.append((a,b,c,d))
                 try:
                     code=assemble(bytes(source).decode('ascii')).to_bytes()
-                    if len(code)>d: raise AssemblyError('output full')
-                    self.memory[c:c+len(code)]=code;r1=len(code)
+                    if len(code)>d:
+                        r2=0x107  # SYS_ASSEMBLE code 7, output full
+                    else:
+                        self.memory[c:c+len(code)]=code;r1=len(code)
                 except AssemblyError:
                     r2=0x105
             elif 0x45 <= sid <= 0x4e:

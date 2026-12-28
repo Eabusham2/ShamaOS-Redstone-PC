@@ -51,10 +51,9 @@ def test_editor_filename_extension_assemble_and_run_and_last_good_binary():
 
 @pytest.mark.parametrize('length', [49149, 49152, 49153, 65535])
 @pytest.mark.parametrize('run', [False, True])
-def test_editor_reuses_source_tail_without_reducing_full_source_capacity(length, run):
+def test_editor_reuses_source_prefix_without_reducing_full_source_capacity(length, run):
     # Long comments exercise the complete supported source extent without
-    # requiring a larger executable. Test both sides of the alignment boundary
-    # and the largest editable source through the actual shipped firmware.
+    # requiring a larger executable. No extra output pages should be needed.
     source = (';' + 'x' * (length - 6) + '\nHLT\n').encode()
     assert len(source) == length
     fs = ShamaFS()
@@ -67,14 +66,14 @@ def test_editor_reuses_source_tail_without_reducing_full_source_capacity(length,
     action(machine, 5 if run else 4)
     src, size, dst, capacity = machine.assembly_requests[-1]
     extent = FLASH + fs.stat('large.asm').start_block * fs.block_size
-    assert (src, size, capacity) == (EDIT_BUF if length <= 49152 else extent, length, 16380)
-    expected_dst = (EDIT_BUF + length + 3) & ~3 if length <= 49152 else EDIT_BUF
-    assert dst == expected_dst == machine.word(EDIT_CTX+64)
+    assert (src, size, capacity) == (extent, length, 16380)
+    assert dst == EDIT_BUF == machine.word(EDIT_CTX+64)
+    assert machine.editor_bytes == (length + 4095) & ~4095
     assert EDIT_BUF <= dst <= EDIT_BUF + 65536 - capacity
     assert fs.read_file('large.asm') == source
     if not run:
         assert bytes(machine.memory[EDIT_BUF:EDIT_BUF + size]) == source
-    assert fs.read_file('large.BIN') == assemble('HLT\n').to_bytes()
+    assert fs.read_file('large.bin') == assemble('HLT\n').to_bytes()
     if run:
         assert machine.pending_binary == assemble('HLT\n').to_bytes()
     assert len(machine.memory) == RAM_BYTES
@@ -96,14 +95,14 @@ def test_editor_saves_full_16380_byte_binary_without_reducing_source(length):
     assert fs.read_file('full.asm') == source
     binary = assemble(source.decode()).to_bytes()
     assert len(binary) == 16380 > CACHE_BYTES
-    assert fs.read_file('full.BIN') == binary
+    assert fs.read_file('full.bin') == binary
     src, size, dst, capacity = machine.assembly_requests[-1]
     extent = FLASH + fs.stat('full.asm').start_block * fs.block_size
-    assert src == (EDIT_BUF if length <= 49152 else extent)
+    assert src == extent
     assert size == length and capacity == 16380
     assert bytes(machine.memory[EDIT_BUF:EDIT_BUF+size]) == source
-    if length <= 49152:
-        assert bytes(machine.memory[dst:dst+len(binary)]) == binary
+    assert dst == EDIT_BUF
+    assert machine.editor_bytes == (length + 4095) & ~4095
     assert dst+len(binary) <= RAM_BYTES and len(machine.memory) == RAM_BYTES
 
 
@@ -462,7 +461,9 @@ def test_files_views_final_byte_of_max_document_without_writing_any_source_ram()
     machine.load_app('editor')
     machine.settle()
     assert bytes(machine.memory[EDIT_BUF:EDIT_BUF+65535]) == contents
-    assert machine.memory[EDIT_BUF+65535] == 0xcc
+    # Editor clears just the reserved pages, including its guard byte.
+    assert machine.memory[EDIT_BUF+65535] == 0
+    assert machine.editor_bytes == 65536
 
 
 @pytest.mark.parametrize('length', [4, 4096, 4100, 8192, 8196, 16380])
