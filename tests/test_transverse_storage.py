@@ -61,7 +61,7 @@ def test_turn_preserves_each_chunk_bank_and_console_at_full_capacity():
     original = system_compaction.device_footprint(old)["devices"]
     current = system_compaction.device_footprint(new)["devices"]
     assert original["occupied_horizontal_chunks"] == current["occupied_horizontal_chunks"] == 20627
-    assert current["chunk_depth"] == 134 < original["chunk_depth"] == 402
+    assert current["chunk_depth"] == 122 < original["chunk_depth"] == 402
     assert current["chunk_width"] == 388
     components = {c.name:c for c in plan_machine(new).components}
     assert max(components[k].box.max.z for k in names) < components["debug-panel"].box.min.z
@@ -234,3 +234,32 @@ def test_turned_bus_drives_all_sampled_bits_in_their_declared_direction(fold):
     _check_isolation(plan,local.obstacles)
     assert all(plan.escapes[p].escape_x is not None for p in taps)
     assert all((plan.escapes[p].escape_z > p.z) == fold for p in taps)
+
+
+@pytest.mark.parametrize("layers", [None, 25])
+def test_nearest_memory_height_clears_the_complete_lowest_debug_stair(layers):
+    from shamaos.hardware.routing import _build_stair_points
+    from shamaos.layout import _stair_run
+
+    _, original = _compact()
+    geometry = replace(original, memory_layers=layers)
+    origins = default_origins(geometry)
+    banks = (*memory_specs(geometry), vram_spec(geometry))
+    targets = [box for key, f in zip(("cache","ram","flash","vram"),banks,strict=True)
+               for box in f.collision_bounds(getattr(origins, key))]
+    # All actual wall stairs start at least six blocks south of the
+    # backing pins. Higher starts can only reduce the required climb.
+    base = origins.input.offset(dy=1,dz=-224+6)
+    height = 311-base.y
+    length = height+2*((height-1)//10)
+    stair = _build_stair_points(base, base.offset(dy=height,dz=-length), axis="z")
+    def clear(dz):
+        return all(p.y > box.max.y+2 or p.z > box.max.z+dz+1
+                   for box in targets for p in stair)
+    assert clear(0)
+    assert not clear(16)
+    assert origins.display == default_origins(original).display
+    if layers is None:
+        old = origins.input.z-224-_stair_run(geometry.minimum_build_y-1)-16
+        assert max(box.max.z for box in targets) > old+176
+        assert max(box.max.z for box in targets) == -511

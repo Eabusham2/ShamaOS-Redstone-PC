@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
 import math
 
 from .hardware.display import LampPanelSpec, panel_bounds, panel_route_access
@@ -204,6 +205,7 @@ def default_origins(g: MachineGeometry) -> PhysicalOrigins:
     return _compact_regular(g, original, fabrics, shared)
 
 
+@lru_cache(maxsize=16)
 def _across_origins(longitudinal):
     """Turn storage behind the controls and leave the viewing side open."""
     from .hardware.memory_frame import across
@@ -212,12 +214,30 @@ def _across_origins(longitudinal):
     fabrics = (*memory_specs(longitudinal), vram_spec(longitudinal))
     boxes = [f.bounds(getattr(origins, key)) for key, f in zip(names, fabrics, strict=True)]
     # Preserve the exact chunk phase of every bank. The west and east
-    # terminals flank the screen. The debug wall's northernmost turn has
-    # room for a full climb to the external Y311 landing and its halo.
+    # terminals flank the screen. Use each tile's actual top so that
+    # the debug stairs can pass over a shorter outer stack.
     center = (min(b.min.z for b in boxes) + max(b.max.z for b in boxes)) // 2
     dx = ((origins.input.x + center + 8) // 16) * 16
     clearance = _stair_run(longitudinal.minimum_build_y - 1) + 16
     dz = ((origins.input.z - 224 - clearance - max(b.max.x for b in boxes)) // 16) * 16
+    if (longitudinal.compact_regular_layout and longitudinal.memory_binary_rows
+            and longitudinal.display_orientation == "upright"):
+        # The lowest wall contact rises farthest. Each wire first runs
+        # six blocks south, then turns north on its own column. Keep two
+        # blocks for the halo until it is three above the obstructing tile.
+        # The real router checks all stair steps, turns and timing again.
+        y = origins.input.y+1
+        front = origins.input.z-224
+        limits = []
+        for name, fabric in zip(names, fabrics, strict=True):
+            for box in fabric.collision_bounds(getattr(origins,name)):
+                rise = max(0, box.max.y+3-y)
+                run = rise+2*max(0,(rise-1)//10)
+                # Never move the bank into the panel itself, even for a
+                # custom-height tile below the first horizontal lead.
+                limit = min(front-8, front+6-run-2)
+                limits.append(limit - box.max.x)
+        dz = max(dz, (min(limits)//16)*16)
     return replace(origins, **{key: across(getattr(origins, key)).offset(dx=dx, dz=dz) for key in names})
 
 
