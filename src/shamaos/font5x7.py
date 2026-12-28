@@ -119,15 +119,22 @@ def verilog_source() -> str:
         "    logic [34:0] glyph;",
         "    always_comb begin",
         "        glyph=35'd0;",
-        "        case(ch_in)",
+        "        case(ch_in[6:0])",
     ]
     for character, rows in sorted(FONT5X7.items()):
+        if not 0 <= character < 128:
+            raise ValueError("the resident glyph ROM accepts only seven-bit characters")
         packed = ''.join(f'{r:05b}' for r in rows)
-        lines.append(f"            8'h{character:02x}:glyph=35'b{packed};")
+        lines.append(f"            7'h{character:02x}:glyph=35'b{packed};")
     lines.extend([
         "            default:glyph=35'd0;",
         "        endcase",
-        "        bits=(row<7)?glyph[(6-row)*5 +: 5]:5'd0;",
+        # The ROM covers ASCII. Reject high bytes and row seven together
+        # so no variable shift or multiply is needed to pick five bits.
+        "        case({ch_in[7],row})",
+        *(f"            4'd{i}:bits=glyph[{34-5*i}:{30-5*i}];" for i in range(7)),
+        "            default:bits=5'd0;",
+        "        endcase",
         "    end",
         "endmodule",
         "",

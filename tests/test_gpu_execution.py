@@ -170,6 +170,29 @@ def test_circle_squared_distance_and_radius_limits(gpu_binary, tmp_path):
     run(gpu_binary, tmp_path, s)
 
 
+def test_glyph_rows_cover_every_byte_and_blank_padding(tmp_path):
+    if not shutil.which("iverilog") or not shutil.which("vvp"):
+        pytest.skip("Icarus Verilog required for the glyph ROM")
+    source, binary = tmp_path / "font.sv", tmp_path / "font.vvp"
+    source.write_text("""
+module probe;
+    reg [10:0] addr;
+    wire [4:0] bits;
+    integer i;
+    shama_font5x7 glyph(.ch_in(addr[10:3]), .row(addr[2:0]), .bits(bits));
+    initial for (i=0; i<2048; i=i+1) begin
+        addr=i;
+        #1 $display("%d",bits);
+    end
+endmodule
+""")
+    subprocess.run(["iverilog", "-g2012", "-s", "probe", "-o", binary,
+                    ROOT / "rtl/shama_font5x7.sv", source], check=True)
+    result = subprocess.run(["vvp", binary], text=True, capture_output=True, check=True)
+    expected = [bits for ch in range(256) for bits in (*FONT5X7.get(ch, (0,)*7), 0)]
+    assert list(map(int, result.stdout.split())) == expected
+
+
 def test_entire_resident_ascii_font_and_text_ram_lanes(gpu_binary, tmp_path):
     assert (ROOT / 'rtl/shama_font5x7.sv').read_text() == verilog_source()
     assert FONT5X7[ord('a')] != FONT5X7[ord('A')]
