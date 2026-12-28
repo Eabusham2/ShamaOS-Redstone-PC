@@ -55,8 +55,9 @@ available as reference implementations.
 
 The compact data mapper can implement a selector, parity operation or
 three- or four-input compound function as a single redstone cell. The
-register timing graph follows every data pin, including the selector and
-the third and fourth operands. Reset and enable priority and polarity
+CPU and GPU also fold private logical reductions into buses with up to
+eight inputs. The register timing graph follows each data pin, including
+the selector and all inputs to a reduction. Reset and enable priority and polarity
 are preserved. The clock controller keeps its separate mapping policy.
 See [the small circuit measurements](CHUNK_ESTIMATE.md#measured-circuits)
 for comparable cell, block and chunk counts.

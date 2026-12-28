@@ -32,23 +32,28 @@ The ordinary command runs these stages when invoked.
 1. Map the hardware and the shell, preserving the four named children of
    clock control. Data partitions have native parity, selector and compound
    gates. For CPU and GPU maps only, the mapper can fold private data
-   trees into three- or four-input buses. It preserves all boundary
+   trees into buses of three to eight inputs. The wider buses tap the
+   middle to limit the longest dust path. The mapper preserves all boundary
    pins, checks the gate delay from each one and verifies every input
    assignment on the proposed gate. The receipt ties the
    input and output maps to the selected layout sources. Clocks and
-   protected nets stay intact. The capture reader uses a gate set that reduced its measured
-   logic depth from 38 to 37 redstone ticks on the isolated reader.
+   protected nets stay intact. A four-bit slice of the capture reader
+   with all 32 handshakes fell from 37 to 35 logic ticks.
    The mapper records the input and output digests in the map index.
    For a large shell, place its ordinary
    combinational gates as an internal group. Flattening that group must
    reproduce every original bit, cell and connection. The sequential cells,
    owner clock receipt, STEP ticket and clock island stay in the shell.
 2. Place complete groups from one block above grass through Y287. Try
-   seven-column binary gates, write guards and registers where they fit.
+   five-column binary gates, six-column registers and six-column write
+   guards where they fit. A crowded stair can take its first two steps
+   along Z before turning into the allocated column.
    Keep the wider shapes available for fallback. A port with all local
    contacts can join their group directly. Try a second gate order that
    puts data drivers close to their receivers. The candidate has to fit
-   the existing bounds and pass block, footprint and delay checks.
+   the height limit and pass block, footprint and delay checks. Single
+   data contacts can continue at their existing height across a stack.
+   Point-to-multipoint nets and clock pins retain their own branches.
    Aligned data contacts may share a short
    wire with a repeater at each end. Clock branches retain their own
    programmable tracks. A short transition to a shared track reserves six blocks to
@@ -64,7 +69,7 @@ The ordinary command runs these stages when invoked.
    The tighter stacks keep four empty blocks between columns and two
    between tiers. Narrow tiers can slide toward their connected pins.
    A second row reserves space for the outgoing stairs at each height.
-   The counter and startup circuits stay intact. One additional candidate
+   The folded clock assets and startup circuit move as a unit. A candidate
    groups whole stacks around the busiest connections. It fits smaller stacks
    against occupied edges, keeps the front escape lanes clear, and reuses
    the same physical routing and timing checks before selection. After all
@@ -191,15 +196,16 @@ start at 16 blocks by turning low stairs back along the bank edges. The
 router checks the actual outlets, climbs and clock clearance. Setting `memory_across = false` in
 `[generator]` selects the 147 × 402 north/south layout directly.
 
-The folded clock controller has a 21,261 × 3,418 block X/Z envelope.
+The folded clock controller has a 20,709 × 2,314 block X/Z envelope.
 The generator reads the [packed counter](../src/shamaos/hardware/data/folded_counter.blocks.xz)
-directly. Its reset receipt is already present. The planner unions that
-asset and the control wrapper at all 256 possible chunk alignments. They
-occupy at least 18,345 chunks. A chunk boundary and
+with its reset receipt and the [shorter wrapper](../src/shamaos/hardware/data/folded_clock_control.blocks.xz).
+STEP matching checks the wrapper's contacts, unchanged turns and diode
+sequences against the original asset. The planner unions the two packed
+templates at all 256 chunk alignments. They occupy at least 16,771 chunks. A chunk boundary and
 at least four clear blocks separate the logic envelope from the devices
 in Z. Longer approaches are allowed when the wiring requires them. At the default
-origin that gives **a minimum of 38,972 occupied chunks** and **a minimum
-enclosing rectangle of 1,329 × 336 chunks**. The rectangle includes empty
+origin that gives **a minimum of 37,398 occupied chunks** and **a minimum
+enclosing rectangle of 1,295 × 267 chunks**. The rectangle includes empty
 space. Actual placement of the remaining hardware and wiring determines
 the final size. The compiler compares complete projected footprints
 before accepting a different alignment.
@@ -466,9 +472,11 @@ timing failure control. Separate one-, two- and five-bank native cases check
 all 1,024 ten-bit input patterns and isolated severed deliveries. These are
 component measurements; the complete CPU and PC still need their own results.
 
-Compact native leaves use each cell template's width plus eight blocks of
-clearance. A rejected local escape or clock layout retries that leaf at uniform
-spacing. Named clock and cache policies keep their qualified uniform layouts.
+The earlier native row used each cell template's width plus eight blocks
+of clearance. The dense profile tries two clear columns between gate
+outlines. Independent parallel branch columns can share one empty column
+while perpendicular trunks still need three blocks of pitch. A rejected
+local escape or clock layout can retry with wider spacing. Named clock and cache policies keep their qualified uniform layouts.
 Two sampled real CPU leaves shrink from 57,936 to 47,156 and from 59,758 to
 53,150 unique blocks. Native register, constant-pin, repeated-port and timing
 controls cover the changed rows. These samples do not establish the complete

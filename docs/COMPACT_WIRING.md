@@ -5,7 +5,148 @@ the connecting logic, fixed devices and wires. The model keeps the earlier
 density coefficients so the following small circuit measurements can be
 read independently of the whole-machine forecast.
 
+## Shorter processor data paths
+
+The [comparison](evidence/datapath-comparison.json) and
+[interactive circuit maps](evidence/chunk-map.html) compare this change
+with 97d51e8. The layout uses the [original tutorial notes](REFERENCE_VIDEOS.md)
+on register selection, local enable lines, shared ALU paths and separate
+scanout. The general-purpose CPU still executes ShamaFS, the assembler
+and the GUI from flash.
+
+### Inside the CPU and GPU
+
+Each CPU read port selects adjacent register words in pairs.
+It shares word enables, groups scalar results and reads performance counters
+through a separate decode. The SHA engine distributes hold, advance and
+seed controls by word. A bit with a zero initial value needs two data gates.
+When the initial value is one, a second term shares the hold path. The
+CPU and SHA together keep all 2,082 bits of register state in this count.
+
+The GPU reuses traversal registers across mutually exclusive drawing
+operations. It keeps complete MMIO arguments, 256 commands, command tags,
+and both buffers. Dirty rows and cursor moves share write decoding.
+A separate read path serves scanout. The GPU register count drops from
+1,747 to 1,662, excluding the separately counted private command banks.
+
+The CPU and GPU mapper combines private AND and OR trees with up to eight
+inputs. A central output tap limits either arm to four gaps. Every compacted
+cell retains its boundary loads and passes a bitwise truth-table comparison
+for every input assignment. The mapper rejects a combination if any
+boundary input would gain logic delay. Clock, reset, protected and shared
+nets remain boundaries.
+
+### What the isolated maps measured
+
+| Data path | Mapped cells | Data pin loads | Peak fanout | Longest logic path, ticks |
+|---|---:|---:|---:|---:|
+| CPU arithmetic and writeback | 2,654 → 2,449 | 6,864 → 6,562 | 65 → 64 | 166 → 162 |
+| CPU counters and snapshots | 1,167 → 800 | 2,362 → 1,872 | 224 → 32 | 42 → 33 |
+| CPU register reads | 1,559 → 987 | 4,444 → 3,911 | 32 → 32 | 45 → 28 |
+| CPU register writes | 1,658 → 1,410 | 3,670 → 3,153 | 264 → 41 | 39 → 31 |
+| CPU scalar selection | 1,344 → 1,110 | 3,556 → 3,147 | 35 → 34 | 68 → 57 |
+| Capture reader, four bits and all handshakes | 692 → 565 | 1,350 → 1,223 | 104 → 104 | 37 → 35 |
+| Display row and word decoder | 179 → 93 | 381 → 231 | 9 → 7 | 102 → 55 |
+| Event destination | 103 → 78 | 247 → 224 | 17 → 17 | 23 → 20 |
+| GPU arguments | 788 → 547 | 1,595 → 1,370 | 256 → 32 | 24 → 16 |
+| GPU clip and cursor state | 734 → 425 | 1,473 → 1,040 | 180 → 32 | 24 → 22 |
+| GPU command tags | 1,347 → 1,284 | 2,818 → 2,723 | 16 → 16 | 35 → 29 |
+| GPU dirty rows and cursor | 1,803 → 1,248 | 3,777 → 3,402 | 184 → 28 | 82 → 58 |
+| GPU pixel editor | 224 → 179 | 569 → 458 | 42 → 33 | 63 → 50 |
+| GPU register reads | 954 → 407 | 2,323 → 1,585 | 33 → 32 | 39 → 34 |
+| SHA digest storage | 804 → 567 | 1,641 → 1,408 | 256 → 35 | 21 → 20 |
+| SHA result read | 335 → 173 | 833 → 665 | 33 → 32 | 22 → 14 |
+| SHA working state | 1,539 → 943 | 3,333 → 2,366 | 258 → 32 | 22 → 18 |
+
+These are separate circuit extracts. Some of them share logic. Summing
+them would double count it. The scalar and writeback rows start at
+4cc5e20. Dirty rows, clip and argument storage start at f533289. The
+other rows start at 97d51e8. The records also show the intermediate
+four-input mapping of each updated processor circuit. Raw counts of RTL
+pins can increase because the register controls are explicit. The table
+measures their mapped loads.
+
+The input queue selects adjacent events together. The capture reader
+shares the one-hot selection of two consecutive samples. The capture
+probe keeps all 32 handshakes and four of the 26 payload bits. The display
+bridge uses a base-four address calculation and one-hot word selection.
+The queue's reset and acknowledgement paths gained six and four ticks
+in separate checks. The capture payload path gained one. These logic-only
+delays still require full external timing checks.
+
+The final CPU and SHA matched the reference at 100,000 clock edges in
+each of two runs, one behavioral and one using the native cell truth
+tables. Both covered all 256 opcode bytes. The GPU comparison covered
+90,941 simulated clocks across three resolutions and queue depths.
+The [streaming checks](../tests/test_sha_streaming.py) cover 54 messages
+in each implementation, including rehashing, reset and stalls.
+
+### Physical routing
+
+Five-column binary cells and six-column registers keep one clear block
+between adjacent pins where their geometry permits. A rising approach
+climbs twice along Z before turning across a neighboring input. Its
+first and last diodes, flat repeater positions, dust strength, support
+and climb headroom are checked. Single data contacts on stacked word
+slices can continue straight at their current height. Remaining stairs
+choose a side that leaves these wires clear. Clock branches stay on
+their own tracks.
+
+The generator compares both orders of a packed row with the same
+reference. Wide buses try placing half the inputs on each side of the
+center pin. A trial must pass the routed block, footprint, boundary and
+clock checks. The [13 small placements](CHUNK_ESTIMATE.md#measured-circuits)
+retain the same mapped circuits on both sides. They measure the effect of
+the geometry alone.
+
+The inter-component search can keep the CPU request bus beside the video
+bus, align the GPU between the centers of the CPU's internal and external
+connections, and bring all four private command banks closer without
+leaving the VRAM strip. Each bank retains its level and bit order.
+Other layouts remain available when a connection or clock check fails.
+The router also tries signal order when assigning equally long pairs to
+populated columns. Every signal keeps its own isolated wire.
+
+### Clock controller
+
+| Stored geometry | 97d51e8 | Current |
+|---|---:|---:|
+| X × Z in blocks | 21,261 × 3,418 | 20,709 × 2,314 |
+| Maximum X × Z in chunks over 256 offsets | 1,330 × 215 | 1,296 × 146 |
+| Counter including reset receipt, blocks | 1,690,198 | 1,683,254 |
+| Controller wrapper, blocks | 184,270 | 146,326 |
+| Minimum combined occupied chunks | 18,345 | 16,771 |
+| Maximum combined occupied chunks | 20,492 | 18,009 |
+
+The [counter conversion](../tools/fold_counter.py) removes 552 more
+columns from 180 internal gaps containing 1,971 short links. Folding the
+long delay lines removes 270 more rows. The divider contact at bit 17
+stays fixed. The [wrapper conversion](../tools/fold_clock_control.py)
+shortens three flat sections by 834 rows. It keeps all 2,235 repeaters
+and separates them with dust. STEP matching compares the new wrapper
+against the pinned original and checks every other row, every contact
+and each chain of diodes. The programmed raw period and high phase remain
+70 and 35 redstone ticks.
+
+The templates exclude the separate startup, release and STEP children.
+The controller estimate includes the previous 1,189-chunk allowance
+for the other hardware. Native waveform and full-machine verification
+remain open. The original STEP fixture is a reference for the earlier
+geometry.
+
+To regenerate the controller assets in a separate directory, run
+
+```sh
+mkdir -p build
+python tools/fold_counter.py --output build/folded_counter.blocks.xz
+python tools/fold_clock_control.py --output build/folded_clock_control.blocks.xz
+cmp build/folded_counter.blocks.xz src/shamaos/hardware/data/folded_counter.blocks.xz
+cmp build/folded_clock_control.blocks.xz src/shamaos/hardware/data/folded_clock_control.blocks.xz
+```
+
 ## Folded clock and shorter buses
+
+This section records the earlier change that ended at 97d51e8.
 
 The [comparison with 052d279](evidence/packing-comparison.json) covers
 the CPU, GPU, input, display and interconnect. The design follows the
@@ -431,6 +572,12 @@ clock timing nor a viable Minecraft execution speed.
 ## Reproduction
 
 Run the small checks from the checkout with Icarus Verilog and Yosys 0.33.
+
+```sh
+pytest -q tests/test_gate_turns.py tests/test_level_exports.py tests/test_wide_reductions.py tests/test_cpu_locality.py tests/test_cpu_result_bus.py tests/test_gpu_locality.py tests/test_io_locality.py tests/test_folded_counter.py
+```
+
+The earlier grouped checks are also available.
 
 ```sh
 python tools/check_compact_rtl.py

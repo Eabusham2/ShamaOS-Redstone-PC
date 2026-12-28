@@ -1,0 +1,889 @@
+{
+  "clock_templates": {
+    "after": {
+      "blocks_x": 20709,
+      "blocks_y": 213,
+      "blocks_z": 2314,
+      "checked_alignments": 256,
+      "greatest_stored_chunks": 18009,
+      "least_stored_chunks": 16771,
+      "maximum_chunk_depth": 146,
+      "maximum_chunk_width": 1296,
+      "minimum_chunk_depth": 145,
+      "minimum_chunk_width": 1295
+    },
+    "before": {
+      "blocks_x": 21261,
+      "blocks_y": 213,
+      "blocks_z": 3418,
+      "checked_alignments": 256,
+      "greatest_stored_chunks": 20492,
+      "least_stored_chunks": 18345,
+      "maximum_chunk_depth": 215,
+      "maximum_chunk_width": 1330,
+      "minimum_chunk_depth": 214,
+      "minimum_chunk_width": 1329
+    },
+    "control_corridors": {
+      "blocks_saved": 37944,
+      "cuts": [
+        {
+          "blocks_saved": 25344,
+          "depth_saved": 384,
+          "diodes": 1566,
+          "lines": 33,
+          "start": 5502,
+          "stop": 5996,
+          "ticks": 1566
+        },
+        {
+          "blocks_saved": 560,
+          "depth_saved": 20,
+          "diodes": 45,
+          "lines": 14,
+          "start": 6097,
+          "stop": 6136,
+          "ticks": 45
+        },
+        {
+          "blocks_saved": 12040,
+          "depth_saved": 430,
+          "diodes": 624,
+          "lines": 14,
+          "start": 6266,
+          "stop": 6800,
+          "ticks": 624
+        }
+      ],
+      "depth_saved": 834,
+      "diodes": 2235,
+      "lines": 61,
+      "source_sha256": "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149",
+      "ticks": 2235
+    },
+    "counter_compared_with_original": {
+      "blocks_saved": 405714,
+      "delay_lines": 117,
+      "depth_saved": 3689,
+      "digit_links": 33,
+      "diodes": 254264,
+      "internal_gaps": 180,
+      "internal_links": 1971,
+      "original": 2088968,
+      "receipt_sha256": "081edb318c4a56844159205cc31a941190f6abbeacc0560a3fbc1c171ee7fec4",
+      "source_sha256": "018a575ea3350c70955753d920954f24a2a3b2c13451f8c680856210645cc5f7",
+      "ticks": 1005058,
+      "width_saved": 3192
+    },
+    "current_counter_blocks": 1683254,
+    "folded_controller_sha256": "0978c4eb8428cae821a7a8dc56d1aea4de0b60b5cdca6cfa2a59c4b204ef4870",
+    "folded_runtime_verified": false,
+    "folded_sha256": "969d47d63eb833d4206cc9be7bf34e0a61b13b6894d09b1a624256e28ed37ca8",
+    "previous_counter_blocks": 1690198,
+    "previous_folded_sha256": "249ac1d8777b1e470762a54f307e9fe98bebc15e1e9907d168dc4b11ab5a18e6",
+    "scope": "Two stored assets. The current and previous counters include their reset receipts. Excludes three other controller children."
+  },
+  "comparison_base": "97d51e8592e6d6de7464dcfef646e64f70413db9",
+  "current": {
+    "device_wires": {
+      "occupied": 43022,
+      "x": 477,
+      "z": 171
+    },
+    "hierarchy": "b36d08ae8b2b5975893d7e751a8e26a578bdcf40c136e6dd55aea1d997f24b47",
+    "inter_module": {
+      "occupied": 318585,
+      "x": 2124,
+      "z": 1485
+    },
+    "operator_weight": {
+      "u_cpu": 35405.1,
+      "u_display_bridge": 1431.95,
+      "u_gpu": 31721.05,
+      "u_input": 6284.7,
+      "u_input_capture": 6103.45
+    },
+    "planning_digest": "7a283b7d00d690a35e595f0c94dc697aa13c76bff8c0103d726115233bf35bb3",
+    "register_bits": {
+      "u_cpu": 2082,
+      "u_display_bridge": 331,
+      "u_gpu": 1662,
+      "u_input": 344,
+      "u_input_capture": 1156
+    },
+    "space": {
+      "bounding_rectangle": 7511083,
+      "component_bodies_with_internal_wiring": 4010518,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 26974,
+      "extra_inter_component_routes": 143541,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 410779,
+      "unused_in_device_and_clearance_rows": 337345,
+      "unused_inside_component_envelopes": 2559803
+    },
+    "whole_pc": {
+      "occupied": 4203156,
+      "x": 3067,
+      "z": 2449
+    },
+    "wire_steps": 29280812,
+    "wires_outside_envelopes": 18725
+  },
+  "devices": {
+    "after": {
+      "approach_blocks": 16,
+      "connections": {
+        "device_contacts": 1996,
+        "external_nets": 1919,
+        "shell_bits": 1919,
+        "unwired_shell_bits": 0
+      },
+      "contact_y": 291,
+      "direct_columns": 1503,
+      "emitted_route_placements": 11996260,
+      "endpoints": 3915,
+      "folded_memory_stairs": 232,
+      "full_logic_present": false,
+      "keepout_chunks": [
+        3067,
+        2323
+      ],
+      "matched_groups": 23,
+      "maximum_wire_ticks": 652,
+      "native_timing_verified": false,
+      "receiver_paths": 1996,
+      "reference": {
+        "extra": 30133,
+        "occupied": 46181,
+        "steps": 6081834,
+        "x": 477,
+        "z": 187
+      },
+      "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+      "selected": {
+        "extra": 26974,
+        "occupied": 43022,
+        "steps": 5995302,
+        "x": 477,
+        "z": 171
+      },
+      "track_pitch": 3
+    },
+    "before": {
+      "approach_blocks": 16,
+      "connections": {
+        "device_contacts": 1996,
+        "external_nets": 1919,
+        "shell_bits": 1919,
+        "unwired_shell_bits": 0
+      },
+      "contact_y": 291,
+      "direct_columns": 1503,
+      "emitted_route_placements": 11996260,
+      "endpoints": 3915,
+      "folded_memory_stairs": 232,
+      "full_logic_present": false,
+      "keepout_chunks": [
+        3307,
+        2470
+      ],
+      "matched_groups": 23,
+      "maximum_wire_ticks": 652,
+      "native_timing_verified": false,
+      "receiver_paths": 1996,
+      "reference": {
+        "extra": 30133,
+        "occupied": 46181,
+        "steps": 6081834,
+        "x": 477,
+        "z": 187
+      },
+      "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+      "selected": {
+        "extra": 26974,
+        "occupied": 43022,
+        "steps": 5995302,
+        "x": 477,
+        "z": 171
+      },
+      "track_pitch": 3
+    }
+  },
+  "differential_simulation": {
+    "cpu_edges_per_mode": 100000,
+    "cpu_modes": [
+      "native gate truth tables",
+      "behavioral"
+    ],
+    "distinct_opcode_values": 256,
+    "gpu_by_width_height_depth": {
+      "320x180x256": 64957,
+      "37x23x7": 22220,
+      "64x9x1": 3764
+    },
+    "gpu_edges": 90941
+  },
+  "firmware_sha256": "8884fae8c9daf33bb2a2ee5268898e6b1bcaadbe9eb80e079f958fa1e215705d",
+  "full_placement": false,
+  "hardware_revision": "2a06ee0fab3a08624fdc89ba903a640c9989f30f",
+  "in_game_verified": false,
+  "isolated_logic": {
+    "paths": {
+      "CPU arithmetic and writeback": {
+        "after": {
+          "cells": 2449,
+          "compared_rows": 10824,
+          "data_pin_loads": 6562,
+          "longest_logic_ticks": 162,
+          "peak_fanout": 64,
+          "unmerged_cells": 2765
+        },
+        "after_four_inputs": {
+          "cells": 2509,
+          "compared_rows": 2048,
+          "data_pin_loads": 6622,
+          "longest_logic_ticks": 162,
+          "peak_fanout": 64,
+          "unmerged_cells": 2765
+        },
+        "before": {
+          "cells": 2654,
+          "compared_rows": 1976,
+          "data_pin_loads": 6864,
+          "longest_logic_ticks": 166,
+          "peak_fanout": 65,
+          "unmerged_cells": 2901
+        },
+        "private_data_merges": true,
+        "source_base": "4cc5e20"
+      },
+      "CPU counters and snapshots": {
+        "after": {
+          "cells": 800,
+          "compared_rows": 528,
+          "data_pin_loads": 1872,
+          "longest_logic_ticks": 33,
+          "peak_fanout": 32,
+          "unmerged_cells": 851
+        },
+        "after_four_inputs": {
+          "cells": 805,
+          "compared_rows": 368,
+          "data_pin_loads": 1877,
+          "longest_logic_ticks": 33,
+          "peak_fanout": 32,
+          "unmerged_cells": 851
+        },
+        "before": {
+          "cells": 1167,
+          "compared_rows": 336,
+          "data_pin_loads": 2362,
+          "longest_logic_ticks": 42,
+          "peak_fanout": 224,
+          "unmerged_cells": 1209
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      },
+      "CPU register reads": {
+        "after": {
+          "cells": 987,
+          "compared_rows": 24576,
+          "data_pin_loads": 3911,
+          "longest_logic_ticks": 28,
+          "peak_fanout": 32,
+          "unmerged_cells": 1563
+        },
+        "after_four_inputs": {
+          "cells": 1179,
+          "compared_rows": 3072,
+          "data_pin_loads": 4103,
+          "longest_logic_ticks": 30,
+          "peak_fanout": 32,
+          "unmerged_cells": 1563
+        },
+        "before": {
+          "cells": 1559,
+          "compared_rows": 2336,
+          "data_pin_loads": 4444,
+          "longest_logic_ticks": 45,
+          "peak_fanout": 32,
+          "unmerged_cells": 1851
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      },
+      "CPU register writes": {
+        "after": {
+          "cells": 1410,
+          "compared_rows": 328,
+          "data_pin_loads": 3153,
+          "longest_logic_ticks": 31,
+          "peak_fanout": 41,
+          "unmerged_cells": 1421
+        },
+        "after_four_inputs": {
+          "cells": 1416,
+          "compared_rows": 40,
+          "data_pin_loads": 3159,
+          "longest_logic_ticks": 31,
+          "peak_fanout": 41,
+          "unmerged_cells": 1421
+        },
+        "before": {
+          "cells": 1658,
+          "compared_rows": 56,
+          "data_pin_loads": 3670,
+          "longest_logic_ticks": 39,
+          "peak_fanout": 264,
+          "unmerged_cells": 1665
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      },
+      "CPU scalar selection": {
+        "after": {
+          "cells": 1110,
+          "compared_rows": 9280,
+          "data_pin_loads": 3147,
+          "longest_logic_ticks": 57,
+          "peak_fanout": 34,
+          "unmerged_cells": 1372
+        },
+        "after_four_inputs": {
+          "cells": 1163,
+          "compared_rows": 1672,
+          "data_pin_loads": 3200,
+          "longest_logic_ticks": 61,
+          "peak_fanout": 34,
+          "unmerged_cells": 1372
+        },
+        "before": {
+          "cells": 1344,
+          "compared_rows": 1344,
+          "data_pin_loads": 3556,
+          "longest_logic_ticks": 68,
+          "peak_fanout": 35,
+          "unmerged_cells": 1512
+        },
+        "private_data_merges": true,
+        "source_base": "4cc5e20"
+      },
+      "Capture reader, four bits and all handshakes": {
+        "after": {
+          "cells": 565,
+          "compared_rows": 0,
+          "data_pin_loads": 1223,
+          "longest_logic_ticks": 35,
+          "peak_fanout": 104,
+          "unmerged_cells": 565
+        },
+        "before": {
+          "cells": 692,
+          "compared_rows": 0,
+          "data_pin_loads": 1350,
+          "longest_logic_ticks": 37,
+          "peak_fanout": 104,
+          "unmerged_cells": 692
+        },
+        "private_data_merges": false,
+        "source_base": "97d51e8"
+      },
+      "Display row and word decoder": {
+        "after": {
+          "cells": 93,
+          "compared_rows": 0,
+          "data_pin_loads": 231,
+          "longest_logic_ticks": 55,
+          "peak_fanout": 7,
+          "unmerged_cells": 93
+        },
+        "before": {
+          "cells": 179,
+          "compared_rows": 0,
+          "data_pin_loads": 381,
+          "longest_logic_ticks": 102,
+          "peak_fanout": 9,
+          "unmerged_cells": 179
+        },
+        "private_data_merges": false,
+        "source_base": "97d51e8"
+      },
+      "Event destination": {
+        "after": {
+          "cells": 78,
+          "compared_rows": 0,
+          "data_pin_loads": 224,
+          "longest_logic_ticks": 20,
+          "peak_fanout": 17,
+          "unmerged_cells": 78
+        },
+        "before": {
+          "cells": 103,
+          "compared_rows": 0,
+          "data_pin_loads": 247,
+          "longest_logic_ticks": 23,
+          "peak_fanout": 17,
+          "unmerged_cells": 103
+        },
+        "private_data_merges": false,
+        "source_base": "97d51e8"
+      },
+      "GPU arguments": {
+        "after": {
+          "cells": 547,
+          "compared_rows": 256,
+          "data_pin_loads": 1370,
+          "longest_logic_ticks": 16,
+          "peak_fanout": 32,
+          "unmerged_cells": 568
+        },
+        "after_four_inputs": {
+          "cells": 548,
+          "compared_rows": 160,
+          "data_pin_loads": 1371,
+          "longest_logic_ticks": 18,
+          "peak_fanout": 32,
+          "unmerged_cells": 568
+        },
+        "before": {
+          "cells": 788,
+          "compared_rows": 160,
+          "data_pin_loads": 1595,
+          "longest_logic_ticks": 24,
+          "peak_fanout": 256,
+          "unmerged_cells": 808
+        },
+        "private_data_merges": true,
+        "source_base": "f533289"
+      },
+      "GPU clip and cursor state": {
+        "after": {
+          "cells": 425,
+          "compared_rows": 112,
+          "data_pin_loads": 1040,
+          "longest_logic_ticks": 22,
+          "peak_fanout": 32,
+          "unmerged_cells": 435
+        },
+        "after_four_inputs": {
+          "cells": 427,
+          "compared_rows": 64,
+          "data_pin_loads": 1042,
+          "longest_logic_ticks": 22,
+          "peak_fanout": 32,
+          "unmerged_cells": 435
+        },
+        "before": {
+          "cells": 734,
+          "compared_rows": 40,
+          "data_pin_loads": 1473,
+          "longest_logic_ticks": 24,
+          "peak_fanout": 180,
+          "unmerged_cells": 739
+        },
+        "private_data_merges": true,
+        "source_base": "f533289"
+      },
+      "GPU command tags": {
+        "after": {
+          "cells": 1284,
+          "compared_rows": 4352,
+          "data_pin_loads": 2723,
+          "longest_logic_ticks": 29,
+          "peak_fanout": 16,
+          "unmerged_cells": 1386
+        },
+        "after_four_inputs": {
+          "cells": 1318,
+          "compared_rows": 544,
+          "data_pin_loads": 2757,
+          "longest_logic_ticks": 35,
+          "peak_fanout": 16,
+          "unmerged_cells": 1386
+        },
+        "before": {
+          "cells": 1347,
+          "compared_rows": 544,
+          "data_pin_loads": 2818,
+          "longest_logic_ticks": 35,
+          "peak_fanout": 16,
+          "unmerged_cells": 1415
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      },
+      "GPU dirty rows and cursor": {
+        "after": {
+          "cells": 1248,
+          "compared_rows": 5160,
+          "data_pin_loads": 3402,
+          "longest_logic_ticks": 58,
+          "peak_fanout": 28,
+          "unmerged_cells": 1395
+        },
+        "after_four_inputs": {
+          "cells": 1290,
+          "compared_rows": 840,
+          "data_pin_loads": 3444,
+          "longest_logic_ticks": 59,
+          "peak_fanout": 28,
+          "unmerged_cells": 1395
+        },
+        "before": {
+          "cells": 1803,
+          "compared_rows": 504,
+          "data_pin_loads": 3777,
+          "longest_logic_ticks": 82,
+          "peak_fanout": 184,
+          "unmerged_cells": 1866
+        },
+        "private_data_merges": true,
+        "source_base": "f533289"
+      },
+      "GPU pixel editor": {
+        "after": {
+          "cells": 179,
+          "compared_rows": 608,
+          "data_pin_loads": 458,
+          "longest_logic_ticks": 50,
+          "peak_fanout": 33,
+          "unmerged_cells": 201
+        },
+        "after_four_inputs": {
+          "cells": 185,
+          "compared_rows": 128,
+          "data_pin_loads": 464,
+          "longest_logic_ticks": 56,
+          "peak_fanout": 33,
+          "unmerged_cells": 201
+        },
+        "before": {
+          "cells": 224,
+          "compared_rows": 96,
+          "data_pin_loads": 569,
+          "longest_logic_ticks": 63,
+          "peak_fanout": 42,
+          "unmerged_cells": 236
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      },
+      "GPU register reads": {
+        "after": {
+          "cells": 407,
+          "compared_rows": 8496,
+          "data_pin_loads": 1585,
+          "longest_logic_ticks": 34,
+          "peak_fanout": 32,
+          "unmerged_cells": 632
+        },
+        "after_four_inputs": {
+          "cells": 472,
+          "compared_rows": 1280,
+          "data_pin_loads": 1650,
+          "longest_logic_ticks": 34,
+          "peak_fanout": 32,
+          "unmerged_cells": 632
+        },
+        "before": {
+          "cells": 954,
+          "compared_rows": 904,
+          "data_pin_loads": 2323,
+          "longest_logic_ticks": 39,
+          "peak_fanout": 33,
+          "unmerged_cells": 1067
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      },
+      "SHA digest storage": {
+        "after": {
+          "cells": 567,
+          "compared_rows": 0,
+          "data_pin_loads": 1408,
+          "longest_logic_ticks": 20,
+          "peak_fanout": 35,
+          "unmerged_cells": 567
+        },
+        "after_four_inputs": {
+          "cells": 567,
+          "compared_rows": 0,
+          "data_pin_loads": 1408,
+          "longest_logic_ticks": 20,
+          "peak_fanout": 35,
+          "unmerged_cells": 567
+        },
+        "before": {
+          "cells": 804,
+          "compared_rows": 0,
+          "data_pin_loads": 1641,
+          "longest_logic_ticks": 21,
+          "peak_fanout": 256,
+          "unmerged_cells": 804
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      },
+      "SHA result read": {
+        "after": {
+          "cells": 173,
+          "compared_rows": 512,
+          "data_pin_loads": 665,
+          "longest_logic_ticks": 14,
+          "peak_fanout": 32,
+          "unmerged_cells": 237
+        },
+        "after_four_inputs": {
+          "cells": 173,
+          "compared_rows": 512,
+          "data_pin_loads": 665,
+          "longest_logic_ticks": 14,
+          "peak_fanout": 32,
+          "unmerged_cells": 237
+        },
+        "before": {
+          "cells": 335,
+          "compared_rows": 528,
+          "data_pin_loads": 833,
+          "longest_logic_ticks": 22,
+          "peak_fanout": 33,
+          "unmerged_cells": 401
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      },
+      "SHA working state": {
+        "after": {
+          "cells": 943,
+          "compared_rows": 0,
+          "data_pin_loads": 2366,
+          "longest_logic_ticks": 18,
+          "peak_fanout": 32,
+          "unmerged_cells": 943
+        },
+        "after_four_inputs": {
+          "cells": 943,
+          "compared_rows": 0,
+          "data_pin_loads": 2366,
+          "longest_logic_ticks": 18,
+          "peak_fanout": 32,
+          "unmerged_cells": 943
+        },
+        "before": {
+          "cells": 1539,
+          "compared_rows": 0,
+          "data_pin_loads": 3333,
+          "longest_logic_ticks": 22,
+          "peak_fanout": 258,
+          "unmerged_cells": 1539
+        },
+        "private_data_merges": true,
+        "source_base": "97d51e8"
+      }
+    },
+    "scope": "Isolated mapped probes. The CPU and GPU include private merges with four inputs before and up to eight after. Clocks excluded from load counts. Some circuits overlap. The CPU result paths use the intermediate 4cc5e20 reference and three GPU paths use f533289 as labeled."
+  },
+  "matched_layouts": {
+    "counts": {
+      "after": {
+        "gate_and_register_blocks": 102044,
+        "gate_and_register_chunks": 812,
+        "occupied_chunks": 2399,
+        "unique_blocks": 825296,
+        "unused_chunks": 313,
+        "wire_and_port_blocks": 723252,
+        "wire_and_port_only_chunks": 1587
+      },
+      "before": {
+        "gate_and_register_blocks": 110982,
+        "gate_and_register_chunks": 1084,
+        "occupied_chunks": 5347,
+        "unique_blocks": 1380756,
+        "unused_chunks": 1036,
+        "wire_and_port_blocks": 1269774,
+        "wire_and_port_only_chunks": 4263
+      }
+    },
+    "file": "internal-wiring.json",
+    "scope": "Sum across 13 separate registered circuits, each mapped once and routed twice. Do not extrapolate to the complete PC."
+  },
+  "operator_costs": {
+    "u_cache": {
+      "categories": {
+        "Comparisons": 121.5,
+        "Data selectors": 363.4,
+        "Other logic": 42.9,
+        "Registers and their controls": 223
+      },
+      "submodules": {
+        "u": 750.8
+      },
+      "total": 750.8
+    },
+    "u_cpu": {
+      "categories": {
+        "Arithmetic": 4892,
+        "Comparisons": 3693.35,
+        "Data selectors": 13237.15,
+        "Other logic": 6894.6,
+        "Registers and their controls": 6472,
+        "Shifts": 216
+      },
+      "submodules": {
+        "u_hash": 11402.199999999997
+      },
+      "total": 35405.1
+    },
+    "u_display_bridge": {
+      "categories": {
+        "Comparisons": 132.5,
+        "Data selectors": 455.35,
+        "Other logic": 439.1,
+        "Registers and their controls": 375,
+        "Shifts": 30
+      },
+      "submodules": {},
+      "total": 1431.95
+    },
+    "u_flash": {
+      "categories": {
+        "Comparisons": 489.0,
+        "Data selectors": 386.4,
+        "Other logic": 48.4,
+        "Registers and their controls": 248
+      },
+      "submodules": {
+        "u": 1171.8
+      },
+      "total": 1171.8
+    },
+    "u_gpu": {
+      "categories": {
+        "Arithmetic": 4978.5,
+        "Comparisons": 5593.8,
+        "Data selectors": 9424.85,
+        "Other logic": 4813.9,
+        "Read-only tables": 2016.0,
+        "Registers and their controls": 4612,
+        "Shifts": 282
+      },
+      "submodules": {
+        "u_font": 2127.3
+      },
+      "total": 31721.05
+    },
+    "u_input": {
+      "categories": {
+        "Comparisons": 1768.3,
+        "Data selectors": 871.7,
+        "Other logic": 3225.7,
+        "Registers and their controls": 419
+      },
+      "submodules": {},
+      "total": 6284.7
+    },
+    "u_input_capture": {
+      "categories": {
+        "Arithmetic": 20,
+        "Comparisons": 33.75,
+        "Data selectors": 459,
+        "Other logic": 1290.7,
+        "Registers and their controls": 4300
+      },
+      "submodules": {},
+      "total": 6103.45
+    },
+    "u_panel_sample": {
+      "categories": {
+        "Registers and their controls": 26
+      },
+      "submodules": {},
+      "total": 26
+    },
+    "u_ram": {
+      "categories": {
+        "Comparisons": 265.25,
+        "Data selectors": 383.4,
+        "Other logic": 47.3,
+        "Registers and their controls": 244
+      },
+      "submodules": {
+        "u": 939.95
+      },
+      "total": 939.95
+    },
+    "u_shell_logic": {
+      "categories": {
+        "Arithmetic": 32,
+        "Comparisons": 454.5,
+        "Data selectors": 37,
+        "Other logic": 972.7,
+        "Registers and their controls": 180
+      },
+      "submodules": {},
+      "total": 1676.2
+    },
+    "u_vram": {
+      "categories": {
+        "Comparisons": 129.0,
+        "Data selectors": 374.4,
+        "Other logic": 44.0,
+        "Registers and their controls": 232
+      },
+      "submodules": {
+        "u": 779.4
+      },
+      "total": 779.4
+    }
+  },
+  "previous": {
+    "device_wires": {
+      "occupied": 43022,
+      "x": 477,
+      "z": 171
+    },
+    "hierarchy": "04ccc338365e0a1f0d1eab5b1421630059310042f9df5cefa2ea8e6e5af9fbbe",
+    "inter_module": {
+      "occupied": 331030,
+      "x": 2181,
+      "z": 1581
+    },
+    "operator_weight": {
+      "u_cpu": 41175.45,
+      "u_display_bridge": 1626.35,
+      "u_gpu": 35726.5,
+      "u_input": 7117.2,
+      "u_input_capture": 7097.05
+    },
+    "planning_digest": "7e93dc318d2f9fc2ed4ca6e09d4e56ce93d1e111d9f5ebbd7dc03b8d7a0adc12",
+    "register_bits": {
+      "u_cpu": 2082,
+      "u_display_bridge": 331,
+      "u_gpu": 1747,
+      "u_input": 344,
+      "u_input_capture": 1156
+    },
+    "space": {
+      "bounding_rectangle": 8584972,
+      "component_bodies_with_internal_wiring": 4562661,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 26974,
+      "extra_inter_component_routes": 147638,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 522987,
+      "unused_in_device_and_clearance_rows": 367585,
+      "unused_inside_component_envelopes": 2935004
+    },
+    "whole_pc": {
+      "occupied": 4759396,
+      "x": 3307,
+      "z": 2596
+    },
+    "wire_steps": 30349018,
+    "wires_outside_envelopes": 15252
+  },
+  "scope": "Planning model, stored clock geometry, isolated mapped logic and independently routed small circuits. No complete computer placement or game run.",
+  "whole_machine_timing_verified": false
+}

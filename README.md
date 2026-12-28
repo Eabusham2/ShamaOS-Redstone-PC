@@ -27,13 +27,14 @@ and planner match the saved estimate, it also shows the whole PC and
 per-module chunk counts. Neither command creates a world. The compact default
 storage, screen, controls, diagnostic wall and oscillator share **20,627
 occupied chunks in a 388 × 122 chunk rectangle**. Including the separate
-clock circuits raises the lower bound to **38,972 occupied chunks** and
-**1,329 × 336 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
-is **3,307 × 2,596 chunks** with **4,759,396 occupied**. The
+clock circuits raises the lower bound to **37,398 occupied chunks** and
+**1,295 × 267 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
+is **3,067 × 2,449 chunks** with **4,203,156 occupied**. The
 [interactive map](docs/evidence/chunk-map.html) compares this layout
-with the previous 3,431 × 2,731 estimate at the same scale. The model
-projects 8.4% less enclosing area, 7.3% fewer occupied chunks and 13.9%
-fewer chunks touched by inter-module wires.
+with the previous 3,307 × 2,596 estimate at the same scale. The model
+projects 12.5% less enclosing area, 11.7% fewer occupied chunks and
+21.5% less empty space between modules. The map also shows every
+gate, wire-only and empty chunk in 13 isolated circuit comparisons.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run

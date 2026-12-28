@@ -7,8 +7,8 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
-The [folded counter and revised data paths](COMPACT_WIRING.md#folded-clock-and-shorter-buses)
-reduce the [whole-PC forecast](CHUNK_ESTIMATE.md) to 3,307 × 2,596 chunks.
+The [clock and processor changes](COMPACT_WIRING.md#shorter-processor-data-paths)
+reduce the [whole-PC forecast](CHUNK_ESTIMATE.md) to 3,067 × 2,449 chunks.
 The lower bound from the two clock templates includes the folded receipt. Historical
 clock geometry and timing tests below refer to the original arrangement.
 The folded clock and complete connected computer still need native tests.
@@ -19,7 +19,8 @@ lifecycle services, GUI drawing requests, ShamaFS and assembly share
 are absent from the production hierarchy. Their original source and
 measurements remain for differential testing and historical comparisons.
 The CPU now uses a single compression engine for both hash instructions.
-The GPU shares its row decoder across painting, cursor updates and scanout.
+The GPU shares write decoding between painting and cursor changes. A separate
+read path handles scanout.
 All app, memory, queue and display capacities remain in place.
 
 [The current wiring comparison](COMPACT_WIRING.md) includes the direct
@@ -30,10 +31,12 @@ separate estimates from the full routing and run-time acceptance checks.
 
 ### Generator wiring and compaction
 
-The current generator puts the GPU and display connections in adjacent
-strips over the CPU and compares complete routing alternatives. The
-[isolated checks](CHUNK_ESTIMATE.md#measured-circuits) measure the shared
-register gates and the video placement. The [whole-PC estimate](CHUNK_ESTIMATE.md)
+The generator tries aligning the GPU command banks with both the CPU
+and display contacts. It checks the real reset rail and keeps the older
+alignments as alternatives. In [13 isolated checks](CHUNK_ESTIMATE.md#measured-circuits),
+the wire-only chunk total fell from 4,263 to 1,587. The register counts
+and signal endpoints match. Four minimum register periods increased by
+one to four ticks. The [whole-PC estimate](CHUNK_ESTIMATE.md)
 keeps the old density scale. The small examples do not establish a
 full-processor density.
 

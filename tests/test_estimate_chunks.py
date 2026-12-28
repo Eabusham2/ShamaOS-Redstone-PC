@@ -189,7 +189,7 @@ def test_map_overlay_counts_and_prior_dimensions_follow_the_two_estimates():
     import zlib
 
     folder = Path(__file__).resolve().parents[1] / "docs/evidence"
-    comparison = json.loads((folder/"packing-comparison.json").read_bytes())
+    comparison = json.loads((folder/"datapath-comparison.json").read_bytes())
     current = json.loads((folder/"flash-chunk-estimate.json").read_bytes())
     assert comparison["current"]["planning_digest"] == current["planning_digest"]
     with (folder/"chunk-sizes.csv").open(encoding="utf-8-sig") as file:
@@ -260,13 +260,14 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
 
     source = Path(__file__).resolve().parents[1] / "docs/evidence"
     report = json.loads((source/"flash-chunk-estimate.json").read_bytes())
-    proof = json.loads((source/"packing-comparison.json").read_bytes())
+    proof = json.loads((source/"datapath-comparison.json").read_bytes())
     central = report["scenarios"]["central"]
     clock = central["modules"]["u_clock_control"]
     cells = _stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())
     assert (clock["x"],clock["z"]) == (cells["maximum_chunk_width"],cells["maximum_chunk_depth"])
     assert clock["occupied"] == cells["least_stored_chunks"] + 1189
     assert proof["clock_templates"]["folded_sha256"] == raw_counter.FOLDED_SHA
+    assert proof["clock_templates"]["folded_controller_sha256"] == clock_control.FOLDED_SHA
     assert not proof["in_game_verified"] and not proof["full_placement"]
     assert proof["current"]["whole_pc"] == central["whole_pc"]
     assert proof["current"]["space"] == central["space"]
@@ -274,10 +275,50 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
     assert proof["current"]["hierarchy"] == report["hierarchy"]["source_digest"]
     assert proof["current"]["wire_steps"] == central["layout_trials"][central["layout"]]["wire_steps"]
     assert proof["current"]["inter_module"]["occupied"] == central["internal_routes"]["occupied"]
+    historical = json.loads((source/"packing-comparison.json").read_bytes())
+    assert historical["current"]["whole_pc"] == proof["previous"]["whole_pc"]
     for n in (4,8,16):
-        sample = proof["registered_lane_examples"]
+        sample = historical["registered_lane_examples"]
         prev, now = sample[f"lane{n}_0"],sample[f"lane{n}_1"]
         assert prev["registers"] == now["registers"] == n
         assert now["minimum_period_ticks"] <= prev["minimum_period_ticks"]
         assert now["minimum_hold_margin_ticks"] > 0
         assert now["occupied_chunks"] < prev["occupied_chunks"]
+
+
+def test_occupied_gate_wiring_and_empty_cells_are_distinct_in_every_small_map():
+    from collections import Counter
+    from hashlib import sha256
+    from pathlib import Path
+    import json
+    from tools.measure_logic_area import DATAPATHS
+
+    source = Path(__file__).resolve().parents[1]/"docs/evidence"
+    comparison = json.loads((source/"datapath-comparison.json").read_bytes())
+    measurements = json.loads((source/"internal-wiring.json").read_bytes())
+    assert measurements["full_machine_measured"] is measurements["in_game_verified"] is False
+    assert measurements["examples"].keys() == DATAPATHS.keys()
+    totals = comparison["matched_layouts"]["counts"]
+    for name,item in measurements["examples"].items():
+        rtl = f"module {name} {DATAPATHS[name]}\nendmodule\n".encode()
+        assert sha256(rtl).hexdigest() == item["rtl_sha256"]
+        assert item["after"]["occupied_chunks"] < item["before"]["occupied_chunks"]
+        for key in ("before","after"):
+            row = item[key]
+            grid = row["chunk_rows"]
+            assert len(grid) == row["z"] and all(len(line) == row["x"] for line in grid)
+            symbols = Counter("".join(grid))
+            assert set(symbols) <= {"G","W","."}
+            assert symbols["G"] == row["gate_and_register_chunks"]
+            assert symbols["W"] == row["wire_and_port_only_chunks"]
+            assert symbols["."] == row["unused_chunks"]
+            assert row["occupied_chunks"] == symbols["G"] + symbols["W"]
+            assert row["unique_blocks"] == row["gate_and_register_blocks"] + row["wire_and_port_blocks"]
+            assert row["registers"] == item["kinds"]["DFF"]
+            assert row["minimum_hold_margin_ticks"] > 0
+            assert row["minimum_period_ticks"] <= measurements["period_ticks"]
+    for key,counts in totals.items():
+        for field,value in counts.items():
+            assert sum(m[key][field] for m in measurements["examples"].values()) == value
+    for field in ("wire_and_port_only_chunks","unused_chunks","wire_and_port_blocks"):
+        assert totals["after"][field] < totals["before"][field]

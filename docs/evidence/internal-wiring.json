@@ -1,0 +1,802 @@
+{
+  "chunk_key": {
+    ".": "no blocks in this circuit",
+    "G": "gate or register, possibly with wiring",
+    "W": "only connecting wires, ports and their supports"
+  },
+  "examples": {
+    "add16": {
+      "after": {
+        "chunk_rows": [
+          ".....WWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "W...WGGGGGGGGGGGGGGGGGGGGGGGGGGG.",
+          "W...WGGGGGGGGGGGGGGGGGGGGGGGGGGG.",
+          "W...WWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "....W.WW.WW.WWWWWW.WWWWWWWWWWWWW.",
+          "....WWWW.WW.WWWWWW.WWWWWWWWWWWWW."
+        ],
+        "gate_and_register_blocks": 8868,
+        "gate_and_register_chunks": 54,
+        "height_blocks": 73,
+        "minimum_hold_margin_ticks": 28,
+        "minimum_period_ticks": 359,
+        "occupied_chunks": 229,
+        "registers": 49,
+        "unique_blocks": 79792,
+        "unused_chunks": 35,
+        "wire_and_port_blocks": 70924,
+        "wire_and_port_only_chunks": 175,
+        "x": 33,
+        "z": 8
+      },
+      "before": {
+        "chunk_rows": [
+          "....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "..W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "..WGWGGGGGWGGGGGGWGGGGGGWGWWWWGGGWWWWWWWW.",
+          "..WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG.",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWW.WWWWWWWWWWWWWWWW..",
+          "..W..WW.WWW.WWWWWWWW.WW.WWWWWWWWWWWWWWWW..",
+          "..WW.WW.WWW.WWWWWWWWWWW.W.WWWWWWWWWWWWW..."
+        ],
+        "gate_and_register_blocks": 9922,
+        "gate_and_register_chunks": 60,
+        "height_blocks": 79,
+        "minimum_hold_margin_ticks": 29,
+        "minimum_period_ticks": 431,
+        "occupied_chunks": 337,
+        "registers": 49,
+        "unique_blocks": 98454,
+        "unused_chunks": 41,
+        "wire_and_port_blocks": 88532,
+        "wire_and_port_only_chunks": 277,
+        "x": 42,
+        "z": 9
+      },
+      "kinds": {
+        "AND": 4,
+        "ANDNOT": 4,
+        "AOI3": 12,
+        "DFF": 49,
+        "NAND": 13,
+        "NOR": 3,
+        "NOT": 8,
+        "OAI3": 13,
+        "OR": 5,
+        "ORNOT": 2,
+        "XNOR": 11,
+        "XOR": 20
+      },
+      "rtl_sha256": "4314aa8301e16c83eafe0fc91c58ddc2930855ae8ae7f2dfc7a9c44c3d77600f"
+    },
+    "add32": {
+      "after": {
+        "chunk_rows": [
+          "......WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.....",
+          "......WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.....",
+          "......WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.....",
+          "......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWW..",
+          "......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWW",
+          "......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW.W.W",
+          ".....WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWW",
+          ".....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW......"
+        ],
+        "gate_and_register_blocks": 18082,
+        "gate_and_register_chunks": 134,
+        "height_blocks": 127,
+        "minimum_hold_margin_ticks": 27,
+        "minimum_period_ticks": 558,
+        "occupied_chunks": 417,
+        "registers": 97,
+        "unique_blocks": 192170,
+        "unused_chunks": 78,
+        "wire_and_port_blocks": 174088,
+        "wire_and_port_only_chunks": 283,
+        "x": 45,
+        "z": 11
+      },
+      "before": {
+        "chunk_rows": [
+          "......WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.....",
+          "......W..............W.......W......W..................W.....",
+          "......W..............W.......W......W..................W.....",
+          "......W..............W.......W......W..................W.....",
+          "......W..............W.......W......W..................W.....",
+          "......W..............W.......W......W..................W.....",
+          "....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...W.....",
+          "....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "....GGGGGWGGGGGGGGWGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWWW..",
+          "..WWGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWW..",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.WWW",
+          "...WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..WWW",
+          "...W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..WWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..WWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..........",
+          "W....WWWWWWWWWWWWWWWWWW.WWWW.WWWWWWWWWWWWWWWWWWWWWW..........",
+          "W....WWWWWW.WWWWWWWWWWW.WWWW.WWWWWWWWWWWWWWWWWWWWW...........",
+          "W....WWWWWW.WWWWWWWWWWW.WWWW.WWWWWWWWWWWWWWWWWWWWW...........",
+          "W....WWWWWW.WWWWWWWWWWW.WWWW.WWWWWWWWWWWWWWWWWWWWW...........",
+          "W....WWWWWW.WWWWWWWWWWW.WWWW.WWWWWWWWWWWWWWWWWWWWW...........",
+          "W....WWWWWW.WWWWWWWWWWW.WWWW.WWWWWWWWWWWWWWWWWWWWW...........",
+          "W....WWWWWW.WWWWWWWWWWW.WWWW.WWWWWWWWWWWWWWWWWWWWW...........",
+          "WW...WWWWWW.WWWWWWWWWWW.WWWW.WWWWWWWWWWWWWWWWWWWWW..........."
+        ],
+        "gate_and_register_blocks": 20182,
+        "gate_and_register_chunks": 143,
+        "height_blocks": 129,
+        "minimum_hold_margin_ticks": 27,
+        "minimum_period_ticks": 833,
+        "occupied_chunks": 1387,
+        "registers": 97,
+        "unique_blocks": 352296,
+        "unused_chunks": 504,
+        "wire_and_port_blocks": 332114,
+        "wire_and_port_only_chunks": 1244,
+        "x": 61,
+        "z": 31
+      },
+      "kinds": {
+        "AND": 7,
+        "ANDNOT": 16,
+        "AOI3": 22,
+        "DFF": 97,
+        "NAND": 30,
+        "NOR": 3,
+        "NOT": 16,
+        "OAI3": 25,
+        "OR": 17,
+        "ORNOT": 8,
+        "XNOR": 20,
+        "XOR": 43
+      },
+      "rtl_sha256": "f51f68165c6ab4238aaddc86ed730b60febfbd898df77bed9d5471325e238421"
+    },
+    "add8": {
+      "after": {
+        "chunk_rows": [
+          ".WWWWWWWWWWWWWWWWWW....",
+          ".WWWWWWWWWWWWWWWWWW....",
+          ".GGGGGGGGGGGGGGGGGG....",
+          "WGGGGGGGGGGGGGGGGGGG...",
+          "WGGGGGGGGGGGGGGGGGGGWWW",
+          "WWWWWWW.WWWWWWWWWWWWWWW",
+          ".WWWWWW.WWWWWW.WWWWW..."
+        ],
+        "gate_and_register_blocks": 4168,
+        "gate_and_register_chunks": 56,
+        "height_blocks": 60,
+        "minimum_hold_margin_ticks": 27,
+        "minimum_period_ticks": 236,
+        "occupied_chunks": 136,
+        "registers": 25,
+        "unique_blocks": 29678,
+        "unused_chunks": 25,
+        "wire_and_port_blocks": 25510,
+        "wire_and_port_only_chunks": 80,
+        "x": 23,
+        "z": 7
+      },
+      "before": {
+        "chunk_rows": [
+          "..WWWWWWWWWWWWWWWWWWWWW...",
+          "..WWWWWWWWWWWWWWWWWWWWW...",
+          ".WGGGGGGGGGGGGGGGGGGGGGG..",
+          "WWGGGGGGGGGGGGGGGGGGGGGGWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".W.WWWWWW..WW.WWWWWWWWWW..",
+          ".WWWWWWWW..WWWWWW.W.WWW..."
+        ],
+        "gate_and_register_blocks": 4366,
+        "gate_and_register_chunks": 44,
+        "height_blocks": 60,
+        "minimum_hold_margin_ticks": 27,
+        "minimum_period_ticks": 249,
+        "occupied_chunks": 154,
+        "registers": 25,
+        "unique_blocks": 36020,
+        "unused_chunks": 28,
+        "wire_and_port_blocks": 31654,
+        "wire_and_port_only_chunks": 110,
+        "x": 26,
+        "z": 7
+      },
+      "kinds": {
+        "AND": 2,
+        "ANDNOT": 4,
+        "AOI3": 4,
+        "DFF": 25,
+        "NAND": 5,
+        "NOT": 1,
+        "OAI3": 5,
+        "OR": 3,
+        "ORNOT": 2,
+        "XNOR": 4,
+        "XOR": 11
+      },
+      "rtl_sha256": "02e1cd006e65e27c5198628136bc54c655e174ed4159e659ac7e9ccab9939388"
+    },
+    "combined8": {
+      "after": {
+        "chunk_rows": [
+          "GGGGGGGGGGGGGGGGGGGGGGG",
+          "GGGGGGGGGGGGGGGGGGGGGGG",
+          "WW.WWWWWWWWW.WW.WW.WW.W",
+          "WW.WWWWWW.WW.WW.WW.WW.W"
+        ],
+        "gate_and_register_blocks": 2624,
+        "gate_and_register_chunks": 46,
+        "height_blocks": 31,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 54,
+        "occupied_chunks": 81,
+        "registers": 23,
+        "unique_blocks": 10822,
+        "unused_chunks": 11,
+        "wire_and_port_blocks": 8198,
+        "wire_and_port_only_chunks": 35,
+        "x": 23,
+        "z": 4
+      },
+      "before": {
+        "chunk_rows": [
+          "..GGGGGGGGGGGGGGGGGGGGGGGGGGW",
+          "WWGGGGGGGGGGGGGGGGGGGGGGGGGGW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          ".WWWW.WW.WWW.WWWWWW.WWW.WW.W."
+        ],
+        "gate_and_register_blocks": 2740,
+        "gate_and_register_chunks": 52,
+        "height_blocks": 31,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 55,
+        "occupied_chunks": 105,
+        "registers": 23,
+        "unique_blocks": 15662,
+        "unused_chunks": 11,
+        "wire_and_port_blocks": 12922,
+        "wire_and_port_only_chunks": 53,
+        "x": 29,
+        "z": 4
+      },
+      "kinds": {
+        "ANDNOT": 7,
+        "DFF": 23,
+        "NOR": 7,
+        "XOR": 7
+      },
+      "rtl_sha256": "487d7a581a385c2d4a240b0de5085dce4369a2293bb97b1016897e5a0f34cb15"
+    },
+    "enable32": {
+      "after": {
+        "chunk_rows": [
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
+        ],
+        "gate_and_register_blocks": 4512,
+        "gate_and_register_chunks": 78,
+        "height_blocks": 12,
+        "minimum_hold_margin_ticks": 26,
+        "minimum_period_ticks": 40,
+        "occupied_chunks": 155,
+        "registers": 32,
+        "unique_blocks": 20570,
+        "unused_chunks": 1,
+        "wire_and_port_blocks": 16058,
+        "wire_and_port_only_chunks": 77,
+        "x": 39,
+        "z": 4
+      },
+      "before": {
+        "chunk_rows": [
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
+        ],
+        "gate_and_register_blocks": 4640,
+        "gate_and_register_chunks": 86,
+        "height_blocks": 12,
+        "minimum_hold_margin_ticks": 26,
+        "minimum_period_ticks": 36,
+        "occupied_chunks": 171,
+        "registers": 32,
+        "unique_blocks": 19674,
+        "unused_chunks": 1,
+        "wire_and_port_blocks": 15034,
+        "wire_and_port_only_chunks": 85,
+        "x": 43,
+        "z": 4
+      },
+      "kinds": {
+        "DFF": 32,
+        "MUX": 32
+      },
+      "rtl_sha256": "5d8328a1072f92144200a00d5e046748b94cacc74871eae2860cb7f334e1f27a"
+    },
+    "maj16": {
+      "after": {
+        "chunk_rows": [
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWW.WW.WWW.WW.WWW.WW.WWW.WW"
+        ],
+        "gate_and_register_blocks": 6304,
+        "gate_and_register_chunks": 28,
+        "height_blocks": 54,
+        "minimum_hold_margin_ticks": 43,
+        "minimum_period_ticks": 65,
+        "occupied_chunks": 107,
+        "registers": 64,
+        "unique_blocks": 33968,
+        "unused_chunks": 9,
+        "wire_and_port_blocks": 27664,
+        "wire_and_port_only_chunks": 79,
+        "x": 29,
+        "z": 4
+      },
+      "before": {
+        "chunk_rows": [
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "WWGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW."
+        ],
+        "gate_and_register_blocks": 6656,
+        "gate_and_register_chunks": 34,
+        "height_blocks": 54,
+        "minimum_hold_margin_ticks": 41,
+        "minimum_period_ticks": 64,
+        "occupied_chunks": 150,
+        "registers": 64,
+        "unique_blocks": 51542,
+        "unused_chunks": 6,
+        "wire_and_port_blocks": 44886,
+        "wire_and_port_only_chunks": 116,
+        "x": 39,
+        "z": 4
+      },
+      "kinds": {
+        "DFF": 64,
+        "NAND": 32,
+        "OAI3": 16
+      },
+      "rtl_sha256": "4a00467568c8577e805ef9eea2b81c8d55b43f89b8922ac2e0b12278f69b0151"
+    },
+    "pixel16": {
+      "after": {
+        "chunk_rows": [
+          ".GGGGGGGGGGGGGGGGGGGGGG",
+          "WGGGGGGGGGGGGGGGGGGGGGG",
+          "WWWWW.WWWWWWW.WWWWWWW.W"
+        ],
+        "gate_and_register_blocks": 5424,
+        "gate_and_register_chunks": 44,
+        "height_blocks": 54,
+        "minimum_hold_margin_ticks": 15,
+        "minimum_period_ticks": 36,
+        "occupied_chunks": 65,
+        "registers": 64,
+        "unique_blocks": 19832,
+        "unused_chunks": 4,
+        "wire_and_port_blocks": 14408,
+        "wire_and_port_only_chunks": 21,
+        "x": 23,
+        "z": 3
+      },
+      "before": {
+        "chunk_rows": [
+          "..W..WWWWWWWWWWWWW............",
+          "..WGGGGGGGGGGGGGGGGGGGGGGGGWWW",
+          "WWWGGGGGGGGGGGGGGGGGGGGGGGGWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "...WWWWWWWWWWWWWWWWWWWWWWWW..."
+        ],
+        "gate_and_register_blocks": 5584,
+        "gate_and_register_chunks": 48,
+        "height_blocks": 54,
+        "minimum_hold_margin_ticks": 25,
+        "minimum_period_ticks": 38,
+        "occupied_chunks": 178,
+        "registers": 64,
+        "unique_blocks": 45000,
+        "unused_chunks": 32,
+        "wire_and_port_blocks": 39416,
+        "wire_and_port_only_chunks": 130,
+        "x": 30,
+        "z": 7
+      },
+      "kinds": {
+        "DFF": 64,
+        "MUX": 16
+      },
+      "rtl_sha256": "03544541b0f4821028b100789054b52b2afcce74e02aa8636ce6c93763bc4a7d"
+    },
+    "pixel32": {
+      "after": {
+        "chunk_rows": [
+          ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGG....",
+          "WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW",
+          "WWWWW.WWWWWWWWWWWWWWW.WW.WWWWWWWWW"
+        ],
+        "gate_and_register_blocks": 10848,
+        "gate_and_register_chunks": 58,
+        "height_blocks": 70,
+        "minimum_hold_margin_ticks": 15,
+        "minimum_period_ticks": 51,
+        "occupied_chunks": 94,
+        "registers": 128,
+        "unique_blocks": 40318,
+        "unused_chunks": 8,
+        "wire_and_port_blocks": 29470,
+        "wire_and_port_only_chunks": 36,
+        "x": 34,
+        "z": 3
+      },
+      "before": {
+        "chunk_rows": [
+          "....WWWWWWWWWWWWWWWWWWWWW.............",
+          "..W.W...W............W..W.............",
+          "..WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW.",
+          "WWWGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..."
+        ],
+        "gate_and_register_blocks": 11168,
+        "gate_and_register_chunks": 66,
+        "height_blocks": 70,
+        "minimum_hold_margin_ticks": 25,
+        "minimum_period_ticks": 47,
+        "occupied_chunks": 438,
+        "registers": 128,
+        "unique_blocks": 110124,
+        "unused_chunks": 94,
+        "wire_and_port_blocks": 98956,
+        "wire_and_port_only_chunks": 372,
+        "x": 38,
+        "z": 14
+      },
+      "kinds": {
+        "DFF": 128,
+        "MUX": 32
+      },
+      "rtl_sha256": "84858a2f7122dfbea49a0c2ad58b4d17cebbbd664d72375298084c149397ae8b"
+    },
+    "sel16": {
+      "after": {
+        "chunk_rows": [
+          "....WWWWWWWWWWWWWWWWWWWWWWWW...",
+          "WWWWGGGGGGGGGGGGGGGGGGGGGGGGGG.",
+          "W..WGGGGGGGGGGGGGGGGGGGGGGGGGWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "...WWWWWWWWWWWWWWWWWWWWWWWWWWWW"
+        ],
+        "gate_and_register_blocks": 9020,
+        "gate_and_register_chunks": 51,
+        "height_blocks": 64,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 166,
+        "occupied_chunks": 142,
+        "registers": 82,
+        "unique_blocks": 46462,
+        "unused_chunks": 13,
+        "wire_and_port_blocks": 37442,
+        "wire_and_port_only_chunks": 91,
+        "x": 31,
+        "z": 5
+      },
+      "before": {
+        "chunk_rows": [
+          ".....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          ".....W..............W....W.........W...",
+          "...W.W..............W....W.........W...",
+          "...WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+          ".WWWGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWW",
+          "WWWWGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW.WW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "...WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "...WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW."
+        ],
+        "gate_and_register_blocks": 9280,
+        "gate_and_register_chunks": 56,
+        "height_blocks": 70,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 245,
+        "occupied_chunks": 373,
+        "registers": 82,
+        "unique_blocks": 110798,
+        "unused_chunks": 95,
+        "wire_and_port_blocks": 101518,
+        "wire_and_port_only_chunks": 317,
+        "x": 39,
+        "z": 12
+      },
+      "kinds": {
+        "DFF": 82,
+        "MUX": 48,
+        "NOT": 1
+      },
+      "rtl_sha256": "9d838d47e71babf79d65dea3f7213216b9a4277f4d82fc580af22958f1b3f869"
+    },
+    "select16": {
+      "after": {
+        "chunk_rows": [
+          "GGGGGGGGGGGGGGGGGG....",
+          "GGGGGGGGGGGGGGGGGGGWWW",
+          "WWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWW...."
+        ],
+        "gate_and_register_blocks": 4434,
+        "gate_and_register_chunks": 37,
+        "height_blocks": 54,
+        "minimum_hold_margin_ticks": 15,
+        "minimum_period_ticks": 128,
+        "occupied_chunks": 80,
+        "registers": 49,
+        "unique_blocks": 18644,
+        "unused_chunks": 8,
+        "wire_and_port_blocks": 14210,
+        "wire_and_port_only_chunks": 43,
+        "x": 22,
+        "z": 4
+      },
+      "before": {
+        "chunk_rows": [
+          "....WWWWWWW...............",
+          "..WGGGGGGGGGGGGGGGGGGGGG..",
+          "WWWGGGGGGGGGGGGGGGGGGGGGWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWW",
+          "..WWWWWWWWWWWWWWWWWWWW...."
+        ],
+        "gate_and_register_blocks": 4564,
+        "gate_and_register_chunks": 42,
+        "height_blocks": 54,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 124,
+        "occupied_chunks": 126,
+        "registers": 49,
+        "unique_blocks": 30792,
+        "unused_chunks": 30,
+        "wire_and_port_blocks": 26228,
+        "wire_and_port_only_chunks": 84,
+        "x": 26,
+        "z": 6
+      },
+      "kinds": {
+        "DFF": 49,
+        "MUX": 16
+      },
+      "rtl_sha256": "2f5ed9246a530aeb34b76366bd581b82aa15acbdbadcd62d7e351990e958989f"
+    },
+    "shift16": {
+      "after": {
+        "chunk_rows": [
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "W.WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "W.WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "..WW.WW.W.WWWWWWWWWW.WWWWWWWWWWW....W."
+        ],
+        "gate_and_register_blocks": 6927,
+        "gate_and_register_chunks": 70,
+        "height_blocks": 50,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 240,
+        "occupied_chunks": 288,
+        "registers": 36,
+        "unique_blocks": 85199,
+        "unused_chunks": 16,
+        "wire_and_port_blocks": 78272,
+        "wire_and_port_only_chunks": 218,
+        "x": 38,
+        "z": 8
+      },
+      "before": {
+        "chunk_rows": [
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..",
+          "W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.W..",
+          "W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWWWWWWW",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "W.W.W.W.W.WWWWW.W.WWWWWWW..W.WWWWWWWWWWWW........W...",
+          "WWW.W.W.W..WW.W.W.WWWWW.W..W.WWWWWWWWW.WW........W..."
+        ],
+        "gate_and_register_blocks": 8122,
+        "gate_and_register_chunks": 144,
+        "height_blocks": 56,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 307,
+        "occupied_chunks": 476,
+        "registers": 36,
+        "unique_blocks": 109934,
+        "unused_chunks": 54,
+        "wire_and_port_blocks": 101812,
+        "wire_and_port_only_chunks": 332,
+        "x": 53,
+        "z": 10
+      },
+      "kinds": {
+        "ANDNOT": 12,
+        "DFF": 36,
+        "MUX": 42,
+        "NMUX": 13,
+        "NOT": 2,
+        "OR": 2,
+        "ORNOT": 1
+      },
+      "rtl_sha256": "0b53e81e37b80a23dac767c40a10be355f7d2a572dd4e3e5459bbbd4f55d5f81"
+    },
+    "shift32": {
+      "after": {
+        "chunk_rows": [
+          ".......................................WWWW",
+          ".......................................W..W",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.W",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..W",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..WWW..W",
+          "WWWWW...WWWWWWWWWWWWWWWWWWWWWWWWWW...WWW..W"
+        ],
+        "gate_and_register_blocks": 16129,
+        "gate_and_register_chunks": 84,
+        "height_blocks": 90,
+        "minimum_hold_margin_ticks": 41,
+        "minimum_period_ticks": 432,
+        "occupied_chunks": 497,
+        "registers": 69,
+        "unique_blocks": 235097,
+        "unused_chunks": 105,
+        "wire_and_port_blocks": 218968,
+        "wire_and_port_only_chunks": 413,
+        "x": 43,
+        "z": 14
+      },
+      "before": {
+        "chunk_rows": [
+          "..........................................................WWWWWW",
+          "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.WW",
+          "..W..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "..W..W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "..W..W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWW",
+          ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW",
+          ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWWWWW",
+          ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".W.WWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".W.WWW.W..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          ".W.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "WWWWWW.....WWW.WWWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+          "WWWWWWW..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..WWW.WWW..",
+          "WWWWWWW..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..WWW.WWW..",
+          "WW.WWWW....WWW.WWWWWWWWWW.WWWWWWWWWWWWWWWWWWWWW....WW....W..WW.."
+        ],
+        "gate_and_register_blocks": 18926,
+        "gate_and_register_chunks": 229,
+        "height_blocks": 98,
+        "minimum_hold_margin_ticks": 43,
+        "minimum_period_ticks": 699,
+        "occupied_chunks": 1333,
+        "registers": 69,
+        "unique_blocks": 386892,
+        "unused_chunks": 139,
+        "wire_and_port_blocks": 367966,
+        "wire_and_port_only_chunks": 1104,
+        "x": 64,
+        "z": 23
+      },
+      "kinds": {
+        "ANDNOT": 24,
+        "DFF": 69,
+        "MUX": 114,
+        "NMUX": 29,
+        "NOT": 3,
+        "OR": 6,
+        "ORNOT": 1
+      },
+      "rtl_sha256": "447c4c5f34a2865dc9a7a4f2963b3b0b0d0a7483e768a65b4961a187b35332c1"
+    },
+    "xor16": {
+      "after": {
+        "chunk_rows": [
+          "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+        ],
+        "gate_and_register_blocks": 4704,
+        "gate_and_register_chunks": 72,
+        "height_blocks": 15,
+        "minimum_hold_margin_ticks": 17,
+        "minimum_period_ticks": 37,
+        "occupied_chunks": 108,
+        "registers": 48,
+        "unique_blocks": 12744,
+        "unused_chunks": 0,
+        "wire_and_port_blocks": 8040,
+        "wire_and_port_only_chunks": 36,
+        "x": 36,
+        "z": 3
+      },
+      "before": {
+        "chunk_rows": [
+          ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+          "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+          "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+        ],
+        "gate_and_register_blocks": 4832,
+        "gate_and_register_chunks": 80,
+        "height_blocks": 15,
+        "minimum_hold_margin_ticks": 17,
+        "minimum_period_ticks": 38,
+        "occupied_chunks": 119,
+        "registers": 48,
+        "unique_blocks": 13568,
+        "unused_chunks": 1,
+        "wire_and_port_blocks": 8736,
+        "wire_and_port_only_chunks": 39,
+        "x": 40,
+        "z": 3
+      },
+      "kinds": {
+        "DFF": 48,
+        "XOR": 16
+      },
+      "rtl_sha256": "2f95ba546ff246216133b71fade87df4c1dd8e16383e0a13771904649b185c01"
+    }
+  },
+  "full_machine_measured": false,
+  "in_game_verified": false,
+  "period_ticks": 18350080,
+  "scope": "Same ABC data maps, dense placement, isolated registers and logic",
+  "tool": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
+}
