@@ -16,12 +16,12 @@ from .os_image import APP_IDS, APP_SLOT_BYTES, BUNDLE_ORDER, FIRMWARE, OSImage
 
 
 # The supervisor receives these reservations through its app table.
-# Editor owns its complete editable source. Files uses only filenames and
-# its lifecycle context while viewing or launching a file from mapped flash.
+# Editor and Files initially own filenames and the handoff context. Only
+# Editor acquires document pages, in response to actual contents or assembly.
 # These are additional to resident kernel and foreground code bytes.
 APP_WORKSPACE_BYTES = {
     "desktop": 0,
-    "editor": EDIT_NAME_BYTES + EDIT_CTX_BYTES + EDIT_BUFFER_BYTES,
+    "editor": EDIT_NAME_BYTES + EDIT_CTX_BYTES,
     "files": EDIT_NAME_BYTES + EDIT_CTX_BYTES,
     "miner": MINER_WORKSPACE_BYTES,
     "monitor": 0,
@@ -143,6 +143,9 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
         executable = image.slot_binary_lengths[app]
         cached = min(executable, CACHE_BYTES)
         workspace = APP_WORKSPACE_BYTES[app]
+        arena = EDIT_BUFFER_BYTES if app == "editor" else 0
+        if not supervisor:
+            workspace += arena  # The old accelerator kept the document resident.
         ram_used = kernel_bytes + executable + workspace
         # Editor is the only shipped SYS_ASSEMBLE caller. Its temporary
         # symbol table occupies the first 4 KiB of physical RAM. The live
@@ -150,10 +153,12 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
         # this same RAM page already attributed to the program backing.
         scratch = CACHE_BYTES if supervisor and app == "editor" else 0
         additional = max(0, scratch - cached)
-        peak_ram = ram_used + additional
-        heap_spans = app_heap_spans(app)
+        on_demand = arena if supervisor else 0
+        peak_ram = ram_used + additional + on_demand
+        heap_spans = app_heap_spans(app, editor_bytes=arena - on_demand)
         heap_bytes = sum(size for _, size in heap_spans)
-        if peak_ram + heap_bytes > RAM_BYTES or executable > APP_BACKING_BYTES:
+        full_heap = sum(n for _, n in app_heap_spans(app, editor_bytes=arena))
+        if peak_ram + full_heap > RAM_BYTES or executable > APP_BACKING_BYTES:
             raise ValueError(f"{app} does not fit the agreed physical memory")
         combined_used = ram_used + cached + fs.used_bytes + vram_reserved
         rows.append({
@@ -162,6 +167,8 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
             "ram_kib": ram_used / 1024,
             "ram_percent": 100 * ram_used / RAM_BYTES,
             "workspace_bytes": workspace,
+            "on_demand_document_bytes": on_demand,
+            "heap_bytes_at_peak_workspace": full_heap,
             "assembly_scratch_bytes": scratch,
             "conditional_assembly_staging_bytes": additional,
             "peak_ram_bytes_without_heap": peak_ram,
@@ -169,8 +176,8 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
             "available_heap_bytes": heap_bytes,
             "largest_initial_heap_allocation_bytes": max((size for _, size in heap_spans), default=0),
             "heap_spans": [{"base": base, "bytes": size} for base, size in heap_spans],
-            "peak_ram_bytes_with_all_available_heap": peak_ram + heap_bytes,
-            "peak_ram_percent_with_all_available_heap": 100 * (peak_ram + heap_bytes) / RAM_BYTES,
+            "peak_ram_bytes_with_all_available_heap": peak_ram + full_heap,
+            "peak_ram_percent_with_all_available_heap": 100 * (peak_ram + full_heap) / RAM_BYTES,
             "executable_bytes": executable,
             "uncached_code_bytes": executable - cached,
             "fast_bytes": cached,

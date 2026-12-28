@@ -190,6 +190,7 @@ def test_cpu_loads_every_app_and_releases_previous_workspace(cpu):
         assert cpu.service("SYS_CACHE_USAGE") == (row["fast_bytes"],4096)
         assert cpu.service("SYS_FLASH_USAGE") == (expected["flash"]["used_bytes"],204800)
         if app == "editor":
+            assert cpu.service("SYS_EDITOR_RESIZE",65536)==(65536,0)
             cpu.memory[0x4000:0x14000]=b"q"*65536
         if app == "files":
             assert not any(cpu.memory[0x4000:0x14000])
@@ -197,6 +198,7 @@ def test_cpu_loads_every_app_and_releases_previous_workspace(cpu):
 
 def test_switch_and_cache_coherence_survive_use_of_assembler_scratch(cpu):
     cpu.switch("editor")
+    assert cpu.service("SYS_EDITOR_RESIZE",0x8000)==(0x8000,0)
     cpu.memory[100:104]=b"auth"
     raw = b"LDI r1 42\nHLT\n"
     cpu.memory[0x4000:0x4000+len(raw)] = raw
@@ -217,6 +219,7 @@ def test_switch_and_cache_coherence_survive_use_of_assembler_scratch(cpu):
 
 def test_first_fit_ownership_zeroing_and_staged_aliased_launch(cpu):
     cpu.switch("editor")
+    assert cpu.service("SYS_EDITOR_RESIZE",65536)==(65536,0)
     a,b = cpu.service("SYS_ALLOC",1)
     assert (a,b)==(0x3000,0)
     base,b = cpu.service("SYS_ALLOC",16384)
@@ -283,6 +286,7 @@ def test_memory_fault_reports_ram_and_returns_to_desktop(cpu):
 
 def test_software_save_refusal_preserves_then_explicit_discard(cpu):
     cpu.switch("editor")
+    assert cpu.service("SYS_EDITOR_RESIZE",3)==(4096,0)
     cpu.write_memory(0x2600+20,4,1)
     cpu.memory[0x4000:0x4003] = b"bad"
     cpu.controls.append(0x14)
@@ -299,6 +303,7 @@ def test_software_save_refusal_preserves_then_explicit_discard(cpu):
 
 def test_poweroff_saves_dirty_file_then_clears_cache(cpu):
     cpu.switch("editor")
+    assert cpu.service("SYS_EDITOR_RESIZE",1)==(4096,0)
     cpu.memory[0x2400:0x2406]=b"Y.TXT\0"
     handle,err = cpu.service("SYS_FILE_CREATE",0x2400,1)
     assert handle and err==0
@@ -332,3 +337,39 @@ def test_staged_flash_launch_and_invalid_boundaries(cpu):
     with pytest.raises(Launch):
         cpu.service("SYS_RUN_BUFFER", FLASH_ADDRESS+app.start_block*256,len(app.data))
     assert cpu.memory[:len(app.data)]==app.data and cpu.state(0)==15
+
+def test_editor_resize_and_heap_share_the_same_arena(cpu):
+    resize = "SYS_EDITOR_RESIZE"
+    assert cpu.service(resize, 1) == (ERROR,ERROR)
+    cpu.switch("editor")
+    initial = cpu.state(12)
+    assert initial == RESIDENT_BYTES + cpu.os_image.slot_binary_lengths["editor"] + 212
+    assert cpu.state(32) == cpu.state(76) == 0
+    for count in (-1,65537):
+        assert cpu.service(resize,count)==(ERROR,ERROR)
+    cpu.memory[0x4000:0x6000]=b"p"*8192
+    assert cpu.service(resize,4096)==(4096,0)
+    assert not any(cpu.memory[0x4000:0x5000])
+    assert cpu.memory[0x5000]==ord("p")
+    cpu.memory[0x4000:0x4004]=b"keep"
+    assert cpu.service(resize,4097)==(8192,0)
+    assert cpu.memory[0x4000:0x4004]==b"keep"
+    assert cpu.state(32)==6 and cpu.state(12)==initial+8192
+    assert cpu.service("SYS_ALLOC",1)==(0x3000,0)
+    assert cpu.service("SYS_ALLOC",1)==(0x6000,0)
+    cpu.memory[0x6000:0x6004]=b"heap"
+    assert cpu.service(resize,8193)==(ERROR-6,ERROR)
+    assert cpu.state(32)==15 and cpu.state(12)==initial+16384
+    cpu.memory[0x5000:0x5004]=b"gone"
+    assert cpu.service(resize,1)==(4096,0)
+    assert not any(cpu.memory[0x5000:0x6000])
+    assert cpu.memory[0x6000:0x6004]==b"heap"
+    assert cpu.state(12)==initial+12288 and cpu.state(32)==11
+    assert cpu.service("SYS_FREE",0x6000)==(0,0)
+    assert cpu.service(resize,65535)==(65536,0)
+    assert cpu.state(32)==0x1ffff
+    assert cpu.service(resize,0)==(0,0)
+    assert cpu.state(12)==initial+4096 and cpu.state(32)==1
+    assert cpu.service("SYS_FREE",0x3000)==(0,0)
+    assert cpu.state(12)==initial
+    assert not any(cpu.memory[0x4000:0x14000])

@@ -39,11 +39,10 @@ HEAP_BASE = 0x3000
 HEAP_PAGE_BYTES = 4096
 HEAP_PAGES = (RAM_BYTES - HEAP_BASE) // HEAP_PAGE_BYTES
 
-# Page reservations include all addresses an app can use later in its lifetime.
-# A committed long source can be scanned from flash by the assembler.
+# Fixed page reservations at launch. Editor borrows a variable-length prefix
+# of the document arena from this same page pool through SYS_EDITOR_RESIZE.
 # Files maps its selected file directly from flash.
 APP_HEAP_RESERVED_SPANS = {
-    "editor": ((EDIT_BUF, EDIT_BUFFER_BYTES),),
     "miner": ((MINER_BASE, MINER_WORKSPACE_BYTES),),
     "terminal": ((TERMINAL_BUF, 1024),),
     "settings": ((SETTINGS_BASE, 272),),
@@ -51,7 +50,7 @@ APP_HEAP_RESERVED_SPANS = {
 }
 
 
-def app_heap_spans(app: str) -> tuple[tuple[int, int], ...]:
+def app_heap_spans(app: str, *, editor_bytes: int = 0) -> tuple[tuple[int, int], ...]:
     """Return initially allocatable page runs as (base, byte count) pairs.
 
     This is page capacity, not unused physical byte occupancy: partially used
@@ -60,6 +59,10 @@ def app_heap_spans(app: str) -> tuple[tuple[int, int], ...]:
     the complete heap; this is the same fallback as the supervisor app table.
     """
     reserved = APP_HEAP_RESERVED_SPANS.get(app, ())
+    if editor_bytes:
+        if app != "editor" or not 0 < editor_bytes <= EDIT_BUFFER_BYTES:
+            raise ValueError("invalid document reservation")
+        reserved = ((EDIT_BUF, editor_bytes),)
     spans: list[tuple[int, int]] = []
     for page in range(HEAP_PAGES):
         base = HEAP_BASE + page * HEAP_PAGE_BYTES

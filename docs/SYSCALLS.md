@@ -27,6 +27,7 @@ state and resumes the new executable at PC 0.
 | `012` | SYS_RAM_USAGE | r1 used bytes, r2 total bytes (98,304) |
 | `013` | SYS_CACHE_USAGE | r1 used cached-prefix bytes, r2 physical total (4,096); the complete executable is also counted in RAM |
 | `014` | SYS_CACHE_FLUSH_APP | Copy only the active cached prefix to its RAM backing; retain executable contents and the direct-RAM tail; return copied bytes |
+| `015` | SYS_EDITOR_RESIZE | Editor only. Request 0–65,536 document bytes in r1. Returns the actual size in whole 4 KiB pages, or −7 and r2 = −1 on a heap conflict. New and released pages are cleared. |
 | `030` | SYS_GET_KEY | Consume a queued key event and return its byte, otherwise 0 |
 | `031` | SYS_GET_CONTROLLER | Current/presented 10-bit controller state |
 | `032` | SYS_INPUT_STATUS | r1 bits 0–7 queued count, bit 8 sticky overflow, bit 9 keyboard Shift state |

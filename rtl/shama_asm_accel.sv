@@ -267,6 +267,7 @@ module shama_asm_accel(
                 32'hdb0fe20d: syscall_value=32'h00000012; // SYS_RAM_USAGE
                 32'h824631a7: syscall_value=32'h00000013; // SYS_CACHE_USAGE
                 32'hfe2d959e: syscall_value=32'h00000014; // SYS_CACHE_FLUSH_APP
+                32'h6c88129b: syscall_value=32'h00000015; // SYS_EDITOR_RESIZE
                 32'h6655e96a: syscall_value=32'h00000020; // SYS_FILE_CREATE
                 32'h3c6dcb0e: syscall_value=32'h00000021; // SYS_FILE_OPEN
                 32'h665b689a: syscall_value=32'h00000022; // SYS_FILE_CLOSE

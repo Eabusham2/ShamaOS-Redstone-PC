@@ -190,6 +190,7 @@ SYSCALLS: Final[dict[str, int]] = {
     "SYS_RAM_USAGE": 0x012,
     "SYS_CACHE_USAGE": 0x013,
     "SYS_CACHE_FLUSH_APP": 0x014,
+    "SYS_EDITOR_RESIZE": 0x015,
 
     "SYS_FILE_CREATE": 0x020,
     "SYS_FILE_OPEN": 0x021,

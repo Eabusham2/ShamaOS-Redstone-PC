@@ -37,6 +37,7 @@ define OS_NOTICED 56
 define OS_FORCE 60
 define OS_MASK 68
 define OS_SPACE 72
+define OS_EDIT_BYTES 76
 define OS_ALLOCATIONS 128
 
 .os_boot
@@ -124,6 +125,9 @@ BRS.EQ .os_time
 LDIS r12 SYS_GET_COUNTER
 CMP r15 r12
 BRS.EQ .os_time
+LDIS r12 SYS_EDITOR_RESIZE
+CMP r15 r12
+BRS.EQ .os_resize_editor
 LDIS r12 SYS_ALLOC
 CMP r15 r12
 BRS.EQ .os_allocate
@@ -432,6 +436,60 @@ LDW r12 r15 44
 LDW r13 r15 48
 LDW r14 r15 52
 IRET
+
+; Editor owns a contiguous prefix of its document arena only while in use.
+; Bit 0 of the arena bitmap is 0x3000, so Editor starts at bit 1. Both
+; masks are built before touching state or a page owned by SYS_ALLOC.
+.os_resize_editor
+LDW r4 r14 OS_APP
+DEC r4
+BRS.NE .os_bad_call
+LDIS r4 65536
+CMP r4 r1
+BRS.NC .os_bad_call
+ADDIS r1 4095
+ANDIS r1 -4096
+LDW r5 r14 OS_EDIT_BYTES
+CMP r5 r1
+BRS.EQ .os_resize_done
+MOV r6 r1
+LDIS r3 12
+LDIS r4 2
+SHR r7 r5 r3
+SHL r7 r4 r7
+SUBIS r7 2
+SHR r8 r6 r3
+SHL r8 r4 r8
+SUBIS r8 2
+LDW r9 r14 OS_PAGE_MAP
+XOR r9 r9 r7
+TEST r9 r8
+BRS.NE .os_resize_busy
+OR r9 r9 r8
+; Sanitize exactly the acquired or returned pages, without clearing a
+; single byte of the retained document or an unrelated heap allocation.
+SUB r2 r6 r5
+MOV r10 r2
+MOV r1 r5
+BRS.C .os_resize_clear
+NEG r2 r2
+MOV r1 r6
+.os_resize_clear
+ADDIS r1 OS_TEXT
+CALLS .os_clear
+STW r14 r9 OS_PAGE_MAP
+STW r14 r6 OS_EDIT_BYTES
+LDW r4 r14 OS_RAM_USED
+ADD r4 r4 r10
+STW r14 r4 OS_RAM_USED
+MOV r1 r6
+.os_resize_done
+MOV r2 r0
+JMPS .os_return
+.os_resize_busy
+LDIS r1 -7
+LDIS r2 -1
+JMPS .os_return
 
 ; RAM allocation is first-fit within 21 pages. Each of the 16 ownership
 ; records holds its address and length. The mask also reserves app pages.
@@ -770,8 +828,9 @@ LDIS r3 1
 CMP r10 r3
 BRS.NE .os_check_files
 LDIS r1 OS_TEXT
-LDIS r2 65536
+LDW r2 r14 OS_EDIT_BYTES
 CALLS .os_clear
+STW r14 r0 OS_EDIT_BYTES
 JMPS .os_clear_names
 .os_check_files
 LDIS r3 2

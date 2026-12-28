@@ -62,7 +62,7 @@ module shama_services #(
         SYS_APP_EXIT_FOREGROUND=12'h007,SYS_BOOT_LOAD_OS=12'h009,
         SYS_LIFECYCLE_STATUS=12'h00b,SYS_SHUTDOWN=12'h00c,
         SYS_ALLOC=12'h010,SYS_FREE=12'h011,SYS_RAM_USAGE=12'h012,
-        SYS_CACHE_USAGE=12'h013,SYS_CACHE_FLUSH_APP=12'h014,
+        SYS_CACHE_USAGE=12'h013,SYS_CACHE_FLUSH_APP=12'h014,SYS_EDITOR_RESIZE=12'h015,
         SYS_FLASH_USAGE=12'h02a,SYS_GET_KEY=12'h030,
         SYS_GET_CONTROLLER=12'h031,SYS_INPUT_STATUS=12'h032,
         SYS_RUN_BUFFER=12'h061;
@@ -320,7 +320,7 @@ module shama_services #(
             SYS_EXIT,SYS_YIELD,SYS_GET_EVENT,SYS_GET_TIME,SYS_GET_COUNTER,
             SYS_APP_LAUNCH,SYS_APP_EXIT_FOREGROUND,SYS_BOOT_LOAD_OS,
             SYS_LIFECYCLE_STATUS,SYS_SHUTDOWN,SYS_ALLOC,SYS_FREE,
-            SYS_RAM_USAGE,SYS_CACHE_USAGE,SYS_CACHE_FLUSH_APP,
+            SYS_RAM_USAGE,SYS_CACHE_USAGE,SYS_CACHE_FLUSH_APP,SYS_EDITOR_RESIZE,
             SYS_FLASH_USAGE,SYS_GET_KEY,SYS_GET_CONTROLLER,SYS_INPUT_STATUS,
             SYS_RUN_BUFFER:is_local=1;
             default:is_local=0;
@@ -561,6 +561,12 @@ module shama_services #(
                                     clear_slot<=selected_slot;free_one<=1;clear_base<=selected_base;clear_bytes<=selected_bytes;
                                     copy_offset<=0;state<=ST_HEAP_CLEAR;
                                 end
+                            end
+                            // The reference accelerator owns the complete arena throughout editing.
+                            SYS_EDITOR_RESIZE: begin
+                                response <= foreground_app==1 && sys_args[31:0]<=65536 ?
+                                            64'd65536 : 64'hffffffffffffffff;
+                                state <= ST_RESP;
                             end
                             SYS_RAM_USAGE:begin response<={`SHAMA_RAM_BYTES,ram_used_bytes};state<=ST_RESP;end
                             SYS_CACHE_USAGE:begin response<={`SHAMA_CACHE_BYTES,cache_used_bytes};state<=ST_RESP;end
