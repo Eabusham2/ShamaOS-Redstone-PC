@@ -24,8 +24,11 @@ module shama_memory_adapter #(
 );
 `ifdef SHAMA_COMPACT_MEMORY
     // At acceptance (edge 0), latch the entire request with both enables low.
-    // Read is active from edge 1. Edge 3 samples the delayed return. Writes
-    // then get a full setup cycle, the edge 4..5 pulse and a 5..6 hold cycle.
+    // Read enable opens at E1. A full-word store already has every lane:
+    // it skips sampling and merging, commits E2..E3, holds to E4, then
+    // acknowledges. Reads and partial stores sample the return at E3.
+    // Partial stores commit E4..E5 and hold to E6. Both paths pass the
+    // same guarded commit register and reserve a complete hold cycle.
     typedef enum logic [2:0] {
         IDLE, ADDRESS_SETTLE, READ_SETTLE, ACCESS, DATA_SETTLE, COMMIT, POST_COMMIT, RESP
     } state_t;
@@ -58,33 +61,56 @@ module shama_memory_adapter #(
         assign write_commit=!rst && commit_pending;
     end
 
+    // Retain bank and word through a reset that cuts a pulse short.
+    // Incoming byte data and delayed returns share a single register.
+    wire request = !rst && state==IDLE && req_valid;
+    wire legal = request && req_addr<CAPACITY_BYTES;
+    wire retain = !rst || commit_pending;
+    wire keep_address = retain && !legal;
+    wire [BANK_BITS+ROW_BITS-1:0] current = {selected_bank,selected_row};
+    wire [BANK_BITS+ROW_BITS-1:0] next_address;
+    for(genvar b=0;b<BANK_BITS+ROW_BITS;b++) begin : address_bits
+        AO22 select_address(.A(current[b]),.B(keep_address),.C(req_addr[b+2]),.D(legal),
+                            .Y(next_address[b]));
+    end
+    wire [31:0] next_word;
+    for(genvar lane=0;lane<4;lane++) begin : byte_lanes
+        wire merge = !rst && state==ACCESS && !written_lanes[lane];
+        // A rejected request clears only the data register. No physical
+        // selection, read or write is allowed to reach a nonexistent bank.
+        wire keep = retain && !request && !merge;
+        for(genvar b=0;b<8;b++) begin : data_bits
+            localparam integer BIT_NO = lane*8+b;
+            wire incoming;
+            AO22 select_data(.A(word_data[BIT_NO]),.B(keep),.C(req_wdata[BIT_NO]),.D(legal),
+                             .Y(incoming));
+            AO21 read_lane(.A(selected_word[BIT_NO]),.B(merge),.C(incoming),.Y(next_word[BIT_NO]));
+        end
+    end
     always_ff @(posedge clk) begin
+        {selected_bank,selected_row}<=next_address;
+        word_data<=next_word;
         if(rst) begin
             state<=IDLE;read_pending<=0;latched_we<=0;written_lanes<=0;
-            // If reset cuts a write pulse short, leave its data and address
-            // untouched at this edge. They can change on the following edge.
-            if(!commit_pending) begin
-                selected_bank<=0;selected_row<=0;word_data<=0;
-            end
         end else case(state)
             IDLE:if(req_valid) begin
-                if(req_addr>=CAPACITY_BYTES) begin word_data<=0;state<=RESP;end
+                if(!legal) state<=RESP;
                 else begin
-                    selected_bank<=req_addr[ROW_BITS+2+:BANK_BITS];
-                    selected_row<=req_addr[2+:ROW_BITS];
                     latched_we<=req_we;
                     written_lanes<=req_we ? req_wstrb : 4'b0;
-                    word_data<=req_wdata;
                     state<=ADDRESS_SETTLE;
                 end
             end
-            ADDRESS_SETTLE:begin read_pending<=1;state<=READ_SETTLE;end
+            ADDRESS_SETTLE:begin
+                read_pending<=1;
+                // Reads force all lane controls low, even with stale
+                // all-ones write strobes on the request port.
+                if(&written_lanes) state<=DATA_SETTLE;
+                else state<=READ_SETTLE;
+            end
             READ_SETTLE:state<=ACCESS;
             ACCESS:begin
-                // Preserve strobed lanes in place. A zero-strobe write
-                // commits the unchanged word exactly once, as before.
-                for(integer lane=0;lane<4;lane=lane+1)
-                    if(!written_lanes[lane]) word_data[lane*8+:8]<=selected_word[lane*8+:8];
+                // Zero strobes still commit the unchanged word exactly once.
                 if(latched_we) state<=DATA_SETTLE;
                 else begin read_pending<=0;state<=RESP;end
             end

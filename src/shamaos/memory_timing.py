@@ -104,15 +104,21 @@ def _phase_margins(paths, period, budget):
     enable, data = paths["read_enable"], paths["write_data"]
     commit, feedback = paths["write_commit"], paths["selected_word"]
     address = max(row["latest"], bank["latest"])
-    # E1 read on. E3 samples the returned word and finishes the merge.
-    # E4 through E5 write. Hold all buses through E6. The earliest new
-    # address and write word are later still, so E6 is conservative.
+    # E0 selects the word and latches all submitted bytes. E1 enables the
+    # selected device. A full-word write can safely ignore the read return
+    # only if address, enable and data are all stable before its earlier E2
+    # commit. Reads and partial writes sample at E3. Partial stores have
+    # one period from that merge to E4 commit. Both pulses last one period
+    # and all outputs are held for another period after the falling edge.
     dff = template_for("DFF")
     return dict(
         select_before_read=period + enable["earliest"] - address - budget,
         read_setup=3*period - max(address, period + enable["latest"])
                    - feedback["latest"] - dff.setup_ticks - budget,
         read_hold=enable["earliest"] + feedback["earliest"] - dff.hold_ticks,
+        full_write_address_setup=2*period + commit["earliest"] - address - budget,
+        full_write_enable_setup=period + commit["earliest"] - enable["latest"] - budget,
+        full_write_data_setup=2*period + commit["earliest"] - data["latest"] - budget,
         write_setup=period + commit["earliest"] - data["latest"] - budget,
         write_pulse=period + commit["earliest"] - commit["latest"] - budget,
         write_hold=period + min(bank["earliest"], row["earliest"], data["earliest"], enable["earliest"])
@@ -143,6 +149,8 @@ def memory_timing(prepared, geometry, reports, *, period):
         margins = _phase_margins(group, period, budget)
         results[name] = dict(banks=fabric.bank_count, tile_groups=fabric.group_count,
                              device_contacts=len(paths[name]), paths=group, margins_ticks=margins,
+                             ready_edge=dict(read=3, full_write=4, masked_write=6),
+                             commit_edges=dict(full_write=[2, 3], masked_write=[4, 5]),
                              local_reserve_ticks=budget, period_ticks=period, runtime_verified=False,
                              phase_ok=min(margins.values()) >= 0)
     return results

@@ -11,11 +11,11 @@ pytestmark = pytest.mark.skipif(not shutil.which("iverilog") or not shutil.which
                                 reason="Icarus Verilog required for compact adapter simulation")
 
 
-def run_adapter(tmp_path, bench, *options):
+def run_adapter(tmp_path, bench, *options, fixtures=()):
     executable = tmp_path / "memory.vvp"
     compile_result = subprocess.run([
         "iverilog", "-g2012", "-I", RTL, "-s", bench.stem, *options,
-        "-o", executable, RTL / "shama_compact_memory.svh", bench,
+        "-o", executable, RTL / "shama_compact_memory.svh", *fixtures, bench,
     ], capture_output=True, text=True, timeout=15)
     assert compile_result.returncode == 0, compile_result.stdout + compile_result.stderr
     result = subprocess.run(["vvp", executable], capture_output=True, text=True, timeout=15)
@@ -27,6 +27,16 @@ def run_adapter(tmp_path, bench, *options):
 def test_compact_capacity_wrappers(tmp_path, kind):
     output = run_adapter(tmp_path, RTL / "tb_memory_adapter.sv", f"-Ptb_memory_adapter.KIND={kind}")
     assert f"MEMORY ADAPTER LAYERED BOUNDARIES PASS kind={kind}" in output
+
+
+@pytest.mark.parametrize("kind,banks", [(0,1), (1,24), (2,50), (3,4)],
+                         ids=["cache", "ram", "flash", "vram"])
+def test_mixed_held_requests_on_word_links(tmp_path, kind, banks):
+    fixture = Path(__file__).parent / "rtl"
+    output = run_adapter(tmp_path, fixture / "compact_word_stream.sv",
+                         "-DSHAMA_WORD_LINKS", f"-Pcompact_word_stream.KIND={kind}",
+                         fixtures=(fixture / "persistent_bank_models.sv",))
+    assert f"STREAM PASS banks={banks} clocks={30*banks}" in output
 
 
 def test_compact_direct_write_reset(tmp_path):
@@ -53,7 +63,7 @@ module compact_memory_tb;
     logic [31:0] selected_word=0;
     integer commits=0,i;
     time changed_at=0,ended_at=0;
-    bit pulse_seen=0;
+    bit pulse_seen=0,ignore_return=0;
     always #5 clk=~clk;
 
     // Only five of the eight rows in bank 2 actually exist.
@@ -61,7 +71,9 @@ module compact_memory_tb;
         .CAPACITY_BYTES(84),.GUARDED_WRITE(1)) dut(.*);
 
     always @(posedge clk) begin
-        selected_word<=read_enable ? words[index] : 32'hdeadbeef;
+        // Poison the entire return of a full write, even while its read
+        // enable remains high. It must never merge a late or stale byte.
+        selected_word<=ignore_return ? 32'hxxxxxxxx : read_enable ? words[index] : 32'hdeadbeef;
         if(read_enable && (index>=21 || !$onehot(bank_select)))
             $fatal(1,"access outside installed storage");
         if(write_commit) begin
@@ -86,11 +98,13 @@ module compact_memory_tb;
     endtask
     task automatic access(input bit writing,input [31:0] addr,data,
                           input [3:0] mask,input integer abort_after);
-        integer start_commits,phase,final_phase;
+        integer start_commits,phase,final_phase,commit_phase;
         logic [31:0] old_word,merged;
         begin
             start_commits=commits;
-            final_phase=writing ? 6 : 3;
+            ignore_return=writing && (&mask);
+            commit_phase=(&mask) ? 2 : 4;
+            final_phase=writing ? commit_phase+2 : 3;
             old_word=words[addr>>2];merged=old_word;
             for(integer lane=0;lane<4;lane=lane+1)
                 if(writing && mask[lane]) merged[lane*8+:8]=data[lane*8+:8];
@@ -99,9 +113,9 @@ module compact_memory_tb;
             for(phase=0;phase<=final_phase;phase=phase+1) begin
                 tick();
                 if(index!==(addr>>2) || read_enable!==(phase>=1 && phase<final_phase) ||
-                   write_commit!==(writing && phase==4) || req_ready!==(phase==final_phase))
+                   write_commit!==(writing && phase==commit_phase) || req_ready!==(phase==final_phase))
                     $fatal(1,"wrong address or phase %0d at %0h",phase,addr);
-                if(phase>=3 && write_data!==merged) $fatal(1,"unstable merged word");
+                if((phase>=3 || (writing && &mask)) && write_data!==merged) $fatal(1,"unstable merged word");
                 if(req_ready && req_rdata!==merged) $fatal(1,"incorrect reply");
                 // Every input can change while the latched operation is busy.
                 req_valid=phase[0];req_addr=32'hffffffff;req_we=!writing;
@@ -110,7 +124,7 @@ module compact_memory_tb;
                     @(negedge clk);rst=1;req_valid=0;#1;
                     if({write_commit,read_enable,req_ready}!==0) $fatal(1,"late reset inhibition");
                     tick();
-                    if(phase==4 && (index!==(addr>>2) || write_data!==merged))
+                    if(writing && phase==commit_phase && (index!==(addr>>2) || write_data!==merged))
                         $fatal(1,"reset moved an active write");
                     tick();rst=0;
                     if({bank_select,row_address}!==6'b001000) $fatal(1,"reset selection");
@@ -119,7 +133,7 @@ module compact_memory_tb;
             end
             req_valid=0;tick();
             if(req_ready || read_enable || write_commit) $fatal(1,"response was not one cycle");
-            if(writing && (abort_after<0 || abort_after>=5)) begin
+            if(writing && (abort_after<0 || abort_after>commit_phase)) begin
                 if(words[addr>>2]!==merged || commits!=start_commits+1) $fatal(1,"bad commit");
             end else if(words[addr>>2]!==old_word || commits!=start_commits)
                 $fatal(1,"unintended commit");
@@ -148,6 +162,7 @@ module compact_memory_tb;
         access(1,83,32'h88776655,4'b1000,-1);
         reject(84);reject(95);reject(96);reject(32'hffffffff);
         for(i=0;i<=6;i=i+1) access(1,83,32'h90face00+i,4'b1011,i);
+        for(i=0;i<=4;i=i+1) access(1,83,32'h1940be00+i,4'b1111,i);
         for(i=0;i<=3;i=i+1) access(0,83,32'hffffffff,15,i);
         access(1,83,32'habcd0001,15,-1);
         access(0,80,0,0,-1);

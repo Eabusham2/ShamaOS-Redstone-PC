@@ -50,23 +50,26 @@ module gpu_copy_latency;
             $fatal(1,"copy %d reads %d writes %d commits %d cycles",reads,writes,commits,copies);
         $display("COPY words=%0d cycles=%0d",words,copies);
     endtask
+    // A read occupies five clocks and a complete word occupies six,
+    // including the response handshake and return to the idle state.
+    localparam integer PAIR_CLOCKS=5+6;
     initial begin
         repeat(3) @(negedge clk);
         rst=0;
-        check_copy(1800,23400);
+        check_copy(1800,1800*PAIR_CLOCKS);
         check_copy(0,181);
         write_mmio(8,18); write_mmio(12,42); run_cmd(gpu.GPU_CLEAR_PIXEL);
-        check_copy(10,311);
+        check_copy(10,181+10*PAIR_CLOCKS);
         write_mmio(12,179); run_cmd(gpu.GPU_CLEAR_PIXEL);
-        check_copy(10,310);
+        check_copy(10,180+10*PAIR_CLOCKS);
         run_cmd(gpu.GPU_CLEAR);
-        check_copy(1800,23400);
+        check_copy(1800,1800*PAIR_CLOCKS);
         write_mmio(12,37); run_cmd(gpu.GPU_CLEAR_PIXEL);
         write_mmio(4,gpu.GPU_COPY_BUFFER); write_mmio(40,1);
         wait(gpu.state==gpu.ST_COPY_WRITE);
         @(negedge clk); rst=1;
         repeat(3) @(negedge clk); rst=0;
-        check_copy(1800,23400);
+        check_copy(1800,1800*PAIR_CLOCKS);
         $display("COPY LATENCY PASS");
         $finish;
     end

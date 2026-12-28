@@ -57,11 +57,29 @@ def test_independent_bank_taps_and_reversed_readbacks(monkeypatch):
     assert "bank_select" not in result["cache"]["paths"]
     assert result["vram"]["paths"]["write_data"]["latest"] == 246
     assert result["vram"]["paths"]["selected_word"]["earliest"] == 186
+    for row in result.values():
+        assert row["ready_edge"] == {"read":3, "full_write":4, "masked_write":6}
+        assert row["commit_edges"] == {"full_write":[2,3], "masked_write":[4,5]}
+        margins = row["margins_ticks"]
+        assert margins["full_write_data_setup"] == margins["write_setup"] + row["period_ticks"]
     reports["u_ram"]["register_to_output"][-1]["max_ticks"] = 1_000_000
     second = mt.memory_timing(prepared,g,reports,period=500_000)
     assert not second["ram"]["phase_ok"]
     assert second["ram"]["margins_ticks"]["select_before_read"] < 0
     assert second["cache"] == result["cache"]
+
+
+def test_early_full_write_requires_enable_before_commit(monkeypatch):
+    prepared,g,reports,_ = _case(monkeypatch)
+    # At this skew the address is settled and the E3 return has ample time,
+    # but E2 would assert commit before the E1 read enable reaches storage.
+    stage = next(r for r in reports["u_ram"]["register_to_output"] if r["port"]=="read_enable")
+    stage["max_ticks"] = 500100
+    timing = mt.memory_timing(prepared,g,reports,period=500000)
+    assert not timing["ram"]["phase_ok"] and timing["cache"]["phase_ok"]
+    margins = timing["ram"]["margins_ticks"]
+    assert margins["full_write_enable_setup"] < 0
+    assert all(value > 0 for field,value in margins.items() if field!="full_write_enable_setup")
 
 
 @pytest.mark.parametrize("fault", ["drop","reverse","swap","late","clock","low","early_write"])

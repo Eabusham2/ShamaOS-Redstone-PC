@@ -116,12 +116,23 @@ and local returns are included in the following counts. The tradeoff is local
 logic in exchange for fewer long connections; it is not a measured whole-machine
 speed claim.
 
-The compact controller latches the address and returns a read after three
-core edges. A byte-preserving write takes six edges, including a full cycle
-between data preparation and the write strobe and a full hold cycle. There is no rotating
-row seek. The duration of a safe physical core clock still depends on route,
-decoder and storage timing; these controller phase counts are not Minecraft
-wall-clock measurements.
+The compact controller latches the address and data at edge E0, then
+asserts read enable at E1. Each write uses a registered, reset-guarded
+commit pulse and a full hold cycle. No operation seeks through rows.
+
+| Operation | Read sample | Commit pulse | Ready goes high | Clocks per transaction |
+|---|---|---|---|---:|
+| Read | E3 | None | E3 | 5 |
+| Write all four bytes | Unneeded | E2–E3 | E4 | 6 |
+| Write with any other byte mask | E3 | E4–E5 | E6 | 8 |
+
+The last column includes the edge that consumes the ready response.
+A complete write already has the final word at E0. The shorter path
+keeps read enable high across commit but does not need the returning
+data. A partial write merges unstrobed bytes from the old word. Even a
+zero-byte mask commits once, preserving the word. The controller phase
+counts describe the logical interface. Physical clock limits depend on
+the final route, decoder and storage timing.
 
 | Fabric | Bank modules | Logical tiles | Storage-only chunks | With local controls and decoder |
 |---|---:|---:|---:|---:|

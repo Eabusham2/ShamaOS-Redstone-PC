@@ -126,12 +126,15 @@ state through the final response, excluding queue and command dispatch.
 
 | Starting condition | VRAM reads and writes combined | Core cycles |
 |---|---:|---:|
-| Reset, clear or scroll | 3,600 | 23,400 |
-| One changed row other than the last | 20 | 311 |
-| Only the last row changed | 20 | 310 |
+| Reset, clear or scroll | 3,600 | 19,800 |
+| One changed row other than the last | 20 | 291 |
+| Only the last row changed | 20 | 290 |
 | No changed rows | 0 | 181 |
 
-Reading one word takes five cycles and writing it takes eight. A sparse copy
+The compact adapter reads one word in five cycles. Each complete word write
+takes six cycles, including the response handshake. Skipping the merge
+saves two cycles per word, reducing a full copy from 23,400 to 19,800 cycles.
+Writes with partial byte enables still take eight cycles. A sparse copy
 checks 180 rows plus one termination cycle, except when the last transfer
 reaches the end of VRAM's destination frame directly. [Additional RTL
 tests](../tests/test_gpu_sparse.py) compare full frame contents with a

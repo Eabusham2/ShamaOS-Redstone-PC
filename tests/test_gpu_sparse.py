@@ -126,3 +126,7 @@ def test_copy_cycles_on_production_vram_adapter_and_reset(tmp_path):
     ], capture_output=True, check=True, timeout=20)
     result = subprocess.run(["vvp", exe], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0 and "COPY LATENCY PASS" in result.stdout, result.stdout + result.stderr
+    measurements = re.findall(r"COPY words=(\d+) cycles=(\d+)", result.stdout)
+    assert [(int(words), int(cycles)) for words, cycles in measurements] == [
+        (1800, 19800), (0, 181), (10, 291), (10, 290), (1800, 19800), (1800, 19800),
+    ]
