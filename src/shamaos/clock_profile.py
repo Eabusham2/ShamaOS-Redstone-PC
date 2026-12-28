@@ -337,7 +337,9 @@ def _require_profile(report, schedule):
             or type(minimum) is not int or not 0 < minimum <= schedule.queue
             or row.get("turbo_margin_ticks") != schedule.queue-minimum
             or row.get("normal_margin_ticks") != 2*schedule.queue-minimum
-            or row.get("local_minimum_ticks") != limits(report)):
+            or row.get("high_ticks") != schedule.queue//2
+            or (bounds := row.get("local_minimum_ticks")) != limits(report)
+            or minimum != max(bounds.values()) or bounds.get(row.get("critical")) != minimum):
         raise ValueError("physical clock report refers to an unsafe or different tap")
 
 

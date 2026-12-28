@@ -149,3 +149,20 @@ def test_wire_refit_uses_emitted_paths_and_keeps_a_timing_fallback(monkeypatch):
     monkeypatch.setattr(machine_timing,"qualify_interconnect",fail)
     assert cp.restore_compact_routes(original) is original
     assert original.shell.source["clock_wire_refit"]["rejected"]
+
+
+@pytest.mark.parametrize("wrong", ["minimum", "critical", "high"])
+def test_tap_cannot_understate_the_slowest_path_or_change_pulse_width(wrong):
+    baseline = example(12)
+    profile = baseline[2]["clock_profile"]
+    if wrong == "minimum":
+        # Even mutually consistent margins must reflect the routed maximum.
+        profile["minimum_period_ticks"] -= 1
+        profile["turbo_margin_ticks"] += 1
+        profile["normal_margin_ticks"] += 1
+    elif wrong == "critical":
+        profile["critical"] = "u_cpu"
+    else:
+        profile["high_ticks"] -= 1
+    with pytest.raises(ValueError, match="unsafe"):
+        cp.select_routed_profile(baseline, lambda s: pytest.fail("untrusted baseline"))
