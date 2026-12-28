@@ -20,7 +20,7 @@ from shamaos.cli import _use_compact_geometry
 from shamaos.band_placement import band_offsets
 from shamaos.cluster_placement import pack_columns, tighten_columns
 from shamaos.clock_placement import counter_offsets
-from shamaos.compact_placement import _stacks, video_trials
+from shamaos.compact_placement import _stacks, handoff_trials, video_trials
 from shamaos.generator import geometry_from_config, load_config
 from shamaos.hardware.fabric_routes import _assign
 from shamaos.hardware.bundle_routes import bundled_rows
@@ -405,6 +405,15 @@ def _layouts(names, nets, sizes, port_x=None):
             for name,offsets in video_trials(bounds,links):
                 yield "counter-"+name, {k:(x+round(offsets.get(k,0)/16),z)
                                         for k,(x,z) in packed.items()}, raised
+            # Same intact GPU banks, translated by whole chunks only.
+            clearance = max(16, columns[owner["u_gpu"]][3])
+            queue = {owner[n] for n in system.PRIVATE_BANKS["u_gpu"]}
+            bank_gap = max(16, sum(columns[i][3]-3 for i in queue) + 3)
+            stripe = (shelf.min.x+moves[clock].x, shelf.max.x+moves[clock].x)
+            for name, delta in handoff_trials(bounds, links, clearance, shelf=stripe, bank_gap=bank_gap):
+                yield "counter-"+name, {
+                    k: (x + delta[k].x//16, z + delta[k].z//16) if k in delta else (x,z)
+                    for k,(x,z) in packed.items()}, raised
 
 
 def _trunks(contact_groups, *, pitch=4):
@@ -543,7 +552,7 @@ def _choose_layout(names,nets,sizes,leads,pin_orders):
 
     chosen, decks = None, []
     for layout,placement,elevated in _layouts(names,nets,sizes,pin_orders[3]):
-        if layout in ("counter-deck","counter-shelf","counter-video","counter-bus","counter-local"):
+        if layout.startswith("counter-"):
             decks.append((layout,placement,elevated))
             continue
         for interior in (False,True):

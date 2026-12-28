@@ -124,46 +124,70 @@ def _slide_bends(points, original, fixed, *, pitch, prior, by_face=False):
     return tuple(result)
 
 
-def _busy_columns(points, original, fixed, pitch, prior, *, signal_order=False):
-    """Route the long leg through the end with the most nearby contacts.
+def _busy_columns(points, original, fixed, pitch, prior, *, signal_order=False, widest_first=False):
+    """Assign paired branches together without moving a single protected tap.
 
-    Release movable pairs together, so a whole group can change sides
-    without temporarily colliding with its own previous X paths.
+    The first two passes put the longest leg on the denser side. The
+    width-first alternative reserves long horizontal buses before shorter
+    crossovers. It checks both directions and uses the additional occupied
+    rows and columns as a local cost. Only the complete wire union decides
+    whether these assignments beat the existing arrangement.
     """
     used = defaultdict(list)
     density = Counter(x//16 for arms in points for x,z in arms)
+    horizontal, vertical = _Runs(), _Runs()
+
+    def occupy(i, left, right, row):
+        insort(used[row], (left, right))
+        if widest_first:
+            horizontal.cover(row//16, left//16, right//16)
+            for x, y in points[i]:
+                vertical.cover(x//16, min(y,row)//16, max(y,row)//16)
+
     pairs = []
     for i,(arms,z) in enumerate(zip(points,original,strict=True)):
         xs,ends = zip(*arms)
         left,right = min(xs),max(xs)
         if i in fixed or len(ends)!=2 or not min(ends)+12 <= z <= max(ends)-12:
-            insort(used[z],(left,right))
+            occupy(i, left, right, z)
             continue
         (north,a),(south,b) = sorted(arms,key=lambda p:p[1])
-        pairs.append((a-b,left,i,right,a,b,density[north//16]>=density[south//16]))
+        u, v = north//16, south//16
+        key = (left-right, -max(density[u], density[v])) if widest_first else (a-b, i if signal_order else left)
+        pairs.append((key, i, left, right, a, b, u, v))
     output = list(original)
-    # On an interleaved bank the physical left ends and the logical
-    # bus order disagree. Try both, keeping long pairs first either way.
-    order = (lambda p:(p[0],p[2])) if signal_order else None
-    for _,left,i,right,a,b,near_south in sorted(pairs,key=order):
+    for _, i, left, right, a, b, u, v in sorted(pairs):
         low,high = a+12,b-12
         low += (original[i]-low)%pitch
         high -= (high-original[i])%pitch
         limit = _ticks((a,b),prior[i])
-        rows = range(high,low-1,-pitch) if near_south else range(low,high+1,pitch)
-        for z in rows:
-            intervals = used.get(z,())
-            k = bisect_left(intervals,(left,))
-            if ((k and intervals[k-1][1]+4 > left) or
-                    (k < len(intervals) and right+4 > intervals[k][0]) or _ticks((a,b),z) > limit):
-                continue
-            insort(used[z],(left,right))
-            output[i] = z
-            break
+        northward = range(high,low-1,-pitch), density[u]
+        southward = range(low,high+1,pitch), density[v]
+        if widest_first:
+            choices = (northward, southward)
         else:
-            # The old assignment was feasible. Never strand a short link
-            # in order to make a long link look better.
+            choices = (northward if density[u] >= density[v] else southward,)
+        best = None
+        for rows, load in choices:
+            for z in rows:
+                intervals = used.get(z,())
+                k = bisect_left(intervals,(left,))
+                if ((k and intervals[k-1][1]+4 > left) or
+                        (k < len(intervals) and right+4 > intervals[k][0]) or _ticks((a,b),z) > limit):
+                    continue
+                extra = 0
+                if widest_first:
+                    extra = (vertical.extra(u, a//16, z//16) + vertical.extra(v, z//16, b//16)
+                             + horizontal.extra(z//16, left//16, right//16))
+                trial = extra, -load, z
+                if best is None or trial < best:
+                    best = trial
+                break
+        if best is None:
+            # Never strand a short link to make a long one look better.
             return tuple(original)
+        output[i] = best[2]
+        occupy(i, left, right, best[2])
     return tuple(output)
 
 
@@ -185,6 +209,7 @@ def bundled_rows(points, original, fixed, *, pitch, prior):
         _slide_bends(points,original,fixed,pitch=pitch,prior=prior),
         _busy_columns(points,original,fixed,pitch,prior),
         _busy_columns(points,original,fixed,pitch,prior,signal_order=True),
+        _busy_columns(points,original,fixed,pitch,prior,widest_first=True),
         _slide_bends(points,original,fixed,pitch=pitch,prior=prior,by_face=True),
     ))
     if len(candidates) == 1:

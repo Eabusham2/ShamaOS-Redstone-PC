@@ -244,6 +244,30 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof, device_sl
                         yield "tight-counter-"+label, aligned
 
 
+def _slide_range(boxes, group):
+    """X range preserving both board edges and the gaps beside a rigid row."""
+    low = min(b[0] for b in boxes.values()) - min(boxes[k][0] for k in group)
+    high = max(b[1] for b in boxes.values()) - max(boxes[k][1] for k in group)
+    for k in group:
+        a, b, north, south = boxes[k]
+        for name, (x0, x1, z0, z1) in boxes.items():
+            if name in group or z0 > south or z1 < north:
+                continue
+            if x1 < a:
+                low = max(low, x1+1+SIDE_GAP-a)
+            elif b < x0:
+                high = min(high, x0-1-SIDE_GAP-b)
+            else:
+                # Do not split a vertical stack spanning either row.
+                return None
+    return (low, high) if low <= 0 <= high else None
+
+
+def _chunk_step(target, low, high):
+    """Stay on the current chunk phase and inside an inclusive interval."""
+    return 16 * min(high//16, max(-(-low//16), round(target / 16)))
+
+
 def video_bus_offsets(boxes, links, *, shared_bus=False, balanced=False):
     """Center the long GPU runs and the display inputs over the CPU outlets.
 
@@ -289,29 +313,15 @@ def video_bus_offsets(boxes, links, *, shared_bus=False, balanced=False):
         if not shared:
             return {}
         separation += ((3*shared+15)//16)*16
-    west = min(b[0] for b in boxes.values())
-    east = max(b[1] for b in boxes.values())
     shifts = {}
     # Wide debug and memory interfaces can pull the median far from the
     # other CPU pins. Try the midpoint of both medians for the GPU alone.
     gpu_center = (target+median_low(processor))//2 if balanced else target
     for group, contacts, center in ((front, bridge, target-separation), ({"u_gpu"}, video, gpu_center)):
-        low = west - min(boxes[k][0] for k in group)
-        high = east - max(boxes[k][1] for k in group)
-        for k in group:
-            a, b, north, south = boxes[k]
-            for name, (x0, x1, z0, z1) in boxes.items():
-                if name in group or z0 > south or z1 < north:
-                    continue
-                if x1 < a:
-                    low = max(low, x1+1+SIDE_GAP-a)
-                elif b < x0:
-                    high = min(high, x0-1-SIDE_GAP-b)
-                else:
-                    # Do not split a vertical stack spanning either row.
-                    return {}
-        if not low <= 0 <= high:
+        limits = _slide_range(boxes, group)
+        if limits is None:
             return {}
+        low, high = limits
         dx = min(high, max(low, center-median_low(contacts)))
         if dx:
             shifts.update(dict.fromkeys(group, dx))
@@ -369,6 +379,137 @@ def _queue_slide(boxes, links, shifts):
     return dict.fromkeys(banks,dx)
 
 
+def _bank_clearance(boxes, banks, offsets, clearance, bank_gap):
+    """Protect foreign rows and the two south-facing stair approaches."""
+    zero = Vec3(0, 0, 0)
+    for key in (*banks, "u_vram"):
+        x0, x1, z0, z1 = boxes[key]
+        shift = offsets.get(key, zero)
+        for name, (lo, hi, rear, face) in boxes.items():
+            if (name == "u_clock_control" or name == key or
+                    (key in banks and name in banks)):
+                continue
+            other = offsets.get(name, zero)
+            if x0+shift.x > hi+other.x+SIDE_GAP or lo+other.x > x1+shift.x+SIDE_GAP:
+                continue
+            gap = clearance if name == "u_gpu" else bank_gap if name in banks else SIDE_GAP
+            if face+other.z+gap < z0+shift.z or rear+other.z > z1+shift.z+SIDE_GAP:
+                continue
+            return False
+    return True
+
+
+def handoff_trials(boxes, links, clearance, *, shelf=None, bank_gap=16):
+    """Close the aisle behind the command queue without moving the clock.
+
+    Boxes are inclusive (west, east, north, south), in blocks. The four
+    private banks may be stacked, so slide them together. The caller checks
+    the exact raised shelf in 3D before passing any pose to the router.
+    """
+    from .system_build import PRIVATE_BANKS
+
+    banks = PRIVATE_BANKS["u_gpu"]
+    if not {"u_cpu", "u_gpu", "u_display_bridge", "u_vram", "u_clock_control", *banks} <= boxes.keys():
+        return
+    cpu, gpu = boxes["u_cpu"], boxes["u_gpu"]
+    front = {n for n, b in boxes.items() if b[2] > cpu[3]}
+    if ("u_display_bridge" not in front or "u_clock_control" in front
+            or gpu[3] >= cpu[2] or min(clearance, bank_gap) < 12):
+        return
+    # Use the same unobstructed strip as the adapter. The existing shelf
+    # and both edges of the board stay fixed throughout these trials.
+    a, b, back, _ = boxes["u_vram"]
+    if any(not (a <= boxes[k][0] <= boxes[k][1] <= b and boxes[k][3] < back) for k in banks):
+        return
+    clock = boxes["u_clock_control"]
+    if b < clock[0] or a > clock[1]:
+        return
+    north = min(boxes[n][2] for n in banks)
+    south = max(boxes[n][3] for n in banks)
+    dz = (north - gpu[3] - clearance - 1) // 16 * 16
+    if dz <= 0 or any(boxes[k][2] <= south and boxes[k][3] >= north-dz and
+                      boxes[k][0] <= b+SIDE_GAP and boxes[k][1] >= a-SIDE_GAP
+                      for k in boxes if k not in banks and k != "u_clock_control"):
+        return
+
+    links = tuple(links)
+    external, processor, video, connected = [], [], [], set()
+    contacts, distances = [], []
+    for link in links:
+        pins = dict(link)
+        if "u_cpu" in pins:
+            processor.append(pins["u_cpu"])
+            if len(link) == 2 and link[0][0] == "u_cpu" and None in pins:
+                external.append(pins["u_cpu"])
+        if len(link) == 2 and "u_gpu" in pins:
+            for key in pins:
+                if key in banks:
+                    connected.add(key)
+                    contacts.append(pins[key])
+                    distances.append(pins["u_gpu"] - pins[key])
+            if "u_display_bridge" in pins:
+                video.append(pins["u_gpu"])
+    if len(connected) != len(banks):
+        return
+    moved = dict.fromkeys(banks, Vec3(0, 0, -dz))
+    if not _bank_clearance(boxes, banks, moved, clearance, bank_gap):
+        return
+    yield "dock", moved
+    if not video or not external:
+        return
+
+    # Make the processor and video contacts meet partway. Keep every
+    # element on the front row rigidly attached to its original neighbors.
+    target = median_low(external)
+    center = (target + median_low(processor)) // 2
+    nearest = min(front, key=lambda n: (abs(boxes[n][0]+boxes[n][1]-2*center), n))
+    midpoint = (boxes[nearest][0]+boxes[nearest][1])//2
+    steps = [(front, (center - midpoint)//2), ({"u_gpu"}, (target - median_low(video))//2)]
+    west = min(boxes[n][0] for n in banks)
+    east = max(boxes[n][1] for n in banks)
+
+    def pose(steps):
+        offsets = {}
+        for group, dx in steps:
+            limits = _slide_range(boxes, group)
+            if limits is None:
+                return None
+            offset = _chunk_step(dx, *limits)
+            if offset:
+                offsets.update(dict.fromkeys(group, Vec3(offset, 0, 0)))
+        return offsets
+
+    aligned = pose(steps)
+    if aligned is not None:
+        dx = median_low(distances) + aligned.get("u_gpu", Vec3(0, 0, 0)).x
+        shift = Vec3(_chunk_step(dx, a-west, b-east), 0, -dz)
+        aligned.update(dict.fromkeys(banks, shift))
+        if aligned != moved and _bank_clearance(boxes, banks, aligned, clearance, bank_gap):
+            yield "handoff", aligned
+
+    # Put the private queue alongside the GPU's display contacts, keeping
+    # the VRAM return bus half a video strip to the west of CPU center.
+    # Like gpu_shelf, permit overhang behind the low counter. The controller
+    # must remain on the same reserved X strip, behind the tall reset rail.
+    if shelf is None or not (shelf[0]+SIDE_GAP <= a and b+SIDE_GAP <= shelf[1]):
+        return
+    split = video_bus_offsets(boxes, links, shared_bus=True)
+    if not split:
+        return
+    spine = pose(((front, split.get("u_display_bridge", 0)), ({"u_gpu"}, split.get("u_gpu", 0))))
+    if spine is None:
+        return
+    center = median_low(processor) - ((3*len(video)+31)//32)*16
+    adapter = _chunk_step(center-(a+b+1)//2, shelf[0]+SIDE_GAP-a, shelf[1]-SIDE_GAP-b)
+    run = (back - (south-dz) - bank_gap - 1)//16*16
+    spine["u_vram"] = Vec3(adapter, 0, -run)
+    dx = median_low(video) + spine.get("u_gpu", Vec3(0, 0, 0)).x - median_low(contacts)
+    shift = Vec3(_chunk_step(dx, a+adapter-west, b+adapter-east), 0, -dz)
+    spine.update(dict.fromkeys(banks, shift))
+    if spine != aligned and _bank_clearance(boxes, banks, spine, clearance, bank_gap):
+        yield "spine", spine
+
+
 def _video_candidates(parts, provisional, shell):
     bounds = {n:(p.bounds.min.x, p.bounds.max.x, p.bounds.min.z, p.bounds.max.z)
               for n,p in parts.items()}
@@ -385,6 +526,25 @@ def _video_candidates(parts, provisional, shell):
             if any(moved[name].bounds.intersects(box) for name in shifts for box in regions):
                 continue
         yield label,moved
+
+    if "u_clock_control" not in parts or "u_gpu" not in parts:
+        return
+    from .system_build import PRIVATE_BANKS
+    def gap(names):
+        levels = {pin.y for n in names if n in parts for ports in (parts[n].input_ports, parts[n].output_ports)
+                  for pins in ports.values() for pin in pins if pin.z == parts[n].bounds.max.z}
+        return max(16, 6*len(levels)+3)
+
+    regions = parts["u_clock_control"].collision_boxes
+    shelf = (regions[3].min.x, regions[3].max.x) if len(regions) == 4 else None
+    for label, offsets in handoff_trials(bounds, links, gap(("u_gpu",)),
+                                         shelf=shelf, bank_gap=gap(PRIVATE_BANKS["u_gpu"])):
+        shifts = {n: offsets.get(n, Vec3(0, 0, 0)) for n in parts}
+        moved = _translate(parts, shifts)
+        # The broad shelf is only a packing hint. The exact 3D envelope
+        # of the reset, STEP and counter circuits remains authoritative.
+        if not any(moved[n].bounds.intersects(b) for n in offsets for b in regions):
+            yield label, moved
 
 
 def video_trials(bounds, links):

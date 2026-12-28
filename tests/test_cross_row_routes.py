@@ -274,8 +274,11 @@ def test_signal_order_compacts_interleaved_south_returns_without_moving_the_cloc
             fp.horizontal(z,x,y)
         return sum(mask.bit_count() for mask in fp.regions.values())
     old = _busy_columns(points,original,{0},3,prior)
+    logical = _busy_columns(points,original,{0},3,prior,signal_order=True)
+    wide = _busy_columns(points,original,{0},3,prior,widest_first=True)
     chosen = bundled_rows(points,original,{0},pitch=3,prior=prior)
-    assert measure(chosen) == 422 < measure(old) == 427
+    assert measure(logical) == 422 < measure(old) == 427
+    assert measure(chosen) == measure(wide) == 362 < measure(logical)
     assert chosen[0] == original[0]
     assert len(set(chosen)) == len(ends)
     for before,after in zip(prior,chosen,strict=True):
