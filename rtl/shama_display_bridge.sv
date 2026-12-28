@@ -26,30 +26,38 @@ module shama_display_bridge #(
     // skipped clean row. The least significant bit is the leftmost pixel.
     localparam integer ROW_BEATS = WIDTH / SCAN_BITS;
     wire [(ROW_BEATS > 1 ? $clog2(ROW_BEATS) : 1)-1:0] slot;
+    wire [ROW_BEATS-1:0] selected_word;
     wire [(HEIGHT > 1 ? $clog2(HEIGHT) : 1)-1:0] address_row;
     if (WIDTH == 320 && HEIGHT == 180) begin : native_address
-        // Five pairs of 32-bit beats per row. Split the pair index into
-        // base-16 digits: 256*h + 16*m + l = 5*(51*h + 3*m) + h + m + l.
-        // The digit sum fits 0..33 even for indices beyond the last row.
-        // Each crossed multiple of five contributes one row to the quotient.
-        wire [9:0] pair = pixel_index[15:6];
-        wire [5:0] folded = pair[9:8] + pair[7:4] + pair[3:0];
-        // Encode the six ordered thresholds directly, avoiding a chain
-        // of additions. Only three low bits of the remainder can be set.
-        wire t1 = folded >= 6'd5,  t2 = folded >= 6'd10;
-        wire t3 = folded >= 6'd15, t4 = folded >= 6'd20;
-        wire t5 = folded >= 6'd25, t6 = folded >= 6'd30;
-        wire [2:0] carry = {t4, (t2 && !t4) || t6,
-                            (t1 && !t2) || (t3 && !t4) || (t5 && !t6)};
-        wire [2:0] pair_slot = folded[2:0] - 3'd5*carry;
-        // 51*h = 16*(3*h) + 3*h. Even at h=3 both nibbles fit.
-        wire [3:0] high = 4'd3*pair[9:8];
-        wire [5:0] middle = 6'd3*pair[7:4];
-        assign address_row = {high,high} + middle + carry;
-        assign slot = {pair_slot,pixel_index[5]};
+        // Divide the ten-bit pair index by five in base four. The leading
+        // digit already fits in the remainder. Each subsequent digit d
+        // gives 4*r+d = 5*r+(d-r), so the quotient digit is r or r-1.
+        wire [4:0] remainder [0:4];
+        assign remainder[0] = 5'b1 << pixel_index[15:14];
+        for (genvar i=0; i<4; i=i+1) begin : divider
+            wire [4:0] last = remainder[i];
+            wire [1:0] digit = pixel_index[13-2*i-:2];
+            // In one-hot form, negate r modulo five by reversing four
+            // wires, then rotate by d to obtain the next remainder.
+            wire [4:0] neg = {last[1],last[2],last[3],last[4],last[0]};
+            wire [4:0] odd = digit[0] ? {neg[3:0],neg[4]} : neg;
+            assign remainder[i+1] = digit[1] ? {odd[2:0],odd[4:3]} : odd;
+            assign address_row[7-2*i] = last[4] || last[3] || (last[2] && digit[1]);
+            assign address_row[6-2*i] = last[4] || (last[3] && (&digit)) ||
+                                       (last[2] && !digit[1]) || (last[1] && (|digit));
+        end
+        wire [4:0] final_rem = remainder[4];
+        assign slot = {final_rem[4],final_rem[3] || final_rem[2],
+                       final_rem[3] || final_rem[1],pixel_index[5]};
+        // Each remainder directly selects a pair of 32-bit column words.
+        for (genvar p=0; p<5; p=p+1) begin : word_pair
+            assign selected_word[2*p]   = final_rem[p] && !pixel_index[5];
+            assign selected_word[2*p+1] = final_rem[p] &&  pixel_index[5];
+        end
     end else begin : general_address
         assign slot = (pixel_index / SCAN_BITS) % ROW_BEATS;
         assign address_row = pixel_index / WIDTH;
+        for (genvar i=0; i<ROW_BEATS; i=i+1) assign selected_word[i] = slot == i;
     end
     localparam bit INVERT_ON_ODD = (HEIGHT % 2 == 0);
     wire row_inverted = UPRIGHT_PANEL && (address_row[0] == INVERT_ON_ODD);
@@ -63,9 +71,9 @@ module shama_display_bridge #(
     assign pixel_ready = !waiting_commit && !row_commit;
     wire accept = !rst && pixel_valid && pixel_ready;
     wire retain = !rst && (!accept || pixels_pending);
-    wire write_output = accept && slot == ROW_BEATS-1;
+    wire write_output = accept && selected_word[ROW_BEATS-1];
     for (genvar i = 0; i < ROW_BEATS; i++) begin : columns
-        wire write_word = accept && slot == i;
+        wire write_word = accept && selected_word[i];
         wire keep_word = retain && !write_word;
         logic [SCAN_BITS-1:0] word_data;
         wire [SCAN_BITS-1:0] next_word;
@@ -115,7 +123,7 @@ module shama_display_bridge #(
         logic keep_word, write_word;
         always_comb begin
             if (rst || (waiting_commit && row_ready)) {keep_word,write_word} = 2'b00;
-            else if (pixel_valid && pixel_ready && slot == i) {keep_word,write_word} = 2'b01;
+            else if (pixel_valid && pixel_ready && selected_word[i]) {keep_word,write_word} = 2'b01;
             else {keep_word,write_word} = 2'b10;
         end
         always_ff @(posedge clk)
@@ -128,7 +136,7 @@ module shama_display_bridge #(
     logic keep_output, write_output;
     always_comb begin
         if (rst) {keep_output,write_output} = 2'b00;
-        else if (pixel_valid && pixel_ready && slot == ROW_BEATS-1) {keep_output,write_output} = 2'b01;
+        else if (pixel_valid && pixel_ready && selected_word[ROW_BEATS-1]) {keep_output,write_output} = 2'b01;
         else {keep_output,write_output} = 2'b10;
     end
     assign row_data = ~row_n;

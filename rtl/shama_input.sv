@@ -219,9 +219,13 @@ module shama_input #(
         else assign present[slot]=universal[slot] && !(|universal[slot-1:0]);
     end
     for(genvar b=0;b<RECORD_BITS;b=b+1) begin : priority_bit
-        wire [FIFO_DEPTH-1:0] candidates;
-        for(genvar slot=0;slot<FIFO_DEPTH;slot=slot+1) begin : payload
-            assign candidates[slot]=present[slot] && compact_fifo[slot][b];
+        // Select adjacent records locally before joining the read bus.
+        wire [(FIFO_DEPTH+1)/2-1:0] candidates;
+        for(genvar slot=0;slot<FIFO_DEPTH;slot=slot+2) begin : payload
+            if(slot+1<FIFO_DEPTH)
+                AO22 read_pair(.A(compact_fifo[slot][b]), .B(present[slot]),
+                               .C(compact_fifo[slot+1][b]), .D(present[slot+1]), .Y(candidates[slot/2]));
+            else assign candidates[slot/2]=present[slot] && compact_fifo[slot][b];
         end
         assign selected_record[b]=|candidates;
     end
@@ -489,26 +493,23 @@ module shama_input #(
         // sources and all arrivals, including when a removal is in flight.
         wire shift=ack_prefix[slot+1] || evict_prefix[slot+1];
         wire skip_two;
-        wire [16:0] following,second;
-        if(slot+1<FIFO_DEPTH) begin
-            assign skip_two=ack_prefix[slot+2] && evict_prefix[slot+2];
-            assign following=compact_fifo[slot+1];
-        end else begin
-            assign skip_two=0;
-            assign following=0;
-        end
-        if(slot+2<FIFO_DEPTH) assign second=compact_fifo[slot+2];
-        else assign second=0;
+        if(slot+1<FIFO_DEPTH) assign skip_two=ack_prefix[slot+2] && evict_prefix[slot+2];
+        else assign skip_two=0;
         // Two removals affect distinct records. If both precede slot+2,
-        // at least one precedes slot+1, so both moves share one enable.
-        wire [16:0] moved = skip_two ? second : following;
-        wire [16:0] old_record;
+        // at least one precedes slot+1. Select both neighboring sources
+        // directly, in parallel with retaining or appending a record.
         wire keep_slot = !rst && !shift;
         wire move_slot = !rst && shift;
-        for(genvar b=0; b<RECORD_BITS; b=b+1) begin : select_lane
-            AO22 select_record(.A(compact_fifo[slot][b]), .B(keep_slot),
-                               .C(moved[b]), .D(move_slot), .Y(old_record[b]));
-        end
+        wire move_one = move_slot && !skip_two;
+        wire move_two = move_slot && skip_two;
+        wire [16:0] moved;
+        if(slot+2<FIFO_DEPTH) begin : two_neighbors
+            for(genvar b=0; b<RECORD_BITS; b=b+1) begin : select_lane
+                AO22 shift_data(.A(compact_fifo[slot+1][b]), .B(move_one),
+                                .C(compact_fifo[slot+2][b]), .D(move_two), .Y(moved[b]));
+            end
+        end else if(slot+1<FIFO_DEPTH) assign moved=compact_fifo[slot+1] & {17{move_one}};
+        else assign moved=0;
 
         wire [10:0] write_arrival;
         for(genvar a=0;a<11;a=a+1) begin : append_choice
@@ -561,20 +562,27 @@ module shama_input #(
             WRITE_GUARD arriving(.A(selected),.B(!arrivals[arrival]),.Y(write_arrival[arrival]));
         end
 `endif
-        wire [RECORD_BITS-1:0] appended_record;
 `ifdef SHAMA_CORE_ACK
-        // Every controller snapshot on an edge is identical. Share one
-        // write enable for all ten bits and OR the mutually exclusive key
-        // and controller symbols before merging with the retained record.
-        wire [6:0] appended_key=pending_key[6:0] & {7{write_arrival[10]}};
+        // All new records share the same ten snapshot bits. The last
+        // seven bits carry either a key symbol or a controller code.
         wire [4:0] appended_control;
         for(genvar b=0;b<5;b=b+1) begin : control_bit
             localparam [10:0] MASK=code_selection(b);
             assign appended_control[b]=|(write_arrival[9:0] & MASK[9:0]);
         end
         wire any_write=appended_control[4] || write_arrival[10];
-        assign appended_record[6:0]=appended_key | {2'b00,appended_control};
+        wire [16:0] incoming={sampled_controller,pending_key[6:0]};
+        wire [16:0] load={{10{any_write}},{7{write_arrival[10]}}};
+        wire [16:0] local_record;
+        for(genvar b=0; b<RECORD_BITS; b=b+1) begin : store_lane
+            AO22 keep_or_write(.A(compact_fifo[slot][b]), .B(keep_slot),
+                               .C(incoming[b]), .D(load[b]), .Y(local_record[b]));
+        end
+        // The old queue's unused suffix is zero, so no retained or
+        // shifted payload can conflict with an append at this position.
+        assign reset_record[slot]=local_record | moved | {12'b0,appended_control};
 `else
+        wire [25:0] appended_record;
         wire [7:0] appended_code;
         for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : append_code
             shama_input_masked_any #(.WIDTH(11),.MASK(code_selection(bit_index))) code_bit(
@@ -586,7 +594,6 @@ module shama_input #(
         for(genvar bit_index=0;bit_index<8;bit_index=bit_index+1) begin : key_bit
             WRITE_GUARD key_value(.A(pending_key[bit_index]),.B(!write_arrival[10]),.Y(appended_record[8+bit_index]));
         end
-`endif
         for(genvar bit_index=0;bit_index<10;bit_index=bit_index+1) begin : snapshot_bit
             // Destination selection is the late factor. Keep it on A so a
             // completed admission does not wait for another inverter.
@@ -595,11 +602,6 @@ module shama_input #(
         end
         // Compaction leaves zero in every unoccupied lane. An appended record
         // therefore has no stored payload to override at its destination.
-`ifdef SHAMA_CORE_ACK
-        for(genvar bit_index=0;bit_index<RECORD_BITS;bit_index=bit_index+1) begin : store_bit
-            CLOCK_OR merge(.A(old_record[bit_index]),.B(appended_record[bit_index]),.Y(reset_record[slot][bit_index]));
-        end
-`else
         wire [25:0] old_record=shift_stored[slot] ? shifted_record[slot] : fifo[slot];
         for(genvar bit_index=0;bit_index<26;bit_index=bit_index+1) begin : store_bit
             CLOCK_OR merge(.A(old_record[bit_index]),.B(appended_record[bit_index]),.Y(next_record[slot][bit_index]));

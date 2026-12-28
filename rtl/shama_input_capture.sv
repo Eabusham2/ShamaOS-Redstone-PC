@@ -130,30 +130,36 @@ module shama_input_capture(
     (* keep *) reg [25:0] presented;
     assign {controller_out, cols_out, rows_out} = presented;
 
-    // Preselect the address independently of the returning toggles. One
-    // shared active-low line per slot gates its data through native guards.
+    // Preselect adjacent mailboxes independently of the returning toggles.
     // Only a synchronized, unconsumed token can update the output register.
-    wire [7:0] select_low;
+    wire [7:0] low_miss;
     wire [3:0] select_high;
-    wire [31:0] take, inhibit;
+    wire [31:0] selected;
+    wire [31:0] unread = token_sync ^ received;
+    wire [15:0] take;
     for (genvar low=0; low<8; low=low+1)
-        assign select_low[low] = read_index[2:0]==low;
+        assign low_miss[low] = read_index[2:0]!=low;
     for (genvar high=0; high<4; high=high+1)
         assign select_high[high] = read_index[4:3]==high;
     for (genvar slot=0; slot<32; slot=slot+1) begin : reader
-        wire selected = select_low[slot%8] && select_high[slot/8];
-        assign inhibit[slot] = !selected;
-        assign take[slot] = selected && (token_sync[slot] != received[slot]);
+        WRITE_GUARD address(.A(select_high[slot/8]), .B(low_miss[slot%8]), .Y(selected[slot]));
         always @(posedge queue_clk) begin
             if (queue_reset) received[slot] <= 0;
-            else if (selected) received[slot] <= token_sync[slot];
+            else if (selected[slot]) received[slot] <= token_sync[slot];
         end
+    end
+    for (genvar p=0; p<16; p=p+1) begin : check_pair
+        AO22 authorize(.A(unread[2*p]), .B(selected[2*p]),
+                       .C(unread[2*p+1]), .D(selected[2*p+1]), .Y(take[p]));
     end
     wire [25:0] next_sample;
     for (genvar lane=0; lane<26; lane=lane+1) begin : sample_bit
-        wire [31:0] terms;
-        for (genvar slot=0; slot<32; slot=slot+1)
-            WRITE_GUARD mask(.A(payload[slot][lane]),.B(inhibit[slot]),.Y(terms[slot]));
+        // Each pair contributes one wire per bit to the shared read bus.
+        wire [15:0] terms;
+        for (genvar p=0; p<16; p=p+1) begin : pair
+            AO22 mask(.A(payload[2*p][lane]), .B(selected[2*p]),
+                      .C(payload[2*p+1][lane]), .D(selected[2*p+1]), .Y(terms[p]));
+        end
         assign next_sample[lane] = |terms;
     end
 
