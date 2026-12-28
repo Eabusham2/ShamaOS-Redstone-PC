@@ -142,6 +142,7 @@
         end
     endtask
     task automatic remaining_apps;
+        integer head, initial_desktop, mining, last_desktop;
         begin
             open_menu(3);
             key(0,2,"C",3);
@@ -161,7 +162,33 @@
             open_menu(4);
             if (ram_store.memory['h2164>>2]<3 || ram_store.memory['h4010>>2]===0)
                 $fatal(1,"missing historical or live monitor interval");
+            // The head may have wrapped when +program and +apps run in
+            // one session. PUSH and POP must not overwrite any interval.
+            head=ram_store.memory['h2160>>2];
+            initial_desktop=('h2300>>2)+((head-3)&7)*8;
+            mining=('h2300>>2)+((head-2)&7)*8;
+            last_desktop=('h2300>>2)+((head-1)&7)*8;
+            if ((!$test$plusargs("session") && !$test$plusargs("program") &&
+                    (head!==3 || ram_store.memory['h2164>>2]!==3)) ||
+                    ram_store.memory[initial_desktop]!==0 || ram_store.memory[mining]!==3 ||
+                    ram_store.memory[last_desktop]!==0 ||
+                    ram_store.memory[initial_desktop+5]!==1920+`SHAMA_DESKTOP_BINARY_BYTES ||
+                    ram_store.memory[mining+5]!==1920+1376+`SHAMA_MINER_BINARY_BYTES)
+                $fatal(1,"corrupted Monitor history after supervisor calls");
+            if (ram_store.memory[mining+3]===0 ||
+                    (100*ram_store.memory[mining+3])>=ram_store.memory[mining+1])
+                $fatal(1,"expected a short nonzero SHA interval");
             capture("monitor");
+            control(2,4);
+            if (dut.u_cpu.regs[13]!==6 ||
+                    ram_store.memory['h20c0>>2]!==1920 ||
+                    ram_store.memory['h20c4>>2]!==`SHAMA_MONITOR_BINARY_BYTES ||
+                    ram_store.memory['h20c8>>2]!==64 ||
+                    ram_store.memory['h20cc>>2]+dut.debug_ram_used!==98304 ||
+                    ram_store.memory['h20f8>>2]+dut.debug_flash_used!==204800 ||
+                    ram_store.memory['h20fc>>2]+dut.debug_flash_used!==194560)
+                $fatal(1,"Monitor allocations do not match physical meters");
+            capture("allocations");
             control(6,0);
 
             open_menu(5);

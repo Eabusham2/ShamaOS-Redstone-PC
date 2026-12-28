@@ -7,7 +7,9 @@ from pathlib import Path
 
 from shamaos.font5x7 import glyph_rows
 from shamaos.os_image import APP_IDS, build_default_os_image
-from shamaos.flash_os import supervisor_manifest
+from shamaos.flash_os import RESIDENT_BYTES, supervisor_manifest
+from shamaos.flashfs import ShamaFS, FileType
+from shamaos.machine_spec import CACHE_BYTES, FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES, RAM_BYTES, VRAM_BYTES
 from shamaos.software_resources import software_resource_usage
 
 if __package__:
@@ -16,9 +18,9 @@ else:
     from compact_screen import screen_data
 
 
-def check_line(rows, y, text):
+def check_line(rows, y, text, *, start=0):
     """Check all pixels, lit and unlit, in each addressed 5x7 glyph."""
-    for column, letter in enumerate(text):
+    for column, letter in enumerate(text, start=start):
         x = 4 + column*6
         for dy, expected in enumerate(glyph_rows(ord(letter))):
             for dx in range(5):
@@ -26,6 +28,39 @@ def check_line(rows, y, text):
                 if value != (expected>>(4-dx)) & 1:
                     raise ValueError(f"changed pixel ({x+dx},{y+dy}) in {letter!r} of {text!r}")
     return len(text)*35
+
+
+def allocation_lines(image, usage, saved, ran):
+    """Account for named extents from the initial flash and files created by this workflow."""
+    fs = ShamaFS.deserialize(image.image)
+    sizes = {kind:sum(f.block_count*fs.block_size for f in fs.list_files() if f.file_type==kind)
+             for kind in FileType}
+    sizes[FileType.TXT] += saved*fs.block_size
+    sizes[FileType.ASM] += ran*fs.block_size
+    sizes[FileType.BIN] += ran*fs.block_size
+    metadata = fs.data_start*fs.block_size
+    flash = sum(sizes.values())+metadata
+    app = next(row for row in usage["apps"] if row["app"]=="monitor")
+    video = usage["vram"]["total_reserved_bytes"]
+    fast = app["fast_bytes"]
+
+    def pair(a,n,b,m):
+        return f"{a:<8}{n:08X} {b:<7}{m:08X}"
+
+    return {
+        4:"SYSTEM MONITOR > ALLOCATIONS", 28:"L/R PAGE    A REFRESH    B EXIT",
+        40:"RAM AND VIDEO          BYTES HEX",
+        50:pair("OS",RESIDENT_BYTES,"CODE",app["executable_bytes"]),
+        60:pair("DATA",app["workspace_bytes"],"R FREE",RAM_BYTES-app["ram_bytes"]),
+        70:pair("FAST",fast,"C FREE",CACHE_BYTES-fast),
+        80:pair("VIDEO",video,"V FREE",VRAM_BYTES-video),
+        90:"FLASH ALLOCATION       BYTES HEX",
+        100:pair("META",metadata,"SYSTEM",sizes[FileType.SYS]),
+        110:pair("PROGRAM",sizes[FileType.BIN],"SOURCE",sizes[FileType.ASM]),
+        120:pair("FILES",sizes[FileType.TXT]+sizes[FileType.DATA]+sizes[FileType.DIR],
+                 "STATE",sizes[FileType.CFG]+sizes[FileType.LOG]),
+        130:pair("F FREE",FLASH_BYTES-flash,"TO CAP",max(0,FLASH_WRITE_LIMIT_BYTES-flash)),
+    }
 
 
 def verify_session(folder):
@@ -56,7 +91,11 @@ def verify_session(folder):
             68:"H "+header_digest[32:], 80:"T 00"+"F"*30, 92:"T "+"F"*32,
             104:"S00000000 M00000000 D00000008", 116:"N", 128:"E00000000 X00000000",
         }),
-        "monitor":("monitor",before_apps,{4:"SYSTEM MONITOR",28:"L/R PAGE  U/D SCROLL  A SAMPLE"}),
+        "monitor":("monitor",before_apps,{
+            4:"SYSTEM MONITOR",28:"L/R PAGE  U/D SCROLL  A SAMPLE",
+            40:"APP",50:"LIVE",60:"DESK",70:"MINE",80:"DESK",
+        }),
+        "allocations":("monitor",before_apps,allocation_lines(image,usage,saved,int(report["program_checked"]))),
         "terminal":("terminal",before_apps,{4:"TERMINAL",48:"CALC"}),
         "calculator":("calculator",before_apps,{4:"CALCULATOR > RESULT",48:" "*14+"42"}),
         "settings":("settings",before_apps+1,{4:"SETTINGS > CURSOR SHAPE"}),
@@ -82,6 +121,11 @@ def verify_session(folder):
                  156:f"FAST    {cache:08X}/00001000 B HEX",
                  168:f"FLASH   {flash:08X}/00032000 B HEX"}
         count = sum(check_line(rows,y,value) for y,value in lines.items())
+        if name == "monitor":
+            # The comparison occupies less than one percent of the Miner
+            # interval. The previous Desktop interval has no SHA activity.
+            count += check_line(rows,70," <1%",start=22)
+            count += check_line(rows,80,"  0%",start=22)
         if name == "paint":
             # The artwork stays lit as the single-pixel cursor moves right.
             if (rows[90] >> 159) & 15 != 6:

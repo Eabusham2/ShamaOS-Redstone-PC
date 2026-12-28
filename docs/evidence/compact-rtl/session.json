@@ -5,20 +5,20 @@
     320,
     180
   ],
-  "firmware_sha256": "c39eb5791ea8f1e50729f1eb36df144dc6969d4a7bf9332960064ba56b52151a",
-  "rtl_source_digest": "8469c07cbd198c52dbbe1b502cb2874b4f43badafca4082b2262f4a98b528329",
+  "firmware_sha256": "89904ac4225cc2165d14d19b9802982e75f8038f98cfe517aac260f0dc6bea96",
+  "rtl_source_digest": "2ce17cd144239d8aa35ee526ca1d474e587f31142f9948d13df0908399ef40d1",
   "supervisor": {
     "execution": "shama-cpu-flash",
     "file": "os.sys",
     "offset_bytes": 150016,
     "reset_pc_word": 65536,
     "trap_pc_word": 65537,
-    "code_bytes": 14932,
-    "table_bytes": 5764,
-    "file_bytes": 20696,
-    "allocated_bytes": 20736,
+    "code_bytes": 15340,
+    "table_bytes": 6084,
+    "file_bytes": 21424,
+    "allocated_bytes": 21504,
     "resident_ram_bytes": 1920,
-    "sha256": "397b9017bcaa3663e66ff60e8f7391b5ed8b882cfd9e848df71e27832bdf5197"
+    "sha256": "cb08205ef4b990e436c6d1d6235ec37da6369e8cffbea060033f4b571f4f9f3c"
   },
   "save_reopen_checked": true,
   "program_checked": true,
@@ -27,83 +27,83 @@
     {
       "name": "desktop",
       "app_id": 0,
-      "core_edges": 204360,
+      "core_edges": 204977,
       "row_commits": 180,
       "pc": 7,
-      "lit_pixels": 1792,
-      "rows_sha256": "16609fc6dedb6453aa1e725efec287717cb55918c7b0d8366311342055a752a5"
+      "lit_pixels": 1790,
+      "rows_sha256": "211973add9e2d28c9f1b25e50c4676960b55d854b1b0536d23dd9b2930898a2d"
     },
     {
       "name": "editor",
       "app_id": 1,
-      "core_edges": 346564,
+      "core_edges": 347244,
       "row_commits": 360,
       "pc": 57,
-      "lit_pixels": 1787,
-      "rows_sha256": "319431777dd5226eaabb2480d01aa5b4963d83e514dbd892a371630b44e97dba"
+      "lit_pixels": 1785,
+      "rows_sha256": "990bc1c63ec076804296f03a5c3e2008ca9244bf1ea13f83d319f0d5e93984be"
     },
     {
       "name": "typed",
       "app_id": 1,
-      "core_edges": 465426,
+      "core_edges": 466118,
       "row_commits": 630,
       "pc": 57,
-      "lit_pixels": 2027,
-      "rows_sha256": "a51a39c8da5b579ded09568707caa5c7e7dec5d45e67027a2b7effc48f4f1526"
+      "lit_pixels": 2025,
+      "rows_sha256": "2f2242b4e94be30ac48b465b2eac0130557a269c7b529ee334b0b4c02956f4e5"
     },
     {
       "name": "reboot",
       "app_id": 0,
-      "core_edges": 841189,
+      "core_edges": 842745,
       "row_commits": 990,
       "pc": 7,
-      "lit_pixels": 1785,
-      "rows_sha256": "9d25d9eb6009e3325300facf36305b80f0ac2911587b29318320fd4e7886db24"
+      "lit_pixels": 1786,
+      "rows_sha256": "7896b41ba9b33cc8f4372598ecd3476d62ab896c516b32f3e7beb89386b52bc3"
     },
     {
       "name": "files",
       "app_id": 2,
-      "core_edges": 1152501,
+      "core_edges": 1154138,
       "row_commits": 1340,
       "pc": 43,
-      "lit_pixels": 2950,
-      "rows_sha256": "b2eed751ad0a9c9b455e46105510ece7b0f2bc2d2bd50bcf38d0b9341815b46d"
+      "lit_pixels": 2951,
+      "rows_sha256": "c7c39d600bcd9ae6bc8b2e2194092b0afa40633cb9157ccac9ff4e49e19b8d5f"
     },
     {
       "name": "reopened",
       "app_id": 1,
-      "core_edges": 1323554,
+      "core_edges": 1325323,
       "row_commits": 1537,
       "pc": 57,
-      "lit_pixels": 2020,
-      "rows_sha256": "359c54206c6fd39877c4f8063d00b8ed3c8439749fbaf34e7a4d9456aff9acb1"
+      "lit_pixels": 2021,
+      "rows_sha256": "192af2671e868a996d8c5f53ea6012e5246419828c5870178f0799a822423eac"
     },
     {
       "name": "source",
       "app_id": 1,
-      "core_edges": 1775424,
+      "core_edges": 1777398,
       "row_commits": 2374,
       "pc": 57,
-      "lit_pixels": 2126,
-      "rows_sha256": "ad64b0c42bdd6297d7526a23ee6e998c2737dc2e2ee6d6df16847a1c78e6373d"
+      "lit_pixels": 2127,
+      "rows_sha256": "8a56f21e0f2cda5034bf8c784477c3b30712a5f64f5b98b578c1891578f067bc"
     },
     {
       "name": "assemble",
       "app_id": 1,
-      "core_edges": 2003434,
+      "core_edges": 2005414,
       "row_commits": 3058,
       "pc": 57,
-      "lit_pixels": 1976,
-      "rows_sha256": "7fc9d2ff8f9438b20f90034530d323ac2574319a8a88b619a147c3f03c171aaf"
+      "lit_pixels": 1977,
+      "rows_sha256": "5bfedba8e4b21ed07de4fce6e8dcb8811ae1dc5d9f40e52d7367e2944c429a29"
     },
     {
       "name": "home",
       "app_id": 0,
-      "core_edges": 2221026,
+      "core_edges": 2222164,
       "row_commits": 3238,
       "pc": 7,
-      "lit_pixels": 1790,
-      "rows_sha256": "211973add9e2d28c9f1b25e50c4676960b55d854b1b0536d23dd9b2930898a2d"
+      "lit_pixels": 1784,
+      "rows_sha256": "24ab7dbd4d6b603d6042176b844b0245a025a8d8b45f172a774889bec07504b2"
     }
   ]
 }

@@ -6,16 +6,16 @@ The compact RTL booted the installed firmware, reached Desktop, processed keyboa
 
 The two sessions use the same 200 KiB image and hardware sources. They
 reach the same Desktop with identical panel data. The first workflow
-runs in **2,221,026 core cycles**, down from 6,597,188 in the
+runs in **2,222,164 core cycles**, down from 6,597,188 in the
 [previous version](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/ef3da39a0673ecfec593f625928c2069f86a8281/docs/evidence/compact-rtl).
-The second runs in **2,306,936 cycles**, down from 6,281,967. These
+The second, including an extra visit to the new allocation page, runs in **2,446,198 cycles**, down from 6,281,967. These
 measurements include the new app cleanup, metering and history saves.
 See [performance and clock selection](PERFORMANCE.md) for the differences
 between instruction counts, display work and physical timing.
 
 ## What the bench checked
 
-* The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **204,360 simulated core edges**.
+* The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **204,977 simulated core edges**.
 * Pause held the CPU counter still and a single STEP delivered exactly one clock.
 * The Editor control opened the app at 6,216 bytes of live RAM. Opening a small document added one 4,096-byte page. Key signals created `X.TXT` with the three bytes `ABC`. The three letter keys each committed ten rows. The bench checked the dirty flag, requested Home and verified that the work buffer was cleared.
 * Power was turned off while paused. The system completed shutdown, released the clock hold and cleared cache. After restart, File Explorer located `X.TXT` and transferred it back to Editor. The original bytes survived in the simulated flash.
@@ -23,15 +23,15 @@ between instruction counts, display work and physical timing.
 
 | Captured display | Simulated core edges since startup | Row commits |
 | --- | ---: | ---: |
-| [Desktop](evidence/compact-rtl/desktop.png) | 204,360 | 180 |
-| [Editor](evidence/compact-rtl/editor.png) | 346,564 | 360 |
-| [Typed ABC](evidence/compact-rtl/typed.png) | 465,426 | 630 |
-| [Restarted Desktop](evidence/compact-rtl/reboot.png) | 841,189 | 990 |
-| [File Explorer](evidence/compact-rtl/files.png) | 1,152,501 | 1,340 |
-| [Reopened document](evidence/compact-rtl/reopened.png) | 1,323,554 | 1,537 |
-| [Assembly source](evidence/compact-rtl/source.png) | 1,775,424 | 2,374 |
-| [Assemble and run](evidence/compact-rtl/assemble.png) | 2,003,434 | 3,058 |
-| [Home after HLT](evidence/compact-rtl/home.png) | 2,221,026 | 3,238 |
+| [Desktop](evidence/compact-rtl/desktop.png) | 204,977 | 180 |
+| [Editor](evidence/compact-rtl/editor.png) | 347,244 | 360 |
+| [Typed ABC](evidence/compact-rtl/typed.png) | 466,118 | 630 |
+| [Restarted Desktop](evidence/compact-rtl/reboot.png) | 842,745 | 990 |
+| [File Explorer](evidence/compact-rtl/files.png) | 1,154,138 | 1,340 |
+| [Reopened document](evidence/compact-rtl/reopened.png) | 1,325,323 | 1,537 |
+| [Assembly source](evidence/compact-rtl/source.png) | 1,777,398 | 2,374 |
+| [Assemble and run](evidence/compact-rtl/assemble.png) | 2,005,414 | 3,058 |
+| [Home after HLT](evidence/compact-rtl/home.png) | 2,222,164 | 3,238 |
 
 The [visible text checks](evidence/compact-rtl/pixels.json) compare 38,185 foreground and background pixels across these frames with the resident font, titles, filenames, typed source and memory figures. The [controller log](evidence/compact-rtl/checks.txt) records the program result and final write counts.
 
@@ -43,13 +43,18 @@ flash image and uses the same hardware. Both reports include the complete
 image digest, hardware source digest and `os.sys` metadata.
 [Session records](evidence/flash-apps/session.json) and
 [controller assertions](evidence/flash-apps/checks.txt) accompany the
-[35,109 pixel checks](evidence/flash-apps/pixels.json).
+[52,574 pixel checks](evidence/flash-apps/pixels.json).
 
 * Miner ran both hash modes and compared all eight result words. The screen
   check reads both digest rows, both target rows and all three memory meters.
   The comparison took 361 native and 79,243 software cycles. The bench
   verified the history record in flash after Home.
-* Monitor retained earlier samples and captured a fresh utilization interval. Terminal launched Calculator after
+* Monitor retained the Desktop, Miner and Desktop samples, including
+  a nonzero SHA interval under 1%. Pressing Left displayed live allocations.
+  The screen check compares the directory totals against the flashed files.
+  The [running Miner screen](evidence/miner-live/live.png) is a separate
+  prepared interval with an all-zero target.
+* Terminal launched Calculator after
   receiving `CALC` and Enter. Calculator evaluated `6 * 7` and displayed 42.
 * Settings saved the single-pixel cursor to flash. Paint restored that
   setting. Moving the cursor after drawing preserved the original pixel on
@@ -57,13 +62,14 @@ image digest, hardware source digest and `os.sys` metadata.
 
 | Captured display | Simulated core edges since startup | Row commits |
 | --- | ---: | ---: |
-| [Desktop](evidence/flash-apps/desktop.png) | 204,360 | 180 |
-| [Bitcoin Miner](evidence/flash-apps/miner.png) | 740,773 | 586 |
-| [System Monitor](evidence/flash-apps/monitor.png) | 1,111,406 | 1,002 |
-| [Terminal](evidence/flash-apps/terminal.png) | 1,429,568 | 1,446 |
-| [Calculator](evidence/flash-apps/calculator.png) | 1,622,928 | 1,703 |
-| [Settings](evidence/flash-apps/settings.png) | 1,987,799 | 2,151 |
-| [Paint](evidence/flash-apps/paint.png) | 2,306,936 | 2,569 |
+| [Desktop](evidence/flash-apps/desktop.png) | 204,977 | 180 |
+| [Bitcoin Miner](evidence/flash-apps/miner.png) | 741,577 | 586 |
+| [System Monitor](evidence/flash-apps/monitor.png) | 1,110,763 | 1,002 |
+| [Allocation details](evidence/flash-apps/allocations.png) | 1,249,491 | 1,182 |
+| [Terminal](evidence/flash-apps/terminal.png) | 1,567,904 | 1,626 |
+| [Calculator](evidence/flash-apps/calculator.png) | 1,761,355 | 1,883 |
+| [Settings](evidence/flash-apps/settings.png) | 2,126,782 | 2,331 |
+| [Paint](evidence/flash-apps/paint.png) | 2,446,198 | 2,749 |
 
 ## Limits
 

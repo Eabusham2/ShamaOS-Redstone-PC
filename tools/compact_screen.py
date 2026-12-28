@@ -101,7 +101,7 @@ def run_session(output, *, full=False, program=False, apps=False, timeout=1800):
             if "PROGRAM PASS Z.ASM=14 Z.BIN=12 R1=42 HLT" not in log:
                 raise ValueError("missing program result")
         if apps:
-            expected += [("miner",3), ("monitor",4), ("terminal",5), ("calculator",6),
+            expected += [("miner",3), ("monitor",4), ("allocations",4), ("terminal",5), ("calculator",6),
                          ("settings",8), ("paint",7)]
             if "APPS PASS miner monitor terminal calculator settings paint" not in log:
                 raise ValueError("missing foreground application checks")

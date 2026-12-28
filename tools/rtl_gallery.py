@@ -25,7 +25,8 @@ LABELS = {
     "assemble": ("Assemble and run","The assembler saved a separate 12-byte Z.BIN executable."),
     "home": ("Return home","The CPU loaded 42 into R1 and halted. Home returned control to Desktop and released staging memory."),
     "miner": ("Bitcoin Miner","The keyboard C command ran the native and software hash routines and compared their results."),
-    "monitor": ("System Monitor","The foreground program read the CPU counters and asked the supervisor to draw the meters."),
+    "monitor": ("System Monitor","The activity bars use live CPU, SHA and GPU counters and retain three previous sessions."),
+    "allocations": ("Memory detail","Left from Monitor showed the live RAM and video allocation, file categories and space under the write guard."),
     "terminal": ("Terminal","The keyboard entered CALC. Enter launched Calculator."),
     "calculator": ("Calculator","The calculator evaluated 6 × 7 and displayed 42."),
     "settings": ("Settings","The controller selected the single-pixel cursor and saved it to flash."),
@@ -44,7 +45,7 @@ def gallery(directory:Path) -> str:
     if report.get("program_checked"):
         expected.extend(["source","assemble","home"])
     if report.get("apps_checked"):
-        expected.extend(["miner","monitor","terminal","calculator","settings","paint"])
+        expected.extend(["miner","monitor","allocations","terminal","calculator","settings","paint"])
     if [r["name"] for r in frames]!=expected:
         raise ValueError("incomplete or reordered display workflow")
     options,buttons,views,rules = [],[],[],[]

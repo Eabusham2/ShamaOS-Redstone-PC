@@ -5,20 +5,20 @@
     320,
     180
   ],
-  "firmware_sha256": "c39eb5791ea8f1e50729f1eb36df144dc6969d4a7bf9332960064ba56b52151a",
-  "rtl_source_digest": "8469c07cbd198c52dbbe1b502cb2874b4f43badafca4082b2262f4a98b528329",
+  "firmware_sha256": "89904ac4225cc2165d14d19b9802982e75f8038f98cfe517aac260f0dc6bea96",
+  "rtl_source_digest": "2ce17cd144239d8aa35ee526ca1d474e587f31142f9948d13df0908399ef40d1",
   "supervisor": {
     "execution": "shama-cpu-flash",
     "file": "os.sys",
     "offset_bytes": 150016,
     "reset_pc_word": 65536,
     "trap_pc_word": 65537,
-    "code_bytes": 14932,
-    "table_bytes": 5764,
-    "file_bytes": 20696,
-    "allocated_bytes": 20736,
+    "code_bytes": 15340,
+    "table_bytes": 6084,
+    "file_bytes": 21424,
+    "allocated_bytes": 21504,
     "resident_ram_bytes": 1920,
-    "sha256": "397b9017bcaa3663e66ff60e8f7391b5ed8b882cfd9e848df71e27832bdf5197"
+    "sha256": "cb08205ef4b990e436c6d1d6235ec37da6369e8cffbea060033f4b571f4f9f3c"
   },
   "save_reopen_checked": false,
   "program_checked": false,
@@ -27,65 +27,74 @@
     {
       "name": "desktop",
       "app_id": 0,
-      "core_edges": 204360,
+      "core_edges": 204977,
       "row_commits": 180,
       "pc": 7,
-      "lit_pixels": 1792,
-      "rows_sha256": "16609fc6dedb6453aa1e725efec287717cb55918c7b0d8366311342055a752a5"
+      "lit_pixels": 1790,
+      "rows_sha256": "211973add9e2d28c9f1b25e50c4676960b55d854b1b0536d23dd9b2930898a2d"
     },
     {
       "name": "miner",
       "app_id": 3,
-      "core_edges": 740773,
+      "core_edges": 741577,
       "row_commits": 586,
       "pc": 54,
-      "lit_pixels": 6180,
-      "rows_sha256": "66315d371ff76f9364a4c018de48ee31bba51cdc31a851ac79ec66d6227e24e3"
+      "lit_pixels": 6178,
+      "rows_sha256": "f488069b651e2c7270fafd9234c94960f3aa3fc86607606c8d67bfae28e076cc"
     },
     {
       "name": "monitor",
       "app_id": 4,
-      "core_edges": 1111406,
+      "core_edges": 1110763,
       "row_commits": 1002,
       "pc": 111,
-      "lit_pixels": 3416,
-      "rows_sha256": "6b794008c9a084930aa94c7683da950e92d6d44758a623b4e2dadf223ea0d11a"
+      "lit_pixels": 3406,
+      "rows_sha256": "1fc83e8313297442049fad9a608a4d45043d733e6f266a4f66f3bafe2496094a"
+    },
+    {
+      "name": "allocations",
+      "app_id": 4,
+      "core_edges": 1249491,
+      "row_commits": 1182,
+      "pc": 111,
+      "lit_pixels": 6092,
+      "rows_sha256": "5caaf172c92380470972b5445ffb4252619100c7b7ae25150042e933b0f10fcd"
     },
     {
       "name": "terminal",
       "app_id": 5,
-      "core_edges": 1429568,
-      "row_commits": 1446,
+      "core_edges": 1567904,
+      "row_commits": 1626,
       "pc": 6,
-      "lit_pixels": 1757,
-      "rows_sha256": "108e433c5daa7e690ca4a6978686770e3837745e5d824ce76baf659d32817d89"
+      "lit_pixels": 1755,
+      "rows_sha256": "c2aca49aa2e7d593a7e26e05f088fa6739014210611b87a6f0608e317343f09e"
     },
     {
       "name": "calculator",
       "app_id": 6,
-      "core_edges": 1622928,
-      "row_commits": 1703,
+      "core_edges": 1761355,
+      "row_commits": 1883,
       "pc": 7,
-      "lit_pixels": 1864,
-      "rows_sha256": "c10b35d2411d8da6c81ce4fb1ebc4390d9f4a9993edcf1a2a963c364b0f10603"
+      "lit_pixels": 1862,
+      "rows_sha256": "021d6ddf5e01ec5e34decbc4f76f93acbcc46b440713ff20f82e4df7bc0bfe58"
     },
     {
       "name": "settings",
       "app_id": 8,
-      "core_edges": 1987799,
-      "row_commits": 2151,
+      "core_edges": 2126782,
+      "row_commits": 2331,
       "pc": 66,
-      "lit_pixels": 1883,
-      "rows_sha256": "110b2dca3a180a54e49b0cd75c520e6cb1c423afb2a9575a78ec2029bd362f6f"
+      "lit_pixels": 1884,
+      "rows_sha256": "b53b5312832eae6d127910a06eb79d9937508fa81df249c447b9ce84e8c68331"
     },
     {
       "name": "paint",
       "app_id": 7,
-      "core_edges": 2306936,
-      "row_commits": 2569,
+      "core_edges": 2446198,
+      "row_commits": 2749,
       "pc": 49,
-      "lit_pixels": 1677,
-      "rows_sha256": "5442be0cd9685d7d0da8583943988f47765346d75cf1e8361cf1c13ef5309d37"
+      "lit_pixels": 1678,
+      "rows_sha256": "307e951f2fd1a85fbdd2af41e2c79f5e70cc046ebaee73f550e5e8e4c48f10db"
     }
   ]
 }

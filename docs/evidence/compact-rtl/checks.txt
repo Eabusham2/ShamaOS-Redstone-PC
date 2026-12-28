@@ -1,17 +1,17 @@
-FRAME desktop core=204360 commits=180 app=0 pc=7
-FRAME editor core=346564 commits=360 app=1 pc=57
+FRAME desktop core=204977 commits=180 app=0 pc=7
+FRAME editor core=347244 commits=360 app=1 pc=57
 KEY app=1 code=58 cycles=2386 rows=7
-KEY app=1 code=0d cycles=46059 rows=119
+KEY app=1 code=0d cycles=46070 rows=119
 KEY app=1 code=41 cycles=3640 rows=10
 KEY app=1 code=42 cycles=3648 rows=10
 KEY app=1 code=43 cycles=3576 rows=10
-FRAME typed core=465426 commits=630 app=1 pc=57
-FRAME reboot core=841189 commits=990 app=0 pc=7
-KEY app=2 code=58 cycles=141793 rows=135
-FRAME files core=1152501 commits=1340 app=2 pc=43
-FRAME reopened core=1323554 commits=1537 app=1 pc=57
+FRAME typed core=466118 commits=630 app=1 pc=57
+FRAME reboot core=842745 commits=990 app=0 pc=7
+KEY app=2 code=58 cycles=141790 rows=135
+FRAME files core=1154138 commits=1340 app=2 pc=43
+FRAME reopened core=1325323 commits=1537 app=1 pc=57
 KEY app=1 code=5a cycles=2413 rows=7
-KEY app=1 code=0d cycles=46276 rows=119
+KEY app=1 code=0d cycles=46287 rows=119
 KEY app=1 code=4c cycles=3559 rows=10
 KEY app=1 code=44 cycles=3630 rows=10
 KEY app=1 code=49 cycles=3594 rows=10
@@ -26,8 +26,8 @@ KEY app=1 code=48 cycles=3612 rows=10
 KEY app=1 code=4c cycles=3549 rows=10
 KEY app=1 code=54 cycles=3549 rows=10
 KEY app=1 code=0d cycles=2584 rows=10
-FRAME source core=1775424 commits=2374 app=1 pc=57
-FRAME assemble core=2003434 commits=3058 app=1 pc=57
+FRAME source core=1777398 commits=2374 app=1 pc=57
+FRAME assemble core=2005414 commits=3058 app=1 pc=57
 PROGRAM PASS Z.ASM=14 Z.BIN=12 R1=42 HLT
-FRAME home core=2221026 commits=3238 app=0 pc=7
-COMPACT RTL PASS writes cache=11264 ram=38283 flash=352 vram=74937
+FRAME home core=2222164 commits=3238 app=0 pc=7
+COMPACT RTL PASS writes cache=11264 ram=38187 flash=352 vram=74933
