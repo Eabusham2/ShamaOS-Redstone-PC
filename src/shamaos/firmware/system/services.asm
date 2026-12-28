@@ -50,7 +50,8 @@ define OS_ALLOCATIONS 128
 .os_boot
 ; No CALL until the volatile frame and supervisor stack have been cleared.
 LDIS r1 OS_FRAME
-LDIS r2 0x3000
+; The mounted filesystem clears its own protected workspace at 0x2700.
+LDIS r2 0x2700
 .os_boot_clear
 STW r1 r0 0
 STW r1 r0 4
@@ -64,7 +65,6 @@ CALLS .fs_entry
 CMP r2 r0
 BRS.NE .os_bad_boot
 LDIS r14 OS_STATE
-CALLS .os_clear_code
 JMPS .os_install
 .os_bad_boot
 HLT
@@ -1000,10 +1000,11 @@ LDIS r14 OS_STATE
 LDW r1 r14 OS_APP
 CALLS .fs_cleanup
 LDIS r14 OS_STATE
-CALLS .os_clear_code
 LDW r3 r14 OS_SHUTTING
 CMP r3 r0
-BRS.NE .os_purge
+BRS.EQ .os_install
+CALLS .os_clear_code
+JMPS .os_purge
 .os_install
 ; Cache and its shadow are always separate physical memories. A staged
 ; program is copied before any heap or Editor release can erase it.
@@ -1083,6 +1084,17 @@ ADDIS r1 4
 ADDIS r3 4
 CMP r3 r2
 BRS.NC .os_install_word
+; The copied prefix has replaced every outgoing byte there. Wipe only
+; the two remaining tails before granting execution to the new program.
+MOV r1 r3
+LDIS r2 OS_EXEC
+SUB r2 r2 r1
+CALLS .os_clear
+MOV r1 r6
+LDIS r2 OS_BACKING
+ADDIS r2 OS_CACHE
+SUB r2 r2 r1
+CALLS .os_clear
 JMPS .os_purge
 .os_bad_slot
 LDW r1 r14 OS_TARGET
@@ -1094,6 +1106,7 @@ STW r14 r0 OS_TARGET
 STW r14 r0 OS_STAGED
 JMPS .os_install
 .os_bad_desktop
+CALLS .os_clear_code
 LDIS r1 -7
 LDIS r2 -1
 HLT
@@ -1187,6 +1200,7 @@ LDIS r2 65536
 .os_stage_clear
 CALLS .os_clear
 .os_publish
+STW r14 r0 104
 LDW r3 r14 OS_SHUTTING
 CMP r3 r0
 BRS.NE .os_power_ready

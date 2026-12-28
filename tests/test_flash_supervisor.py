@@ -404,3 +404,23 @@ def test_malformed_rescue_app_uses_immutable_record(cpu):
     cpu.switch("editor")
     expected = ShamaFS.deserialize(cpu.os_image.image).read_file("editor.bin")
     assert cpu.memory[:len(expected)] == expected
+
+@pytest.mark.parametrize("size", [4,4092,4096,4100,8192])
+def test_launch_overwrites_each_executable_word_once_and_zeroes_every_tail(cpu,size):
+    image=bytes((i*31+15)&255 for i in range(size))
+    cpu.memory[0x14000:0x14000+size]=image
+    cpu.memory[:8192]=b"x"*8192
+    cpu.backing[:]=b"y"*4096
+    writes=[]
+    original=cpu.write_memory
+    def trace(address,n,value):
+        if address<8192 or 0x20000<=address<0x21000:
+            writes.append(address)
+            assert n==4
+        original(address,n,value)
+    cpu.write_memory=trace
+    with pytest.raises(Launch):
+        cpu.service("SYS_RUN_BUFFER",0x14000,size)
+    assert sorted(writes)==[*range(0,8192,4),*range(0x20000,0x21000,4)]
+    assert cpu.memory[:8192]==image.ljust(8192,b"\0")
+    assert cpu.backing==image[:4096].ljust(4096,b"\0")

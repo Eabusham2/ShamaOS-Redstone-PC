@@ -111,8 +111,7 @@ LDIS r1 -10
 LDIS r2 -1
 RET
 
-; Select the text in flash before touching GPU staging. r1 and r2 must
-; remain intact until the last line for System Monitor.
+; Select the text in flash before touching GPU staging.
 .gui_view
 LDIS r9 SYS_UI_STATUSBAR
 CMP r15 r9
@@ -283,19 +282,136 @@ LDIS r9 2
 SHL r10 r10 r9
 ADD r12 r12 r10
 
-; A new view disables the cursor and clears the back buffer.
+; Keep the five static rows in the shared back buffer between views.
+; User programs may draw anywhere and never inherit this optimization.
+; The 24-byte cache fits the end of the existing OS control page.
+define GUI_PREVIOUS 0x2168
 .gui_full
 STW r7 r0 16
 LDIS r9 18
 CALLS .gui_submit
+LDIS r14 GUI_PREVIOUS
+LDIS r11 31
+LDIS r9 GUI_METERS
+LDW r9 r9 0
+SUBIS r9 15
+BRS.EQ .gui_repaint
+LDW r9 r14 0
+CMP r15 r9
+BRS.NE .gui_repaint
+LDIS r9 SYS_UI_PAINT_VIEW
+CMP r15 r9
+BRS.EQ .gui_repaint
+; The GPU copies only rows that differ between the two buffers.
+LDIS r9 19
+CALLS .gui_submit
+STW r7 r0 8
+LDIS r9 17
+CALLS .gui_submit
+MOV r11 r0
+LDW r9 r14 4
+CMP r12 r9
+BRS.EQ .gui_same_title
+LDIS r11 1
+LDIS r1 4
+CALLS .gui_clear_row
+.gui_same_title
+LDW r9 r14 8
+CMP r13 r9
+BRS.EQ .gui_same_hint
+ORIS r11 2
+LDIS r1 28
+CALLS .gui_clear_row
+.gui_same_hint
+LDIS r6 GUI_METERS
+LDW r9 r14 12
+LDW r10 r6 12
+CMP r9 r10
+BRS.EQ .gui_same_ram
+ORIS r11 4
+LDIS r1 144
+CALLS .gui_clear_row
+.gui_same_ram
+LDW r9 r14 16
+LDW r10 r6 16
+CMP r9 r10
+BRS.EQ .gui_same_fast
+ORIS r11 8
+LDIS r1 156
+CALLS .gui_clear_row
+.gui_same_fast
+LDW r9 r14 20
+LDW r10 r6 4
+CMP r9 r10
+BRS.EQ .gui_content
+ORIS r11 16
+LDIS r1 168
+CALLS .gui_clear_row
+.gui_content
+; Clear only the content region owned by the current view.
+LDIS r9 SYS_UI_SETTINGS_VIEW
+CMP r15 r9
+BRS.EQ .gui_remember
+LDIS r9 SYS_UI_REDRAW
+CMP r15 r9
+BRS.NE .gui_other_content
+LDW r9 r14 4
+LDIS r10 GUI_DESKTOP
+ADDIS r10 36
+CMP r9 r10
+BRS.NE .gui_remember
+JMPS .gui_one_line
+.gui_other_content
+LDIS r9 SYS_UI_CALCULATOR_VIEW
+CMP r15 r9
+BRS.EQ .gui_one_line
+LDIS r9 SYS_UI_TERMINAL_VIEW
+CMP r15 r9
+BRS.EQ .gui_one_line
+LDIS r1 40
+LDIS r2 100
+CALLS .gui_clear_region
+JMPS .gui_remember
+.gui_one_line
+LDIS r1 48
+CALLS .gui_clear_row
+JMPS .gui_remember
+
+.gui_clear_row
+LDIS r2 7
+.gui_clear_region
+STW r7 r0 8
+STW r7 r1 12
+LDIS r9 320
+STW r7 r9 16
+STW r7 r2 20
+STW r7 r0 24
+LDIS r9 8
+JMPS .gui_submit
+
+.gui_repaint
 STW r7 r0 8
 LDIS r9 1
 CALLS .gui_submit
+.gui_remember
+STW r14 r15 0
+STW r14 r12 4
+STW r14 r13 8
+LDIS r6 GUI_METERS
+LDW r9 r6 12
+STW r14 r9 12
+LDW r9 r6 16
+STW r14 r9 16
+LDW r9 r6 4
+STW r14 r9 20
 JMPS .gui_white
 
 ; A status refresh keeps the canvas. Copy the front to the back and
 ; black out only the bottom forty rows before redrawing the counters.
 .gui_refresh
+LDIS r11 28
+LDIS r14 GUI_PREVIOUS
+STW r14 r0 0
 LDIS r9 19
 CALLS .gui_submit
 STW r7 r0 8
@@ -311,11 +427,13 @@ STW r7 r0 24
 LDIS r9 8
 CALLS .gui_submit
 .gui_white
+; Text expansion uses r11 as a word temporary. Keep the row mask in r14.
+MOV r14 r11
 STW r7 r8 8
 LDIS r9 17
 CALLS .gui_submit
-LDIS r9 SYS_UI_STATUSBAR
-CMP r15 r9
+MOV r9 r14
+ANDIS r9 1
 BRS.EQ .gui_status
 MOV r3 r12
 MOV r4 r0
@@ -327,6 +445,9 @@ CALLS .gui_draw_line
 ; building the flash image, used bytes are read from OS state at draw time.
 .gui_status
 LDIS r12 GUI_STATUS
+MOV r9 r14
+ANDIS r9 4
+BRS.EQ .gui_fast
 MOV r3 r12
 LDIS r4 32
 CALLS .gui_line
@@ -337,6 +458,10 @@ CALLS .gui_hex
 LDIS r3 144
 CALLS .gui_draw_line
 
+.gui_fast
+MOV r9 r14
+ANDIS r9 8
+BRS.EQ .gui_flash
 LEA r3 r12 4
 LDIS r4 64
 CALLS .gui_line
@@ -347,6 +472,10 @@ CALLS .gui_hex
 LDIS r3 156
 CALLS .gui_draw_line
 
+.gui_flash
+MOV r9 r14
+ANDIS r9 16
+BRS.EQ .gui_hint
 LEA r3 r12 8
 LDIS r4 96
 CALLS .gui_line
@@ -356,8 +485,9 @@ ADDIS r5 8
 CALLS .gui_hex
 LDIS r3 168
 CALLS .gui_draw_line
-LDIS r9 SYS_UI_STATUSBAR
-CMP r15 r9
+.gui_hint
+MOV r9 r14
+ANDIS r9 2
 BRS.EQ .gui_present
 
 MOV r3 r13

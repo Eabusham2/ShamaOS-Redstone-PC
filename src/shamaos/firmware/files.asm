@@ -76,7 +76,6 @@ CALLS .draw_directory
 LEA r1 r0 0x14
 SYS SYS_GPU_SUBMIT
 SYS SYS_GPU_FENCE
-SYS SYS_UI_STATUSBAR
 JMPS .loop
 .redraw_rename
 CALLS .draw_rename_name

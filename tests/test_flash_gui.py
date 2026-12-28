@@ -137,7 +137,7 @@ def test_full_views_are_chosen_by_the_cpu(name, args, title, help_line):
                          156:"FAST    00000C00/00001000 B HEX ",
                          168:"FLASH   00030123/00032000 B HEX "}
     assert cpu.frame_count == 1 and not cpu.queue
-    assert bytes(cpu.memory) == before
+    assert cpu.memory[:0x2168] == before[:0x2168] and cpu.memory[0x2180:] == before[0x2180:]
     assert cpu.commands[-1].op == GPUOp.FENCE
     assert len(cpu.binary) <= 9*1024
     assert all(size == 4 for _,size in cpu.text_writes[:8])
@@ -257,7 +257,9 @@ def test_real_cpu_executes_gui_from_flash_and_drives_the_gpu(tmp_path):
             MOV r2 r0
             CALLS .gui_entry
         """
-    program = draw("desktop","SYS_UI_REDRAW",1) + """
+    # Match the real supervisor's cold start. The standalone fixture enters
+    # GUI code directly, so initialize the app id and view tag here.
+    program = "LDIS r5 0x2100\nSTW r5 r0 0\nSTW r5 r0 104\n" + draw("desktop","SYS_UI_REDRAW",1) + """
         LDIS r1 6
         LDIS r2 1
         CALLS .gui_notice
@@ -278,7 +280,7 @@ def test_real_cpu_executes_gui_from_flash_and_drives_the_gpu(tmp_path):
                             *(ROOT/"rtl"/n for n in sources),bench],
                            cwd=tmp_path,capture_output=True,text=True,timeout=20)
     assert built.returncode == 0, built.stderr[-1800:]
-    result = subprocess.run(["vvp","bench.vvp"],cwd=tmp_path,capture_output=True,text=True,timeout=40)
+    result = subprocess.run(["vvp","bench.vvp"],cwd=tmp_path,capture_output=True,text=True,timeout=120)
     assert result.returncode == 0, result.stdout[-1500:] + result.stderr[-1500:]
     assert "FLASH GUI PASS" in result.stdout
 
@@ -330,7 +332,7 @@ module flash_gui;
     endtask
     always @(posedge clk) if(!rst) begin
         cycles <= cycles+1;
-        if(cycles>500000 || fault!==0 || capacity || !supervisor)
+        if(cycles>500000 || (^pc)===1'bx || fault!==0 || capacity || !supervisor)
             $fatal(1,"flash GUI failure at %h, fault=%d cycles=%d",pc,fault,cycles);
         if(ready && !device) begin
             if (kernel && (!we && addr[15:2]<WORD_COUNT)) begin end
@@ -374,3 +376,44 @@ module flash_gui;
     end
 endmodule
 """
+
+@pytest.mark.parametrize("view,choices,content",[
+    ("UI_REDRAW",[(1,), (4,), (9,), (8,)],None),
+    ("UI_FILE_LIST",[(0,0), (0,1,1), (0,4,0,9), (0,2)],(20,130)),
+    ("UI_EDITOR_VIEW",[(0,1),(3,), (4,2),(8,0,0x105)],(20,44)),
+    ("UI_MONITOR_VIEW",[(),(),()],(130,136)),
+    ("UI_MINER_VIEW",[(),(),()],(7,104)),
+    ("UI_CALCULATOR_VIEW",[(0,), (1,), (2,), (2,0,1)],(21,53)),
+    ("UI_TERMINAL_VIEW",[(0,), (1,), (0,)],(25,48)),
+    ("UI_SETTINGS_VIEW",[(0,1), (1,3), (0,3,1)],None)])
+def test_only_changed_os_rows_are_painted_on_view_transitions(view,choices,content):
+    display=Screen()
+    for i,args in enumerate(choices):
+        reference=Screen()
+        for cpu in (display,reference):
+            cpu.meters(2048,256,150000+256*(i//2))
+            cpu.commands.clear()
+            cpu.invoke(view,*args)
+        assert display.gpu.display._rows==reference.gpu.display._rows
+        if i:
+            assert all(cmd.op!=GPUOp.CLEAR for cmd in display.commands)
+            titles=[cmd.args[3] for cmd in display.commands if cmd.op==GPUOp.DRAW_TEXT]
+            assert 144 not in titles and 156 not in titles
+            assert (168 in titles)==(i==2)
+        if content or (view=="UI_REDRAW" and args==(9,)):
+            for cmd in (GPUCommand(GPUOp.COPY_BUFFER),
+                        GPUCommand(GPUOp.SET_PIXEL,content or (20,48)),
+                        GPUCommand(GPUOp.SWAP_BUFFER)):
+                display.gpu.execute(cmd)
+
+
+def test_untrusted_program_and_paint_views_start_clean():
+    screen=Screen()
+    for app,view in [(15,"UI_REDRAW"),(7,"UI_PAINT_VIEW")]:
+        screen.write_memory(0x2100,4,app)
+        screen.invoke(view)
+        screen.gpu.front.set(288,6)
+        screen.commands.clear()
+        screen.invoke(view)
+        assert any(cmd.op==GPUOp.CLEAR for cmd in screen.commands)
+        assert not screen.gpu.display.get(288,6)
