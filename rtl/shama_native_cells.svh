@@ -1,6 +1,16 @@
 `ifndef SHAMA_NATIVE_CELLS_SVH
 `define SHAMA_NATIVE_CELLS_SVH
 
+// A real local repeater isolates a word-wide control from the next bank.
+`ifdef SYNTHESIS
+(* blackbox *)
+`endif
+module BUF(input wire A, output wire Y);
+`ifndef SYNTHESIS
+    assign Y = A;
+`endif
+endmodule
+
 // Yosys retains this cell so the generator can use a passive subtract
 // comparator for the final write gate. RTL simulation uses the same truth table.
 `ifdef SYNTHESIS

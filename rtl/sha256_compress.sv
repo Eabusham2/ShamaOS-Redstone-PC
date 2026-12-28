@@ -94,7 +94,19 @@ module sha256_datapath #(
     // the block engine is idle. Its eight operands are also the CPU's
     // idle debug state. Busy rounds always read the private state.
     wire from_registers = manual && !busy;
-    assign debug_state = from_registers ? operands[319:64] : {a,b,c,d,e,f,g,h};
+    if (CPU_STREAM) begin : register_lanes
+        wire [255:0] local_state = {a,b,c,d,e,f,g,h};
+        for (genvar w=0; w<8; w=w+1) begin : word
+`ifdef SYNTHESIS
+            wire select_manual;
+            BUF source(.A(from_registers), .Y(select_manual));
+`else
+            wire select_manual = from_registers;
+`endif
+            assign debug_state[32*w +: 32] = select_manual ?
+                operands[64+32*w +: 32] : local_state[32*w +: 32];
+        end
+    end else assign debug_state = from_registers ? operands[319:64] : {a,b,c,d,e,f,g,h};
     wire [31:0] ra,rb,rc,rd,re,rf,rg,rh;
     assign {ra,rb,rc,rd,re,rf,rg,rh} = debug_state;
 
@@ -206,17 +218,24 @@ module sha256_datapath #(
     // still supports arbitrary blocks and a stable, public prior result.
     if (CPU_STREAM) begin : stream
         wire [2:0] index = rehash ? (start ? 3'd0 : round[2:0]+3'd1) : read_index;
-        always_comb begin
-            case (index)
-                0: read_word = state_out[255:224];
-                1: read_word = state_out[223:192];
-                2: read_word = state_out[191:160];
-                3: read_word = state_out[159:128];
-                4: read_word = state_out[127:96];
-                5: read_word = state_out[95:64];
-                6: read_word = state_out[63:32];
-                default: read_word = state_out[31:0];
-            endcase
+        // Decode once per word and join adjacent lanes locally. The same
+        // read path serves the bus and the digest reload.
+        wire [7:0] enable_word;
+        for (genvar word=0; word<8; word=word+1)
+            assign enable_word[word] = index == 7-word;
+        for (genvar bit_no=0; bit_no<32; bit_no=bit_no+1) begin : result_bit
+            wire [3:0] pair;
+            for (genvar row=0; row<8; row=row+2) begin : read_pair
+`ifdef SYNTHESIS
+                AO22 select_word(.A(state_out[32*row+bit_no]), .B(enable_word[row]),
+                                 .C(state_out[32*row+32+bit_no]), .D(enable_word[row+1]),
+                                 .Y(pair[row/2]));
+`else
+                assign pair[row/2] = (state_out[32*row+bit_no] && enable_word[row]) ||
+                                     (state_out[32*row+32+bit_no] && enable_word[row+1]);
+`endif
+            end
+            assign read_word[bit_no] = |pair;
         end
 
         // At t=48 all 64 words for this block have been generated.
@@ -237,14 +256,23 @@ module sha256_datapath #(
             else if (round[3:0]==(first_block ? (long_message ? 4'd4 : 4'd0) : 4'd8))
                 suffix = 32'h8000_0000;
         end
-        always_ff @(posedge clk) begin
-            if (!rst) begin
-                if (busy || (take_word && !start))
-                    schedule <= {lookahead, schedule[447:0], busy ? (drain ? suffix : new_w) : word_in};
-                else if (start && rehash)
-                    schedule[511:480] <= read_word;
-            end
+        // Each bank of 32 registers has a single local enable driver.
+        // The top word also accepts the first digest word at start.
+        wire advance_schedule = !rst && (busy || (take_word && !start));
+        wire [479:0] next_window = {schedule[447:0], busy ? (drain ? suffix : new_w) : word_in};
+        for (genvar w=0; w<15; w=w+1) begin : schedule_word
+`ifdef SYNTHESIS
+            wire advance;
+            BUF load_enable(.A(advance_schedule), .Y(advance));
+`else
+            wire advance = advance_schedule;
+`endif
+            always_ff @(posedge clk)
+                if (advance) schedule[32*w +: 32] <= next_window[32*w +: 32];
         end
+        always_ff @(posedge clk)
+            if (advance_schedule) schedule[511:480] <= lookahead;
+            else if (!rst && start && rehash) schedule[511:480] <= read_word;
 
         // Each new a becomes b, c and d on the next three edges. The
         // same applies to e and f,g,h. Retire (d,h), (c,g), (b,f), (a,e)
@@ -262,16 +290,26 @@ module sha256_datapath #(
         wire [31:0] upper = (chained ? state_out[159:128] : upper_iv) + next_a;
         wire [31:0] lower = (chained ? state_out[31:0] : lower_iv) + next_e;
         wire finish_pair = busy && (&round[5:2]);
-        always_ff @(posedge clk) begin
-            if (rst)
-                state_out <= '0;
-            else begin
-                if (finish_pair || (busy && first_tail) || (take_tail && !busy && !start))
-                    state_out[255:128] <= {finish_pair ? upper : word_in, state_out[255:160]};
-                if (finish_pair)
-                    state_out[127:0] <= {lower, state_out[127:32]};
+        wire advance_upper = finish_pair || (busy && first_tail) || (take_tail && !busy && !start);
+        wire [255:0] advance_value = {finish_pair ? upper : word_in, state_out[255:160],
+                                     lower, state_out[127:32]};
+        wire [255:0] retained;
+        for (genvar row=0; row<8; row=row+1) begin : result_word
+            wire advance = (row>=4) ? advance_upper : finish_pair;
+`ifdef SYNTHESIS
+            wire hold_row, new_row;
+            BUF hold_enable(.A(!rst && !advance), .Y(hold_row));
+            BUF load_enable(.A(!rst && advance), .Y(new_row));
+            for (genvar j=32*row; j<32*(row+1); j=j+1) begin : data
+                AO22 move_bit(.A(state_out[j]), .B(hold_row), .C(advance_value[j]),
+                              .D(new_row), .Y(retained[j]));
             end
+`else
+            assign retained[32*row +: 32] = rst ? 0 :
+                (advance ? advance_value[32*row +: 32] : state_out[32*row +: 32]);
+`endif
         end
+        always_ff @(posedge clk) state_out <= retained;
     end else begin : general_block
         assign read_word = 0;
         assign lookahead = schedule[479:448];
@@ -290,40 +328,50 @@ module sha256_datapath #(
         end
     end
 
-    wire [255:0] initial_words = CPU_STREAM ? (chained ? state_out : INITIAL) : state_in;
+    wire [255:0] shifted = {next_a,a,b,c,next_e,e,f,g};
+    // Keep the round-state wiring local. Start, hold and run are mutually
+    // exclusive. On reset all sources are off, including the IV constants.
+    if (CPU_STREAM) begin : state_words
+        wire [255:0] current = {a,b,c,d,e,f,g,h};
+        wire [255:0] updated;
+        for (genvar w=0; w<8; w=w+1) begin : word
+`ifdef SYNTHESIS
+            wire retain, step_word, use_seed, use_iv;
+            BUF keep_enable(.A(!rst && !busy && !start), .Y(retain));
+            BUF step_enable(.A(!rst && busy), .Y(step_word));
+            BUF seed_enable(.A(!rst && start && !busy && chained), .Y(use_seed));
+            BUF iv_enable(.A(!rst && start && !busy && !chained), .Y(use_iv));
+            for (genvar j=32*w; j<32*(w+1); j=j+1) begin : data
+                wire prior_or_moved, seed_bit;
+                AO22 move(.A(current[j]), .B(retain), .C(shifted[j]), .D(step_word), .Y(prior_or_moved));
+                WRITE_GUARD pick_seed(.A(state_out[j]), .B(!use_seed), .Y(seed_bit));
+                assign updated[j] = prior_or_moved | seed_bit | (INITIAL[j] && use_iv);
+            end
+`else
+            assign updated[32*w +: 32] = rst ? 0 :
+                busy ? shifted[32*w +: 32] : !start ? current[32*w +: 32] :
+                chained ? state_out[32*w +: 32] : INITIAL[32*w +: 32];
+`endif
+        end
+        always_ff @(posedge clk) {a,b,c,d,e,f,g,h} <= updated;
+    end else begin : parallel_state
+        always_ff @(posedge clk)
+            if (rst) {a,b,c,d,e,f,g,h} <= '0;
+            else if (busy) {a,b,c,d,e,f,g,h} <= shifted;
+            else if (start) {a,b,c,d,e,f,g,h} <= state_in;
+    end
 
     always_ff @(posedge clk) begin
         if (rst) begin
             busy <= 1'b0;
             done <= 1'b0;
             round <= 6'd0;
-            a <= 0; b <= 0; c <= 0; d <= 0;
-            e <= 0; f <= 0; g <= 0; h <= 0;
         end else begin
             done <= 1'b0;
-
             if (start && !busy) begin
-                a <= initial_words[255:224];
-                b <= initial_words[223:192];
-                c <= initial_words[191:160];
-                d <= initial_words[159:128];
-                e <= initial_words[127:96];
-                f <= initial_words[95:64];
-                g <= initial_words[63:32];
-                h <= initial_words[31:0];
-
                 round <= 0;
                 busy <= 1'b1;
             end else if (busy) begin
-                h <= g;
-                g <= f;
-                f <= e;
-                e <= next_e;
-                d <= c;
-                c <= b;
-                b <= a;
-                a <= next_a;
-
                 if (round == 63) begin
                     busy <= 1'b0;
                     done <= 1'b1;

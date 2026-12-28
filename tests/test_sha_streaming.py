@@ -10,7 +10,8 @@ import pytest
 from shamaos.sha256 import IV
 
 
-def test_two_adder_retirement_and_schedule_reuse(tmp_path):
+@pytest.mark.parametrize("structure",[False, True])
+def test_two_adder_retirement_and_schedule_reuse(tmp_path,structure):
     if not shutil.which("iverilog") or not shutil.which("vvp"):
         pytest.skip("Icarus Verilog required")
     rng = Random(835)
@@ -27,8 +28,14 @@ def test_two_adder_retirement_and_schedule_reuse(tmp_path):
     bench = tmp_path/"stream_feed.sv"
     bench.write_text(source)
     dut = Path(__file__).resolve().parents[1]/"rtl/sha256_compress.sv"
+    if structure:
+        # Load the real truth tables before selecting the native branch.
+        dut = tmp_path/"stream_gates.sv"
+        dut.write_text('`include "shama_native_cells.svh"\n`define SYNTHESIS\n'
+                       '`include "sha256_compress.sv"\n`undef SYNTHESIS\n')
     exe = tmp_path/"feed.vvp"
-    proc = subprocess.run(["iverilog","-g2012","-s","feed","-o",exe,dut,bench],
+    rtl = Path(__file__).resolve().parents[1]/"rtl"
+    proc = subprocess.run(["iverilog","-g2012","-I",rtl,"-s","feed","-o",exe,dut,bench],
                           capture_output=True,text=True,timeout=20)
     assert proc.returncode == 0, proc.stderr[-1800:]
     proc = subprocess.run(["vvp",exe],cwd=tmp_path,capture_output=True,text=True,timeout=30)

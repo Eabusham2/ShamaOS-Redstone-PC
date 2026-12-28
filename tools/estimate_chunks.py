@@ -142,7 +142,7 @@ def _graph(modules, *, signals=None):
                 if descend:
                     costs[kind] += total(modules[kind])
             elif ((kind.startswith("$") and not kind.startswith("$paramod")) or
-                  kind in ("WRITE_GUARD", "CLOCK_OR", "DFF_CLOCK_RECEIPT", "AO22")):
+                  kind in ("WRITE_GUARD", "CLOCK_OR", "DFF_CLOCK_RECEIPT", "AO22", "BUF")):
                 costs[kind] += _weight(cell)
         return sum(costs.values())
 
