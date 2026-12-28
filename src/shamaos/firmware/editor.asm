@@ -19,7 +19,7 @@ MOV r7 r0
 MOV r8 r0
 MOV r9 r0
 MOV r10 r0
-LEA r11 r0 1
+LDIS r11 1
 MOV r15 r0
 LDIS r14 CTX
 LDW r1 r14 12
@@ -48,7 +48,7 @@ BRS.NE .handoff_short
 CALLS .trim
 JMPS .back_edit
 .handoff_short
-LEA r2 r0 9
+LDIS r2 9
 .handoff_error
 MOV r4 r2
 MOV r1 r10
@@ -83,25 +83,22 @@ LDIS r14 CTX
 LDW r12 r14 36
 ORIS r12 1
 STW r14 r12 36
-LEA r14 r0 10
+LDIS r14 10
 SHR r12 r1 r14
 ANDIS r12 255
-LEA r14 r0 18
+LDIS r14 18
 SHR r13 r1 r14
 ANDIS r13 255
 CMP r8 r0
 BRS.EQ .menu
-LEA r14 r0 3
-CMP r8 r14
+MOV r14 r8
+SUBIS r14 3
 BRS.EQ .edit
-LEA r14 r0 4
-CMP r8 r14
+DEC r14
 BRS.EQ .actions
-LEA r14 r0 5
-CMP r8 r14
+DEC r14
 BRS.EQ .confirm
-LEA r14 r0 8
-CMP r8 r14
+SUBIS r14 3
 BRS.EQ .diagnostic
 JMPS .name_input
 .menu
@@ -113,10 +110,10 @@ SUBIS r12 3
 BRS.NE .universal
 CMP r9 r0
 BRS.EQ .new_text
-LEA r14 r0 1
+LDIS r14 1
 CMP r9 r14
 BRS.EQ .new_program
-LEA r1 r0 2
+LDIS r1 2
 CALLS .sync
 SYS SYS_APP_LAUNCH
 JMPS .loop
@@ -126,16 +123,16 @@ BRS.EQ .redraw
 DEC r9
 JMPS .redraw
 .menu_down
-LEA r14 r0 2
+LDIS r14 2
 CMP r9 r14
 BRS.GE .redraw
 INC r9
 JMPS .redraw
 .new_text
-LEA r4 r0 1
+LDIS r4 1
 JMPS .new_document
 .new_program
-LEA r4 r0 2
+LDIS r4 2
 .new_document
 ; Keep the old document until the new file really exists.
 CALLS .save
@@ -143,7 +140,7 @@ CMP r2 r0
 BRS.NE .error
 CMP r10 r0
 BRS.NE .new_ready
-LEA r1 r0 1
+LDIS r1 1
 SYS SYS_EDITOR_RESIZE
 CMP r2 r0
 BRS.NE .capacity_error
@@ -161,38 +158,61 @@ SUBIS r12 0x15
 BRS.EQ .name_cancel
 ADDIS r12 20
 BRS.NE .universal
-LEA r14 r0 13
+LDIS r14 13
 CMP r13 r14
 BRS.EQ .name_enter
 LDIS r14 CTX
 LDW r4 r14 44
-LEA r14 r0 8
+LDIS r14 8
 CMP r13 r14
 BRS.EQ .name_backspace
-LEA r14 r0 32
+LDIS r14 32
 CMP r13 r14
 BRS.LT .redraw
-LEA r14 r0 126
+LDIS r14 126
 CMP r13 r14
 BRS.GT .redraw
-LEA r14 r0 43
+LDIS r14 43
 CMP r4 r14
 BRS.GE .capacity_error
 LDIS r14 NAME_EDIT
 ADD r14 r14 r4
 STB r14 r13 0
+MOV r3 r4
 INC r4
+LDIS r2 1
 JMPS .name_length
 .name_backspace
 CMP r4 r0
-BRS.EQ .redraw
+BRS.EQ .unchanged
 DEC r4
+MOV r3 r4
+LDIS r14 NAME_EDIT
+ADD r14 r14 r4
+LDB r13 r14 0
+MOV r2 r0
 .name_length
+; Append or erase just the affected glyph at the end of the filename.
 LDIS r14 CTX
 STW r14 r4 44
-JMPS .redraw
+LDIS r1 19
+CALLS .command
+LDIS r1 17
+CALLS .command
+LDIS r1 6
+MUL r3 r3 r1
+ADDIS r3 4
+LDIS r4 44
+MOV r2 r13
+LDIS r1 11
+CALLS .command
+LDIS r1 17
+LDIS r2 1
+CALLS .command
+CALLS .draw_finish
+JMPS .unchanged
 .name_cancel
-LEA r14 r0 2
+LDIS r14 2
 CMP r8 r14
 BRS.GT .name_cancel_ready
 LDIS r14 CTX
@@ -214,10 +234,10 @@ BRS.EQ .redraw
 CALLS .finish_name
 CMP r2 r0
 BRS.NE .error
-LEA r14 r0 6
+LDIS r14 6
 CMP r8 r14
 BRS.EQ .rename
-LEA r14 r0 7
+LDIS r14 7
 CMP r8 r14
 BRS.EQ .save_as
 ; Create is exclusive. A rejected name never destroys the previous file.
@@ -299,27 +319,20 @@ JMPS .universal
 MOV r12 r13
 SUBIS r12 0x80
 BRS.GE .arrow
-LEA r14 r0 8
-CMP r13 r14
-BRS.EQ .backspace
-LEA r14 r0 127
-CMP r13 r14
+; r12 holds key - 128. DEL, backspace, tab and enter precede ASCII.
+INC r12
 BRS.EQ .delete_char
-LEA r14 r0 13
-CMP r13 r14
-BRS.NE .key_tab
-LEA r13 r0 10
-JMPS .insert
-.key_tab
-LEA r14 r0 9
-CMP r13 r14
+ADDIS r12 119
+BRS.EQ .backspace
+DEC r12
 BRS.EQ .insert
-LEA r14 r0 32
-CMP r13 r14
-BRS.LT .redraw
-LEA r14 r0 126
-CMP r13 r14
-BRS.GT .redraw
+SUBIS r12 4
+BRS.EQ .newline
+SUBIS r12 19
+BRS.LT .unchanged
+JMPS .insert
+.newline
+LDIS r13 10
 .insert
 LDIS r14 CAPACITY
 CMP r7 r14
@@ -334,6 +347,7 @@ LEA r1 r7 1
 SYS SYS_EDITOR_RESIZE
 CMP r2 r0
 BRS.NE .capacity_error
+LDIS r9 -1
 .insert_fits
 LDIS r2 TEXT
 ADD r1 r2 r7
@@ -350,14 +364,53 @@ STB r2 r13 0
 INC r7
 INC r15
 CALLS .dirty
-JMPS .show_cursor
+; Append changes at most one glyph unless it scrolls the document.
+CMP r9 r0
+BRS.NEG .show_cursor
+CMP r15 r7
+BRS.NE .show_cursor
+LDIS r14 CTX
+LDW r3 r14 52
+LDW r4 r14 56
+LDIS r1 10
+CMP r13 r1
+BRS.EQ .append_line
+LDIS r1 291
+CMP r3 r1
+BRS.NE .append_glyph
+.append_line
+LDIS r1 133
+CMP r4 r1
+BRS.GE .show_cursor
+LDIS r3 3
+ADDIS r4 10
+LDIS r1 10
+CMP r13 r1
+BRS.NE .append_glyph
+LDIS r9 -1
+JMPS .position
+.append_glyph
+LDIS r1 19
+CALLS .command
+LDIS r1 11
+MOV r2 r13
+INC r3
+SUBIS r4 7
+CALLS .command
+ADDIS r3 5
+ADDIS r4 7
+.position
+STW r14 r3 52
+STW r14 r4 56
+CALLS .draw_cursor
+JMPS .loop
 .backspace
 CMP r15 r0
-BRS.EQ .redraw
+BRS.EQ .unchanged
 DEC r15
 .delete_char
 CMP r15 r7
-BRS.GE .redraw
+BRS.GE .unchanged
 LDIS r2 TEXT
 ADD r1 r2 r15
 ADD r2 r2 r7
@@ -374,17 +427,20 @@ MOV r1 r7
 ANDIS r1 4095
 BRS.NE .delete_keep
 CALLS .trim
+CMP r7 r0
+BRS.EQ .delete_keep
+LDIS r9 -1
 .delete_keep
 CALLS .dirty
 JMPS .show_cursor
 .left
 CMP r15 r0
-BRS.EQ .redraw
+BRS.EQ .unchanged
 DEC r15
 JMPS .show_cursor
 .right
 CMP r15 r7
-BRS.GE .redraw
+BRS.GE .unchanged
 INC r15
 JMPS .show_cursor
 .up
@@ -393,7 +449,7 @@ CALLS .line_start
 MOV r3 r1
 SUB r4 r15 r1
 CMP r1 r0
-BRS.EQ .redraw
+BRS.EQ .unchanged
 DEC r1
 CALLS .line_start
 ADD r15 r1 r4
@@ -409,7 +465,7 @@ SUB r4 r15 r1
 MOV r1 r15
 CALLS .line_end
 CMP r1 r7
-BRS.GE .redraw
+BRS.GE .unchanged
 INC r1
 MOV r3 r1
 CALLS .line_end
@@ -422,12 +478,12 @@ MOV r15 r1
 ; eight rows back, so even the last byte of a 65535-byte line is cheap.
 MOV r1 r15
 LDIS r2 TEXT
-LEA r3 r0 7
-LEA r4 r0 48
-LEA r14 r0 10
+LDIS r3 7
+LDIS r4 48
+LDIS r14 10
 .view_scan
 CMP r1 r5
-BRS.EQ .redraw
+BRS.EQ .visible
 CMP r1 r0
 BRS.EQ .view_top
 ADD r12 r2 r1
@@ -436,10 +492,10 @@ CMP r12 r14
 BRS.EQ .view_newline
 DEC r4
 BRS.GE .view_keep
-LEA r4 r0 47
+LDIS r4 47
 JMPS .view_previous
 .view_newline
-LEA r4 r0 48
+LDIS r4 48
 .view_previous
 DEC r3
 BRS.LT .view_top
@@ -448,14 +504,44 @@ DEC r1
 JMPS .view_scan
 .view_top
 MOV r5 r1
-JMPS .redraw
+ORIS r9 1
+.visible
+; Page changes affect the usage meter. Cursor moves within the window
+; need no copy. Reflow and scrolling only erase the editor text band.
+CMP r9 r0
+BRS.NEG .back_edit
+CALLS .sync
+CMP r9 r0
+BRS.NE .reflow
+LDIS r9 -1
+JMPS .present
+.reflow
+LDIS r1 19
+CALLS .command
+LDIS r1 17
+MOV r2 r0
+CALLS .command
+PUSH r5
+LDIS r1 8
+MOV r2 r0
+LDIS r3 56
+LDIS r4 320
+LDIS r5 80
+CALLS .command
+POP r5
+LDIS r1 17
+LDIS r2 1
+CALLS .command
+.present
+CALLS .draw_document
+JMPS .loop
 .line_start
 CMP r1 r0
 BRS.EQ .line_return
 LDIS r2 TEXT
 ADD r2 r2 r1
 LDB r2 r2 -1
-LEA r12 r0 10
+LDIS r12 10
 CMP r2 r12
 BRS.EQ .line_return
 DEC r1
@@ -466,7 +552,7 @@ BRS.GE .line_return
 LDIS r2 TEXT
 ADD r2 r2 r1
 LDB r2 r2 0
-LEA r12 r0 10
+LDIS r12 10
 CMP r2 r12
 BRS.EQ .line_return
 INC r1
@@ -474,7 +560,7 @@ JMPS .line_end
 .line_return
 RET
 .open_actions
-LEA r8 r0 4
+LDIS r8 4
 MOV r9 r0
 JMPS .redraw
 .actions
@@ -488,29 +574,24 @@ SUBIS r12 3
 BRS.NE .universal
 CMP r9 r0
 BRS.EQ .save_action
-LEA r14 r0 1
-CMP r9 r14
+MOV r14 r9
+DEC r14
 BRS.EQ .save_as_action
-LEA r14 r0 2
-CMP r9 r14
+DEC r14
 BRS.EQ .rename_action
-LEA r14 r0 3
-CMP r9 r14
+DEC r14
 BRS.EQ .delete_action
-LEA r14 r0 5
-CMP r9 r14
+SUBIS r14 2
 BRS.LE .assemble_action
-LEA r14 r0 6
-CMP r9 r14
+DEC r14
 BRS.EQ .new_text
-LEA r14 r0 7
-CMP r9 r14
+DEC r14
 BRS.EQ .new_program
 CALLS .sync
 SYS SYS_EXIT
 JMPS .loop
 .action_down
-LEA r14 r0 8
+LDIS r14 8
 CMP r9 r14
 BRS.GE .redraw
 INC r9
@@ -521,17 +602,17 @@ CMP r2 r0
 BRS.NE .error
 JMPS .back_edit
 .save_as_action
-LEA r8 r0 7
+LDIS r8 7
 JMPS .new_name
 .rename_action
-LEA r8 r0 6
+LDIS r8 6
 JMPS .new_name
 .delete_action
-LEA r8 r0 5
+LDIS r8 5
 MOV r9 r0
 JMPS .redraw
 .assemble_action
-LEA r14 r0 2
+LDIS r14 2
 CMP r11 r14
 BRS.NE .type_error
 CALLS .save
@@ -565,7 +646,7 @@ CMP r2 r7
 BRS.NE .source_changed
 ; STAT packs the block number in bits 31..16; flash blocks are 256 bytes.
 ANDIS r1 0xffff0000
-LEA r3 r0 8
+LDIS r3 8
 SHR r1 r1 r3
 ORI r1 0x01000000
 MOV r12 r1
@@ -592,7 +673,7 @@ STW r14 r1 48
 CALLS .save_binary
 CMP r2 r0
 BRS.NE .restore_assembly
-LEA r14 r0 4
+LDIS r14 4
 CMP r9 r14
 BRS.EQ .restore_assembly
 LDIS r14 CTX
@@ -602,7 +683,7 @@ CALLS .sync
 SYS SYS_RUN_BUFFER
 JMPS .restore_assembly
 .source_changed
-LEA r2 r0 9
+LDIS r2 9
 JMPS .trim_assembly
 .restore_assembly
 CMP r12 r0
@@ -620,8 +701,7 @@ LDW r1 r12 0
 STW r3 r1 0
 LEA r12 r12 4
 LEA r3 r3 4
-LEA r13 r13 -4
-CMP r13 r0
+SUBIS r13 4
 BRS.GT .restore_word
 .trim_assembly
 MOV r4 r2
@@ -662,22 +742,22 @@ JMPS .release
 MOV r9 r0
 JMPS .redraw
 .delete_select
-LEA r9 r0 1
+LDIS r9 1
 JMPS .redraw
 .back_edit
-LEA r8 r0 3
+LDIS r8 3
 MOV r9 r0
 JMPS .redraw
 .capacity_error
-LEA r2 r0 9
+LDIS r2 9
 JMPS .error
 .type_error
-LEA r2 r0 10
+LDIS r2 10
 .error
 LDIS r14 CTX
 STW r14 r2 32
 STW r14 r8 40
-LEA r8 r0 8
+LDIS r8 8
 JMPS .redraw
 .diagnostic
 SUBIS r12 0x14
@@ -693,6 +773,9 @@ JMPS .redraw
 CALLS .sync
 SYS SYS_APP_EVENT
 JMPS .redraw
+.unchanged
+CALLS .sync
+JMPS .loop
 .idle
 SYS SYS_YIELD
 JMPS .loop
@@ -707,15 +790,13 @@ STW r14 r6 16
 STW r14 r15 24
 STW r14 r5 28
 LDW r3 r14 36
-MOV r4 r3
-ANDIS r4 1
-BRS.EQ .sync_done
 INC r3
+ANDIS r3 -2
 STW r14 r3 36
-.sync_done
 RET
 .dirty
-LEA r1 r0 1
+ORIS r9 1
+LDIS r1 1
 LDIS r14 CTX
 STW r14 r1 20
 JMPS .sync
@@ -740,33 +821,33 @@ STW r14 r0 20
 .save_return
 RET
 .save_no_name
-LEA r2 r0 10
+LDIS r2 10
 RET
 .finish_name
 ; r4 is typed length. Existing '.xxx' is preserved; otherwise add .TXT/.ASM.
 MOV r2 r0
 LDIS r1 NAME_EDIT
 ADD r1 r1 r4
-LEA r14 r0 4
+LDIS r14 4
 CMP r4 r14
 BRS.LT .append_extension
 LDB r3 r1 -4
-LEA r14 r0 46
+LDIS r14 46
 CMP r3 r14
 BRS.EQ .name_terminate
 .append_extension
-LEA r14 r0 39
+LDIS r14 39
 CMP r4 r14
 BRS.GT .name_too_long
 LDI r3 0x5458542e
-LEA r14 r0 2
+LDIS r14 2
 CMP r11 r14
 BRS.NE .extension_ready
 LDI r3 0x4d53412e
 .extension_ready
 ; Write bytes so every filename length remains valid on the aligned-word bus.
-LEA r2 r0 4
-LEA r14 r0 8
+LDIS r2 4
+LDIS r14 8
 .extension_byte
 STB r1 r3 0
 SHR r3 r3 r14
@@ -778,22 +859,20 @@ LEA r4 r4 4
 STB r1 r0 0
 RET
 .name_too_long
-LEA r2 r0 9
+LDIS r2 9
 RET
 .commit_name
 LDIS r1 NAME_EDIT
 LDIS r2 NAME
+.copy_name
 MOV r3 r6
 .commit_loop
 LDB r14 r1 0
 STB r2 r14 0
 INC r1
 INC r2
-CMP r3 r0
-BRS.EQ .commit_done
 DEC r3
-JMPS .commit_loop
-.commit_done
+BRS.GE .commit_loop
 RET
 .trim
 MOV r1 r7
@@ -808,36 +887,27 @@ RET
 ; if compilation or replacement write fails. Name length excludes its NUL.
 LDIS r1 NAME
 LDIS r2 BIN_NAME
-MOV r3 r6
-.binary_name_copy
-LDB r14 r1 0
-STB r2 r14 0
-INC r1
-INC r2
-DEC r3
-CMP r3 r0
-BRS.GT .binary_name_copy
-LDIS r1 BIN_NAME
-ADD r1 r1 r6
-LEA r14 r0 4
+CALLS .copy_name
+LEA r1 r2 -1
+LDIS r14 4
 CMP r6 r14
 BRS.LT .binary_append
 LDB r3 r1 -4
-LEA r14 r0 46
+LDIS r14 46
 CMP r3 r14
 BRS.EQ .binary_replace
 .binary_append
-LEA r14 r0 39
+LDIS r14 39
 CMP r6 r14
 BRS.GT .binary_conflict
-LEA r14 r0 46
+LDIS r14 46
 STB r1 r14 0
 LEA r1 r1 4
 JMPS .binary_upper
 .binary_replace
 ; The filesystem is case-sensitive. Match factory .asm to its .bin,
 ; and refuse any case of .bin as a source name.
-LEA r14 r0 8
+LDIS r14 8
 LDB r3 r1 -1
 SHL r3 r3 r14
 LDB r2 r1 -2
@@ -878,7 +948,7 @@ LDI r14 0x6e6962
 CALLS .binary_suffix
 .binary_create
 LDIS r1 BIN_NAME
-LEA r2 r0 3
+LDIS r2 3
 SYS SYS_FILE_CREATE
 CMP r2 r0
 BRS.NE .binary_return
@@ -886,9 +956,9 @@ JMPS .binary_handle
 .binary_check_type
 PUSH r1
 SYS SYS_FILE_STAT
-LEA r3 r0 255
+LDIS r3 255
 AND r3 r1 r3
-LEA r4 r0 3
+LDIS r4 3
 CMP r3 r4
 BRS.EQ .binary_type_ok
 POP r1
@@ -909,10 +979,10 @@ MOV r2 r4
 .binary_return
 RET
 .binary_conflict
-LEA r2 r0 11
+LDIS r2 11
 RET
 .binary_suffix
-LEA r3 r0 8
+LDIS r3 8
 STB r1 r14 -3
 SHR r14 r14 r3
 STB r1 r14 -2
@@ -925,22 +995,19 @@ RET
 .draw_content
 ; UI kernel has fenced its full redraw. All following text writes are fenced
 ; before reusing the 96-byte content scratch at GPU text offset 160.
-LEA r1 r0 0x13
-SYS SYS_GPU_SUBMIT
-LEA r2 r0 44
+LDIS r1 0x13
+CALLS .command
+LDIS r2 44
 LDIS r3 NAME
 MOV r4 r6
-LEA r1 r0 1
-CMP r8 r1
+MOV r1 r8
+DEC r1
 BRS.EQ .draw_candidate
-LEA r1 r0 2
-CMP r8 r1
+DEC r1
 BRS.EQ .draw_candidate
-LEA r1 r0 6
-CMP r8 r1
+SUBIS r1 4
 BRS.EQ .draw_candidate
-LEA r1 r0 7
-CMP r8 r1
+DEC r1
 BRS.NE .draw_name_ready
 .draw_candidate
 LDIS r3 NAME_EDIT
@@ -948,15 +1015,16 @@ LDIS r14 CTX
 LDW r4 r14 44
 .draw_name_ready
 CALLS .draw_span
-LEA r1 r0 8
+LDIS r1 8
 CMP r8 r1
 BRS.EQ .draw_diagnostic
-LEA r1 r0 3
+LDIS r1 3
 CMP r8 r1
 BRS.NE .draw_finish
 ; Eight readable logical lines, at most 48 characters each.
+.draw_document
 MOV r1 r5
-LEA r2 r0 56
+LDIS r2 56
 .draw_line
 MOV r3 r1
 MOV r4 r0
@@ -964,23 +1032,29 @@ MOV r4 r0
 CMP r1 r15
 BRS.NE .draw_not_cursor
 LDIS r12 CTX
-LEA r13 r0 6
+LDIS r13 6
 MUL r13 r4 r13
 ; Put the cross in the gap beside and below the 5x7 glyphs.
 LEA r13 r13 3
 STW r12 r13 52
 LEA r13 r2 7
 STW r12 r13 56
+; An exact wrap may still move this cursor to the following line.
+CMP r9 r0
+BRS.GE .draw_not_cursor
+LDIS r14 48
+CMP r4 r14
+BRS.NE .draw_cursor
 .draw_not_cursor
 CMP r1 r7
 BRS.GE .draw_last
 LDIS r12 TEXT
 ADD r12 r12 r1
 LDB r13 r12 0
-LEA r14 r0 10
+LDIS r14 10
 CMP r13 r14
 BRS.EQ .draw_newline
-LEA r14 r0 48
+LDIS r14 48
 CMP r4 r14
 BRS.GE .draw_line_ready
 INC r4
@@ -991,7 +1065,7 @@ INC r1
 .draw_line_ready
 CALLS .draw_source_span
 LEA r2 r2 10
-LEA r14 r0 136
+LDIS r14 136
 CMP r2 r14
 BRS.LT .draw_line
 JMPS .draw_cursor
@@ -1001,10 +1075,14 @@ CALLS .draw_source_span
 LDIS r12 CTX
 LDW r2 r12 52
 LDW r3 r12 56
-LEA r4 r0 1
-LEA r1 r0 0x12
-SYS SYS_GPU_SUBMIT
-JMPS .draw_finish
+LDIS r4 1
+LDIS r1 0x12
+CALLS .command
+CMP r9 r0
+MOV r9 r0
+BRS.GE .draw_finish
+LDIS r1 0x15
+JMPS .present_now
 .draw_diagnostic
 ; Packed hardware error -> explicit decimal source line and hex error code.
 LDI r3 GPU_TEXT
@@ -1012,17 +1090,17 @@ LDI r12 0x454e494c
 STW r3 r12 0
 LDI r12 0x45444f43
 STW r3 r12 12
-LEA r12 r0 32
+LDIS r12 32
 STB r3 r12 4
 STB r3 r12 10
 STB r3 r12 11
 STB r3 r12 16
 LDIS r14 CTX
 LDW r4 r14 32
-LEA r2 r0 8
+LDIS r2 8
 SHR r1 r4 r2
-LEA r2 r0 9
-LEA r13 r0 10
+LDIS r2 9
+LDIS r13 10
 .diag_decimal
 MOD r12 r1 r13
 LEA r12 r12 48
@@ -1030,21 +1108,21 @@ ADD r14 r3 r2
 STB r14 r12 0
 DIV r1 r1 r13
 DEC r2
-LEA r14 r0 5
+LDIS r14 5
 CMP r2 r14
 BRS.GE .diag_decimal
-LEA r2 r0 4
+LDIS r2 4
 LEA r3 r3 17
 .diag_hex
 SHR r12 r4 r2
 ANDIS r12 15
-LEA r13 r0 10
+LDIS r13 10
 CMP r12 r13
 BRS.LT .diag_digit
-LEA r13 r0 55
+LDIS r13 55
 JMPS .diag_emit
 .diag_digit
-LEA r13 r0 48
+LDIS r13 48
 .diag_emit
 ADD r12 r12 r13
 STB r3 r12 0
@@ -1052,16 +1130,19 @@ INC r3
 SUBIS r2 4
 CMP r2 r0
 BRS.GE .diag_hex
-LEA r2 r0 19
-LEA r4 r0 56
+LDIS r2 19
+LDIS r4 56
 CALLS .submit_text
 
 .draw_finish
-LEA r1 r0 0x14
-SYS SYS_GPU_SUBMIT
+LDIS r1 0x14
+.present_now
+CALLS .command
 SYS SYS_GPU_FENCE
 RET
 .draw_source_span
+CMP r9 r0
+BRS.NEG .skip_span
 LDIS r14 TEXT
 ADD r3 r3 r14
 .draw_span
@@ -1075,10 +1156,10 @@ MOV r1 r0
 .span_copy
 ADD r12 r3 r1
 LDB r13 r12 0
-LEA r14 r0 9
+LDIS r14 9
 CMP r13 r14
 BRS.NE .span_char
-LEA r13 r0 32
+LDIS r13 32
 .span_char
 LDI r12 GPU_TEXT
 ADD r12 r12 r1
@@ -1095,10 +1176,28 @@ SYS SYS_GPU_FENCE
 .span_return
 POP r2
 POP r1
+.skip_span
 RET
 
 .submit_text
-LEA r1 r0 0xa0
-LEA r3 r0 4
-SYS SYS_DRAW_TEXT
+LDI r12 0x02000000
+LDIS r1 160
+STW r12 r1 8
+STW r12 r2 12
+LDIS r1 4
+STW r12 r1 16
+STW r12 r4 20
+LDIS r1 12
+JMPS .issue
+; The GPU snapshots arguments on submit. Keep each full frame fenced.
+.command
+LDI r12 0x02000000
+STW r12 r2 8
+STW r12 r3 12
+STW r12 r4 16
+STW r12 r5 20
+.issue
+STW r12 r1 4
+LDIS r1 1
+STW r12 r1 40
 RET

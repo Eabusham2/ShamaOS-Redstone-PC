@@ -3,6 +3,8 @@ import pytest
 
 from firmware_machine import FirmwareMachine, GPU
 from shamaos.flashfs import FileType, ShamaFS
+from shamaos.font5x7 import glyph_rows
+from shamaos.gpu import GPUCommand, GPUOp, GPUReference
 from shamaos.isa import SYSCALLS
 from shamaos.memory_map import EDIT_BUF, EDIT_CTX
 
@@ -155,8 +157,32 @@ def test_files_shared_rendering_preserves_fences_in_every_display_mode():
     assert machine.frames == sum(view == SYSCALLS["SYS_UI_FILE_LIST"] for view, _ in machine.views)
 
 
+class PresentedEditor(DeferredTextMachine):
+    """Retain the displayed glyphs across incremental edits and cursor moves."""
+
+    def __init__(self):
+        super().__init__("editor")
+        self.panel = GPUReference()
+
+    def syscall(self, sid):
+        if sid == SYSCALLS["SYS_UI_EDITOR_VIEW"]:
+            # The supervisor clears an entire view on a mode change. Its
+            # separate title and meter bands lie outside the document area.
+            self.panel = GPUReference()
+        super().syscall(sid)
+
+    def write_memory(self, addr, size, value):
+        super().write_memory(addr, size, value)
+        if addr == GPU + 40 and value:
+            op, args, text = self.draws[-1]
+            if op == GPUOp.DRAW_TEXT:
+                self.panel.write_text(text, args[0])
+            self.panel.execute(GPUCommand(GPUOp(op), tuple(args)))
+            assert not self.panel.error
+
+
 def _visible_program(source):
-    machine = DeferredTextMachine("editor")
+    machine = PresentedEditor()
     machine.settle()
     machine.event(DOWN)
     machine.event(A)
@@ -169,7 +195,21 @@ def _visible_program(source):
 
 
 def _shown(machine):
-    return [(args[3],text) for op,args,text in machine.draws if op==0xc and args[3]>=56]
+    # Decode the pixels rather than requiring new draw calls for old text.
+    glyphs = {tuple(glyph_rows(c)): c for c in range(32, 127)}
+    panel = machine.panel.display
+    cursor = (machine.word(EDIT_CTX+52), machine.word(EDIT_CTX+56), 1)
+    assert machine.panel.cursor == cursor
+    visible = []
+    for y in range(56, 136, 10):
+        line = bytearray()
+        for x in range(4, 292, 6):
+            shape = tuple(sum(panel.get(x+dx, y+dy) << (4-dx) for dx in range(5))
+                          for dy in range(7))
+            line.append(glyphs[shape])
+        if line.rstrip():
+            visible.append((y, bytes(line.rstrip())))
+    return visible
 
 
 def test_final_newline_preserves_the_program_and_advances_the_cursor():
@@ -233,3 +273,61 @@ def test_visible_caret_never_inverts_a_letter_in_either_neighboring_row():
         cursor = {(x+offset,y) for offset in range(-2,3)} | {(x,y+offset) for offset in range(-2,3)}
         assert not cursor.intersection(glyphs)
         assert all(0<=u<320 and 51<=v<140 for u,v in cursor)
+
+
+def test_append_tab_cursor_and_newline_update_only_affected_pixels():
+    m = _visible_program("ABC")
+    assert _shown(m) == [(56, b"ABC")]
+    assert [op for op, _, _ in m.draws] == [0x13, 0x0b, 0x12, 0x14]
+    assert m.draws[1][1][:3] == [ord("C"), 16, 56]
+    assert 0 < m.panel.presented_rows <= 12
+    m.views.clear()
+    m.type("\tX")
+    assert _shown(m) == [(56, b"ABC X")]
+    body = m.panel.front.packed()
+    for code,key in ((LEFT,0),(RIGHT,0),(1,13)):
+        m.draws.clear()
+        m.event(code, key)
+        assert m.panel.front.packed() == body
+        assert [op for op, _, _ in m.draws] == [0x12, 0x15]
+        assert 0 < m.panel.presented_rows <= 10
+    assert m.panel.cursor == (3, 73, 1)
+    assert not m.views
+
+
+def test_mid_line_reflow_preserves_static_bands_and_wipes_old_tail():
+    m = _visible_program("ABC\nDEF")
+    m.views.clear()
+    for x,y in ((123, 5), (11, 44), (150, 157)):
+        m.panel.front.set(x, y)
+    header = m.panel.front._rows[:56]
+    footer = m.panel.front._rows[136:]
+    m.event(LEFT)
+    m.type("X")
+    assert _shown(m) == [(56,b"ABC"), (66,b"DEXF")]
+    m.event(1,8)
+    m.event(1,127)
+    assert _shown(m) == [(56,b"ABC"), (66,b"DE")]
+    assert m.panel.front._rows[:56] == header
+    assert m.panel.front._rows[136:] == footer
+    assert m.panel.presented_rows == 80
+    assert not m.views
+
+
+def test_filename_glyph_erasure_and_color_recovery_without_base_view_calls():
+    m = PresentedEditor()
+    m.settle()
+    m.event(A)
+    m.views.clear()
+    m.type("AB")
+    before = m.panel.front.packed()
+    m.type("C")
+    assert m.panel.front.packed() != before
+    m.event(1,8)
+    assert m.panel.front.packed() == before
+    assert m.panel.color == 1 and m.panel.presented_rows <= 7
+    assert not m.views
+    m.type("X\n")
+    assert m.fs.exists("ABX.TXT")
+    m.type("C")
+    assert _shown(m) == [(56,b"C")]
