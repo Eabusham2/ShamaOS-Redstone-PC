@@ -263,7 +263,7 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
     proof = json.loads((source/"packing-comparison.json").read_bytes())
     central = report["scenarios"]["central"]
     clock = central["modules"]["u_clock_control"]
-    cells = _stored_clock(clock_control.TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())
+    cells = _stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())
     assert (clock["x"],clock["z"]) == (cells["maximum_chunk_width"],cells["maximum_chunk_depth"])
     assert clock["occupied"] == cells["least_stored_chunks"] + 1189
     assert proof["clock_templates"]["folded_sha256"] == raw_counter.FOLDED_SHA

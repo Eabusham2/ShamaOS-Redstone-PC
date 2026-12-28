@@ -33,10 +33,90 @@ TEMPLATE = Path(__file__).with_name("data") / "clock_control.blocks.xz"
 TEMPLATE_SHA = "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149"
 RECORD = Struct("<hhhH")
 LITERAL_BLOCKS = 2401356
+FOLDED_TEMPLATE = TEMPLATE.with_name("folded_clock_control.blocks.xz")
+FOLDED_SHA = "0978c4eb8428cae821a7a8dc56d1aea4de0b60b5cdca6cfa2a59c4b204ef4870"
+FOLDED_DEPTH_SAVED = 834
+FOLDED_BLOCKS_SAVED = 37944
 COUNTER_ACCESS = 128
 # The compact western bay stays 15 blocks behind the receipt crossing
 # at Z4600. East and uncovered taps still keep their full stair strip.
 SHELF_ACCESS = 32
+
+
+def _controller_rows(blob):
+    header, records = lzma.decompress(blob).split(b"\n", 1)
+    meta = json.loads(header)
+    rows = {}
+    for x,y,z,code in RECORD.iter_unpack(records):
+        row = rows.setdefault(z,{})
+        if (x,y) in row:
+            raise ValueError("overlapping clock wrapper records")
+        row[x,y] = code
+    if sum(map(len,rows.values())) != meta["assigned"]:
+        raise ValueError("truncated clock wrapper")
+    return meta, rows
+
+
+def _pulse_signature(rows, palette, first, last):
+    """Reconstruct the driven part of each lane without using the converter."""
+    columns = rows[first].keys()
+    if any(rows[z].keys() != columns for z in range(first,last)):
+        raise ValueError("branch in a straight STEP corridor")
+    active = {}
+    for p in columns:
+        line = [palette[rows[z][p]] for z in range(first,last)]
+        if all(state["name"] == "minecraft:stone" for state in line):
+            continue
+        refresh = [i for i,state in enumerate(line) if state["name"] != "minecraft:redstone_wire"]
+        if (len(refresh) < 2 or any(not 2 <= b-a <= 14 for a,b in zip(refresh,refresh[1:]))
+                or any(line[i]["name"] != "minecraft:repeater" for i in refresh)):
+            raise ValueError("invalid STEP refresh spacing or device")
+        active[p] = (refresh[0], len(line)-1-refresh[-1], [line[i] for i in refresh])
+    if columns != active.keys() | {(x,y-1) for x,y in active}:
+        raise ValueError("unmatched STEP support")
+    return active
+
+
+@lru_cache(maxsize=1)
+def check_step_corridors(original, shorter):
+    """Bind the STEP timing model to unchanged pins, logic and diode delays.
+
+    No exterior route uses the shorter layout as a new native reference.
+    Compare the two source-pinned assets once, before matching any shell
+    clocks. Every row outside the three straight corridors is translated
+    intact, including the reset wiring and every turn of the tall inputs.
+    """
+    if sha256(original).hexdigest() != TEMPLATE_SHA or sha256(shorter).hexdigest() != FOLDED_SHA:
+        raise ValueError("unrecognized STEP timing source")
+    old, left = _controller_rows(original)
+    new, right = _controller_rows(shorter)
+    receipt = new.pop("corridors")
+    if (receipt["source_sha256"] != TEMPLATE_SHA or receipt["depth_saved"] != FOLDED_DEPTH_SAVED
+            or receipt["blocks_saved"] != FOLDED_BLOCKS_SAVED):
+        raise ValueError("unrecognized STEP corridor receipt")
+    new["assigned"] += FOLDED_BLOCKS_SAVED
+    new["max"][2] += FOLDED_DEPTH_SAVED
+    if old != new:
+        raise ValueError("the shortened STEP controller changed its interface")
+    shift = 0
+    for cut in receipt["cuts"]:
+        a, b, length = cut["start"], cut["stop"], cut["depth_saved"]
+        before = _pulse_signature(left,old["palette"],a,b)
+        after = _pulse_signature(right,new["palette"],a-shift,b-shift-length)
+        if before != after or len(before) != cut["lines"]:
+            raise ValueError("STEP corridor changes a diode or terminal")
+        for z in range(a,b):
+            del left[z]
+        for z in range(a-shift,b-shift-length):
+            del right[z]
+        shift += length
+    for z, line in left.items():
+        delta = sum(c["depth_saved"] for c in receipt["cuts"] if c["stop"] <= z)
+        if right.pop(z-delta,None) != line:
+            raise ValueError("STEP controller changed outside its flat corridors")
+    if shift != FOLDED_DEPTH_SAVED or right:
+        raise ValueError("unexpected STEP wrapper extent")
+    return TEMPLATE_SHA
 
 
 @lru_cache(maxsize=1)
@@ -59,7 +139,7 @@ def _counter_profile(layout):
 @lru_cache(maxsize=2)
 def _east_edge(layout):
     """Measure every wrapper block once in its pinned coordinate frame."""
-    if sha256(layout).hexdigest() != TEMPLATE_SHA:
+    if sha256(layout).hexdigest() not in (TEMPLATE_SHA,FOLDED_SHA):
         raise ValueError("unknown clock layout for clearance measurement")
     with lzma.open(BytesIO(layout),"rb") as stream:
         header = json.loads(stream.readline())
@@ -376,7 +456,7 @@ class ClockControlPartition:
         return updated
 
     def audit(self):
-        if sha256(self.layout).hexdigest() != TEMPLATE_SHA:
+        if sha256(self.layout).hexdigest() != (FOLDED_SHA if self.folded else TEMPLATE_SHA):
             raise ValueError("clock-control layout differs from its recorded placement")
         if (_identity(self.mapped) != self.source_identity
                 or sha256(self.mapped.read_bytes()).hexdigest() != self.source_digest
@@ -390,6 +470,8 @@ class ClockControlPartition:
                     raise ValueError("different clock and counter coordinate frames")
                 if self.folded:
                     expected = expected.offset(dz=raw_counter.FOLDED_DEPTH_SAVED)
+            if self.folded and child.bounds.max.z+1 >= self.translation.z+self.metadata["corridors"]["cuts"][0]["start"]:
+                raise ValueError("clock-control child crosses the folded wire corridor")
             if child.bounds.min != expected:
                 raise ValueError(f"clock-control child {name} moved outside its recorded placement")
         box = self.bounds
@@ -495,12 +577,14 @@ class ClockControlPartition:
         child_blocks = self.metadata["child_blocks"] | {"u_raw_counter": dict(self.children)["u_raw_counter"].literal_blocks}
         return {"top": self.top, "strategy": "native-clock-control-island", "bounds": asdict(self.bounds),
                 "shared_counter_space": self.share_counter_space,
+                "compact_controller_corridors": self.metadata.get("corridors"),
+                "compact_controller_runtime_verified": False,
                 "counter_underpass": self.counter_underpass,
                 "counter_shelf": self.counter_shelf,
                 "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
-                "mapped_source_sha256": self.source_digest, "layout_sha256": TEMPLATE_SHA,
+                "mapped_source_sha256": self.source_digest, "layout_sha256": FOLDED_SHA if self.folded else TEMPLATE_SHA,
                 "literal_blocks": sum(child_blocks.values())+self.metadata["assigned"],
                 "child_blocks": child_blocks,
                 "additional_interface_blocks": self.metadata["assigned"], "partitions": children,
@@ -542,6 +626,8 @@ class ClockControlPartition:
                 routes += 1
                 chunks.add((block.pos.x//16, block.pos.z//16))
         expected = LITERAL_BLOCKS - COUNTER_BLOCKS + dict(self.children)["u_raw_counter"].literal_blocks
+        if self.folded:
+            expected -= FOLDED_BLOCKS_SAVED
         if total != expected or routes+len(positions) != total:
             raise ValueError("native cell inventory differs from the literal clock-control layout")
         regions = {(x//32, z//32) for x, z in chunks}
@@ -561,8 +647,8 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     source_identity = _identity(source)
     module, description = load_mapped_module(source, TOP)
     net_count = _binding(module)
-    layout = TEMPLATE.read_bytes()
-    if sha256(layout).hexdigest() != TEMPLATE_SHA:
+    layout = (FOLDED_TEMPLATE if folded else TEMPLATE).read_bytes()
+    if sha256(layout).hexdigest() != (FOLDED_SHA if folded else TEMPLATE_SHA):
         raise ValueError("clock-control layout differs from its recorded placement")
     with lzma.open(BytesIO(layout), "rb") as stream:
         metadata = json.loads(stream.readline())

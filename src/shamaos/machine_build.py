@@ -106,7 +106,7 @@ def _check_machine_options(config):
 def check_inputs(config, world_path):
     """Validate the launch environment without mapping RTL or placing any blocks."""
     from .generator import _capacity_claims, geometry_from_config, validate_manifest_capacity
-    from .hardware.clock_control import TEMPLATE, TEMPLATE_SHA
+    from .hardware.clock_control import TEMPLATE, TEMPLATE_SHA, FOLDED_TEMPLATE, FOLDED_SHA
     from .hardware import raw_counter
     from .os_image import APP_IDS, build_default_os_image, render_boot_parameters
     from .flash_os import OS_FILE, RESIDENT_BYTES, render_flash_parameters
@@ -156,6 +156,8 @@ def check_inputs(config, world_path):
         raise ValueError("incomplete source checkout, missing " + ", ".join(sorted(missing)))
     if cp.sha(TEMPLATE) != TEMPLATE_SHA:
         raise ValueError("the clock controller template has changed")
+    if cp.sha(FOLDED_TEMPLATE) != FOLDED_SHA:
+        raise ValueError("the compact clock controller template has changed")
     if cp.sha(raw_counter.TEMPLATE) != raw_counter.TEMPLATE_SHA:
         raise ValueError("the divider and input counter template has changed")
     if find_spec("kahip") is None:

@@ -69,7 +69,7 @@ PULSE_BANK = Estimate(1, 1, 1, 106)
 # Same 1,189 chunks of allowance over the two stored templates as before.
 # The folded template also includes its reset receipt. The controller's
 # three other children are placed only when a real build is requested.
-CLOCK_ALLOWANCE = Estimate(1296, 198, 17623 + 1189, 213)
+CLOCK_ALLOWANCE = Estimate(1296, 146, 16771 + 1189, 213)
 
 def _memory_cost(module):
     """Charge only storage still abstract in this particular elaborated instance."""
@@ -262,9 +262,9 @@ def _counter_leads(module):
     """Charge the added delivery runs to all live eastern counter outputs."""
     from shamaos.hardware import clock_control, raw_counter
     import lzma
-    with lzma.open(clock_control.TEMPLATE) as stream:
+    with lzma.open(clock_control.FOLDED_TEMPLATE) as stream:
         header = json.loads(stream.readline())
-    edge = clock_control._east_edge(clock_control.TEMPLATE.read_bytes()) + 16
+    edge = clock_control._east_edge(clock_control.FOLDED_TEMPLATE.read_bytes()) + 16
     with lzma.open(raw_counter.FOLDED_TEMPLATE) as stream:
         counter = json.loads(stream.readline())
     pins = [counter["binary"][str(i)] for i in range(64)]
@@ -340,7 +340,7 @@ def _layouts(names, nets, sizes, port_x=None):
     # model. Actual terminal bands and the controller extents are checked
     # by the generator against the measured clock templates.
     east = columns[clock][1]
-    low = Box(Vec3(east-892*16+1,-60,-3147), Vec3(east,1,-2312))
+    low = Box(Vec3(east-892*16+1,-60,-2313), Vec3(east,1,-1478))
     heights = [(-60, -61+sum(sizes[n].height for n in s.members)+2*(len(s.members)-1), 287)
                for s in stacks]
     moves = counter_offsets(columns, heights, (-96,95,-64), 0, spans, clock, low)
@@ -370,7 +370,7 @@ def _layouts(names, nets, sizes, port_x=None):
     # reset path and for phase rounding. The generator uses exact boxes.
     start = columns[clock][0]+14*16
     from shamaos.hardware.clock_control import SHELF_ACCESS
-    shelf = Box(Vec3(start,-60,low.min.z),Vec3(start+368*16-1,1,-2184-SHELF_ACCESS))
+    shelf = Box(Vec3(start,-60,low.min.z),Vec3(start+368*16-1,1,-1350-SHELF_ACCESS))
     fixed = gpu_shelf(columns,heights,0,shelf,owner,extend=True)
     for label,shelves in (("counter-deck",None),("counter-shelf",fixed)):
         if label == "counter-shelf" and not shelves:

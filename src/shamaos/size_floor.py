@@ -48,7 +48,7 @@ def _stored_clock(control, counter):
     limits = None
     folded = sha256(counter).hexdigest() == raw_counter.FOLDED_SHA
     for packed,source in ((control,clock_control),(counter,raw_counter)):
-        required = raw_counter.FOLDED_SHA if folded and source is raw_counter else source.TEMPLATE_SHA
+        required = source.FOLDED_SHA if folded else source.TEMPLATE_SHA
         if sha256(packed).hexdigest() != required:
             raise ValueError("unrecognized clock data for size floor")
         with lzma.open(BytesIO(packed),"rb") as stream:
@@ -92,7 +92,7 @@ def _stored_clock(control, counter):
 def clock_shift(translation):
     """Closest minimum, leaving the console clearance at least as large."""
     from .hardware import clock_control,raw_counter
-    counts = _stored_clock(clock_control.TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())["counts"]
+    counts = _stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())["counts"]
     _,_,_,x,z = min((counts[(translation.x+dx)%16][(translation.z+dz)%16],
                      abs(dx)-dz,abs(dz),dx,dz) for dx in range(-8,8) for dz in range(-15,1))
     return x,z
@@ -101,7 +101,7 @@ def clock_shift(translation):
 def minimum_machine_size(devices):
     """A lower bound for the compact command with the pinned clock island."""
     from .hardware import clock_control,raw_counter
-    clock = dict(_stored_clock(clock_control.TEMPLATE.read_bytes(), raw_counter.FOLDED_TEMPLATE.read_bytes()))
+    clock = dict(_stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(), raw_counter.FOLDED_TEMPLATE.read_bytes()))
     clock.pop("counts")
     # The device clearance preserves a chunk boundary between the logic
     # envelope and fixed devices. No clock column can count twice.

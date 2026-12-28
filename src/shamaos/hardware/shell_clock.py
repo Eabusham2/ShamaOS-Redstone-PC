@@ -380,6 +380,19 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False)
     return program(routes)
 
 
+def _check_step_source(controller):
+    from .clock_control import TEMPLATE, TEMPLATE_SHA, FOLDED_SHA, check_step_corridors
+
+    layout = controller.manifest()["layout_sha256"]
+    if getattr(controller, "folded", False):
+        if layout != FOLDED_SHA:
+            raise ValueError("STEP phase requires the pinned folded controller")
+        layout = check_step_corridors(TEMPLATE.read_bytes(), controller.layout)
+    if (TEMPLATE_SHA != "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149"
+            or layout != TEMPLATE_SHA):
+        raise ValueError("STEP phase requires the source-bound clock island")
+
+
 def _program_shell(physical, partitions, routes):
     from .fabric_routes import _bounds
     base = min(routes.track_zs, default=0)
@@ -394,10 +407,7 @@ def _program_shell(physical, partitions, routes):
     loads = clock_loads(physical, partitions)
     step = physical.top == "shama_soc" and "u_clock_control" in partitions
     if step:
-        from .clock_control import TEMPLATE_SHA
-        if (TEMPLATE_SHA != "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149"
-                or partitions["u_clock_control"].manifest()["layout_sha256"] != TEMPLATE_SHA):
-            raise ValueError("STEP phase requires the source-bound clock island")
+        _check_step_source(partitions["u_clock_control"])
     tile, timing = match_shell_clocks(original, loads, step=step)
     lanes, schedule, panel = (), None, None
     if "u_panel_pulse" in partitions:

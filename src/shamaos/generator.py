@@ -64,6 +64,7 @@ def source_provenance() -> dict[str, object]:
              "src/shamaos/hardware/clock_control.py",
              "src/shamaos/hardware/data/raw_counter.blocks.xz",
              "src/shamaos/hardware/data/folded_counter.blocks.xz",
+             "src/shamaos/hardware/data/folded_clock_control.blocks.xz",
              "src/shamaos/hardware/data/clock_control.blocks.xz"]
     from .system_build import INPUT_HELPERS, SOC_RTL_FILES
     # Include the full placement/clock code and the actual software that
