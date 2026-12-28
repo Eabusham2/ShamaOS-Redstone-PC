@@ -232,6 +232,13 @@ def test_paired_dense_measurements_use_the_declared_examples_and_register_counts
     assert not fixtures["full_machine_measured"] and not fixtures["in_game_verified"]
     assert fixtures["examples"].keys() == EXAMPLES.keys()
     assert len(EXAMPLES) == summary["circuits"]
+    for path in comparison["isolated_maps"]["paths"].values():
+        if "merged_gates" in path:
+            counts = path["merged_gates"]
+            assert counts["cells_before"] == path["revised_rtl"]["cells"]
+            assert counts["cells_after"] == path["after_reductions"]["cells"]
+            assert 0 < counts["verified_assignments"] <= (
+                8*counts["reductions_3"] + 16*counts["reductions_4"])
     for name, pair in fixtures["examples"].items():
         body = f"module {name} {EXAMPLES[name]}\nendmodule\n".encode()
         assert sha256(body).hexdigest() == pair["rtl_sha256"]

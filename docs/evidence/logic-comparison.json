@@ -12,7 +12,7 @@
       "u_gpu": 37856.9,
       "u_input": 8080.7
     },
-    "planning_digest": "66eafb304039d987b973d22f445892cf52eb1531ca0fd2a34eeddfa5da6bc95f",
+    "planning_digest": "35693b66f27a8b354aabbbdb3c000932067032f0252a1773fa7b00528fffb413",
     "register_bits": {
       "u_cpu": 2120,
       "u_display_bridge": 331,
@@ -51,7 +51,7 @@
   },
   "flash_image_sha256": "8884fae8c9daf33bb2a2ee5268898e6b1bcaadbe9eb80e079f958fa1e215705d",
   "full_placement": false,
-  "hardware_revision": "491776afd92776613d6a58c4cc5a8c3bd081d146",
+  "hardware_revision": "5e356243607d430e57fdb98c2c4c1599a70a9021",
   "in_game_verified": false,
   "isolated_maps": {
     "cpu_sample_reference": "42b3a9bc6734e2587435ffc31e3a64a74f49b12a",
@@ -69,7 +69,8 @@
           "reductions_3": 26,
           "reductions_4": 29,
           "removed_cells": 84,
-          "removed_netnames": 84
+          "removed_netnames": 84,
+          "verified_assignments": 672
         },
         "previous": {
           "cells": 413,
@@ -97,7 +98,8 @@
           "reductions_3": 86,
           "reductions_4": 105,
           "removed_cells": 297,
-          "removed_netnames": 297
+          "removed_netnames": 297,
+          "verified_assignments": 2368
         },
         "previous": {
           "cells": 4435,
@@ -125,7 +127,8 @@
           "reductions_3": 1,
           "reductions_4": 3,
           "removed_cells": 7,
-          "removed_netnames": 7
+          "removed_netnames": 7,
+          "verified_assignments": 56
         },
         "previous": {
           "cells": 2351,
@@ -153,7 +156,8 @@
           "reductions_3": 63,
           "reductions_4": 93,
           "removed_cells": 250,
-          "removed_netnames": 250
+          "removed_netnames": 250,
+          "verified_assignments": 1992
         },
         "previous": {
           "cells": 2227,
@@ -181,7 +185,8 @@
           "reductions_3": 30,
           "reductions_4": 20,
           "removed_cells": 70,
-          "removed_netnames": 70
+          "removed_netnames": 70,
+          "verified_assignments": 560
         },
         "previous": {
           "cells": 2630,
@@ -223,7 +228,8 @@
           "reductions_3": 4,
           "reductions_4": 1,
           "removed_cells": 6,
-          "removed_netnames": 6
+          "removed_netnames": 6,
+          "verified_assignments": 48
         },
         "previous": {
           "cells": 787,
@@ -251,7 +257,8 @@
           "reductions_3": 3,
           "reductions_4": 2,
           "removed_cells": 7,
-          "removed_netnames": 7
+          "removed_netnames": 7,
+          "verified_assignments": 56
         },
         "previous": {
           "cells": 247,
@@ -279,7 +286,8 @@
           "reductions_3": 37,
           "reductions_4": 79,
           "removed_cells": 195,
-          "removed_netnames": 195
+          "removed_netnames": 195,
+          "verified_assignments": 1560
         },
         "previous": {
           "cells": 676,
@@ -307,7 +315,8 @@
           "reductions_3": 36,
           "reductions_4": 44,
           "removed_cells": 124,
-          "removed_netnames": 124
+          "removed_netnames": 124,
+          "verified_assignments": 992
         },
         "previous": {
           "cells": 815,
@@ -335,7 +344,8 @@
           "reductions_3": 1,
           "reductions_4": 0,
           "removed_cells": 1,
-          "removed_netnames": 1
+          "removed_netnames": 1,
+          "verified_assignments": 8
         },
         "previous": {
           "cells": 344,
@@ -396,7 +406,8 @@
           "reductions_3": 0,
           "reductions_4": 2,
           "removed_cells": 4,
-          "removed_netnames": 4
+          "removed_netnames": 4,
+          "verified_assignments": 32
         },
         "expression": "&x"
       },
@@ -427,7 +438,8 @@
           "reductions_3": 0,
           "reductions_4": 2,
           "removed_cells": 4,
-          "removed_netnames": 4
+          "removed_netnames": 4,
+          "verified_assignments": 32
         },
         "expression": "|x"
       },
@@ -458,7 +470,8 @@
           "reductions_3": 0,
           "reductions_4": 2,
           "removed_cells": 4,
-          "removed_netnames": 4
+          "removed_netnames": 4,
+          "verified_assignments": 32
         },
         "expression": "x==8'hc5"
       },
@@ -489,7 +502,8 @@
           "reductions_3": 0,
           "reductions_4": 1,
           "removed_cells": 2,
-          "removed_netnames": 2
+          "removed_netnames": 2,
+          "verified_assignments": 16
         },
         "expression": "~((x[0]&x[1])|(x[2]&x[3])|x[4]|x[5]|x[6]|x[7])"
       },
@@ -520,7 +534,8 @@
           "reductions_3": 0,
           "reductions_4": 1,
           "removed_cells": 2,
-          "removed_netnames": 2
+          "removed_netnames": 2,
+          "verified_assignments": 16
         },
         "expression": "|(x&8'h2f)"
       }
