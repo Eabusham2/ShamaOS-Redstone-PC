@@ -561,6 +561,7 @@ def reduction_kind(size: int, negative: int, invert: bool) -> str:
     return prefix + str(size) + (f"_INV{negative}" if negative else "")
 
 
+REDUCTION_LAYOUTS = {}
 REDUCTION_DELAYS = {}
 for _size in (3, 4):
     for _negative in range(_size+1):
@@ -570,6 +571,7 @@ for _size in (3, 4):
             TEMPLATES[_kind] = LogicTemplate(
                 _kind, 3*_size+1, 5 if _negative or _invert else 3, _pins,
                 partial(_reduction, size=_size, negative=_negative, invert=_invert))
+            REDUCTION_LAYOUTS[_kind] = _size, _negative, _invert
             REDUCTION_DELAYS[_kind] = 2 + int(_negative > 0) + _invert
 
 

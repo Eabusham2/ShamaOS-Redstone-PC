@@ -131,8 +131,13 @@ The smallest binary gates and registers occupy seven columns. A three-
 or four-input bus takes ten or thirteen. The CPU and GPU maps can use
 one such bus in place of a tree of private gates. The fold preserves
 every boundary load, checks the delay from each input and excludes
-clock, reset, guard, public and shared intermediate signals. The
-[transition tests](../tests/test_data_reductions.py) cover all input
+clock, reset, guard, public and shared intermediate signals. Before
+publishing each map the generator compares the original tree's truth
+table with that of the actual replacement pins. A wrong polarity or a
+changed input load stops the rewrite. The receipt counts verified
+assignments. An independent check of the sampled paths above covered
+8,312 assignments across 663 merged gates, including overlapping samples.
+The [transition tests](../tests/test_data_reductions.py) cover all input
 changes, including simultaneous changes on four pins.
 
 The [ten routed examples](CHUNK_ESTIMATE.md#measured-circuits) start

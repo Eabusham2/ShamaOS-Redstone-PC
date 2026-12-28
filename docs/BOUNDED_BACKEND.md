@@ -33,7 +33,8 @@ The ordinary command runs these stages when invoked.
    clock control. Data partitions have native parity, selector and compound
    gates. For CPU and GPU maps only, the mapper can fold private data
    trees into three- or four-input buses. It preserves all boundary
-   pins and checks the gate delay from each one. The receipt ties the
+   pins, checks the gate delay from each one and verifies every input
+   assignment on the proposed gate. The receipt ties the
    input and output maps to the selected layout sources. Clocks and
    protected nets stay intact. The capture reader uses a gate set that reduced its measured
    logic depth from 38 to 37 redstone ticks on the isolated reader.

@@ -7,7 +7,7 @@ pin before merging. The regular routed setup and hold checks still apply.
 from __future__ import annotations
 
 from .compact_aig import _finish, _graph, _inputs
-from .hardware.logic import reduction_kind
+from .hardware.logic import REDUCTION_LAYOUTS, reduction_kind
 from .hardware.register_timing import _GATE
 
 
@@ -19,11 +19,59 @@ _POLARITY = {
 }
 
 
+# Pack the sixteen truth-table rows into one small integer. A constant
+# may stand for either input here, which is stronger than testing its
+# one tied level. Repeated boundary bits must retain all their loads.
+_INPUT_COLUMNS = (0xaaaa, 0xcccc, 0xf0f0, 0xff00)
+_ORIGINAL = {
+    "OR": lambda a, b: a | b, "NOR": lambda a, b: ~(a | b),
+    "AND": lambda a, b: a & b, "NAND": lambda a, b: ~(a & b),
+    "ANDNOT": lambda a, b: a & ~b, "ORNOT": lambda a, b: a | ~b,
+    "NOT": lambda a: ~a,
+}
+
+
+def _verify_fold(root, drop, kind, links, cells, kinds, drivers):
+    """Check the actual rewired pins independently of the matching rules."""
+    size, negative, invert = REDUCTION_LAYOUTS[kind]
+    pins = [links[p][0] for p in "ABCD"[:size]]
+    columns = dict(zip(dict.fromkeys(pins), _INPUT_COLUMNS))
+    remaining = list(pins)
+    private = set(drop)
+
+    def original(name, ticks):
+        op = kinds[name]
+        ticks += _GATE[op]
+        args = []
+        for bit in _inputs(cells[name]):
+            source = drivers.get(bit)
+            if source in private:
+                private.remove(source)
+                args.append(original(source, ticks))
+            else:
+                if bit not in remaining or ticks < _GATE[kind]:
+                    raise ValueError("data reduction changed a load or lengthened a pin path")
+                remaining.remove(bit)
+                args.append(columns[bit])
+        return _ORIGINAL[op](*args)
+
+    prior = original(root, 0)
+    bus = 0
+    for i, bit in enumerate(pins):
+        bus |= ~columns[bit] if i < negative else columns[bit]
+    if invert:
+        bus = ~bus
+    if (remaining or private or links["Y"] != cells[root]["connections"]["Y"]
+            or (prior ^ bus) & 0xffff):
+        raise ValueError("data reduction does not reproduce the original truth table and boundary")
+    return 1 << len(columns)
+
+
 def compact_data(module: dict) -> tuple[dict, dict[str, int]]:
     order, kinds, drivers, frozen = _graph(module, data=True)
     cells = module["cells"].copy()
     removed = set()
-    counts = dict(cells_before=len(cells), reductions_3=0, reductions_4=0)
+    counts = dict(cells_before=len(cells), reductions_3=0, reductions_4=0, verified_assignments=0)
 
     def choices(bit, invert, delay, depth):
         # Stop at this boundary, or absorb a private driver with the
@@ -74,6 +122,7 @@ def compact_data(module: dict) -> tuple[dict, dict[str, int]]:
         ordered = sorted(pins, key=lambda term: not term[1])
         links = {p: [v[0]] for p, v in zip("ABCD"[:len(pins)], ordered, strict=True)}
         links["Y"] = cells[name]["connections"]["Y"]
+        counts["verified_assignments"] += _verify_fold(name, drop, kind, links, cells, kinds, drivers)
         cells[name] = dict(cells[name], type=kind, connections=links,
                            port_directions={p: "output" if p == "Y" else "input" for p in links})
         counts[f"reductions_{len(pins)}"] += 1

@@ -151,6 +151,7 @@ def test_processor_map_receipt_and_graph_preserve_the_four_inputs(top, tmp_path)
     old = sha(path)
     counts = _compact_gates(top, path, data=True)
     assert counts["removed_cells"] == 2 and counts["reductions_4"] == 1
+    assert counts["verified_assignments"] == 16
     receipt = json.loads(path.with_suffix(".folds.json").read_bytes())
     assert receipt["original_sha256"] == old and receipt["compact_sha256"] == sha(path) != old
     assert Graph.read(path, top).cell_count == 1
@@ -184,3 +185,25 @@ def test_reduction_through_dense_route_uses_less_space_and_keeps_registers(tmp_p
     assert after["minimum_hold_margin_ticks"] > 0
     assert after["minimum_period_ticks"] <= before["minimum_period_ticks"]
     assert after["occupied_chunks"] <= before["occupied_chunks"]
+
+
+def test_generator_verifies_each_fold_before_writing_and_retains_shared_inputs(tmp_path, monkeypatch):
+    import json
+    from shamaos import compact_data
+    from shamaos.machine_build import _compact_gates
+    from test_compact_aig import gate, module, loads
+
+    shared = module(gate("AND", 10, 2, 3), gate("AND", 12, 10, 3))
+    merged, counts = compact_data.compact_data(shared)
+    assert counts["verified_assignments"] == 4
+    assert loads(merged)[3] == loads(shared)[3] == 2
+
+    path = tmp_path / "sample.json"
+    source = json.dumps({"modules": {"shama_cpu": shared}})
+    path.write_text(source)
+    # Inject a matching bug. A smaller cell count and identical boundary
+    # loads cannot justify publishing the wrong gate.
+    monkeypatch.setattr(compact_data, "reduction_kind", lambda *a: "OR3")
+    with pytest.raises(ValueError, match="truth table"):
+        _compact_gates("shama_cpu", path, data=True)
+    assert path.read_text() == source and not path.with_suffix(".folds.json").exists()
