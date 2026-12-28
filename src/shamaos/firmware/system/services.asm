@@ -738,7 +738,7 @@ LDIS r2 -1
 JMPS .os_return
 
 .os_release_app
-CALLS .gui_fence
+CALLS .gui_leave
 LDIS r14 OS_STATE
 LDW r1 r14 OS_APP
 CALLS .fs_cleanup

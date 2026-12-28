@@ -64,6 +64,8 @@ class Screen(FirmwareCPU):
             status = len(self.queue) << 4 | int(self.fault) << 18
             self.retire()
             return status
+        if addr == GPU + 92:
+            return self.gpu.notice_code
         if addr == GPU + 48:
             self.retire()
             return self.gpu.fence_count

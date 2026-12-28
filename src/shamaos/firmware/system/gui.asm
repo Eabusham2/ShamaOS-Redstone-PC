@@ -55,6 +55,33 @@ STW r7 r9 4
 STW r7 r8 40
 RET
 
+; Reset persistent GPU state only after close has actually been accepted.
+; Drain the queue before inspecting the notice register. Dismissing a
+; notice scans its band, so skip the transfer if the band is already clear.
+.gui_leave
+LDI r7 GUI_DEVICE
+LDIS r8 1
+CALLS .gui_drain
+STW r7 r0 8
+STW r7 r0 12
+STW r7 r0 16
+LDIS r9 15
+CALLS .gui_submit
+INC r9
+CALLS .gui_submit
+LDIS r9 18
+CALLS .gui_submit
+LDW r10 r7 92
+CMP r10 r0
+BRS.EQ .gui_default_color
+LDIS r9 24
+CALLS .gui_submit
+.gui_default_color
+STW r7 r8 8
+LDIS r9 17
+CALLS .gui_submit
+JMPS .gui_fence_wait
+
 ; Wait until work behind any previously queued fence has drained. A resource
 ; rejection may have dropped that previous queue, so check the sticky fault.
 ; May also be called directly by OS services. Clobbers r1,r2,r7..r10.

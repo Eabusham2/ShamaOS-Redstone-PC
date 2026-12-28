@@ -56,6 +56,8 @@ class System(FirmwareCPU):
     def read_memory(self, addr, size):
         if addr == GPU:
             return 0
+        if addr == GPU+92:
+            return self.notices[-1] if self.notices else 0
         if addr == GPU+48:
             return self.counter
         if addr == IO+12:
