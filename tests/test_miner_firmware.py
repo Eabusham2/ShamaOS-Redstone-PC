@@ -23,6 +23,9 @@ class MinerMachine(FirmwareMachine):
             fs.create_file('miner-history.log',bytes(32768),FileType.LOG)
         self.stop_after=None
         super().__init__('miner',fs)
+        # Data reads observe the same program words as instruction fetch.
+        data = assemble((ROOT/'src/shamaos/firmware/miner.asm').read_text()).to_bytes()
+        self.memory[:len(data)] = data
     def step(self):
         # The reference executes one instruction/step. A changing time source
         # lets the firmware's elapsed/rate calculation be exercised separately
@@ -241,8 +244,9 @@ def test_shipped_software_sha_padding_boundaries(size):
     # Use the shipped routine, including its constants, rather than a second
     # test implementation of the algorithm.
     library=source[source.index('; CPU-only SHA-256.'):]
-    program=assemble(f'CALL .soft_constants\nLDI r1 0x10000\nLDI r2 {size}\nLDI r3 0x10100\nCALL .soft_sha256\nHLT\n'+library)
+    program=assemble(f'LDI r1 0x10000\nLDI r2 {size}\nLDI r3 0x10100\nCALL .soft_sha256\nHLT\n'+library)
     data=bytes((i*137+19)&255 for i in range(size))
     cpu=CPUReference();cpu.load_program(program.words);cpu.memory[0x10000:0x10000+size]=data
+    cpu.memory[:len(program.words)*4]=program.to_bytes()
     cpu.run(30000)
     assert bytes(cpu.memory[0x10100:0x10120])==hashlib.sha256(data).digest()

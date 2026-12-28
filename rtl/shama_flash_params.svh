@@ -1,5 +1,5 @@
 // Generated from the physical extent of os.sys by shamaos.flash_os.
-`define SHAMA_OS_FLASH 32'h00024a00
+`define SHAMA_OS_FLASH 32'h00024d00
 `define SHAMA_OS_BYTES 32'h000053b0
 `define SHAMA_OS_CODE_BYTES 32'h00003bec
 `define SHAMA_OS_RESET_VECTOR 32'h46010002

@@ -9,7 +9,7 @@ from struct import pack
 from .flash_link import FLASH_ADDRESS, KERNEL_WORD, link
 from .flashfs import FileType, ShamaFS
 from .machine_spec import FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES
-from .memory_map import APP_HEAP_RESERVED_SPANS, HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES
+from .memory_map import APP_HEAP_RESERVED_SPANS, HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES, MINER_WORKSPACE_BYTES
 from .os_image import APP_IDS, OSImage, _factory_files
 from .softasm import assembler_tables
 from .softfs import filesystem_tables
@@ -56,7 +56,7 @@ def system_inputs(base: OSImage):
     constants = dict(OS_BUNDLE_BYTES=base.bundle_bytes, OS_SYS_INDEX=indices[OS_FILE],
                      OS_SYS_BLOCK=fs.used_bytes//fs.block_size, OS_SYS_BYTES=0, OS_SYS_BLOCKS=0,
                      OS_HISTORY_INDEX=indices["miner-history.log"], OS_STATE_INDEX=indices["miner-state.cfg"],
-                     OS_RESIDENT=RESIDENT_BYTES)
+                     OS_RESIDENT=RESIDENT_BYTES, OS_MINER_SPACE=MINER_WORKSPACE_BYTES)
     tables = {"OS_APP_RECORDS": _app_table(base)}
     for group in (assembler_tables(), filesystem_tables(), gui_tables()):
         if tables.keys() & group.keys():

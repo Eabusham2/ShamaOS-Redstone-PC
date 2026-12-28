@@ -1160,7 +1160,7 @@ LDIS r2 64
 LDIS r3 4
 CMP r10 r3
 BRS.EQ .os_clear_app
-LDIS r2 1376
+LDIS r2 OS_MINER_SPACE
 LDIS r3 3
 CMP r10 r3
 BRS.EQ .os_clear_app

@@ -22,7 +22,6 @@ define CONFIG_BUF 0x4230
 define GPU_BASE 0x02000000
 define GPU_TEXT 0x02000400
 
-CALLS .soft_constants
 LDIS r1 RECORD
 LDIS r2 256
 SYS SYS_MINER_LOAD_STATE
@@ -61,7 +60,7 @@ STW r15 r0 252
 JMPS .redraw
 .initialize
 LDIS r1 HEADER
-LDIS r2 256
+LDIS r2 108 ; header, digests, target and record
 .init_clear
 STW r1 r0 0
 LEA r1 r1 4
@@ -89,12 +88,16 @@ LDW r1 r15 24
 LDIS r2 1
 CMP r1 r2
 BRS.NE .idle
-; Poll each attempt. r7 is the last frame end cycle.
+; Check for work before touching the GPU's live slots.
 RDPMC r1 0
 SUB r1 r1 r7
 LDIS r2 REFRESH_CYCLES
 CMP r1 r2
 BRS.NC .work
+LDI r1 GPU_BASE
+LDW r1 r1 0
+ANDIS r1 0x1ff1
+BRS.NE .work
 CALLS .draw_live
 JMPS .loop
 .work
@@ -662,7 +665,17 @@ STW r15 r2 40
 RET
 
 .draw_live
-LDIS r6 1
+; Stage one immutable frame before its first command. Six RAM descriptors
+; borrow the paused-history workspace. The pitch leaves the last P at
+; 200 intact because the elapsed field starts at 220.
+LDIS r6 HISTORY
+LDI r7 GPU_TEXT
+LDIS r1 32
+STB r7 r1 19
+STB r7 r1 41
+STB r7 r1 81
+STB r7 r1 169
+STB r7 r1 179
 MOV r11 r15
 JMPS .draw_record
 .draw
@@ -684,7 +697,7 @@ CMP r1 r2
 BRS.EQ .draw_empty_history
 LDIS r11 HISTORY
 .draw_record
-CALLS .line_clear
+CALLS .line_start
 LDIS r9 10
 CMP r6 r0
 BRS.NE .draw_nonce
@@ -710,7 +723,7 @@ LEA r8 r11 48
 LDIS r9 56
 LDIS r10 4
 .draw_digest_rows
-CALLS .line_clear
+CALLS .line_start
 LDIS r1 'H'
 LDIS r2 2
 CMP r10 r2
@@ -730,10 +743,42 @@ CALLS .line_submit
 LEA r8 r8 16
 LEA r9 r9 12
 DEC r10
-ADD r1 r6 r6
+CMP r10 r0
+BRS.EQ .after_hashes
+CMP r6 r0
+BRS.EQ .draw_digest_rows
+LDIS r1 2
 CMP r10 r1
 BRS.NE .draw_digest_rows
-CALLS .line_clear
+.after_hashes
+CMP r6 r0
+BRS.EQ .show_state
+LDIS r12 HISTORY
+LDW r1 r12 96
+CMP r1 r0
+BRS.EQ .show_state
+; Every ordinary attempt is still running with V=0.
+ADDIS r7 40
+LDW r1 r15 112
+LDW r2 r12 100
+CMP r1 r2
+BRS.NE .remember_rate
+LDW r1 r15 116
+LDW r2 r12 104
+CMP r1 r2
+BRS.NE .remember_rate
+LDW r1 r15 232
+LDW r2 r12 108
+CMP r1 r2
+BRS.NE .remember_rate
+LDW r1 r15 248
+LDW r2 r12 112
+CMP r1 r2
+BRS.NE .remember_rate
+ADDIS r7 40
+JMPS .time_line
+.show_state
+CALLS .line_start
 MOV r1 r0
 LDIS r9 30
 CMP r6 r0
@@ -761,7 +806,21 @@ LDIS r1 39
 LDIS r2 104
 LDIS r5 30
 CALLS .line_submit
-CALLS .line_clear
+CMP r6 r0
+BRS.EQ .rate_line
+.remember_rate
+LDIS r12 HISTORY
+STW r12 r6 96
+LDW r1 r15 112
+STW r12 r1 100
+LDW r1 r15 116
+STW r12 r1 104
+LDW r1 r15 232
+STW r12 r1 108
+LDW r1 r15 248
+STW r12 r1 112
+.rate_line
+CALLS .line_start
 MOV r9 r0
 LDW r1 r11 112
 LDIS r2 'N'
@@ -770,7 +829,7 @@ LDW r1 r11 116
 LDIS r2 'S'
 CALLS .draw_field
 ; One hash per 64-bit count of raw periods.
-LDI r5 GPU_TEXT
+MOV r5 r7
 LDW r1 r15 248
 LDW r2 r15 232
 OR r3 r1 r2
@@ -785,7 +844,14 @@ LDIS r3 'P'
 STB r5 r3 40
 JMPS .after_rate
 .unknown
-LDIS r3 0x2d52 ; R-
+LDI r3 0x20202020
+STW r5 r3 20
+STW r5 r3 24
+STW r5 r3 28
+STW r5 r3 32
+STW r5 r3 36
+STB r5 r3 40
+LDIS r3 0x2d52
 STH r5 r3 20
 .after_rate
 LDIS r1 41
@@ -800,7 +866,8 @@ LDIS r1 51
 LDIS r2 116
 MOV r5 r0
 CALLS .line_submit
-CALLS .line_clear
+.time_line
+CALLS .line_start
 LDIS r9 20
 CMP r6 r0
 BRS.NE .draw_elapsed
@@ -822,7 +889,24 @@ LDIS r1 37
 LDIS r2 128
 LDIS r5 20
 CALLS .line_submit
-JMPS .draw_finish
+CMP r6 r0
+BRS.EQ .draw_finish
+LDIS r8 HISTORY
+.post
+LDW r1 r8 0
+LDW r2 r8 4
+LDW r5 r8 8
+LDW r7 r8 12
+CALLS .emit
+ADDIS r8 16
+CMP r8 r6
+BRS.NE .post
+LDIS r1 20
+CALLS .gpu_cmd
+LDIS r1 19
+CALLS .gpu_cmd
+RDPMC r7 0
+RET
 .draw_empty_history
 CALLS .line_clear
 LDI r1 GPU_TEXT
@@ -888,6 +972,8 @@ BRS.NE .present
 LDW r1 r15 24
 DEC r1
 BRS.NE .present
+LDIS r1 HISTORY
+STW r1 r0 96
 LDIS r1 19
 CALLS .gpu_cmd
 .present
@@ -902,11 +988,16 @@ STW r2 r1 4
 LDIS r3 1
 STW r2 r3 40
 RET
+.line_start
+LDIS r4 HISTORY
+CMP r6 r4
+BRS.C .line_clear_done
 .line_clear
 PUSH r1
 PUSH r2
 PUSH r3
-LDI r1 GPU_TEXT
+LDI r7 GPU_TEXT
+MOV r1 r7
 LDIS r2 13
 LDI r3 0x20202020
 .line_clear_loop
@@ -916,17 +1007,16 @@ DEC r2
 BRS.NE .line_clear_loop
 ; Preserve subsequent bytes.
 STB r1 r3 0
-.line_clear_done
 POP r3
 POP r2
 POP r1
+.line_clear_done
 RET
 
 .line_char
 ; r1 ascii, r2 text index.
 PUSH r3
-LDI r3 GPU_TEXT
-ADD r3 r3 r2
+ADD r3 r7 r2
 STB r3 r1 0
 POP r3
 RET
@@ -947,8 +1037,7 @@ RET
 ; r1 value, r2 text index; scratch r3/r4/r12/r13/r14.
 LDIS r3 28
 LDIS r4 8
-LDI r14 GPU_TEXT
-ADD r14 r14 r2
+ADD r14 r7 r2
 .hex32_loop
 SHR r12 r1 r3
 ANDIS r12 15
@@ -963,8 +1052,7 @@ RET
 
 .line_hex_bytes
 ; r1 byte ptr, r2 count, r3 text index; scratch r4/r12/r13/r14.
-LDI r14 GPU_TEXT
-ADD r14 r14 r3
+ADD r14 r7 r3
 .hexbytes_loop
 CMP r2 r0
 BRS.EQ .hexbytes_done
@@ -997,7 +1085,19 @@ LEA r12 r12 48
 RET
 
 .line_submit
-; r1 end column, r2 y. During mining r5 skips the static prefix.
+LDIS r3 HISTORY
+CMP r6 r3
+BRS.NC .emit
+STW r6 r1 0
+STW r6 r2 4
+STW r6 r5 8
+MOV r3 r7
+ANDIS r3 255
+STW r6 r3 12
+ADDIS r7 40
+ADDIS r6 16
+RET
+.emit
 LDI r3 GPU_BASE
 LDIS r4 4
 CMP r6 r0
@@ -1032,6 +1132,8 @@ STW r3 r14 8
 STW r3 r13 4
 STW r3 r14 40
 .text
+ANDIS r7 255
+ADD r5 r5 r7
 STW r3 r5 8
 STW r3 r1 12
 STW r3 r4 16
@@ -1040,7 +1142,10 @@ LDIS r4 0x0c
 STW r3 r4 4
 LDIS r4 1
 STW r3 r4 40
-JMPS .gpu_fence
+LDIS r3 HISTORY
+CMP r6 r3
+BRS.NC .gpu_fence
+RET
 
 .gpu_fence
 LDI r1 GPU_BASE
@@ -1060,147 +1165,77 @@ RET
 ; CPU-only SHA-256. All rounds use ordinary ALU/load/store instructions.
 ; .soft_sha256: r1 source, r2 byte length (0..119), r3 output32.
 ; .soft_dsha256: r1 header80, r3 output32. Preserves all registers.
-; Scratch: 0x4280..0x455f.
-define SOFT_BASE 0x00004280
-define SOFT_MSG 0x000042c0
-define SOFT_W 0x00004340
-define SOFT_K 0x00004440
-define SOFT_TMP 0x00004540
+; Scratch 0x4230..0x43ef. Read round words from the program.
+define SOFT_BASE 0x4230
+define SOFT_MSG 0x4270
+define SOFT_W 0x42f0
+; The schedule is dead by digest writeback.
+define SOFT_TMP SOFT_W
 .soft_constants
-PUSH r1
-PUSH r2
-LDIS r1 SOFT_K
-LDI r2 0x428a2f98
-STW r1 r2 0
-LDI r2 0x71374491
-STW r1 r2 4
-LDI r2 0xb5c0fbcf
-STW r1 r2 8
-LDI r2 0xe9b5dba5
-STW r1 r2 12
-LDI r2 0x3956c25b
-STW r1 r2 16
-LDI r2 0x59f111f1
-STW r1 r2 20
-LDI r2 0x923f82a4
-STW r1 r2 24
-LDI r2 0xab1c5ed5
-STW r1 r2 28
-LDI r2 0xd807aa98
-STW r1 r2 32
-LDI r2 0x12835b01
-STW r1 r2 36
-LDI r2 0x243185be
-STW r1 r2 40
-LDI r2 0x550c7dc3
-STW r1 r2 44
-LDI r2 0x72be5d74
-STW r1 r2 48
-LDI r2 0x80deb1fe
-STW r1 r2 52
-LDI r2 0x9bdc06a7
-STW r1 r2 56
-LDI r2 0xc19bf174
-STW r1 r2 60
-LDI r2 0xe49b69c1
-STW r1 r2 64
-LDI r2 0xefbe4786
-STW r1 r2 68
-LDI r2 0x0fc19dc6
-STW r1 r2 72
-LDI r2 0x240ca1cc
-STW r1 r2 76
-LDI r2 0x2de92c6f
-STW r1 r2 80
-LDI r2 0x4a7484aa
-STW r1 r2 84
-LDI r2 0x5cb0a9dc
-STW r1 r2 88
-LDI r2 0x76f988da
-STW r1 r2 92
-LDI r2 0x983e5152
-STW r1 r2 96
-LDI r2 0xa831c66d
-STW r1 r2 100
-LDI r2 0xb00327c8
-STW r1 r2 104
-LDI r2 0xbf597fc7
-STW r1 r2 108
-LDI r2 0xc6e00bf3
-STW r1 r2 112
-LDI r2 0xd5a79147
-STW r1 r2 116
-LDI r2 0x06ca6351
-STW r1 r2 120
-LDI r2 0x14292967
-STW r1 r2 124
-LDI r2 0x27b70a85
-STW r1 r2 128
-LDI r2 0x2e1b2138
-STW r1 r2 132
-LDI r2 0x4d2c6dfc
-STW r1 r2 136
-LDI r2 0x53380d13
-STW r1 r2 140
-LDI r2 0x650a7354
-STW r1 r2 144
-LDI r2 0x766a0abb
-STW r1 r2 148
-LDI r2 0x81c2c92e
-STW r1 r2 152
-LDI r2 0x92722c85
-STW r1 r2 156
-LDI r2 0xa2bfe8a1
-STW r1 r2 160
-LDI r2 0xa81a664b
-STW r1 r2 164
-LDI r2 0xc24b8b70
-STW r1 r2 168
-LDI r2 0xc76c51a3
-STW r1 r2 172
-LDI r2 0xd192e819
-STW r1 r2 176
-LDI r2 0xd6990624
-STW r1 r2 180
-LDI r2 0xf40e3585
-STW r1 r2 184
-LDI r2 0x106aa070
-STW r1 r2 188
-LDI r2 0x19a4c116
-STW r1 r2 192
-LDI r2 0x1e376c08
-STW r1 r2 196
-LDI r2 0x2748774c
-STW r1 r2 200
-LDI r2 0x34b0bcb5
-STW r1 r2 204
-LDI r2 0x391c0cb3
-STW r1 r2 208
-LDI r2 0x4ed8aa4a
-STW r1 r2 212
-LDI r2 0x5b9cca4f
-STW r1 r2 216
-LDI r2 0x682e6ff3
-STW r1 r2 220
-LDI r2 0x748f82ee
-STW r1 r2 224
-LDI r2 0x78a5636f
-STW r1 r2 228
-LDI r2 0x84c87814
-STW r1 r2 232
-LDI r2 0x8cc70208
-STW r1 r2 236
-LDI r2 0x90befffa
-STW r1 r2 240
-LDI r2 0xa4506ceb
-STW r1 r2 244
-LDI r2 0xbef9a3f7
-STW r1 r2 248
-LDI r2 0xc67178f2
-STW r1 r2 252
-POP r2
-POP r1
-RET
+LDI r0 0x428a2f98
+LDI r0 0x71374491
+LDI r0 0xb5c0fbcf
+LDI r0 0xe9b5dba5
+LDI r0 0x3956c25b
+LDI r0 0x59f111f1
+LDI r0 0x923f82a4
+LDI r0 0xab1c5ed5
+LDI r0 0xd807aa98
+LDI r0 0x12835b01
+LDI r0 0x243185be
+LDI r0 0x550c7dc3
+LDI r0 0x72be5d74
+LDI r0 0x80deb1fe
+LDI r0 0x9bdc06a7
+LDI r0 0xc19bf174
+LDI r0 0xe49b69c1
+LDI r0 0xefbe4786
+LDI r0 0x0fc19dc6
+LDI r0 0x240ca1cc
+LDI r0 0x2de92c6f
+LDI r0 0x4a7484aa
+LDI r0 0x5cb0a9dc
+LDI r0 0x76f988da
+LDI r0 0x983e5152
+LDI r0 0xa831c66d
+LDI r0 0xb00327c8
+LDI r0 0xbf597fc7
+LDI r0 0xc6e00bf3
+LDI r0 0xd5a79147
+LDI r0 0x06ca6351
+LDI r0 0x14292967
+LDI r0 0x27b70a85
+LDI r0 0x2e1b2138
+LDI r0 0x4d2c6dfc
+LDI r0 0x53380d13
+LDI r0 0x650a7354
+LDI r0 0x766a0abb
+LDI r0 0x81c2c92e
+LDI r0 0x92722c85
+LDI r0 0xa2bfe8a1
+LDI r0 0xa81a664b
+LDI r0 0xc24b8b70
+LDI r0 0xc76c51a3
+LDI r0 0xd192e819
+LDI r0 0xd6990624
+LDI r0 0xf40e3585
+LDI r0 0x106aa070
+LDI r0 0x19a4c116
+LDI r0 0x1e376c08
+LDI r0 0x2748774c
+LDI r0 0x34b0bcb5
+LDI r0 0x391c0cb3
+LDI r0 0x4ed8aa4a
+LDI r0 0x5b9cca4f
+LDI r0 0x682e6ff3
+LDI r0 0x748f82ee
+LDI r0 0x78a5636f
+LDI r0 0x84c87814
+LDI r0 0x8cc70208
+LDI r0 0x90befffa
+LDI r0 0xa4506ceb
+LDI r0 0xbef9a3f7
+LDI r0 0xc67178f2
 
 .soft_dsha256
 PUSH r1
@@ -1359,7 +1394,9 @@ LDW r6 r15 20
 LDW r7 r15 24
 LDW r8 r15 28
 LDIS r15 SOFT_W
-LDIS r14 SOFT_K
+LDIS r14 .soft_constants
+LDIS r13 2
+SHL r14 r14 r13
 LDIS r13 64
 .soft_round
 LDIS r12 6
@@ -1376,7 +1413,7 @@ AND r12 r12 r7
 XOR r11 r11 r12
 ADD r9 r9 r11
 ADD r9 r9 r8
-LDW r11 r14 0
+LDW r11 r14 4
 ADD r9 r9 r11
 LDW r11 r15 0
 ADD r9 r9 r11
@@ -1401,7 +1438,7 @@ MOV r4 r3
 MOV r3 r2
 MOV r2 r1
 ADD r1 r9 r10
-LEA r14 r14 4
+LEA r14 r14 8
 LEA r15 r15 4
 DEC r13
 BRS.NE .soft_round

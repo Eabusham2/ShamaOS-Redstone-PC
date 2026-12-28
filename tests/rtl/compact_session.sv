@@ -173,7 +173,7 @@
                     ram_store.memory[initial_desktop]!==0 || ram_store.memory[mining]!==3 ||
                     ram_store.memory[last_desktop]!==0 ||
                     ram_store.memory[initial_desktop+5]!==1920+`SHAMA_DESKTOP_BINARY_BYTES ||
-                    ram_store.memory[mining+5]!==1920+1376+`SHAMA_MINER_BINARY_BYTES)
+                    ram_store.memory[mining+5]!==1920+`SHAMA_MINER_WORKSPACE_BYTES+`SHAMA_MINER_BINARY_BYTES)
                 $fatal(1,"corrupted Monitor history after supervisor calls");
             if (ram_store.memory[mining+3]===0 ||
                     (100*ram_store.memory[mining+3])>=ram_store.memory[mining+1])

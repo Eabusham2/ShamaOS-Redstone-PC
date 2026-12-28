@@ -62,10 +62,7 @@ task automatic capture_dashboard;
         if (!frame_file) $fatal(1,"cannot open panel sample");
         for(integer j=0;j<180;j++) $fdisplay(frame_file,"%080h",frame[j]);
         $fclose(frame_file);
-        $display("DASH %0d %0d %0d %0d",
-            ram_store.memory[('h40b0+12)>>2], ram_store.memory[('h40b0+112)>>2],
-            {ram_store.memory[('h40b0+248)>>2],ram_store.memory[('h40b0+232)>>2]},
-            {ram_store.memory[('h40b0+124)>>2],ram_store.memory[('h40b0+120)>>2]});
+        $display("DASH %0d %0d %0d %0d",shown_nonce,shown_cost,shown_periods,shown_total);
     end
 endtask
 """
@@ -77,8 +74,7 @@ def stimulus(image, *, capture=False):
     expected=sha256(sha256(bytes(80)).digest()).digest()
     check="\n".join(f"if(ram_store.memory[{0x4050//4+i}]!==32'h{v:08x}) $fatal(1,\"digest {i}\");"
                     for i,v in enumerate(struct.unpack("<8I",expected)))
-    miner,m = _setup(fs, "miner", """CALLS {SOFT_CONSTANTS}
-LDIS r15 16560
+    miner,m = _setup(fs, "miner", """LDIS r15 16560
 CALLS {DRAW}
 JMPS {LOOP}""")
     editor,e = _setup(fs, "editor", """LDIS r8 3
@@ -89,7 +85,9 @@ JMPS {REDRAW}""")
     return f"""
 localparam integer ORIGIN = `SHAMA_OS_FLASH >> 2;
 integer job, tick=0, poll=-1, press=-1, rows=0, seen=0, first=-1;
-integer paint=0, last_rows=0;
+integer paint=0, last_rows=0, queued=0, concurrent=0, completed=0, started=0;
+reg [31:0] shown_nonce,shown_cost;
+reg [63:0] shown_periods,shown_total;
 {DASHBOARD if capture else ""}
 always @(posedge dut.core_clk) begin
     tick=tick+1;
@@ -98,7 +96,24 @@ always @(posedge dut.core_clk) begin
         if(debug_fault!==0 || dut.gpu_capacity_fault!==0 || input_overflow!==0)
             $fatal(1,"device fault at %h",debug_pc);
         if(dut.display_row_commit) rows=rows+1;
-        if(!dut.supervisor && dut.u_cpu.state==2) begin
+        if(queued!=0) begin
+            // Count only work which is demonstrably concurrent with the GPU.
+            if(dut.gpu_busy) begin
+                if(!dut.supervisor && dut.u_cpu.state==2) begin
+                    if(debug_pc=={m['.HASH_ONCE']+1}) started=started+1;
+                    if(debug_pc=={m['.LOOP']+1}) completed=completed+1;
+                    if(job==2 && debug_pc>={m['.SOFT_SHA256']+1}) concurrent=concurrent+1;
+                end
+                if(job==1 && dut.sha_busy) concurrent=concurrent+1;
+            end else begin
+                if(rows<=last_rows || concurrent==0 || started==0 || (job==1 && completed==0))
+                    $fatal(1,"no independent GPU and Miner progress");
+                $display("BENCH loop %0d %0d %0d %0d %0d",job,queued-first,seen,queued-poll,rows-last_rows);
+                $display("BENCH overlap %0d %0d %0d %0d %0d",job,tick-queued,started,completed,concurrent);
+                {"if(job==1) capture_dashboard();" if capture else ""}
+                $finish;
+            end
+        end else if(!dut.supervisor && dut.u_cpu.state==2) begin
             if(job<3 && debug_pc=={m['.DRAW_LIVE']+1}) begin
                 paint=tick;
                 last_rows=rows;
@@ -109,10 +124,14 @@ always @(posedge dut.core_clk) begin
                     poll=tick; first=tick; last_rows=rows;
                 end
                 else if(paint!=0) begin
-                    if(seen<1 || rows<=last_rows) $fatal(1,"missing scheduled redraw");
-                    $display("BENCH loop %0d %0d %0d %0d %0d",job,tick-first,seen,tick-poll,rows-last_rows);
-                    {"if(job==1) capture_dashboard();" if capture else ""}
-                    $finish;
+                    if(seen<1 || !dut.gpu_busy || rows!=last_rows) $fatal(1,"redraw blocked the miner");
+                    // Snapshot the numbers the GPU will show. The CPU may
+                    // advance by many nonces before the last row is visible.
+                    queued=tick;
+                    shown_nonce=ram_store.memory[('h40b0+12)>>2];
+                    shown_cost=ram_store.memory[('h40b0+112)>>2];
+                    shown_periods={{ram_store.memory[('h40b0+248)>>2],ram_store.memory[('h40b0+232)>>2]}};
+                    shown_total={{ram_store.memory[('h40b0+124)>>2],ram_store.memory[('h40b0+120)>>2]}};
                 end else begin
                     seen=seen+1;
                     if(ram_store.memory['h40c0>>2]!==seen || rows!=last_rows ||
@@ -224,6 +243,12 @@ def measure(*, periodic=False, dashboard=None):
                     if i!=len(result["key_samples"]) or name!="editor":
                         raise ValueError("key sequence changed")
                     result["key_samples"].append(dict(letter=chr(65+i), core_cycles=cycles, rows=rows))
+                elif kind=="overlap":
+                    index,delivery,started,completed,concurrent=values
+                    if index!=job or not periodic or not 0<concurrent<=delivery or not 0<=completed<=started:
+                        raise ValueError("invalid display overlap")
+                    result["miner"][name].update(background_cycles=delivery, started_during_draw=started,
+                        completed_during_draw=completed, concurrent_sha_cycles=concurrent)
                 elif kind=="attempt":
                     index,cycles=values
                     if index!=job or name in result["miner"]:
@@ -236,7 +261,8 @@ def measure(*, periodic=False, dashboard=None):
                     result["miner"][name].update(interval_cycles=cycles, attempts=count,
                         refresh_cycles=refresh, refresh_rows=rows, cycles_per_attempt=cycles/count)
     if (len(result["key_samples"])!=3 or set(result["miner"])!={"native","software"} or
-            any(("interval_cycles" in sample)!=periodic for sample in result["miner"].values())):
+            any((key in sample)!=periodic for sample in result["miner"].values()
+                for key in ("interval_cycles", "background_cycles"))):
         raise ValueError("timing samples incomplete")
     return result
 

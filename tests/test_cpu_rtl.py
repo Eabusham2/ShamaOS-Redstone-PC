@@ -337,8 +337,7 @@ def test_shipped_software_double_sha_runs_on_cpu_rtl_and_matches_native(rtl):
     source=(ROOT/'src/shamaos/firmware/miner.asm').read_text()
     library=source[source.index('; CPU-only SHA-256.'):]
     data=bytes((i*157+81)&255 for i in range(80))
-    program='''CALL .soft_constants
-LDI r1 0x10000
+    program='''LDI r1 0x10000
 LDI r3 0x10300
 RDPMC r4 0
 CALL .soft_dsha256

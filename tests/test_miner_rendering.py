@@ -234,15 +234,29 @@ def test_refresh_preserves_alternating_buffers_and_polls_after_each_attempt():
         _until_input(machine)
         assert machine.word(BASE + 16) == attempt
         assert len(machine.views) == 1
-        assert not any(op in (1, 19) for op, _, _ in machine.draws)
-        assert [(args[2], args[3]) for op, args, _ in machine.draws if op == 12] == [
-            (64, 44), (4, 56), (4, 68), (184, 104), (4, 116), (124, 128)]
+        ops = [op for op, _, _ in machine.draws]
+        # Copy only the affected rows in the background. The CPU must
+        # never wait for a live-frame fence or clear either whole plane.
+        assert ops[-2:] == [20,19] and ops.count(19) == 1
+        assert not set(ops) & {1,22}
+        expected = [(64,44),(4,56),(4,68)]
+        if attempt == 2:
+            expected.extend([(184,104),(4,116)])
+        expected.append((124,128))
+        assert [(args[2],args[3]) for op,args,_ in machine.draws if op==12] == expected
+        # Direct text access stalls until the queue drains. A valid
+        # submission therefore finishes all staging before any commands.
+        for op,args,text in machine.draws:
+            if op == 12:
+                offset = 0x400+args[0]
+                assert bytes(machine.gpu[offset:offset+args[1]]) == text
         assert all(not args[0] % 32 and not args[2] % 32 for op, args, _ in machine.draws if op == 8)
         _draw_reference(gpu, machine.draws)
         machine.draws.clear()
         live = bytes(machine.memory[BASE:BASE+256])
         assert gpu.display.packed() == _expected_lamps(expected_record_rows(live, live))
-        assert gpu.presented_rows <= 42
+        assert gpu.presented_rows == len(expected)*7
+        assert gpu.front.packed() == gpu.back.packed()
     # A Stop arriving just as a refresh becomes due wins before rendering.
     machine.cycle_counter += 262144
     machine.event(0x15)
@@ -277,3 +291,64 @@ def test_header_edit_changes_only_counter_and_selected_hex_row():
     machine.draws.clear()
     machine.event(1, 8)
     assert [args[3] for op, args, _ in machine.draws if op == 12] == [48]
+
+
+def test_running_refresh_never_touches_pending_gpu_text_or_loses_a_stop():
+    machine = MinerMachine()
+    machine.settle()
+    machine.type("T"+"00"*32+"\n")
+    machine.events.append(0x14<<10)
+    _until_input(machine)
+    _until_input(machine)
+    machine.draws.clear()
+    before = bytes(machine.gpu[0x400:0x500])
+    # An active raster and an idle engine with a nonempty queue both
+    # retain ownership, even beyond the refresh deadline.
+    for count, status in enumerate([1, 0x1000, 16, 0x1ff1], 2):
+        machine.gpu[:4] = status.to_bytes(4,"little")
+        machine.cycle_counter += 262144
+        _until_input(machine)
+        assert machine.word(BASE+16)==count and not machine.draws
+        assert bytes(machine.gpu[0x400:0x500])==before
+    machine.gpu[:4] = bytes(4)
+    _until_input(machine)
+    assert machine.word(BASE+16)==5 and machine.draws[-1][0]==19
+    assert not any(op==22 for op,args,data in machine.draws)
+    pending = bytes(machine.gpu[0x400:0x500])
+    machine.draws.clear()
+    machine.gpu[:4] = (1).to_bytes(4,"little")
+    _until_input(machine)
+    assert machine.word(BASE+16)==6 and not machine.draws
+    assert bytes(machine.gpu[0x400:0x500])==pending
+    machine.gpu[:4] = bytes(4)
+    machine.event(0x15)
+    assert machine.fs.read_file("miner-history.log")[:128]==machine.memory[BASE:BASE+128]
+
+
+def test_live_refresh_submits_immutable_slots_and_repaints_changed_rate_only():
+    from shamaos.gpu import GPUReference
+    m = MinerMachine()
+    m.settle()
+    m.type("T"+"00"*32+"\n")
+    m.draws.clear()
+    m.events.append(0x14<<10)
+    _until_input(m)
+    gpu = GPUReference()
+    gpu.front.set(4,6)
+    gpu.front.set(124,156)
+    _draw_reference(gpu,m.draws)
+    m.draws.clear()
+
+    for i,period in enumerate((0x100000022,0x100000022,0x200000022,0,0x33)):
+        _until_input(m)
+        m.memory[BASE+232:BASE+236]=(period & 0xffffffff).to_bytes(4,"little")
+        m.memory[BASE+248:BASE+252]=(period >> 32).to_bytes(4,"little")
+        m.cycle_counter += 262144
+        _until_input(m)
+        rows = [a[3] for op,a,_ in m.draws if op==12]
+        assert (104 in rows)==(i==0)
+        assert (116 in rows)==(i!=1)
+        _draw_reference(gpu,m.draws)
+        live=bytes(m.memory[BASE:BASE+256])
+        assert gpu.display.packed()==_expected_lamps(expected_record_rows(live,live))
+        m.draws.clear()
