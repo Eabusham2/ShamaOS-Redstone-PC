@@ -1,4 +1,5 @@
 `include "shama_boot_params.svh"
+`include "shama_native_cells.svh"
 
 module shama_cpu (
     input  logic         clk,
@@ -118,10 +119,6 @@ module shama_cpu (
     // Neither can overlap a store, a bulk pointer or an arithmetic pair.
     wire [31:0] ext_word = store_value;
 
-    logic [63:0] cycle_counter;
-    logic [63:0] retired_counter;
-    logic [31:0] cycle_snapshot_hi,retired_snapshot_hi,time_snapshot_hi;
-
 `ifdef SHAMA_FLASH_OS
     // Only the supervisor can commit a foreground replacement. Ordinary
     // SYS instructions enter the fixed trap vector and never drive DMA.
@@ -206,6 +203,54 @@ module shama_cpu (
     wire [31:0] load_word = mem_rdata;
     wire [31:0] next_pc = pc + 1'b1;
 `endif
+
+    // A counter high word only advances when its low word wraps. Each
+    // enable drives one 32-bit word, including the three snapshots.
+    wire count_cycle = !external_jump_valid && !external_hold;
+    wire count_retired = count_cycle && state==S_EXEC;
+    wire read_pmc = count_retired && opcode==OP_RDPMC;
+    wire [2:0] take_snapshot = {
+        (count_retired && opcode==OP_RDTIME) || (read_pmc && ir[11:0]==4),
+        read_pmc && ir[11:0]==1, read_pmc && ir[11:0]==0
+    };
+    wire [63:0] counters [0:2];
+    wire [31:0] snapshots [0:2];
+    assign counters[2] = time_counter;
+    for (genvar n=0; n<3; n++) begin : performance
+        if (n<2) begin : counted
+            wire advance = n==0 ? count_cycle : count_retired;
+            for (genvar half=0; half<2; half++) begin : words
+                logic [31:0] value;
+                wire [31:0] incremented = value+1'b1;
+                wire step_word = advance && (half==0 || &counters[n][31:0]);
+                wire hold_word = !rst && !step_word;
+                wire update_word = !rst && step_word;
+                wire [31:0] next_value;
+                for (genvar b=0; b<32; b++) begin : bits
+                    AO22 select_bit(.A(value[b]), .B(hold_word),
+                                    .C(incremented[b]), .D(update_word), .Y(next_value[b]));
+                end
+                always_ff @(posedge clk) value <= next_value;
+                assign counters[n][32*half+:32] = value;
+            end
+        end
+        // Pair the pre-increment high half with the low half already
+        // on the result bus. A hold or jump suppresses both operations.
+        logic [31:0] snapshot;
+        wire hold_sample = !rst && !take_snapshot[n];
+        wire sample = !rst && take_snapshot[n];
+        wire [31:0] next_snapshot;
+        for (genvar b=0; b<32; b++) begin : upper
+            AO22 select_bit(.A(snapshot[b]), .B(hold_sample),
+                            .C(counters[n][32+b]), .D(sample), .Y(next_snapshot[b]));
+        end
+        always_ff @(posedge clk) snapshot <= next_snapshot;
+        assign snapshots[n] = snapshot;
+    end
+    wire [63:0] cycle_counter = counters[0], retired_counter = counters[1];
+    wire [31:0] cycle_snapshot_hi = snapshots[0], retired_snapshot_hi = snapshots[1];
+    wire [31:0] time_snapshot_hi = snapshots[2];
+
     // These instructions are mutually exclusive. Every accepted read shifts
     // in one word. Stalls keep all lanes fixed. Sixteen reads replace the
     // block completely. The longer form reuses four idle result slots.
@@ -348,22 +393,43 @@ module shama_cpu (
     // Three concurrent reads suffice. CH/MAJ use the low nibble as
     // their third operand, and RDPMC reads a selected register through
     // the same port. None of those instructions reads the previous rd.
-    wire [3:0] third_read = (opcode==OP_CH || opcode==OP_MAJ || opcode==OP_RDPMC)
-                            ? ir[3:0] : rd;
+    // Decode both addresses in parallel. CH and MAJ differ only in bit 0.
+    wire [3:0] third_read = ir[3:0];
+    wire select_third = opcode[7:1]==OP_CH[7:1] || opcode==OP_RDPMC;
     wire [15:1] select_a, select_b, select_d;
     assign regs[0] = 32'b0;
     for (genvar r = 1; r < 16; r++) begin : decode
         assign select_a[r] = ra == r;
         assign select_b[r] = rb == r;
-        assign select_d[r] = third_read == r;
+        assign select_d[r] = select_third ? third_read == r : rd == r;
     end
+    // Seven pairs and the unpaired r15 drive eight positive terms per
+    // bit. The subtract comparator passes r15 only when its inhibit is low.
     for (genvar lane = 0; lane < 32; lane++) begin : register_reads
+`ifdef SHAMA_NATIVE_CELLS_SVH
+        wire [7:0] a, b, d;
+        for (genvar p=0; p<7; p++) begin : pairs
+            localparam integer LO=2*p+1, HI=LO+1;
+            wire x=regs[LO][lane], y=regs[HI][lane];
+            AO22 read_a(.A(x),.B(select_a[LO]),.C(y),.D(select_a[HI]),.Y(a[p]));
+            AO22 read_b(.A(x),.B(select_b[LO]),.C(y),.D(select_b[HI]),.Y(b[p]));
+            AO22 read_d(.A(x),.B(select_d[LO]),.C(y),.D(select_d[HI]),.Y(d[p]));
+        end
+        WRITE_GUARD tail_a(.A(regs[15][lane]),.B(!select_a[15]),.Y(a[7]));
+        WRITE_GUARD tail_b(.A(regs[15][lane]),.B(!select_b[15]),.Y(b[7]));
+        WRITE_GUARD tail_d(.A(regs[15][lane]),.B(!select_d[15]),.Y(d[7]));
+        assign ra_value[lane] = |a;
+        assign rb_value[lane] = |b;
+        assign rd_value[lane] = |d;
+`else
+        // Standalone logic probes can run without the native cell library.
         wire [15:1] bits;
         for (genvar r = 1; r < 16; r++)
             assign bits[r] = regs[r][lane];
         assign ra_value[lane] = |(bits & select_a);
         assign rb_value[lane] = |(bits & select_b);
         assign rd_value[lane] = |(bits & select_d);
+`endif
     end
 
     function automatic logic [31:0] bswap32(input logic [31:0] x);
@@ -751,18 +817,21 @@ module shama_cpu (
         else assign round_value = regs[r-1];
         logic [31:0] value;
         assign regs[r] = value;
+        // Choose the input once per row. If neither source writes, the
+        // row holds its value and the input selection is immaterial.
+        wire addressed = clear_regs || (write_enable && rd==r);
+        wire shift_row = r<=8 && round_write;
+        wire from_bus = addressed && !shift_row;
+        wire [31:0] incoming = (r<=8 && !from_bus) ? round_value : common_data;
         always_ff @(posedge clk) begin
-            if (clear_regs || (write_enable && rd==r)) value <= common_data;
-            if (r<=8 && round_write) value <= round_value;
-            if (!clear_regs && !external_hold) begin
+            if (addressed || shift_row) value <= incoming;
 `ifdef SHAMA_FLASH_OS
-                if (r==15 && (take_irq || take_sys)) value <= {19'd0,trap_cause};
-                if (r==15 && return_irq) value <= saved_r15;
+            if (r==15 && !clear_regs && !external_hold && (take_irq || take_sys || return_irq))
+                value <= return_irq ? saved_r15 : {19'd0,trap_cause};
 `else
-                if (r==1 && store_sysret) value <= sys_ret[31:0];
-                if (r==2 && store_sysret) value <= sys_ret[63:32];
+            if (r==1 && !clear_regs && !external_hold && store_sysret) value <= sys_ret[31:0];
+            if (r==2 && !clear_regs && !external_hold && store_sysret) value <= sys_ret[63:32];
 `endif
-            end
         end
     end
 
@@ -786,9 +855,6 @@ module shama_cpu (
             fault_code <= 0;
             round_counter <= 0;
             cache_flush <= 0;
-            cycle_counter <= 0;
-            retired_counter <= 0;
-            cycle_snapshot_hi<=0;retired_snapshot_hi<=0;time_snapshot_hi<=0;
             effective_addr <= 0; store_value <= 0;
             hash_start <= 0;
             sha_word_index <= 0;
@@ -814,7 +880,6 @@ module shama_cpu (
             cache_flush <= 0;
             hash_start <= 0;
         end else begin
-            cycle_counter <= cycle_counter + 1'b1;
             // CMP and TEST put their unused result on the same flag bus
             // as ordinary scalar writes, including writes to register zero.
             if ((state==S_EXEC && write_zn) || arithmetic_write)
@@ -850,7 +915,6 @@ module shama_cpu (
                 end
 
                 S_EXEC: begin
-                    retired_counter <= retired_counter + 1'b1;
                     case(opcode)
                         OP_NOP: state <= S_FETCH;
                         OP_HLT: begin halted <= 1; state <= S_HALTED; end
@@ -993,16 +1057,7 @@ module shama_cpu (
                         OP_CFLUSH: begin cache_flush<=1; state<=S_SYS; end
 `endif
                         OP_FENCE: state <= S_FETCH;
-                        OP_RDTIME: begin time_snapshot_hi<=time_counter[63:32]; state<=S_FETCH; end
-                        OP_RDPMC: begin
-                            case(ir[11:0])
-                                12'd0: cycle_snapshot_hi<=cycle_counter[63:32];
-                                12'd1: retired_snapshot_hi<=retired_counter[63:32];
-                                12'd4: time_snapshot_hi<=time_counter[63:32];
-                                default: begin end
-                            endcase
-                            state<=S_FETCH;
-                        end
+                        OP_RDTIME, OP_RDPMC: state<=S_FETCH;
                         OP_SHAROUND: begin
                             round_counter<=round_counter+1'b1;
                             state<=S_FETCH;
