@@ -303,7 +303,9 @@ module shama_input #(
     wire [FIFO_DEPTH:0] tail [0:11];
     wire [FIFO_DEPTH:0] append [0:10];
     wire [10:0] spill;
-    assign tail[0]=pop ? count_state>>1 : count_state;
+    // Flush the common tail once instead of distributing a reset gate to
+    // every (arrival, destination) pair. An empty tail cannot write or spill.
+    assign tail[0]=rst ? '0 : pop ? count_state>>1 : count_state;
     for(genvar a=0;a<11;a=a+1) begin : admission
         assign append[a]=tail[a] & {(FIFO_DEPTH+1){arrivals[a]}};
         assign tail[a+1]=(tail[a] & {(FIFO_DEPTH+1){!arrivals[a]}}) | (append[a]<<1);
@@ -459,9 +461,9 @@ module shama_input #(
 `ifdef SHAMA_CORE_ACK
         // All 26 bits participate. The prefix consumes only the first
         // match, even if identical events straddle the chosen read slot.
-        assign ack_matches[slot]=occupied[slot] && ack_valid && compact_fifo[slot]==ack_record;
-        assign ack_prefix[slot+1]=ack_rise && (|ack_matches[slot:0]);
-        wire consumed_here=ack_rise && ack_matches[slot] && !ack_prefix[slot];
+        assign ack_matches[slot]=occupied[slot] && compact_fifo[slot]==ack_record;
+        assign ack_prefix[slot+1]=ack_rise && ack_valid && (|ack_matches[slot:0]);
+        wire consumed_here=ack_prefix[slot+1] && !ack_prefix[slot];
         assign ordinary_survivor[slot]=occupied[slot] && !consumed_here && !universal[slot];
 `else
         wire [25:0] ack_difference=fifo[slot] ^ sampled_ack_data;
@@ -497,15 +499,19 @@ module shama_input #(
         end
         if(slot+2<FIFO_DEPTH) assign second=compact_fifo[slot+2];
         else assign second=0;
+        // Two removals affect distinct records. If both precede slot+2,
+        // at least one precedes slot+1, so both moves share one enable.
         wire [16:0] old_record=(compact_fifo[slot] & {17{!rst && !shift}}) |
-                               (following & {17{!rst && shift && !skip_two}}) |
-                               (second & {17{!rst && skip_two}});
+                               ((skip_two ? second : following) & {17{!rst && shift}});
 
         wire [10:0] write_arrival;
         for(genvar a=0;a<11;a=a+1) begin : append_choice
-            if(a<4) assign write_arrival[a]=!rst &&
+            // Eviction requires at least one more urgent arrival than
+            // free slots. From arrival a onward at most 4-a can arrive,
+            // so only the last 4-a positions can ever shift that arrival.
+            if(a<4 && slot+4>=FIFO_DEPTH+a) assign write_arrival[a]=
                 (evict_for_urgent ? append[a][slot+1] : append[a][slot]);
-            else assign write_arrival[a]=!rst && append[a][slot];
+            else assign write_arrival[a]=append[a][slot];
         end
 `else
         assign shift_stored[slot]=ack_prefix[slot+1] || evict_prefix[slot+1];

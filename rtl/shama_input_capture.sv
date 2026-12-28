@@ -40,8 +40,15 @@ module shama_input_capture(
 
     // Always sample every raw pin. Keep the reduction off the storage and
     // pointer feedback paths and align its decision with the entire sample.
-    reg [25:0] sampled, delta, write_data;
+    reg [25:0] sampled, write_data;
     (* keep *) reg [25:0] prior;
+    // The second stage needs only an indication of change. Reduce each
+    // local input group before the register, retaining the full data path.
+    wire [25:0] rising, falling;
+    WRITE_GUARD rise [25:0](.A(sampled),.B(prior),.Y(rising));
+    WRITE_GUARD fall [25:0](.A(prior),.B(sampled),.Y(falling));
+    wire [25:0] difference = rising | falling;
+    reg [3:0] delta;
     // The physical input latches are released only after two acquisition
     // edges. A reset clears their data before releasing its own latch.
     (* keep *) reg [2:0] reset_history = 0;
@@ -53,7 +60,8 @@ module shama_input_capture(
         valid <= !rst;
         reset_history <= {reset_history[1:0],rst};
         prior <= rst ? {26{1'b1}} : valid ? sampled : 26'b0;
-        delta <= (!rst && valid) ? sampled ^ prior : 26'b0;
+        delta <= (!rst && valid) ? {|difference[25:21], |difference[20:16],
+                                    |difference[15:8], |difference[7:0]} : 4'b0;
         write_data <= prior;
         changed <= !rst && (|delta);
     end
@@ -64,7 +72,7 @@ module shama_input_capture(
     // acknowledgments from the previous run until that reset is observed.
     (* keep *) reg [25:0] payload [0:31];
     (* keep *) reg [31:0] issued, received;
-    reg [31:0] head, retry;
+    reg [7:0] retry;
     (* async_reg = "true", keep *) reg [31:0] ack_meta, ack_sync;
     (* async_reg = "true", keep *) reg [31:0] token_meta, token_sync;
     always @(posedge clk) begin
@@ -77,22 +85,27 @@ module shama_input_capture(
         end
     end
 
-    // Only the producer's current slot can advance. Its neighboring slot
-    // receives that pulse directly. No payload mux, pointer arithmetic or
-    // global full test lies on a raw write recurrence.
+    // Issued toggles change strictly in slot order. The single phase
+    // boundary is the next write slot. Invert the wrap neighbor so equal
+    // phases (including all-zero reset) select slot zero. Only an advance
+    // flips a phase, moving that boundary forward by exactly one slot.
+    wire [31:0] head = issued ^ {issued[30:0], !issued[31]};
     wire [31:0] occupied = issued ^ ack_sync;
-    wire [31:0] offer = head & ({32{changed}} | retry);
-    wire [31:0] advance = offer & ~occupied;
+    wire [31:0] offer, advance;
+    // A blocked slot keeps the boundary until the retry succeeds. Four
+    // neighbors can therefore share one retry bit and a short local OR.
+    for (genvar group=0; group<8; group=group+1) begin : retry_group
+        wire [3:0] requests = head[4*group+:4] & {4{changed || retry[group]}};
+        assign offer[4*group+:4] = requests;
+        always @(posedge clk)
+            retry[group] <= !rst && (|(requests & occupied[4*group+:4]));
+    end
     for (genvar i=0; i<32; i=i+1) begin : mailbox
-        localparam integer PREV = (i+31)%32;
+        WRITE_GUARD accept(.A(offer[i]),.B(occupied[i]),.Y(advance[i]));
         always @(posedge clk) begin
             if (rst) begin
-                head[i] <= (i==0);
                 issued[i] <= 0;
-                retry[i] <= 0;
             end else begin
-                head[i] <= (head[i] && !advance[i]) || advance[PREV];
-                retry[i] <= offer[i] && occupied[i];
                 // If still occupied, !ack_sync is already the issued phase.
                 if (offer[i]) issued[i] <= !ack_sync[i];
                 if (advance[i]) payload[i] <= write_data;
