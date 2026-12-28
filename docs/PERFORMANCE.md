@@ -6,11 +6,18 @@ source RTL with passive storage models, the real memory controllers, and
 an accelerated simulation divider. They exclude physical signal propagation,
 server load, chunk residency and client rendering.
 
+[Open the offline clock calculator](evidence/performance.html) to compare
+Normal and Turbo at a selected tap and tick rate. A local
+`wired-timing.json` can also supply the declared tap, limiting path and
+slack. Selecting a tap in the viewer only changes the calculation.
+
 ## Work per operation
 
 | Operation | Earlier reference | Current |
 |---|---:|---:|
 | Boot to Desktop event loop | 326,135 cycles | 204,977 cycles |
+| Boot through editing, reboot, assembly, run and Home | 6,597,188 cycles | 2,222,164 cycles |
+| Boot through the six other apps to Paint | 6,281,967 cycles | 2,446,198 cycles |
 | Type A in the open Editor document | 100,353 cycles in an isolated test | 3,640 cycles in the connected workflow |
 | Native comparison section | 377 cycles | 361 cycles |
 | Software comparison section | 98,535 cycles | 79,243 cycles |
@@ -21,7 +28,8 @@ server load, chunk residency and client rendering.
 
 The [previous screen sessions](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/ef3da39a0673ecfec593f625928c2069f86a8281/docs/evidence)
 and [current sessions](COMPACT_RTL.md) use the same resolution, memory
-capacities and menu navigation. The old one-key test began in a prepared
+capacities and menu order. The new six-app run also opens the allocation
+page in Monitor. The old one-key test began in a prepared
 empty document. The connected test opens a named file first. The longer
 workflow includes file creation, saves and a restart.
 
@@ -58,10 +66,22 @@ hashing section. The whole-loop cost above includes input polls, coherent
 snapshot updates and the scheduled graphics work. Neither count is a direct
 measurement of hashes per second in a running save.
 
-Run the short checks in a development checkout with Icarus Verilog.
+The [running dashboard](evidence/miner-live/live.png) shows the final
+nonce of the native interval. The row capture and [record](evidence/miner-live/live.json)
+cover both halves of the digest and target, the full rate, elapsed time,
+state and attempt count. The example of 1,092 raw periods is specific to
+the short test divider. It does not set the production clock.
+
+To repeat the measurement and rebuild the viewer after both connected
+sessions, run these from a checkout with Icarus Verilog and the project
+dependencies. The viewer reads the committed session and interval JSON
+under `docs/evidence`. The fresh captures in `build` can be compared
+against those records without overwriting them.
 
 ```sh
-PYTHONPATH=src python tools/measure_app_cycles.py --periodic
+mkdir -p build
+PYTHONPATH=src python tools/measure_app_cycles.py --periodic --live-dashboard build/miner-live > build/app-cycles.json
+PYTHONPATH=src python tools/performance_report.py --output build/performance.html
 python -m pytest -q tests/test_cpu_pipeline.py tests/test_gpu_sparse.py \
   tests/test_miner_checkpoint.py tests/test_app_cycle_report.py \
   tests/test_clock_profile.py tests/test_activity_rtl.py
@@ -101,6 +121,10 @@ stepping still use the original owner acknowledgment. The [controller test](../t
 checks both rates, a mid-pulse switch, pause, Step and shutdown. The
 [selector checks](../tests/test_clock_profile.py) include all 512 top-level
 pulse cases and check the physical leads in both stored clock templates.
+A routed test circuit follows both selector inputs and all 54 high timer
+bits at tap 9. It rejects swapped taps, mixed clock domains and mismatched
+STEP paths. The memory test also checks the exact last safe tick and the
+first unsafe tick at a selected storage boundary.
 
 Look under `clock_profile` in the generated `wired-timing.json`. For a selected
 tap k, Turbo uses 70 × 2^(k+1) redstone ticks per core cycle, and Normal

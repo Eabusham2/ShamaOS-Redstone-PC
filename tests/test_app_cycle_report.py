@@ -66,3 +66,26 @@ def test_live_miner_frame_matches_the_last_attempt_and_full_period_count(tmp_pat
         check_dashboard(path, {**log, "last_raw_periods":0})
     with pytest.raises(ValueError, match="changed pixel"):
         check_dashboard(path, {**log, "last_raw_periods":log["last_raw_periods"]+1})
+
+
+def test_clock_calculator_uses_complete_sessions_and_rejects_unrelated_runs(tmp_path):
+    import pytest
+    from tools.performance_report import measurements, render
+
+    assert render(EVIDENCE) == (EVIDENCE/"performance.html").read_text(encoding="utf-8")
+    metrics = measurements(EVIDENCE)
+    assert metrics["raw"] == 70
+    assert metrics["program"] > metrics["startup"] > 0
+    assert metrics["apps"] > metrics["startup"]
+    for name in ("compact-rtl", "flash-apps"):
+        (tmp_path/name).mkdir()
+        (tmp_path/name/"session.json").write_bytes((EVIDENCE/name/"session.json").read_bytes())
+    data=json.loads((EVIDENCE/"app-cycles.json").read_text())
+    path=tmp_path/"app-cycles.json"
+    path.write_text(json.dumps({**data,"firmware_sha256":"0"*64}))
+    with pytest.raises(ValueError, match="refresh"):
+        measurements(tmp_path)
+    data["miner"]["native"]["attempts"] += 1
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="inconsistent"):
+        measurements(tmp_path)
