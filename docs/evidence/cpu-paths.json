@@ -1,0 +1,1084 @@
+{
+  "base": "8daaf8b1fe5af0b0e5928259e2c6ee92c461933b",
+  "cpu_revision": "16cd947e9bd9f33978b0ceac330096cdd3fb7661",
+  "cycle_comparison": {
+    "edges": 100000,
+    "holds": true,
+    "interrupts": true,
+    "opcode_bytes": 256,
+    "public_outputs": 24
+  },
+  "data_mapping": "abc-data then compact_data",
+  "isolated": {
+    "Address bus and write data": {
+      "current": {
+        "folded": {
+          "cells": 446,
+          "gates": {
+            "AND": 17,
+            "ANDNOT": 16,
+            "AO21": 15,
+            "AO22": 17,
+            "AOI3": 5,
+            "AOI4": 2,
+            "MUX": 36,
+            "NAND": 37,
+            "NMUX": 54,
+            "NOR": 18,
+            "NOR3": 5,
+            "NOR3_INV1": 5,
+            "NOR4": 1,
+            "NOR4_INV1": 1,
+            "NOR4_INV2": 1,
+            "NOT": 6,
+            "OAI3": 6,
+            "OAI4": 37,
+            "OR": 28,
+            "OR3": 4,
+            "OR3_INV1": 17,
+            "OR4": 3,
+            "ORNOT": 65,
+            "XNOR": 7,
+            "XOR": 43
+          },
+          "inputs": 1157,
+          "peak": 41,
+          "ticks": 67
+        },
+        "mapped": {
+          "cells": 489,
+          "gates": {
+            "AND": 17,
+            "ANDNOT": 26,
+            "AO21": 15,
+            "AO22": 17,
+            "AOI3": 5,
+            "AOI4": 2,
+            "MUX": 36,
+            "NAND": 54,
+            "NMUX": 54,
+            "NOR": 41,
+            "NOT": 6,
+            "OAI3": 6,
+            "OAI4": 37,
+            "OR": 57,
+            "ORNOT": 66,
+            "XNOR": 7,
+            "XOR": 43
+          },
+          "inputs": 1200,
+          "peak": 41,
+          "ticks": 67
+        },
+        "ports_sha256": "168a987aea49625cb5e4dc8940c5e7cc892ca6c9d80b27308b25f7158341ca9b",
+        "probe_sv_sha256": "2043dcfc994c24399658e08fb8f01245d243585a0af52690adb7cfc31dc06e3a",
+        "signals": 205
+      },
+      "previous": {
+        "folded": {
+          "cells": 483,
+          "gates": {
+            "AND": 4,
+            "AND3": 1,
+            "ANDNOT": 18,
+            "AOI3": 23,
+            "AOI4": 18,
+            "MUX": 53,
+            "NAND": 40,
+            "NAND3": 1,
+            "NMUX": 54,
+            "NOR": 16,
+            "NOR3": 15,
+            "NOR3_INV1": 2,
+            "NOR3_INV2": 1,
+            "NOR4": 1,
+            "NOR4_INV1": 3,
+            "NOR4_INV2": 1,
+            "NOR4_INV3": 2,
+            "NOT": 7,
+            "OAI3": 4,
+            "OAI4": 39,
+            "OR": 29,
+            "OR3": 1,
+            "OR3_INV1": 17,
+            "ORNOT": 83,
+            "XNOR": 16,
+            "XOR": 34
+          },
+          "inputs": 1259,
+          "peak": 52,
+          "ticks": 74
+        },
+        "mapped": {
+          "cells": 535,
+          "gates": {
+            "AND": 6,
+            "ANDNOT": 31,
+            "AOI3": 23,
+            "AOI4": 18,
+            "MUX": 53,
+            "NAND": 61,
+            "NMUX": 54,
+            "NOR": 49,
+            "NOT": 7,
+            "OAI3": 4,
+            "OAI4": 39,
+            "OR": 56,
+            "ORNOT": 84,
+            "XNOR": 16,
+            "XOR": 34
+          },
+          "inputs": 1311,
+          "peak": 52,
+          "ticks": 74
+        },
+        "ports_sha256": "168a987aea49625cb5e4dc8940c5e7cc892ca6c9d80b27308b25f7158341ca9b",
+        "probe_sv_sha256": "df6eacbb0ea82354d396b008cf1ae82e35d36305443a3e14e70c8179c6fd35ea",
+        "signals": 205
+      }
+    },
+    "Address checking": {
+      "current": {
+        "folded": {
+          "cells": 186,
+          "gates": {
+            "AND": 4,
+            "AND3": 2,
+            "ANDNOT": 11,
+            "AOI3": 16,
+            "AOI4": 5,
+            "MUX": 1,
+            "NAND": 9,
+            "NOR": 8,
+            "NOR3": 1,
+            "NOR3_INV1": 1,
+            "NOR3_INV2": 2,
+            "NOR4": 3,
+            "NOR4_INV1": 5,
+            "NOR4_INV3": 1,
+            "NOT": 10,
+            "OAI3": 13,
+            "OAI4": 1,
+            "OR": 34,
+            "OR3": 12,
+            "OR4": 15,
+            "OR4_INV1": 3,
+            "OR4_INV2": 1,
+            "OR4_INV3": 2,
+            "ORNOT": 21,
+            "XNOR": 3,
+            "XOR": 2
+          },
+          "inputs": 482,
+          "peak": 7,
+          "ticks": 49
+        },
+        "mapped": {
+          "cells": 264,
+          "gates": {
+            "AND": 7,
+            "ANDNOT": 32,
+            "AOI3": 16,
+            "AOI4": 5,
+            "MUX": 1,
+            "NAND": 14,
+            "NOR": 14,
+            "NOT": 10,
+            "OAI3": 13,
+            "OAI4": 1,
+            "OR": 117,
+            "ORNOT": 29,
+            "XNOR": 3,
+            "XOR": 2
+          },
+          "inputs": 560,
+          "peak": 7,
+          "ticks": 54
+        },
+        "ports_sha256": "cad5b7b912a0f38f64e66b6dde6a2a905ea6547bbc530591858094d344ae43bd",
+        "probe_sv_sha256": "fee62a567276ab78429471a6aa1bab41d100f8946be24a6ada1c7cb83b44cc8e",
+        "signals": 109
+      },
+      "previous": {
+        "folded": {
+          "cells": 249,
+          "gates": {
+            "AND": 3,
+            "AND3": 1,
+            "ANDNOT": 15,
+            "AOI3": 20,
+            "AOI4": 5,
+            "MUX": 1,
+            "NAND": 10,
+            "NAND3": 2,
+            "NOR": 25,
+            "NOR3": 6,
+            "NOR3_INV1": 2,
+            "NOR3_INV2": 2,
+            "NOR4": 4,
+            "NOR4_INV1": 6,
+            "NOR4_INV2": 1,
+            "NOT": 6,
+            "OAI3": 26,
+            "OAI4": 2,
+            "OR": 48,
+            "OR3": 10,
+            "OR3_INV1": 3,
+            "OR3_INV2": 1,
+            "OR4": 13,
+            "OR4_INV1": 3,
+            "OR4_INV2": 1,
+            "OR4_INV3": 3,
+            "ORNOT": 25,
+            "XNOR": 3,
+            "XOR": 2
+          },
+          "inputs": 642,
+          "peak": 7,
+          "ticks": 49
+        },
+        "mapped": {
+          "cells": 338,
+          "gates": {
+            "AND": 6,
+            "ANDNOT": 41,
+            "AOI3": 20,
+            "AOI4": 5,
+            "MUX": 1,
+            "NAND": 19,
+            "NOR": 37,
+            "NOT": 6,
+            "OAI3": 26,
+            "OAI4": 2,
+            "OR": 134,
+            "ORNOT": 36,
+            "XNOR": 3,
+            "XOR": 2
+          },
+          "inputs": 731,
+          "peak": 7,
+          "ticks": 54
+        },
+        "ports_sha256": "cad5b7b912a0f38f64e66b6dde6a2a905ea6547bbc530591858094d344ae43bd",
+        "probe_sv_sha256": "d07730b913abcab7736de0ac142c22c7a15dc61ffac312ae828c7d5075c113e1",
+        "signals": 109
+      }
+    },
+    "CPU scalar SIG functions": {
+      "current": {
+        "folded": {
+          "cells": 243,
+          "gates": {
+            "NOT": 32,
+            "XNOR": 83,
+            "XOR": 128
+          },
+          "inputs": 454,
+          "peak": 8,
+          "ticks": 17
+        },
+        "mapped": {
+          "cells": 243,
+          "gates": {
+            "NOT": 32,
+            "XNOR": 83,
+            "XOR": 128
+          },
+          "inputs": 454,
+          "peak": 8,
+          "ticks": 17
+        },
+        "ports_sha256": "d7c6f5344b3704c1ae0adbd1390e054630ad5a9768a3227c367ca499da16bc5a",
+        "probe_sv_sha256": "19b410d25aeaa27f642f319ac1e88d6d68a235fc74cc069c8cc8946dd3a5a7b3",
+        "signals": 160
+      },
+      "previous": {
+        "folded": {
+          "cells": 243,
+          "gates": {
+            "NOT": 32,
+            "XNOR": 83,
+            "XOR": 128
+          },
+          "inputs": 454,
+          "peak": 8,
+          "ticks": 17
+        },
+        "mapped": {
+          "cells": 243,
+          "gates": {
+            "NOT": 32,
+            "XNOR": 83,
+            "XOR": 128
+          },
+          "inputs": 454,
+          "peak": 8,
+          "ticks": 17
+        },
+        "ports_sha256": "d7c6f5344b3704c1ae0adbd1390e054630ad5a9768a3227c367ca499da16bc5a",
+        "probe_sv_sha256": "154b88cfb48ca02169a0ff5ebfbf282cee12f227a8769ca7efae441e3216f793",
+        "signals": 160
+      }
+    },
+    "Integer ALU, logical paths, shifts and arithmetic pairs": {
+      "current": {
+        "folded": {
+          "cells": 1380,
+          "gates": {
+            "AND": 3,
+            "AND3": 2,
+            "ANDNOT": 115,
+            "AO21": 32,
+            "AO22": 128,
+            "AOI3": 56,
+            "AOI4": 2,
+            "MUX": 257,
+            "NAND": 9,
+            "NMUX": 79,
+            "NOR": 131,
+            "NOR3": 2,
+            "NOR4_INV1": 1,
+            "NOR4_INV3": 1,
+            "NOT": 130,
+            "OAI3": 68,
+            "OAI4": 2,
+            "OR": 109,
+            "OR3": 2,
+            "OR3_INV1": 1,
+            "OR4_INV2": 1,
+            "ORNOT": 39,
+            "XNOR": 14,
+            "XOR": 196
+          },
+          "inputs": 3399,
+          "peak": 64,
+          "ticks": 154
+        },
+        "mapped": {
+          "cells": 1393,
+          "gates": {
+            "AND": 5,
+            "ANDNOT": 121,
+            "AO21": 32,
+            "AO22": 128,
+            "AOI3": 56,
+            "AOI4": 2,
+            "MUX": 257,
+            "NAND": 12,
+            "NMUX": 79,
+            "NOR": 134,
+            "NOT": 130,
+            "OAI3": 68,
+            "OAI4": 2,
+            "OR": 116,
+            "ORNOT": 41,
+            "XNOR": 14,
+            "XOR": 196
+          },
+          "inputs": 3412,
+          "peak": 64,
+          "ticks": 161
+        },
+        "ports_sha256": "c698e7482ebafe004ac0f62592b5dfb5b39e53684fc128fc005a8144d2caa6cb",
+        "probe_sv_sha256": "9d3a2bec0f3d9a86312a41348c983208f0a64491c2a368c89a954bf4a8994bbe",
+        "signals": 567
+      },
+      "previous": {
+        "folded": {
+          "cells": 1522,
+          "gates": {
+            "AND": 3,
+            "ANDNOT": 124,
+            "AOI3": 127,
+            "AOI4": 32,
+            "MUX": 329,
+            "NAND": 9,
+            "NMUX": 71,
+            "NOR": 66,
+            "NOR3": 3,
+            "NOR3_INV1": 1,
+            "NOR4": 3,
+            "NOR4_INV1": 1,
+            "NOT": 215,
+            "OAI3": 65,
+            "OAI4": 34,
+            "OR": 100,
+            "OR3": 4,
+            "OR3_INV2": 1,
+            "OR4": 3,
+            "ORNOT": 122,
+            "XNOR": 30,
+            "XOR": 179
+          },
+          "inputs": 3576,
+          "peak": 64,
+          "ticks": 157
+        },
+        "mapped": {
+          "cells": 1545,
+          "gates": {
+            "AND": 3,
+            "ANDNOT": 130,
+            "AOI3": 127,
+            "AOI4": 32,
+            "MUX": 329,
+            "NAND": 10,
+            "NMUX": 71,
+            "NOR": 73,
+            "NOT": 215,
+            "OAI3": 65,
+            "OAI4": 34,
+            "OR": 124,
+            "ORNOT": 123,
+            "XNOR": 30,
+            "XOR": 179
+          },
+          "inputs": 3599,
+          "peak": 64,
+          "ticks": 165
+        },
+        "ports_sha256": "c698e7482ebafe004ac0f62592b5dfb5b39e53684fc128fc005a8144d2caa6cb",
+        "probe_sv_sha256": "beb23b55bc6fcde84cf29c8a24a895ecd4249773e6d6685e64a644bb3abb9bb8",
+        "signals": 567
+      }
+    },
+    "Memory and input replies": {
+      "current": {
+        "folded": {
+          "cells": 238,
+          "gates": {
+            "AND": 4,
+            "ANDNOT": 22,
+            "AO22": 84,
+            "AOI3": 8,
+            "DFF": 27,
+            "NAND": 5,
+            "NMUX": 1,
+            "NOR": 6,
+            "NOR3": 1,
+            "NOR3_INV1": 3,
+            "NOR4": 2,
+            "NOR4_INV1": 5,
+            "NOR4_INV2": 1,
+            "NOT": 5,
+            "OAI3": 6,
+            "OAI4": 1,
+            "OR": 32,
+            "OR3": 2,
+            "OR3_INV1": 2,
+            "OR4": 10,
+            "OR4_INV1": 2,
+            "OR4_INV2": 1,
+            "ORNOT": 8
+          },
+          "inputs": 679,
+          "peak": 33,
+          "ticks": 55
+        },
+        "mapped": {
+          "cells": 288,
+          "gates": {
+            "AND": 4,
+            "ANDNOT": 35,
+            "AO22": 84,
+            "AOI3": 8,
+            "DFF": 27,
+            "NAND": 6,
+            "NMUX": 1,
+            "NOR": 10,
+            "NOT": 5,
+            "OAI3": 6,
+            "OAI4": 1,
+            "OR": 87,
+            "ORNOT": 14
+          },
+          "inputs": 729,
+          "peak": 33,
+          "ticks": 59
+        },
+        "ports_sha256": "0cc37bb1bc165bf2cbc9aee40d34fad1167d44213dc7e89aaf285503b678b143",
+        "probe_sv_sha256": "4649f754f9fbdcfd77e9d6a3bccb3b115bc9a848f815406b5d2a9cbff18f3e72",
+        "signals": 213
+      },
+      "previous": {
+        "folded": {
+          "cells": 385,
+          "gates": {
+            "AND": 14,
+            "AND4": 1,
+            "ANDNOT": 40,
+            "AOI3": 5,
+            "AOI4": 16,
+            "DFF": 27,
+            "MUX": 90,
+            "NAND": 26,
+            "NMUX": 26,
+            "NOR": 3,
+            "NOR3": 5,
+            "NOR4_INV1": 5,
+            "NOR4_INV2": 1,
+            "NOT": 24,
+            "OAI3": 5,
+            "OAI4": 28,
+            "OR": 38,
+            "OR3": 7,
+            "OR4": 3,
+            "OR4_INV1": 4,
+            "OR4_INV2": 8,
+            "ORNOT": 9
+          },
+          "inputs": 989,
+          "peak": 34,
+          "ticks": 60
+        },
+        "mapped": {
+          "cells": 441,
+          "gates": {
+            "AND": 15,
+            "ANDNOT": 49,
+            "AOI3": 5,
+            "AOI4": 16,
+            "DFF": 27,
+            "MUX": 90,
+            "NAND": 28,
+            "NMUX": 26,
+            "NOR": 9,
+            "NOT": 24,
+            "OAI3": 5,
+            "OAI4": 28,
+            "OR": 90,
+            "ORNOT": 29
+          },
+          "inputs": 1045,
+          "peak": 34,
+          "ticks": 62
+        },
+        "ports_sha256": "0cc37bb1bc165bf2cbc9aee40d34fad1167d44213dc7e89aaf285503b678b143",
+        "probe_sv_sha256": "f5b44110512f21fb53c7d5b12574cb85c4b1db5f039c32ec102c27de515b23b0",
+        "signals": 213
+      }
+    },
+    "Register bank and controls": {
+      "current": {
+        "folded": {
+          "cells": 1371,
+          "gates": {
+            "AND": 20,
+            "ANDNOT": 16,
+            "AO21": 256,
+            "AO22": 480,
+            "AOI3": 16,
+            "BUF": 8,
+            "DFF": 480,
+            "MUX": 45,
+            "NAND": 9,
+            "NOR": 1,
+            "NOR3": 14,
+            "NOR4_INV2": 1,
+            "NOR4_INV3": 1,
+            "NOT": 1,
+            "OAI3": 1,
+            "OR": 12,
+            "OR3": 1,
+            "OR4": 1,
+            "ORNOT": 8
+          },
+          "inputs": 3552,
+          "peak": 33,
+          "ticks": 27
+        },
+        "mapped": {
+          "cells": 1392,
+          "gates": {
+            "AND": 20,
+            "ANDNOT": 26,
+            "AO21": 256,
+            "AO22": 480,
+            "AOI3": 16,
+            "BUF": 8,
+            "DFF": 480,
+            "MUX": 45,
+            "NAND": 10,
+            "NOR": 15,
+            "NOT": 1,
+            "OAI3": 1,
+            "OR": 25,
+            "ORNOT": 9
+          },
+          "inputs": 3573,
+          "peak": 33,
+          "ticks": 28
+        },
+        "ports_sha256": "f37d70ace9e13254333807466e0d5e307c74bca645bae0e96f2e9b7150d55a10",
+        "probe_sv_sha256": "d9cdc661b3a037033dae5daa48fa5a296f070e540f943f2b73c4a8dfa7d23950",
+        "signals": 647
+      },
+      "previous": {
+        "folded": {
+          "cells": 1388,
+          "gates": {
+            "AND": 52,
+            "ANDNOT": 10,
+            "AO21": 256,
+            "AO22": 480,
+            "AOI3": 8,
+            "AOI4": 8,
+            "DFF": 480,
+            "MUX": 45,
+            "NAND": 10,
+            "NOR": 1,
+            "NOR3_INV1": 7,
+            "NOR4_INV2": 1,
+            "NOR4_INV3": 1,
+            "NOT": 2,
+            "OAI3": 1,
+            "OR": 11,
+            "OR3": 8,
+            "OR4": 1,
+            "ORNOT": 6
+          },
+          "inputs": 3601,
+          "peak": 256,
+          "ticks": 27
+        },
+        "mapped": {
+          "cells": 1409,
+          "gates": {
+            "AND": 52,
+            "ANDNOT": 20,
+            "AO21": 256,
+            "AO22": 480,
+            "AOI3": 8,
+            "AOI4": 8,
+            "DFF": 480,
+            "MUX": 45,
+            "NAND": 11,
+            "NOR": 1,
+            "NOT": 2,
+            "OAI3": 1,
+            "OR": 38,
+            "ORNOT": 7
+          },
+          "inputs": 3622,
+          "peak": 256,
+          "ticks": 28
+        },
+        "ports_sha256": "f37d70ace9e13254333807466e0d5e307c74bca645bae0e96f2e9b7150d55a10",
+        "probe_sv_sha256": "95b60a7da8ee28bfcc0205b7d46fe6e67c3118d0f285575dc21f9bc38fed7652",
+        "signals": 647
+      }
+    },
+    "SHA round": {
+      "current": {
+        "folded": {
+          "cells": 1421,
+          "gates": {
+            "AND": 10,
+            "AND3": 1,
+            "ANDNOT": 94,
+            "AOI3": 63,
+            "MUX": 122,
+            "NAND": 88,
+            "NMUX": 124,
+            "NOR": 40,
+            "NOR3": 1,
+            "NOR3_INV2": 3,
+            "NOT": 79,
+            "OAI3": 88,
+            "OR": 45,
+            "OR3": 5,
+            "OR3_INV2": 1,
+            "ORNOT": 29,
+            "XNOR": 248,
+            "XOR": 380
+          },
+          "inputs": 3171,
+          "peak": 64,
+          "ticks": 133
+        },
+        "mapped": {
+          "cells": 1432,
+          "gates": {
+            "AND": 10,
+            "ANDNOT": 99,
+            "AOI3": 63,
+            "MUX": 122,
+            "NAND": 90,
+            "NMUX": 124,
+            "NOR": 41,
+            "NOT": 79,
+            "OAI3": 88,
+            "OR": 56,
+            "ORNOT": 32,
+            "XNOR": 248,
+            "XOR": 380
+          },
+          "inputs": 3182,
+          "peak": 64,
+          "ticks": 133
+        },
+        "ports_sha256": "2357f94c16f101778dadb1a2830e3d6560a30230688a70a92cccb9e2475107db",
+        "probe_sv_sha256": "fc16839738e28ebd840904d598baa9ea7b05ef731f7fc0b12483a2ad150a081c",
+        "signals": 705
+      },
+      "previous": {
+        "folded": {
+          "cells": 1870,
+          "gates": {
+            "AND": 9,
+            "AND3": 1,
+            "ANDNOT": 306,
+            "AOI3": 130,
+            "NAND": 88,
+            "NMUX": 96,
+            "NOR": 122,
+            "NOR3": 12,
+            "NOR3_INV1": 9,
+            "NOR3_INV2": 9,
+            "NOR4": 1,
+            "NOT": 218,
+            "OAI3": 150,
+            "OR": 95,
+            "OR3": 5,
+            "OR3_INV1": 3,
+            "OR3_INV2": 3,
+            "ORNOT": 31,
+            "XNOR": 149,
+            "XOR": 433
+          },
+          "inputs": 3942,
+          "peak": 64,
+          "ticks": 247
+        },
+        "mapped": {
+          "cells": 1914,
+          "gates": {
+            "AND": 19,
+            "ANDNOT": 341,
+            "AOI3": 130,
+            "NAND": 95,
+            "NMUX": 96,
+            "NOR": 142,
+            "NOT": 218,
+            "OAI3": 150,
+            "OR": 107,
+            "ORNOT": 34,
+            "XNOR": 149,
+            "XOR": 433
+          },
+          "inputs": 3986,
+          "peak": 64,
+          "ticks": 247
+        },
+        "ports_sha256": "2357f94c16f101778dadb1a2830e3d6560a30230688a70a92cccb9e2475107db",
+        "probe_sv_sha256": "e846bc19eb7bf5387b72894d6f3bf2685b3d899b8402e7ee15aceff229fd4313",
+        "signals": 705
+      }
+    },
+    "SHA round and both final additions": {
+      "current": {
+        "folded": {
+          "cells": 1887,
+          "gates": {
+            "AND": 20,
+            "ANDNOT": 188,
+            "AOI3": 109,
+            "MUX": 115,
+            "NAND": 94,
+            "NAND3": 2,
+            "NMUX": 132,
+            "NOR": 58,
+            "NOR3": 4,
+            "NOR3_INV1": 3,
+            "NOT": 186,
+            "OAI3": 107,
+            "OR": 75,
+            "OR3": 3,
+            "OR3_INV2": 5,
+            "OR4_INV1": 1,
+            "ORNOT": 42,
+            "XNOR": 291,
+            "XOR": 452
+          },
+          "inputs": 4070,
+          "peak": 64,
+          "ticks": 181
+        },
+        "mapped": {
+          "cells": 1906,
+          "gates": {
+            "AND": 22,
+            "ANDNOT": 201,
+            "AOI3": 109,
+            "MUX": 115,
+            "NAND": 101,
+            "NMUX": 132,
+            "NOR": 62,
+            "NOT": 186,
+            "OAI3": 107,
+            "OR": 85,
+            "ORNOT": 43,
+            "XNOR": 291,
+            "XOR": 452
+          },
+          "inputs": 4089,
+          "peak": 64,
+          "ticks": 181
+        },
+        "ports_sha256": "2e9677d278d25cbddf4d9cc1c0e6c086c3fe036b6a8fdb3d26d5ab535d163ebf",
+        "probe_sv_sha256": "a3a15f18d64ebbdb8ad5ad799841445500e61695b70e8295afcbc16fbb43d772",
+        "signals": 833
+      },
+      "previous": {
+        "folded": {
+          "cells": 2350,
+          "gates": {
+            "AND": 17,
+            "AND3": 1,
+            "ANDNOT": 418,
+            "AOI3": 181,
+            "NAND": 101,
+            "NAND3": 1,
+            "NMUX": 96,
+            "NOR": 147,
+            "NOR3": 10,
+            "NOR3_INV1": 11,
+            "NOR3_INV2": 11,
+            "NOT": 303,
+            "OAI3": 170,
+            "OR": 105,
+            "OR3": 3,
+            "OR3_INV1": 5,
+            "OR3_INV2": 6,
+            "ORNOT": 49,
+            "XNOR": 205,
+            "XOR": 510
+          },
+          "inputs": 4892,
+          "peak": 64,
+          "ticks": 283
+        },
+        "mapped": {
+          "cells": 2398,
+          "gates": {
+            "AND": 31,
+            "ANDNOT": 458,
+            "AOI3": 181,
+            "NAND": 113,
+            "NMUX": 96,
+            "NOR": 165,
+            "NOT": 303,
+            "OAI3": 170,
+            "OR": 114,
+            "ORNOT": 52,
+            "XNOR": 205,
+            "XOR": 510
+          },
+          "inputs": 4940,
+          "peak": 64,
+          "ticks": 283
+        },
+        "ports_sha256": "2e9677d278d25cbddf4d9cc1c0e6c086c3fe036b6a8fdb3d26d5ab535d163ebf",
+        "probe_sv_sha256": "2b312da7b18ef995a603a373d9d57f33939b02c78b882c8efe616fd569a037ff",
+        "signals": 833
+      }
+    },
+    "SHA schedule": {
+      "current": {
+        "folded": {
+          "cells": 529,
+          "gates": {
+            "AND": 2,
+            "ANDNOT": 26,
+            "AOI3": 19,
+            "MUX": 61,
+            "NAND": 3,
+            "NOR": 12,
+            "NOT": 49,
+            "OAI3": 22,
+            "OR": 25,
+            "ORNOT": 7,
+            "XNOR": 197,
+            "XOR": 106
+          },
+          "inputs": 1111,
+          "peak": 5,
+          "ticks": 101
+        },
+        "mapped": {
+          "cells": 529,
+          "gates": {
+            "AND": 2,
+            "ANDNOT": 26,
+            "AOI3": 19,
+            "MUX": 61,
+            "NAND": 3,
+            "NOR": 12,
+            "NOT": 49,
+            "OAI3": 22,
+            "OR": 25,
+            "ORNOT": 7,
+            "XNOR": 197,
+            "XOR": 106
+          },
+          "inputs": 1111,
+          "peak": 5,
+          "ticks": 101
+        },
+        "ports_sha256": "f190dbb4314dee742c29309fdccee8cd63b45c02620391ccfc45065bef17d82c",
+        "probe_sv_sha256": "c8569d483474134c5072bcf2a9106e2fbc3737d49e83d728fb7081a5f53356aa",
+        "signals": 576
+      },
+      "previous": {
+        "folded": {
+          "cells": 775,
+          "gates": {
+            "AND": 5,
+            "ANDNOT": 119,
+            "AOI3": 79,
+            "NAND": 17,
+            "NOR": 39,
+            "NOR3": 1,
+            "NOR3_INV2": 1,
+            "NOT": 61,
+            "OAI3": 60,
+            "OR": 52,
+            "OR3": 3,
+            "OR3_INV2": 2,
+            "ORNOT": 18,
+            "XNOR": 116,
+            "XOR": 202
+          },
+          "inputs": 1635,
+          "peak": 6,
+          "ticks": 124
+        },
+        "mapped": {
+          "cells": 782,
+          "gates": {
+            "AND": 5,
+            "ANDNOT": 123,
+            "AOI3": 79,
+            "NAND": 19,
+            "NOR": 40,
+            "NOT": 61,
+            "OAI3": 60,
+            "OR": 58,
+            "ORNOT": 19,
+            "XNOR": 116,
+            "XOR": 202
+          },
+          "inputs": 1642,
+          "peak": 6,
+          "ticks": 124
+        },
+        "ports_sha256": "f190dbb4314dee742c29309fdccee8cd63b45c02620391ccfc45065bef17d82c",
+        "probe_sv_sha256": "f58466fa8ec0ed12acf62d6b3c39b71c1e8c53919d84d83070f3db9ab3ae6435",
+        "signals": 576
+      }
+    },
+    "Trap frame write and hold": {
+      "current": {
+        "folded": {
+          "cells": 151,
+          "gates": {
+            "AND": 1,
+            "AO22": 70,
+            "AOI3": 1,
+            "BUF": 6,
+            "DFF": 70,
+            "NOR": 1,
+            "OR": 2
+          },
+          "inputs": 367,
+          "peak": 32,
+          "ticks": 17
+        },
+        "mapped": {
+          "cells": 151,
+          "gates": {
+            "AND": 1,
+            "AO22": 70,
+            "AOI3": 1,
+            "BUF": 6,
+            "DFF": 70,
+            "NOR": 1,
+            "OR": 2
+          },
+          "inputs": 367,
+          "peak": 32,
+          "ticks": 17
+        },
+        "ports_sha256": "b1ae7ad22715ae11e1fbfde9ce7b57a04a2e6c979626ca27251455989df92a03",
+        "probe_sv_sha256": "3a0a1e0fd83b036f7a06fc1c14c520976747ba7ff5e7090a51054c1201291ea2",
+        "signals": 146
+      },
+      "previous": {
+        "folded": {
+          "cells": 213,
+          "gates": {
+            "ANDNOT": 70,
+            "DFF": 70,
+            "NMUX": 70,
+            "NOR": 1,
+            "NOT": 1,
+            "OAI3": 1
+          },
+          "inputs": 426,
+          "peak": 70,
+          "ticks": 18
+        },
+        "mapped": {
+          "cells": 213,
+          "gates": {
+            "ANDNOT": 70,
+            "DFF": 70,
+            "NMUX": 70,
+            "NOR": 1,
+            "NOT": 1,
+            "OAI3": 1
+          },
+          "inputs": 426,
+          "peak": 70,
+          "ticks": 18
+        },
+        "ports_sha256": "b1ae7ad22715ae11e1fbfde9ce7b57a04a2e6c979626ca27251455989df92a03",
+        "probe_sv_sha256": "8a136fc6cfb530466fd111f17a8a5a9d9b329c9c0b4e2341a24ab403918dbb95",
+        "signals": 146
+      }
+    }
+  },
+  "metrics": "cells, signal pin loads excluding register clocks, peak data fanout, longest combinational path",
+  "period_unit": "redstone ticks, logic only",
+  "physical_placement": false,
+  "runtime_verified": false,
+  "scope": "Isolated extracts only. All terms use the same input widths and output endpoints. SHA round overlaps SHA plus final additions. Gate delay excludes wire, fan-out and setup/hold. Do not add the rows or extrapolate to complete processor geometry.",
+  "sources": {
+    "current": {
+      "cpu_operator_weight": 21176.25,
+      "cpu_raw_pre_map_data_fanout": 102,
+      "cpu_register_bits": 1437,
+      "register_bits": 2469,
+      "sha256_compress.sv": "10aa71b283b101c7dabea4f7475af278afcfefbedcd633525e6c3dcf62ee32a8",
+      "sha_operator_weight": 12313.0,
+      "sha_raw_pre_map_data_fanout": 78,
+      "sha_register_bits": 1032,
+      "shama_cpu.sv": "26ce36a479051a93fcd66355503395aa7f6b33231eaabd30eccd1b9d7e684955",
+      "weights_total": 33489.25
+    },
+    "previous": {
+      "cpu_operator_weight": 23111.45,
+      "cpu_raw_pre_map_data_fanout": 257,
+      "cpu_register_bits": 1437,
+      "register_bits": 2469,
+      "sha256_compress.sv": "fc074fd9038a432c7b06a19b37369a4596acca0399b339a1908346432f9f7305",
+      "sha_operator_weight": 11402.2,
+      "sha_raw_pre_map_data_fanout": 78,
+      "sha_register_bits": 1032,
+      "shama_cpu.sv": "460880f2aa66bbeb9511f401773cefdfce4b663c13a7b2ea7219c7d1214f5571",
+      "weights_total": 34513.65
+    }
+  },
+  "top": "shama_cpu with CPU_STREAM=1, SHAMA_FLASH_OS, SHAMA_PRIVATE_STACKS and SHAMA_COMPACT_ARITHMETIC",
+  "yosys_version": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
+}

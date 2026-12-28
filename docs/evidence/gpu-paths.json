@@ -1,0 +1,190 @@
+{
+  "after": {
+    "max_fanout": 81,
+    "pin_loads_without_clocks": 22331,
+    "registers": 1663,
+    "source_sha256": "c743f41ec632c3e23a15a6159cf6e04c37bff6fb954c2bb2299196f33c942fe7",
+    "weight": 28377.55,
+    "weight_without_font": 26251.25
+  },
+  "baseline": "8daaf8b1fe5af0b0e5928259e2c6ee92c461933b",
+  "before": {
+    "max_fanout": 111,
+    "pin_loads_without_clocks": 24069,
+    "registers": 1664,
+    "source_sha256": "7f860397172560f11eeacee4fc33d8f8a57f271dab9c118c6c4b9f9acb5da92a",
+    "weight": 31906.2,
+    "weight_without_font": 29779.9
+  },
+  "compiler": "Yosys 0.33 with abc-data, compact_data(wide=True) on isolated circuits.",
+  "gpu-proofs": 11,
+  "gpu-tests": 163,
+  "included_font_in_weight": true,
+  "isolated_comparisons": {
+    "addr": {
+      "after": {
+        "cells": 254,
+        "data_pin_loads": 632,
+        "longest_logic_ticks": 69,
+        "peak_fanout": 14
+      },
+      "before": {
+        "cells": 259,
+        "data_pin_loads": 661,
+        "longest_logic_ticks": 71,
+        "peak_fanout": 14
+      }
+    },
+    "bus": {
+      "after": {
+        "cells": 169,
+        "data_pin_loads": 500,
+        "longest_logic_ticks": 21,
+        "peak_fanout": 32
+      },
+      "before": {
+        "cells": 200,
+        "data_pin_loads": 531,
+        "longest_logic_ticks": 27,
+        "peak_fanout": 32
+      }
+    },
+    "clip": {
+      "after": {
+        "cells": 1613,
+        "data_pin_loads": 3647,
+        "longest_logic_ticks": 192,
+        "peak_fanout": 34
+      },
+      "before": {
+        "cells": 1831,
+        "data_pin_loads": 4182,
+        "longest_logic_ticks": 225,
+        "peak_fanout": 41
+      }
+    },
+    "edits": {
+      "after": {
+        "cells": 146,
+        "data_pin_loads": 419,
+        "longest_logic_ticks": 47,
+        "peak_fanout": 33
+      },
+      "before": {
+        "cells": 179,
+        "data_pin_loads": 457,
+        "longest_logic_ticks": 50,
+        "peak_fanout": 33
+      }
+    },
+    "notice": {
+      "after": {
+        "cells": 426,
+        "data_pin_loads": 1245,
+        "longest_logic_ticks": 155,
+        "peak_fanout": 21
+      },
+      "before": {
+        "cells": 444,
+        "data_pin_loads": 1299,
+        "longest_logic_ticks": 155,
+        "peak_fanout": 74
+      }
+    },
+    "push": {
+      "after": {
+        "cells": 69,
+        "data_pin_loads": 177,
+        "longest_logic_ticks": 19,
+        "peak_fanout": 32
+      },
+      "before": {
+        "cells": 196,
+        "data_pin_loads": 430,
+        "longest_logic_ticks": 21,
+        "peak_fanout": 33
+      }
+    },
+    "rows": {
+      "after": {
+        "cells": 1259,
+        "data_pin_loads": 3421,
+        "longest_logic_ticks": 56,
+        "peak_fanout": 29
+      },
+      "before": {
+        "cells": 1260,
+        "data_pin_loads": 3422,
+        "longest_logic_ticks": 58,
+        "peak_fanout": 29
+      }
+    },
+    "scroll": {
+      "after": {
+        "cells": 131,
+        "data_pin_loads": 327,
+        "longest_logic_ticks": 34,
+        "peak_fanout": 31
+      },
+      "before": {
+        "cells": 243,
+        "data_pin_loads": 583,
+        "longest_logic_ticks": 41,
+        "peak_fanout": 32
+      }
+    },
+    "tags": {
+      "after": {
+        "cells": 1039,
+        "data_pin_loads": 2459,
+        "longest_logic_ticks": 24,
+        "peak_fanout": 16
+      },
+      "before": {
+        "cells": 1261,
+        "data_pin_loads": 2676,
+        "longest_logic_ticks": 29,
+        "peak_fanout": 16
+      }
+    }
+  },
+  "pair_test": {
+    "booted_world": false,
+    "cases": [
+      {
+        "edges": 22251,
+        "height": 23,
+        "queue": 7,
+        "width": 37
+      },
+      {
+        "edges": 3814,
+        "height": 9,
+        "queue": 1,
+        "width": 64
+      },
+      {
+        "edges": 65010,
+        "height": 180,
+        "queue": 256,
+        "width": 320
+      }
+    ],
+    "compared": "All GPU external signals, state, complete dispatch word, running opcode, buffer_diff_rows, pending_centers.",
+    "tool": "Icarus"
+  },
+  "planner_estimate": {
+    "after": [
+      2745,
+      801,
+      1326269
+    ],
+    "before": [
+      2911,
+      849,
+      1491186
+    ]
+  },
+  "revision": "f110de22d1ea7adc474aa0c7ac591a1e65cf261a",
+  "scope": "GPU RTL and isolated cuts. No placement or game build, no native timing claim. The cuts overlap and should not be summed."
+}
