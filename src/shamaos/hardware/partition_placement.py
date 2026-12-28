@@ -272,6 +272,10 @@ def _fold_row(context, cluster_id, finalize_tracks, baseline, *, storage):
     trials = [(order, True, False)]
     if baseline.packing.get("wider_apron"):
         trials.append((order, True, True))
+    # Deflected escape columns can leave a short feedback bank with
+    # no legal approach on one side. Reverse its walk before widening.
+    if not physical.packed_cells and len(order) > 1:
+        trials.append((order[::-1], True, False))
     # A wide shared bus can block a one-column turn. With a shorter
     # body two-column spacing can still beat the original total width.
     if data and 32 <= len(order) <= 64 and baseline.bounds.size.z >= 48:
@@ -295,8 +299,10 @@ def _fold_row(context, cluster_id, finalize_tracks, baseline, *, storage):
         if best is not baseline and (trial.unique_blocks >= best.unique_blocks or
                 trial.packing["occupied_chunks"] > best.packing["occupied_chunks"]):
             continue
-        trial.packing.update(wider_apron=wide,
-                             frontier_order=sequence != order or baseline.packing.get("frontier_order", False),
+        reversed_row = sequence != order and sequence == order[::-1]
+        trial.packing.update(wider_apron=wide, reversed_row=reversed_row,
+                             frontier_order=(sequence != order and not reversed_row)
+                             or baseline.packing.get("frontier_order", False),
                              reordered=sequence != order or baseline.packing.get("reordered", False))
         best = trial
     return best
