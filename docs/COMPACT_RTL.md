@@ -4,8 +4,8 @@ The compact RTL booted the installed firmware, reached Desktop, processed keyboa
 
 [Open the nine-screen viewer](evidence/compact-rtl/screens.html) locally or browse the individual PNGs below. [Raw frame counts and digests](evidence/compact-rtl/session.json) are recorded alongside the 180 rows of 320 bits per capture. Each screen is decoded from the actual row data, index and one-hot row strobe. The decoder reverses the alternating panel polarity. It draws no additional letters or controls.
 
-Both sessions ran again with the [smaller processor and input logic](COMPACT_WIRING.md#processor-and-input-compaction).
-All 16 screen records match [4d05d23](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/4d05d233fef8b519ba41ba5afde83e744b5d627c)
+Both sessions ran again with the [smaller processor and input logic](COMPACT_WIRING.md#folded-clock-and-shorter-buses).
+All 16 screen records match [052d279](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/052d279ced8beb183fceff48450fa2111469e803)
 byte for byte in the captured row files and PNG images. The app IDs,
 program counters, row counts, core-edge counts and final memory write
 totals also match. The two session reports bind the new hardware source

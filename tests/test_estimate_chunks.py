@@ -189,7 +189,7 @@ def test_map_overlay_counts_and_prior_dimensions_follow_the_two_estimates():
     import zlib
 
     folder = Path(__file__).resolve().parents[1] / "docs/evidence"
-    comparison = json.loads((folder/"logic-comparison.json").read_bytes())
+    comparison = json.loads((folder/"packing-comparison.json").read_bytes())
     current = json.loads((folder/"flash-chunk-estimate.json").read_bytes())
     assert comparison["current"]["planning_digest"] == current["planning_digest"]
     with (folder/"chunk-sizes.csv").open(encoding="utf-8-sig") as file:
@@ -250,3 +250,34 @@ def test_paired_dense_measurements_use_the_declared_examples_and_register_counts
     for label in ("before", "after"):
         for key in ("occupied_chunks", "unique_blocks", "registers"):
             assert summary[label][key] == sum(x[label][key] for x in fixtures["examples"].values())
+
+
+def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
+    from pathlib import Path
+    import json
+    from shamaos.hardware import clock_control, raw_counter
+    from shamaos.size_floor import _stored_clock
+
+    source = Path(__file__).resolve().parents[1] / "docs/evidence"
+    report = json.loads((source/"flash-chunk-estimate.json").read_bytes())
+    proof = json.loads((source/"packing-comparison.json").read_bytes())
+    central = report["scenarios"]["central"]
+    clock = central["modules"]["u_clock_control"]
+    cells = _stored_clock(clock_control.TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())
+    assert (clock["x"],clock["z"]) == (cells["maximum_chunk_width"],cells["maximum_chunk_depth"])
+    assert clock["occupied"] == cells["least_stored_chunks"] + 1189
+    assert proof["clock_templates"]["folded_sha256"] == raw_counter.FOLDED_SHA
+    assert not proof["in_game_verified"] and not proof["full_placement"]
+    assert proof["current"]["whole_pc"] == central["whole_pc"]
+    assert proof["current"]["space"] == central["space"]
+    assert proof["devices"]["after"] == report["device_fixture"]
+    assert proof["current"]["hierarchy"] == report["hierarchy"]["source_digest"]
+    assert proof["current"]["wire_steps"] == central["layout_trials"][central["layout"]]["wire_steps"]
+    assert proof["current"]["inter_module"]["occupied"] == central["internal_routes"]["occupied"]
+    for n in (4,8,16):
+        sample = proof["registered_lane_examples"]
+        prev, now = sample[f"lane{n}_0"],sample[f"lane{n}_1"]
+        assert prev["registers"] == now["registers"] == n
+        assert now["minimum_period_ticks"] <= prev["minimum_period_ticks"]
+        assert now["minimum_hold_margin_ticks"] > 0
+        assert now["occupied_chunks"] < prev["occupied_chunks"]

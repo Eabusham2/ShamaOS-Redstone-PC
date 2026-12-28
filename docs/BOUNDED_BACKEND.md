@@ -180,7 +180,7 @@ The default origin and grass level give these fixed counts.
 | Main RAM | 386 × 18 | 6,558 |
 | Flash | 387 × 37 | 13,116 |
 | VRAM | 386 × 19 | 6,943 |
-| **Fixed device union** | **388 × 134** | **20,627** |
+| **Fixed device union** | **388 × 122** | **20,627** |
 
 Cache, VRAM and RAM have separate data and address lines but share horizontal
 space at different heights. The two flash tile groups are offset by one
@@ -191,13 +191,15 @@ start at 16 blocks by turning low stairs back along the bank edges. The
 router checks the actual outlets, climbs and clock clearance. Setting `memory_across = false` in
 `[generator]` selects the 147 × 402 north/south layout directly.
 
-The separate clock controller has a 23,901 × 6,837 block X/Z envelope.
-The planner unions its two stored layouts at all 256 possible chunk
-alignments. They occupy at least 28,811 chunks. A chunk boundary and
+The folded clock controller has a 21,261 × 3,418 block X/Z envelope.
+The generator reads the [packed counter](../src/shamaos/hardware/data/folded_counter.blocks.xz)
+directly. Its reset receipt is already present. The planner unions that
+asset and the control wrapper at all 256 possible chunk alignments. They
+occupy at least 18,345 chunks. A chunk boundary and
 at least four clear blocks separate the logic envelope from the devices
 in Z. Longer approaches are allowed when the wiring requires them. At the default
-origin that gives **a minimum of 49,438 occupied chunks** and **a minimum
-enclosing rectangle of 1,494 × 562 chunks**. The rectangle includes empty
+origin that gives **a minimum of 38,972 occupied chunks** and **a minimum
+enclosing rectangle of 1,329 × 336 chunks**. The rectangle includes empty
 space. Actual placement of the remaining hardware and wiring determines
 the final size. The compiler compares complete projected footprints
 before accepting a different alignment.

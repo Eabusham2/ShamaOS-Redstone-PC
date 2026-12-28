@@ -166,8 +166,8 @@ the standing-view projection and obstruction checks are distinct from actual
 Minecraft-client legibility and complete-world routing.
 
 At the default origin the compact layout spans X = −2,685 through 3,519
-and Z = −1,616 through 513. Its 6,205 × 2,130 blocks span 388 × 134 chunks.
-The fixed devices touch 46 regions and require at least 84,865,024 bytes
+and Z = −1,424 through 513. Its 6,205 × 1,938 blocks span 388 × 122 chunks.
+The fixed devices touch 34 regions and require at least 84,766,720 bytes
 of Anvil sectors and headers. The generator turns the whole storage area
 about a chunk corner. Every address retains the same bank, word and bit
 order. The flash and RAM readers use the recorded orientation when locating
@@ -184,7 +184,14 @@ the locked repeaters. Older saves default to north/south storage.
 | 4 KiB cache with the stopped-clock interlock | 23,328 | 86,000 | 200,067,009 |
 | Four-block memory pitch with isolated write taps | 21,397 | 83,600 | 190,035,905 |
 | Chunk-aligned decoders, staggered flash, display and input probes | 20,627 | 59,094 | 190,035,965 |
-| **Storage across the back of the console** | **20,627** | **51,992** | **190,035,965** |
+| Storage across the back of the console | 20,627 | 51,992 | 190,035,965 |
+| **Shorter approach over the front flash stack** | **20,627** | **47,336** | **190,035,965** |
+
+The 30-bank and 20-bank flash stacks reach different heights. The
+[layout calculation](../src/shamaos/layout.py) measures the stair run above
+each tile and its decoder. This moves all four memory systems 192 blocks
+closer to the operator without moving the display or any control. The bank
+and bit addresses are unchanged.
 
 The [four-block-pitch preflight](evidence/four-block-memory-preflight.json)
 records the 1,931 fewer occupied chunks and 2,400 fewer envelope chunks at the

@@ -1,0 +1,654 @@
+{
+  "clock_templates": {
+    "after": {
+      "blocks_x": 21261,
+      "blocks_y": 213,
+      "blocks_z": 3418,
+      "checked_alignments": 256,
+      "greatest_stored_chunks": 20492,
+      "least_stored_chunks": 18345,
+      "maximum_chunk_depth": 215,
+      "maximum_chunk_width": 1330,
+      "minimum_chunk_depth": 214,
+      "minimum_chunk_width": 1329
+    },
+    "before": {
+      "blocks_x": 23901,
+      "blocks_y": 213,
+      "blocks_z": 6837,
+      "checked_alignments": 256,
+      "greatest_stored_chunks": 38501,
+      "least_stored_chunks": 28811,
+      "maximum_chunk_depth": 429,
+      "maximum_chunk_width": 1495,
+      "minimum_chunk_depth": 428,
+      "minimum_chunk_width": 1494
+    },
+    "change": {
+      "blocks_saved": 398770,
+      "delay_lines": 117,
+      "depth_saved": 3419,
+      "digit_links": 33,
+      "diodes": 252895,
+      "original": 2088968,
+      "receipt_sha256": "081edb318c4a56844159205cc31a941190f6abbeacc0560a3fbc1c171ee7fec4",
+      "source_sha256": "018a575ea3350c70955753d920954f24a2a3b2c13451f8c680856210645cc5f7",
+      "ticks": 1003425,
+      "width_saved": 2640
+    },
+    "folded_runtime_verified": false,
+    "folded_sha256": "249ac1d8777b1e470762a54f307e9fe98bebc15e1e9907d168dc4b11ab5a18e6",
+    "scope": "Two source assets. The original reset overlay was separate. The folded asset includes it. Other controller children are outside these counts."
+  },
+  "comparison_base": "052d279ced8beb183fceff48450fa2111469e803",
+  "current": {
+    "device_wires": {
+      "occupied": 43022,
+      "x": 477,
+      "z": 171
+    },
+    "hierarchy": "04ccc338365e0a1f0d1eab5b1421630059310042f9df5cefa2ea8e6e5af9fbbe",
+    "inter_module": {
+      "occupied": 331030,
+      "x": 2181,
+      "z": 1581
+    },
+    "operator_weight": {
+      "u_cpu": 41175.45,
+      "u_display_bridge": 1626.35,
+      "u_gpu": 35726.5,
+      "u_input": 7117.2,
+      "u_input_capture": 7097.05
+    },
+    "planning_digest": "7e93dc318d2f9fc2ed4ca6e09d4e56ce93d1e111d9f5ebbd7dc03b8d7a0adc12",
+    "register_bits": {
+      "u_cpu": 2082,
+      "u_display_bridge": 331,
+      "u_gpu": 1747,
+      "u_input": 344,
+      "u_input_capture": 1156
+    },
+    "space": {
+      "bounding_rectangle": 8584972,
+      "component_bodies_with_internal_wiring": 4562661,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 26974,
+      "extra_inter_component_routes": 147638,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 522987,
+      "unused_in_device_and_clearance_rows": 367585,
+      "unused_inside_component_envelopes": 2935004
+    },
+    "whole_pc": {
+      "occupied": 4759396,
+      "x": 3307,
+      "z": 2596
+    },
+    "wire_steps": 30349018,
+    "wires_outside_envelopes": 15252
+  },
+  "devices": {
+    "after": {
+      "approach_blocks": 16,
+      "connections": {
+        "device_contacts": 1996,
+        "external_nets": 1919,
+        "shell_bits": 1919,
+        "unwired_shell_bits": 0
+      },
+      "contact_y": 291,
+      "direct_columns": 1503,
+      "emitted_route_placements": 11996260,
+      "endpoints": 3915,
+      "folded_memory_stairs": 232,
+      "full_logic_present": false,
+      "keepout_chunks": [
+        3307,
+        2470
+      ],
+      "matched_groups": 23,
+      "maximum_wire_ticks": 652,
+      "native_timing_verified": false,
+      "receiver_paths": 1996,
+      "reference": {
+        "extra": 30133,
+        "occupied": 46181,
+        "steps": 6081834,
+        "x": 477,
+        "z": 187
+      },
+      "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+      "selected": {
+        "extra": 26974,
+        "occupied": 43022,
+        "steps": 5995302,
+        "x": 477,
+        "z": 171
+      },
+      "track_pitch": 3
+    },
+    "arrival_check": {
+      "groups": {
+        "cache_address": {
+          "max_ticks": 566,
+          "min_ticks": 566,
+          "paths": 11,
+          "preserved": true
+        },
+        "cache_read_enable": {
+          "max_ticks": 488,
+          "min_ticks": 488,
+          "paths": 1,
+          "preserved": true
+        },
+        "cache_selected_word": {
+          "max_ticks": 332,
+          "min_ticks": 332,
+          "paths": 32,
+          "preserved": true
+        },
+        "cache_write_commit": {
+          "max_ticks": 563,
+          "min_ticks": 563,
+          "paths": 1,
+          "preserved": true
+        },
+        "cache_write_data": {
+          "max_ticks": 652,
+          "min_ticks": 652,
+          "paths": 32,
+          "preserved": true
+        },
+        "display_row_data": {
+          "max_ticks": 241,
+          "min_ticks": 241,
+          "paths": 320,
+          "preserved": true
+        },
+        "display_row_select": {
+          "max_ticks": 295,
+          "min_ticks": 295,
+          "paths": 180,
+          "preserved": true
+        },
+        "flash_address": {
+          "max_ticks": 548,
+          "min_ticks": 548,
+          "paths": 70,
+          "preserved": true
+        },
+        "flash_read_enable": {
+          "max_ticks": 480,
+          "min_ticks": 480,
+          "paths": 2,
+          "preserved": true
+        },
+        "flash_selected_word": {
+          "max_ticks": 249,
+          "min_ticks": 249,
+          "paths": 64,
+          "preserved": true
+        },
+        "flash_write_commit": {
+          "max_ticks": 527,
+          "min_ticks": 527,
+          "paths": 2,
+          "preserved": true
+        },
+        "flash_write_data": {
+          "max_ticks": 495,
+          "min_ticks": 495,
+          "paths": 64,
+          "preserved": true
+        },
+        "input_capture": {
+          "max_ticks": 338,
+          "min_ticks": 338,
+          "paths": 26,
+          "preserved": true
+        },
+        "ram_address": {
+          "max_ticks": 492,
+          "min_ticks": 492,
+          "paths": 34,
+          "preserved": true
+        },
+        "ram_read_enable": {
+          "max_ticks": 212,
+          "min_ticks": 212,
+          "paths": 1,
+          "preserved": true
+        },
+        "ram_selected_word": {
+          "max_ticks": 158,
+          "min_ticks": 158,
+          "paths": 32,
+          "preserved": true
+        },
+        "ram_write_commit": {
+          "max_ticks": 285,
+          "min_ticks": 285,
+          "paths": 1,
+          "preserved": true
+        },
+        "ram_write_data": {
+          "max_ticks": 299,
+          "min_ticks": 299,
+          "paths": 32,
+          "preserved": true
+        },
+        "vram_address": {
+          "max_ticks": 554,
+          "min_ticks": 554,
+          "paths": 14,
+          "preserved": true
+        },
+        "vram_read_enable": {
+          "max_ticks": 471,
+          "min_ticks": 471,
+          "paths": 1,
+          "preserved": true
+        },
+        "vram_selected_word": {
+          "max_ticks": 250,
+          "min_ticks": 250,
+          "paths": 32,
+          "preserved": true
+        },
+        "vram_write_commit": {
+          "max_ticks": 552,
+          "min_ticks": 552,
+          "paths": 1,
+          "preserved": true
+        },
+        "vram_write_data": {
+          "max_ticks": 564,
+          "min_ticks": 564,
+          "paths": 32,
+          "preserved": true
+        }
+      },
+      "paths": 1996,
+      "scope": "Isolated connector test, zero internal logic offsets, before and after row tightening. Directed point pairs, terminal order and per-group repeater totals.",
+      "sha256": "a1e993c47cb665f31f97666b3dbcbea2e0880ec16bcdc53534c589fd626a9533",
+      "unchanged": 1996
+    },
+    "before": {
+      "approach_blocks": 16,
+      "connections": {
+        "device_contacts": 1996,
+        "external_nets": 1919,
+        "shell_bits": 1919,
+        "unwired_shell_bits": 0
+      },
+      "contact_y": 291,
+      "direct_columns": 1503,
+      "emitted_route_placements": 12586468,
+      "endpoints": 3915,
+      "folded_memory_stairs": 232,
+      "full_logic_present": false,
+      "keepout_chunks": [
+        3431,
+        2593
+      ],
+      "matched_groups": 23,
+      "maximum_wire_ticks": 652,
+      "native_timing_verified": false,
+      "receiver_paths": 1996,
+      "reference": {
+        "extra": 33728,
+        "occupied": 49757,
+        "steps": 6376938,
+        "x": 477,
+        "z": 199
+      },
+      "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+      "selected": {
+        "extra": 30569,
+        "occupied": 46598,
+        "steps": 6290406,
+        "x": 477,
+        "z": 183
+      },
+      "track_pitch": 3
+    }
+  },
+  "differential_simulation": {
+    "cpu_edges": 100000,
+    "distinct_opcode_values": 256,
+    "gpu_by_width_height_depth": {
+      "320x180x256": 64957,
+      "37x23x7": 22220,
+      "64x9x1": 3764
+    },
+    "gpu_edges": 90941
+  },
+  "firmware_sha256": "8884fae8c9daf33bb2a2ee5268898e6b1bcaadbe9eb80e079f958fa1e215705d",
+  "full_placement": false,
+  "hardware_revision": "6e5879e7eec38dc0bd30291282c73217ccd672e5",
+  "in_game_verified": false,
+  "isolated_logic": {
+    "paths": {
+      "CPU arithmetic and writeback": {
+        "after": {
+          "cells": 2654,
+          "data_pin_loads": 6864,
+          "longest_logic_ticks": 166,
+          "peak_fanout": 65
+        },
+        "before": {
+          "cells": 3069,
+          "data_pin_loads": 7779,
+          "longest_logic_ticks": 163,
+          "peak_fanout": 65
+        },
+        "private_data_merges": true
+      },
+      "CPU wide operation": {
+        "after": {
+          "cells": 1606,
+          "data_pin_loads": 3788,
+          "longest_logic_ticks": 155,
+          "peak_fanout": 64
+        },
+        "before": {
+          "cells": 1726,
+          "data_pin_loads": 3990,
+          "longest_logic_ticks": 151,
+          "peak_fanout": 61
+        },
+        "private_data_merges": true
+      },
+      "Capture sampler": {
+        "after": {
+          "cells": 298,
+          "data_pin_loads": 512,
+          "longest_logic_ticks": 21,
+          "peak_fanout": 29
+        },
+        "before": {
+          "cells": 320,
+          "data_pin_loads": 556,
+          "longest_logic_ticks": 16,
+          "peak_fanout": 29
+        },
+        "private_data_merges": false
+      },
+      "Capture writer with one payload bit per slot": {
+        "after": {
+          "cells": 499,
+          "data_pin_loads": 1028,
+          "longest_logic_ticks": 21,
+          "peak_fanout": 42
+        },
+        "before": {
+          "cells": 613,
+          "data_pin_loads": 1190,
+          "longest_logic_ticks": 29,
+          "peak_fanout": 97
+        },
+        "private_data_merges": false
+      },
+      "Event admission": {
+        "after": {
+          "cells": 439,
+          "data_pin_loads": 1079,
+          "longest_logic_ticks": 85,
+          "peak_fanout": 32
+        },
+        "before": {
+          "cells": 654,
+          "data_pin_loads": 1559,
+          "longest_logic_ticks": 83,
+          "peak_fanout": 176
+        },
+        "private_data_merges": false
+      },
+      "GPU dirty rows and cursor": {
+        "after": {
+          "cells": 1804,
+          "data_pin_loads": 3780,
+          "longest_logic_ticks": 82,
+          "peak_fanout": 184
+        },
+        "before": {
+          "cells": 1986,
+          "data_pin_loads": 4090,
+          "longest_logic_ticks": 87,
+          "peak_fanout": 184
+        },
+        "private_data_merges": true
+      },
+      "GPU staging and address": {
+        "after": {
+          "cells": 213,
+          "data_pin_loads": 499,
+          "longest_logic_ticks": 60,
+          "peak_fanout": 20
+        },
+        "before": {
+          "cells": 411,
+          "data_pin_loads": 958,
+          "longest_logic_ticks": 63,
+          "peak_fanout": 16
+        },
+        "private_data_merges": true
+      },
+      "Queue record movement": {
+        "after": {
+          "cells": 38,
+          "data_pin_loads": 127,
+          "longest_logic_ticks": 14,
+          "peak_fanout": 17
+        },
+        "before": {
+          "cells": 57,
+          "data_pin_loads": 148,
+          "longest_logic_ticks": 18,
+          "peak_fanout": 17
+        },
+        "private_data_merges": false
+      },
+      "SHA constant lookup": {
+        "after": {
+          "cells": 350,
+          "data_pin_loads": 1051,
+          "longest_logic_ticks": 21,
+          "peak_fanout": 39
+        },
+        "before": {
+          "cells": 379,
+          "data_pin_loads": 1078,
+          "longest_logic_ticks": 33,
+          "peak_fanout": 82
+        },
+        "private_data_merges": true
+      }
+    },
+    "scope": "Small mapped probes, before routing. The CPU and GPU results include private data merges in both versions. Pulse shape and clock-closure are outside these probes."
+  },
+  "previous": {
+    "device_wires": {
+      "occupied": 46598,
+      "x": 477,
+      "z": 183
+    },
+    "hierarchy": "b5c3276c9e6528ce044fd74ae07bb45677fbd4f1d88545702aa363eedc677490",
+    "inter_module": {
+      "occupied": 384325,
+      "x": 2426,
+      "z": 1677
+    },
+    "operator_weight": {
+      "u_cpu": 44333.1,
+      "u_display_bridge": 2458.35,
+      "u_gpu": 37856.9,
+      "u_input": 8080.7,
+      "u_input_capture": 7321.95
+    },
+    "planning_digest": "35693b66f27a8b354aabbbdb3c000932067032f0252a1773fa7b00528fffb413",
+    "register_bits": {
+      "u_cpu": 2120,
+      "u_display_bridge": 331,
+      "u_gpu": 1802,
+      "u_input": 344,
+      "u_input_capture": 1234
+    },
+    "space": {
+      "bounding_rectangle": 9370061,
+      "component_bodies_with_internal_wiring": 4909967,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 30569,
+      "extra_inter_component_routes": 171058,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 604389,
+      "unused_in_device_and_clearance_rows": 420786,
+      "unused_inside_component_envelopes": 3211169
+    },
+    "whole_pc": {
+      "occupied": 5133717,
+      "x": 3431,
+      "z": 2731
+    },
+    "wire_steps": 32423324,
+    "wires_outside_envelopes": 9865
+  },
+  "registered_lane_examples": {
+    "lane16_0": {
+      "height_blocks": 54,
+      "kinds": {
+        "$_NOT_": 34,
+        "$_OAI4_": 16,
+        "DFF": 16
+      },
+      "minimum_hold_margin_ticks": 40,
+      "minimum_period_ticks": 92,
+      "occupied_chunks": 137,
+      "registers": 16,
+      "unique_blocks": 33206,
+      "x": 26,
+      "z": 6
+    },
+    "lane16_1": {
+      "height_blocks": 12,
+      "kinds": {
+        "AO22": 16,
+        "DFF": 16
+      },
+      "minimum_hold_margin_ticks": 34,
+      "minimum_period_ticks": 50,
+      "occupied_chunks": 118,
+      "registers": 16,
+      "unique_blocks": 14556,
+      "x": 31,
+      "z": 4
+    },
+    "lane4_0": {
+      "height_blocks": 12,
+      "kinds": {
+        "$_NOT_": 10,
+        "$_OAI4_": 4,
+        "DFF": 4
+      },
+      "minimum_hold_margin_ticks": 48,
+      "minimum_period_ticks": 62,
+      "occupied_chunks": 45,
+      "registers": 4,
+      "unique_blocks": 5616,
+      "x": 11,
+      "z": 5
+    },
+    "lane4_1": {
+      "height_blocks": 12,
+      "kinds": {
+        "AO22": 4,
+        "DFF": 4
+      },
+      "minimum_hold_margin_ticks": 34,
+      "minimum_period_ticks": 50,
+      "occupied_chunks": 29,
+      "registers": 4,
+      "unique_blocks": 3838,
+      "x": 8,
+      "z": 4
+    },
+    "lane8_0": {
+      "height_blocks": 12,
+      "kinds": {
+        "$_NOT_": 18,
+        "$_OAI4_": 8,
+        "DFF": 8
+      },
+      "minimum_hold_margin_ticks": 47,
+      "minimum_period_ticks": 63,
+      "occupied_chunks": 86,
+      "registers": 8,
+      "unique_blocks": 10782,
+      "x": 21,
+      "z": 5
+    },
+    "lane8_1": {
+      "height_blocks": 12,
+      "kinds": {
+        "AO22": 8,
+        "DFF": 8
+      },
+      "minimum_hold_margin_ticks": 34,
+      "minimum_period_ticks": 50,
+      "occupied_chunks": 59,
+      "registers": 8,
+      "unique_blocks": 7404,
+      "x": 16,
+      "z": 4
+    }
+  },
+  "scope": "Planning model plus independently scoped template counts and small circuits. No complete PC has been placed or timed.",
+  "video_links": {
+    "after": {
+      "occupied_chunks": 137,
+      "path_ticks": [
+        40,
+        42,
+        39,
+        42,
+        40,
+        42,
+        40,
+        41,
+        56,
+        58,
+        56,
+        60,
+        59,
+        60,
+        60,
+        61
+      ],
+      "unique_blocks": 14336
+    },
+    "before": {
+      "occupied_chunks": 179,
+      "path_ticks": [
+        35,
+        37,
+        39,
+        43,
+        44,
+        48,
+        52,
+        53,
+        81,
+        83,
+        82,
+        83,
+        81,
+        83,
+        81,
+        83
+      ],
+      "unique_blocks": 18432
+    },
+    "scope": "Two routed eight-bit links with the same 16 signals. End-to-end diode counts verified independently."
+  },
+  "whole_machine_timing_verified": false
+}

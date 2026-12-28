@@ -26,14 +26,14 @@ destination. The second reports fixed-device dimensions. When the layout, hardwa
 and planner match the saved estimate, it also shows the whole PC and
 per-module chunk counts. Neither command creates a world. The compact default
 storage, screen, controls, diagnostic wall and oscillator share **20,627
-occupied chunks in a 388 × 134 chunk rectangle**. Including the separate
-clock circuits raises the lower bound to **49,438 occupied chunks** and
-**1,494 × 562 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
-is **3,431 × 2,731 chunks** with **5,133,717 occupied**. The
+occupied chunks in a 388 × 122 chunk rectangle**. Including the separate
+clock circuits raises the lower bound to **38,972 occupied chunks** and
+**1,329 × 336 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
+is **3,307 × 2,596 chunks** with **4,759,396 occupied**. The
 [interactive map](docs/evidence/chunk-map.html) compares this layout
-with the previous 3,751 × 2,981 estimate at the same scale. The model
-projects 16.2% less enclosing area, 17.0% fewer occupied chunks and
-7.4% fewer chunks touched by inter-module wires.
+with the previous 3,431 × 2,731 estimate at the same scale. The model
+projects 8.4% less enclosing area, 7.3% fewer occupied chunks and 13.9%
+fewer chunks touched by inter-module wires.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
@@ -231,14 +231,17 @@ The default superflat layout starts one block above grass. A shared column
 stacks cache's 1 bank, VRAM's 4 and RAM's 24; flash uses two more columns.
 The top regular-component geometry reaches Y=304 in the grass-at-Y=-61 world.
 All local bank selectors, binary row decoders and read-return wiring are counted.
-The compact regular layout spans **6,205 × 2,130 blocks** before adding
+The compact regular layout spans **6,205 × 1,938 blocks** before adding
 the logic and connecting wires. The storage banks run across the back
 of the console. The figures below include the input busy lamp and both
 staggered flash groups.
 
 | Component | Physical capacity | Bank modules | Occupied X/Z chunks |
 |---|---:|---:|---:|
-| Shared cache + RAM + VRAM column and local wiring | 4 + 96 + 16 KiB | 29 | 7,330 |
+| Main RAM | 96 KiB | 24 | 6,558 |
+| VRAM | 16 KiB | 4 | 6,943 |
+| Cache | 4 KiB | 1 | 7,328 |
+| Shared cache + RAM + VRAM column, counting overlap once | 116 KiB | 29 | 7,330 |
 | Flash and local wiring | 200 KiB | 50 | 13,116 |
 | Screen | 320×180 pixels | — | 108 |
 | Keyboard / controller circuitry | — | — | 47 |

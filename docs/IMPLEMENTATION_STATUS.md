@@ -7,6 +7,12 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
+The [folded counter and revised data paths](COMPACT_WIRING.md#folded-clock-and-shorter-buses)
+reduce the [whole-PC forecast](CHUNK_ESTIMATE.md) to 3,307 × 2,596 chunks.
+The lower bound from the two clock templates includes the folded receipt. Historical
+clock geometry and timing tests below refer to the original arrangement.
+The folded clock and complete connected computer still need native tests.
+
 The production CPU resets into [flash firmware](FLASH_OS.md). Boot,
 lifecycle services, GUI drawing requests, ShamaFS and assembly share
 `os.sys`. The previous four accelerators and the two assembler banks
@@ -24,12 +30,12 @@ separate estimates from the full routing and run-time acceptance checks.
 
 ### Generator wiring and compaction
 
-The current layout groups gates by their shared signals and the distance
-between connected pins. Across [ten registered examples](CHUNK_ESTIMATE.md#measured-circuits)
-the same 258 registers and accompanying data logic occupy 950 chunks,
-down from 2,915. The [whole-PC estimate](CHUNK_ESTIMATE.md) keeps the old
-density scale. It credits the smaller CPU, GPU and input queue at the RTL
-level. The small examples do not establish a full-processor density.
+The current generator puts the GPU and display connections in adjacent
+strips over the CPU and compares complete routing alternatives. The
+[isolated checks](CHUNK_ESTIMATE.md#measured-circuits) measure the shared
+register gates and the video placement. The [whole-PC estimate](CHUNK_ESTIMATE.md)
+keeps the old density scale. The small examples do not establish a
+full-processor density.
 
 The generator now tries fitting whole stacks behind the external contacts
 and lowering the shared wiring over shorter components. These measurements
@@ -68,7 +74,7 @@ exercises both pre-emission rejection and the final placement streams. The
 real PC still needs these checks on its own placement.
 
 At the standard grass height, the fixed devices occupy 20,627 horizontal
-chunks inside a 388 × 134 rectangle. This includes all 79 memory banks
+chunks inside a 388 × 122 rectangle. This includes all 79 memory banks
 across RAM, cache, VRAM and flash. The six private stores and all other
 logic and system routes are additional. Use `shamaos plan --chunks` for the
 table or the connected `wired-footprint.json` for the full-machine result.
@@ -131,7 +137,7 @@ These packaging and saved-state changes do not open complete-world publication.
 See [NATIVE_RUNTIME.md](NATIVE_RUNTIME.md),
 [NATIVE_INPUT_LIFECYCLE.md](NATIVE_INPUT_LIFECYCLE.md) and [RELEASES.md](RELEASES.md).
 
-### Latest component checkpoint
+### Earlier component checkpoint before the flash redesign
 
 Nine of the thirteen direct logic partitions have individual placements.
 The table shows the occupied X/Z chunks at each component’s own origin and

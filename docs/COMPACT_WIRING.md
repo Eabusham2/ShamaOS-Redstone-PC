@@ -5,6 +5,115 @@ the connecting logic, fixed devices and wires. The model keeps the earlier
 density coefficients so the following small circuit measurements can be
 read independently of the whole-machine forecast.
 
+## Folded clock and shorter buses
+
+The [comparison with 052d279](evidence/packing-comparison.json) covers
+the CPU, GPU, input, display and interconnect. The design follows the
+[original tutorial notes](REFERENCE_VIDEOS.md), especially the shared
+ALU controls, decoded register enables and separate display buffer in
+[MattBatWings’ computer series](https://www.youtube.com/watch?v=hAZEXqWLTmY).
+The 32-bit instruction set, 16 general-purpose registers, 64-bit time
+counter and 320 × 180 double buffer keep their existing interfaces.
+
+### Clock
+
+The [counter conversion](../tools/fold_counter.py) starts from the pinned
+counter and reset receipt. It removes 240 blocks from each of eleven
+gaps east of the divider tap and folds the long delay lines across their
+own levels. It preserves the 64 publications, reset ticket, divider bit 17,
+70-tick raw period setting and 35-tick high phase setting. The clock
+wrapper, startup, release and STEP circuits use their original assets.
+
+| Clock measurement | Before | After |
+|---|---:|---:|
+| Enclosing X × Z in blocks | 23,901 × 6,837 | 21,261 × 3,418 |
+| Largest enclosing X × Z in chunks across alignments | 1,495 × 429 | 1,330 × 215 |
+| Counter blocks including the reset receipt | 2,088,968 | 1,690,198 |
+| Minimum occupied chunks of the stored templates | 28,811 | 18,345 |
+| Maximum occupied chunks of the stored templates | 38,501 | 20,492 |
+
+The two template projections include the clock wrapper. The new projection
+also includes the reset receipt that used to be a separate overlay. The
+rest of the controller requires its other three children. The planner
+accounts for them with a separate allowance.
+
+The [clock checks](../tests/test_folded_counter.py) rebuild the decoded
+records from the original assets, check for duplicate positions and verify
+the 69 exposed counter contacts. Each of 117 longitudinal lines and 33
+digit links retains its individual repeater sequence. The 252,895 diodes
+in those routes keep their original delay settings. The conversion checks
+signal reach, corners, horizontal separation and the unchanged first and
+last refreshes. These are static checks. The old native observations apply
+to the original circuit. The new clock still needs a live timing run.
+
+### Processing, display and input
+
+The CPU shares temporary storage between transfer and arithmetic states
+that cannot occur together. Its constant lookup uses eight banks of eight
+words. Two adjacent bank outputs feed one positive sum-of-products gate.
+The [same physical gate](../src/shamaos/hardware/logic.py) selects retained
+or incoming data for clocked display columns and event records. The
+[structural test](../tests/test_shared_data_lanes.py) exercises all 64
+constant addresses. Independent tests compare the 64-round results with
+the existing reference implementation.
+
+The GPU shares coordinate state, staging and byte-address logic. It groups
+dirty rows and cursor state near their selection signals. Input capture
+uses the phase boundary between adjacent mailbox flags to locate the next
+write. The producer keeps all 32 samples of 26 bits and both synchronizer
+stages. The queue keeps all 16 events. Only the final reachable slots
+need the extra selection for a priority eviction.
+
+| Registers before technology mapping | Previous bits | Current bits |
+|---|---:|---:|
+| CPU and SHA | 2,120 | 2,082 |
+| GPU | 1,802 | 1,747 |
+| Input capture | 1,234 | 1,156 |
+| Input queue | 344 | 344 |
+| Display bridge | 331 | 331 |
+
+The following measurements use isolated maps with Yosys 0.33.
+Timing excludes wire and register delays. The CPU and GPU probes
+include the same private gate merging on both sides. The circuits
+overlap and cannot be added together.
+
+| Isolated function | Mapped cells | Maximum logic ticks |
+|---|---:|---:|
+| CPU arithmetic and writeback | 3,069 → 2,654 | 163 → 166 |
+| CPU wide operation | 1,726 → 1,606 | 151 → 155 |
+| SHA constants | 379 → 350 | 33 → 21 |
+| GPU dirty rows and cursor | 1,986 → 1,804 | 87 → 82 |
+| GPU staging and address | 411 → 213 | 63 → 60 |
+| Event admission | 654 → 439 | 83 → 85 |
+| Record movement | 57 → 38 | 18 → 14 |
+| Capture writer, one payload bit per slot | 613 → 499 | 29 → 21 |
+| Capture sampler | 320 → 298 | 16 → 21 |
+
+The CPU arithmetic, event admission and raw sample paths are longer in
+isolation. Their clocked interfaces preserved the tested edge behavior.
+The complete placement must still check real setup, hold and return times.
+[The connected RTL runs](COMPACT_RTL.md) reproduced the previous 16
+screen captures, register result and controller reports.
+
+### Placement and wiring
+
+The shorter counter allows the VRAM controller and command queue to
+sit six chunks closer to the front. The placer includes the whole
+overhang behind the counter when checking neighboring stacks. A second
+[video placement](../src/shamaos/compact_placement.py) brings the GPU
+and the front group toward the median CPU output column. Reserving
+neighboring strips for the two video faces prevents the stairs from all
+competing for the same landing. The original placement stays available.
+The [two-bus test](../tests/test_cross_row_routes.py) followed every
+directed wire and reduced the longest path from 83 to 61 ticks.
+
+The memory approach uses each tile's actual height. All four storage
+systems move twelve chunks closer to the console while keeping the
+same bank order and alignment. The [device fixture](../tools/device_floorplan.py)
+checks all 1,919 external signals against 1,996 device terminals. The
+[component table](CHUNK_ESTIMATE.md#component-breakdown) distinguishes
+these physical device counts from estimates of the unplaced logic.
+
 ## Packing the connections
 
 The default generator keeps the devices and logic on separate routing
@@ -45,9 +154,10 @@ register interval.
   get their own approaches before the bank stairs turn back alongside
   the storage. The isolated connector check uses 232 turns and 16 blocks
   of approach distance. Input contacts sit beside the console, with
-  memory returns on the west and write lines toward the east. This
-  arrangement delivers all 26 keyboard and controller signals at 357 ticks
-  in the zero-offset connector fixture.
+  memory returns on the west and write lines toward the east. All 26
+  keyboard and controller signals reached the isolated receiver at 338
+  ticks. The [arrival comparison](evidence/packing-comparison.json) checks
+  all 1,996 receiver paths before and after tightening the device rows.
 
 The [clock tests](../tests/test_clock_placement.py) compare the protected
 regions to every stored block. The [column tests](../tests/test_device_columns.py)
@@ -56,7 +166,7 @@ joins, and through ordinary crossovers. The [routing comparisons](CHUNK_ESTIMATE
 identify which results use actual wires and which depend on the modeled
 logic locations.
 
-## Processor and input compaction
+## Earlier processor and input compaction at 052d279
 
 [The comparison](evidence/logic-comparison.json) uses the previous
 [4d05d23](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/4d05d233fef8b519ba41ba5afde83e744b5d627c)
@@ -326,7 +436,9 @@ Run the small checks from the checkout with Icarus Verilog and Yosys 0.33.
 python tools/check_compact_rtl.py
 python tools/estimate_chunks.py --report build/chunk-estimate.json
 python tools/measure_density.py --report build/data-gate-sizing.json
-python -m pytest -q tests/test_cpu_core_area.py tests/test_sha_streaming.py \
+python -m pytest -q tests/test_cpu_packing.py tests/test_gpu_packing.py \
+  tests/test_input_packing.py tests/test_folded_counter.py tests/test_shared_data_lanes.py \
+  tests/test_cpu_core_area.py tests/test_sha_streaming.py \
   tests/test_gpu_core_area.py tests/test_data_reductions.py tests/test_narrow_logic.py \
   tests/test_internal_routes.py tests/test_shell_partition.py \
   tests/test_cpu_compaction.py tests/test_compact_sha.py \

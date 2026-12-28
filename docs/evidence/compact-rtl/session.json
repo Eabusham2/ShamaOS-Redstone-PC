@@ -6,7 +6,7 @@
     180
   ],
   "firmware_sha256": "8884fae8c9daf33bb2a2ee5268898e6b1bcaadbe9eb80e079f958fa1e215705d",
-  "rtl_source_digest": "b5c3276c9e6528ce044fd74ae07bb45677fbd4f1d88545702aa363eedc677490",
+  "rtl_source_digest": "04ccc338365e0a1f0d1eab5b1421630059310042f9df5cefa2ea8e6e5af9fbbe",
   "supervisor": {
     "execution": "shama-cpu-flash",
     "file": "os.sys",
