@@ -4,10 +4,13 @@ The compact RTL booted the installed firmware, reached Desktop, processed keyboa
 
 [Open the nine-screen viewer](evidence/compact-rtl/screens.html) locally or browse the individual PNGs below. [Raw frame counts and digests](evidence/compact-rtl/session.json) are recorded alongside the 180 rows of 320 bits per capture. Each screen is decoded from the actual row data, index and one-hot row strobe. The decoder reverses the alternating panel polarity. It draws no additional letters or controls.
 
-The [compacted processor and I/O](COMPACT_WIRING.md) reproduced the
-same 16 captured records across both sessions, including every pixel,
-row count, app ID, program counter and simulated core-edge count. The
-tests bind the new hardware source digest to the unchanged flash image.
+Both sessions ran again with the [smaller processor and input logic](COMPACT_WIRING.md#processor-and-input-compaction).
+All 16 screen records match [4d05d23](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/4d05d233fef8b519ba41ba5afde83e744b5d627c)
+byte for byte in the captured row files and PNG images. The app IDs,
+program counters, row counts, core-edge counts and final memory write
+totals also match. The two session reports bind the new hardware source
+digest to the unchanged 200 KiB flash image. These runs cover the RTL
+before gate folding or wire placement.
 
 ## What the bench checked
 
@@ -88,11 +91,11 @@ Use Python with the project dependencies and Icarus Verilog from the source chec
 
 ```sh
 python tools/compact_screen.py --output build/rtl-session --session --program
-python tools/check_rtl_pixels.py build/rtl-session
+python tools/check_rtl_pixels.py build/rtl-session > build/rtl-session/pixels.json
 python tools/rtl_gallery.py build/rtl-session --output build/rtl-session/screens.html
 
 python tools/compact_screen.py --output build/rtl-apps --apps
-python tools/check_rtl_pixels.py build/rtl-apps
+python tools/check_rtl_pixels.py build/rtl-apps > build/rtl-apps/pixels.json
 python tools/rtl_gallery.py build/rtl-apps --output build/rtl-apps/screens.html
 ```
 
