@@ -1,6 +1,7 @@
 """Mapped shell fixtures only. No synthesis, placement or timing assumptions."""
 from hashlib import sha256
 import json
+from itertools import count
 
 import pytest
 
@@ -15,13 +16,32 @@ def _cell(kind, **pins):
 
 
 def _mapped():
+    # Use the flash supervisor contract even in this five-gate example.
+    # These shared write lanes do not cross the extracted logic boundary.
+    address = list(range(50, 82))
+    data, strobes = list(range(82, 114)), list(range(114, 118))
+    inputs = dict(clk=[10], data=[21], shutdown_request=[40], external_hold=[41],
+                  flash_notice=[42], mem_ready=[43], gpu_capacity_fault=[45])
+    outputs = dict(result=[13], mem_valid=[44], mem_we=[46], event_ack=[47], supervisor=[48],
+                   mem_addr=address, mem_wdata=data, mem_wstrb=strobes, event_ack_data=list(range(118, 144)))
     cells = {
         "u_clock_control": dict(_cell("ctrl", clk=2, core_clk=10, step_issue_ticket=11,
-                                       step_delivered_ticket=14), parameters={"CORE_DIV_BIT": "10001"},
+                                       step_delivered_ticket=14, shutdown_ready=41),
+            parameters={"CORE_DIV_BIT": "10001"},
             port_directions={"clk": "input", "core_clk": "output", "step_issue_ticket": "output",
-                             "step_delivered_ticket": "input"}),
-        "u_cpu": dict(_cell("cpu", clk=10, data=21, result=13),
-                      port_directions={"clk": "input", "data": "input", "result": "output"}),
+                             "step_delivered_ticket": "input", "shutdown_ready": "input"}),
+        "shutdown": _cell("DFF", C=10, D=40, Q=41),
+        "u_cpu": dict(type="shama_cpu", connections={**inputs, **outputs},
+                      port_directions={**dict.fromkeys(inputs, "input"), **dict.fromkeys(outputs, "output")}),
+        "u_gpu": dict(type="shama_gpu",
+            connections=dict(capacity_fault=[45], mmio_addr=address[:12], mmio_we=[46],
+                             mmio_wdata=data, mmio_wstrb=strobes),
+            port_directions=dict(capacity_fault="output", mmio_addr="input", mmio_we="input",
+                                 mmio_wdata="input", mmio_wstrb="input")),
+        **{f"u_{name}": dict(type=f"shama_{name}_adapter",
+                             connections=dict(req_wdata=data, req_wstrb=strobes),
+                             port_directions=dict(req_wdata="input", req_wstrb="input"))
+           for name in ("cache", "ram", "flash")},
         "bus_owner_receipt": _cell("DFF_CLOCK_RECEIPT", C=10, D=21, Q=15, Y=12),
         "tag": _cell("DFF", C=12, D=11, Q=14),
         "clock_buf": _cell("BUF", A=2, Y=32),
@@ -36,21 +56,25 @@ def _mapped():
     }
     top = {"ports": {"clk": {"bits": [2], "direction": "input"},
                      "d": {"bits": [3, 1], "direction": "input"},
+                     "signals": {"bits": [40, 42, 43], "direction": "input"},
+                     "shutdown_ready": {"bits": [41], "direction": "output"},
                      "out": {"bits": [21, 22, 21, 34, "0"], "direction": "output"}},
            "cells": cells, "netnames": {"bus_owner": {"bits": [15, "0", "0"]},
              "bus_owner_next": {"bits": [21, "0", "0"]}, "core_clk_received": {"bits": [12]},
              "step_delivered_ticket": {"bits": [14], "attributes": {"init": "0"}}}}
+    ids = count(2)
     cpu = {"cells": {}, "attributes": {"blackbox": "1"},
-           "ports": {key: {"bits": [i], "direction": d}
-                     for i, (key, d) in enumerate(cells["u_cpu"]["port_directions"].items(), 2)}}
-    return {"creator": "fixture", "modules": {"shama_soc": top, "cpu": cpu}}
+           "ports": {key: {"bits": [next(ids) for _ in cells["u_cpu"]["connections"][key]], "direction": d}
+                     for key, d in cells["u_cpu"]["port_directions"].items()}}
+    return {"creator": "fixture", "modules": {"shama_soc": top, "shama_cpu": cpu}}
 
 
 @pytest.fixture
 def paths(tmp_path):
     source = tmp_path / "original.json"
     source.write_text(json.dumps(_mapped()))
-    return source, "shama_soc", ("u_clock_control", "u_cpu"), tmp_path / "shell.json", tmp_path / "logic.json"
+    names = ("u_clock_control", "u_cpu", "u_gpu", "u_cache", "u_ram", "u_flash")
+    return source, "shama_soc", names, tmp_path / "shell.json", tmp_path / "logic.json"
 
 
 def test_native_receipt_clock_cone_and_macros_remain_bound_to_the_identical_pins(paths):
@@ -87,14 +111,21 @@ def test_native_receipt_clock_cone_and_macros_remain_bound_to_the_identical_pins
     assert sorted(value for value, _ in graph.constants) == ["0", "1"]
 
 
-@pytest.mark.parametrize("fault", ["owner", "tag", "tag-init", "direction", "duplicate-driver",
+@pytest.mark.parametrize("fault", ["shutdown", "write-lane", "address",
+                                   "owner", "tag", "tag-init", "direction", "duplicate-driver",
                                    "undriven", "alias", "macro", "reserved", "gate-shape"])
 def test_invalid_source_is_rejected_before_writing_either_map(paths, fault):
     source, top, _, shell, child = paths
     raw = _mapped()
     module = raw["modules"][top]
     cells = module["cells"]
-    if fault == "owner":
+    if fault == "shutdown":
+        cells["shutdown"]["connections"]["C"] = [2]
+    elif fault == "write-lane":
+        cells["u_ram"]["connections"]["req_wstrb"] = [117, 116, 115, 114]
+    elif fault == "address":
+        cells["u_gpu"]["connections"]["mmio_addr"] = list(range(51, 63))
+    elif fault == "owner":
         cells["bus_owner_receipt"]["connections"]["C"] = [2]
     elif fault == "tag":
         cells["tag"]["connections"]["D"] = [2]
@@ -105,7 +136,7 @@ def test_invalid_source_is_rejected_before_writing_either_map(paths, fault):
     elif fault == "duplicate-driver":
         cells["unused"]["connections"]["Y"] = [20]
     elif fault == "undriven":
-        cells["and"]["connections"]["A"] = [99]
+        cells["and"]["connections"]["A"] = [999]
     elif fault == "alias":
         cells["\\nor"] = cells["nor"]
     elif fault == "macro":
