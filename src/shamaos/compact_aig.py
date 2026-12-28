@@ -28,11 +28,13 @@ def _protected(record):
 
 
 def _inputs(cell):
-    pins = cell['connections']
-    return (pins['A'][0], pins['B'][0]) if 'B' in pins else (pins['A'][0],)
+    return tuple(bits[0] for pin, bits in sorted(cell['connections'].items()) if pin != 'Y')
 
 
-def _graph(module):
+def _graph(module, *, data=False):
+    if data:
+        from .hardware.logic import normalize_cell_type, template_for
+        from .hardware.register_timing import _GATE
     cells = module['cells']
     drivers, loads, kinds = {}, Counter(), {}
     exposed, controls, roots, frozen = set(), set(), set(), set()
@@ -74,8 +76,15 @@ def _graph(module):
         directions = cell.get('port_directions', {})
         raw = cell['type'].lstrip('\\')
         kind = _GATES.get(raw)
+        if data:
+            # Trace *every* input of selectors and compound cells when
+            # protecting clock/reset cones. Guards remain opaque boundaries.
+            kind = normalize_cell_type(raw)
+            if kind not in _GATE or kind in ('WRITE_GUARD', 'CLOCK_OR'):
+                kind = None
         if kind:
-            expected = ('A', 'Y') if kind in ('NOT', 'BUF') else ('A', 'B', 'Y')
+            expected = (template_for(kind).pins if data else
+                        ('A', 'Y') if kind in ('NOT', 'BUF') else ('A', 'B', 'Y'))
             if (set(pins) != set(expected) or set(directions) - pins.keys() or
                     any(len(bits) != 1 for bits in pins.values()) or
                     any(value != ('output' if pin == 'Y' else 'input')
@@ -196,6 +205,10 @@ def compact_aig(module: dict) -> tuple[dict, dict[str, int]]:
             counts['and_not_to_nand' if kind == 'AND' else 'nand_not_to_and'] += 1
             fold_inputs(name)
 
+    return _finish(module, cells, removed, counts)
+
+
+def _finish(module, cells, removed, counts):
     result = dict(module, cells=cells)
     dropped = 0
     if 'netnames' in module:

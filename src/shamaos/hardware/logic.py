@@ -523,6 +523,56 @@ for _size in (3, 4):
             partial(_compound, pairs=_size-2, conjunction=_prefix=="AOI"))
 
 
+def _reduction(origin, component, *, size, negative, invert):
+    """One isolated OR bus. Inverted input lanes precede positive lanes."""
+    out = 3*size
+    row = -4 if negative or invert else -2
+    for i in range(size):
+        x = 3*i
+        if negative:
+            yield from _inverted_input(origin, component, x, invert=i < negative)
+        else:
+            yield from _dust(origin, x, 0, component)
+            yield from _repeater(origin, x, -1, "north", component)
+            for z in range(-2, row, -1):
+                yield from _dust(origin, x, z, component)
+    # Worst case for four inputs is 3 dust at the first lane plus
+    # 12 across the bus. The south repeater still sees strength one.
+    for x in range(out+1):
+        if x == out-2 and not invert:
+            yield from _repeater(origin, x, row, "east", component)
+        else:
+            yield from _dust(origin, x, row, component)
+    if invert:
+        yield from _repeater(origin, out, -3, "south", component)
+        yield _place(origin, out, 1, -2, SUPPORT, component)
+        yield _place(origin, out, 1, -1, WALL_TORCH_S, component)
+        yield from _dust(origin, out, 0, component)
+    else:
+        for z in range(row+1, 1):
+            yield from _dust(origin, out, z, component)
+
+
+def reduction_kind(size: int, negative: int, invert: bool) -> str:
+    """Name for an OR with a given number of low-active input pins."""
+    if negative == size:
+        return ("AND" if invert else "NAND") + str(size)
+    prefix = "NOR" if invert else "OR"
+    return prefix + str(size) + (f"_INV{negative}" if negative else "")
+
+
+REDUCTION_DELAYS = {}
+for _size in (3, 4):
+    for _negative in range(_size+1):
+        for _invert in (False, True):
+            _kind = reduction_kind(_size, _negative, _invert)
+            _pins = {p: Vec3(3*i, 1, 0) for i, p in enumerate("ABCD"[:_size]+"Y")}
+            TEMPLATES[_kind] = LogicTemplate(
+                _kind, 3*_size+1, 5 if _negative or _invert else 3, _pins,
+                partial(_reduction, size=_size, negative=_negative, invert=_invert))
+            REDUCTION_DELAYS[_kind] = 2 + int(_negative > 0) + _invert
+
+
 def normalize_cell_type(cell_type: str) -> str:
     key = cell_type.lstrip("\\").upper()
     aliases = {

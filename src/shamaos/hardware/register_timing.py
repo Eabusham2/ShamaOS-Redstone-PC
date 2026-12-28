@@ -9,7 +9,7 @@ from __future__ import annotations
 from array import array
 from collections import Counter
 
-from .logic import normalize_cell_type, template_for
+from .logic import REDUCTION_DELAYS, normalize_cell_type, template_for
 from .partition_placement import PlacementError
 from .route_timing import iter_route_delays
 
@@ -18,7 +18,7 @@ from .route_timing import iter_route_delays
 _GATE = {"BUF": 1, "NOT": 2, "NOR": 3, "NAND": 3, "AND": 5, "OR": 2, "XOR": 8, "XNOR": 9,
          "MUX": 6, "NMUX": 7, "ANDNOT": 4, "ORNOT": 3,
          "AOI3": 6, "AOI4": 6, "OAI3": 4, "OAI4": 4,
-         "WRITE_GUARD": 2, "CLOCK_OR": 2}
+         "WRITE_GUARD": 2, "CLOCK_OR": 2, **REDUCTION_DELAYS}
 # Gate delay cannot identify the pin list. A MUX and an AOI4 both take
 # six ticks, but the latter has four data pins and no select input.
 _KIND = {name: i for i, name in enumerate(_GATE, 1)}

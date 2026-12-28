@@ -194,18 +194,26 @@ def check_inputs(config, world_path):
         geometry_generated=False, world_written=False, runtime_verified=False)
 
 
-def _compact_gates(top, mapped):
-    """Fold private inverters only in a temporary, never-published AIG map."""
-    from .compact_aig import compact_aig
-    if top not in system.AIG_PARTITION_MODULES:
-        raise ValueError("only the two direct AIG mappings use local inversion folding")
+_PROCESSOR_MAPS = frozenset(("shama_cpu", "shama_gpu"))
+
+
+def _compact_gates(top, mapped, *, data=False):
+    """Fold private gates in temporary maps before publishing their digests."""
+    if data:
+        if top not in _PROCESSOR_MAPS:
+            raise ValueError("data reductions apply only to the compact CPU and GPU")
+        from .compact_data import compact_data as fold
+    else:
+        if top not in system.AIG_PARTITION_MODULES:
+            raise ValueError("only the two direct AIG mappings use local inversion folding")
+        from .compact_aig import compact_aig as fold
     before = cp.sha(mapped)
-    data = json.loads(mapped.read_bytes())
-    module, counts = compact_aig(data["modules"][top])
+    netlist = json.loads(mapped.read_bytes())
+    module, counts = fold(netlist["modules"][top])
     if counts["removed_cells"]:
-        data["modules"][top] = module
+        netlist["modules"][top] = module
         with mapped.open("w", encoding="utf-8") as stream:
-            json.dump(data, stream, separators=(",",":"), allow_nan=False)
+            json.dump(netlist, stream, separators=(",",":"), allow_nan=False)
     receipt = dict(top=top, original_sha256=before, compact_sha256=cp.sha(mapped), **counts)
     restart._save_json(mapped.with_suffix(".folds.json"), receipt, 0)
     return counts
@@ -217,9 +225,12 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
     sources = _sources(root)
     stores = system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys()
     specs = (*system.PARTITION_SPECS, *system.INPUT_HELPERS) if stores else system.PARTITION_SPECS
-    identity = dict(schema=6, tool=tool, sources=sources, specs=specs, private_stores=stores,
+    identity = dict(schema=7, tool=tool, sources=sources, specs=specs, private_stores=stores,
                     mapping=cp.sha(cp.PACKAGE / "synthesis.py"),
                     compactor=cp.sha(cp.PACKAGE / "compact_aig.py"),
+                    reductions=cp.sha(cp.PACKAGE / "compact_data.py"),
+                    shapes=cp.sha(cp.PACKAGE / "hardware/logic.py"),
+                    gate_delays=cp.sha(cp.PACKAGE / "hardware/register_timing.py"),
                     pipeline=cp.sha(cp.PACKAGE / "machine_build.py"),
                     driver=cp.sha(cp.PACKAGE / "system_build.py"))
     signature = _digest(identity)
@@ -237,7 +248,8 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
         shell = name == "shell"
         path = directory / ("shama_soc-shell-mapped.json" if shell else f"partition-{name}-{top}.json")
         outputs = [path]
-        if top in system.AIG_PARTITION_MODULES:
+        reduce_data = stores and top in _PROCESSOR_MAPS
+        if reduce_data or top in system.AIG_PARTITION_MODULES:
             outputs.append(path.with_suffix(".folds.json"))
         if top == "shama_clock_control":
             outputs.extend(system.clock_control_artifacts(path).values())
@@ -262,8 +274,8 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
                     system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
-                if top in system.AIG_PARTITION_MODULES:
-                    counts = _compact_gates(top, temp)
+                if reduce_data or top in system.AIG_PARTITION_MODULES:
+                    counts = _compact_gates(top, temp, data=reduce_data)
                     progress("gate-folds", name=name, **counts)
                 if any(not (temp.parent / p.name).is_file() for p in outputs):
                     raise ValueError(f"mapper omitted outputs for {name}")
