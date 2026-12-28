@@ -370,7 +370,9 @@ def test_component_cache_must_be_outside_the_world(tmp_path):
     assert not (tmp_path / "world").exists()
 
 
-def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("free,expected", [(8 << 30, 0), ((8 << 30)-1, 1)])
+def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, monkeypatch, capsys, free, expected):
+    monkeypatch.setattr(machine.shutil, "disk_usage", lambda path: SimpleNamespace(free=free))
     monkeypatch.setattr(machine, "_tool", lambda command: {"version": "Yosys 0.33","path":"pinned"})
     monkeypatch.setattr(machine, "_check_rtl", lambda root,command: 12 if command=="pinned" else 0)
     def forbidden(*args, **kw):
@@ -379,8 +381,12 @@ def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, m
     monkeypatch.setattr(cli, "write_available_placements", forbidden)
     monkeypatch.setattr(system, "synthesize_partition", forbidden)
     assert cli.main(["generate", "--check-only", "--world", str(tmp_path / "save"),
-                     "--build-dir", str(tmp_path / "intermediate")]) == 0
+                     "--build-dir", str(tmp_path / "intermediate")]) == expected
     report = json.loads(capsys.readouterr().out)
+    assert report["checkpoint_reserve_bytes"] == 8 << 30
+    assert report["checkpoint_reserve_met"] == (expected == 0)
+    assert report["checkpoint_shortfall_bytes"] == (8 << 30)-free
+    assert ("checkpoint_advice" in report) == bool(expected)
     assert len(report["direct_components"]) == 9 and report["firmware_apps"] == 9
     assert report["parsed_compact_units"] == 12 and report["private_bytes"] == 6144
     assert report["supervisor_file"] == "os.sys" and 0 < report["supervisor_bytes"] < 65536

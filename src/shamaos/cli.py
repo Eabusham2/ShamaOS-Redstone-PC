@@ -220,8 +220,15 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("--check-only requires the compact generator with a checkpoint directory")
             from .machine_build import check_inputs
             report = check_inputs(config, args.world)
+            shortfall = max(0, report["checkpoint_reserve_bytes"] - report["cache_free_bytes"])
+            report["checkpoint_reserve_met"] = not shortfall
+            report["checkpoint_shortfall_bytes"] = shortfall
+            if shortfall:
+                report["checkpoint_advice"] = (
+                    "The checkpoint drive is below the disk reserve. Choose a larger drive with "
+                    "--build-dir or --checkpoint-dir before generating the machine.")
             print(json.dumps(report, indent=2))
-            return 0 if report["cache_free_bytes"] >= report["checkpoint_reserve_bytes"] else 1
+            return int(bool(shortfall))
         plan = build_plan(config)
         result = write_available_placements(args.world, config, plan)
         m = manifest(config, plan)
