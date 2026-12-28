@@ -211,6 +211,15 @@ def test_clock_receipt_all_macro_bindings_and_exact_shell_cut(tmp_path):
     pins,body = tmp_path/"pins.json",tmp_path/"body.json"
     record = partition_shell(mapped,"shama_soc",instances,pins,body)
     assert record["flattened_connections_verified"] and record["cells"]>0
+    from shamaos.hardware.partition_planner import Graph
+    from shamaos.shell_partition import meter_bits
+    moved = json.loads(body.read_bytes())["modules"]["shama_shell_logic"]
+    clock = raw["modules"]["shama_soc"]["cells"]["u_clock_control"]["connections"]["core_clk"]
+    bank = [c for c in moved["cells"].values() if c["type"] == "DFF"]
+    assert len(bank) == 352 and all(c["connections"]["C"] == clock for c in bank)
+    assert {c["connections"]["Q"][0] for c in bank} == meter_bits(raw["modules"]["shama_soc"])
+    assert Graph.read(body,"shama_shell_logic").cell_count == record["cells"]
+    assert not any(c["type"]=="DFF_CLOCK_RECEIPT" for c in moved["cells"].values())
     assigned = InputSchedule(11)
     path = bind_panel_clocks(pins,tmp_path/"assigned.json",assigned)
     new = json.loads(path.read_bytes())

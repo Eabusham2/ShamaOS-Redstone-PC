@@ -156,12 +156,17 @@ def _graph(modules, *, signals=None):
     names.extend(("u_shell_logic", "u_panel_pulse", None))
     # Keep one route per signal bit. A broadcast has one trunk and a
     # branch to every owner. Constant and single-owner signals are local.
+    from shamaos.shell_partition import meter_bits
+    counters = meter_bits(top)
     links = defaultdict(set)
     drivers = {}
     for name, cell in top["cells"].items():
         owner = name
         if name not in names:
-            owner = None if cell["type"] in ("$dff", "$sdff", "DFF_CLOCK_RECEIPT") else "u_shell_logic"
+            q = cell["connections"].get("Q", ())
+            meter = (cell["type"]=="$dff" and q and counters.issuperset(q))
+            outer = cell["type"] in ("$dff", "$sdff", "DFF_CLOCK_RECEIPT") and not meter
+            owner = None if outer else "u_shell_logic"
         for pin,word in cell["connections"].items():
             for bit in word:
                 if type(bit) is int:

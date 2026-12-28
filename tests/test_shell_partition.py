@@ -198,3 +198,13 @@ def test_source_protection_and_duplicate_input_validation(paths):
     source.write_text('{"modules": {}, "modules": {}}')
     with pytest.raises(ValueError, match="repeated"):
         partition_shell(*paths)
+
+def test_telemetry_bank_ownership_requires_distinct_full_words():
+    from shamaos.shell_partition import meter_bits
+    bits=list(range(32))
+    assert meter_bits({"netnames":{"live[1]":{"bits":bits}}})==set(bits)
+    for bad in (bits[:-1], [*bits[:-1],0], [True,*bits[1:]]):
+        with pytest.raises(ValueError,match="activity word"):
+            meter_bits({"netnames":{"live[2]":{"bits":bad}}})
+    with pytest.raises(ValueError,match="aliased"):
+        meter_bits({"netnames":{"live[2]":{"bits":bits},"debug_lifecycle":{"bits":bits}}})

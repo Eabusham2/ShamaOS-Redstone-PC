@@ -1,4 +1,4 @@
-"""Extract ordinary mapped gates behind one exact, independently auditable interface.
+"""Group ordinary mapped gates and core-clocked counter banks behind an exact interface.
 
 No logic is synthesized or retimed here. The ordinary bounded placement and
 system timing/geometry audits still apply to the returned pair of maps.
@@ -17,7 +17,7 @@ from .hardware.logic import normalize_cell_type, template_for
 
 SHELL_LOGIC_INSTANCE = "u_shell_logic"
 SHELL_LOGIC_TOP = "shama_shell_logic"
-_GATES = {"AND", "NAND", "NOR", "NOT", "BUF"}
+_GATES = {"AND", "NAND", "NOR", "NOT", "BUF", "AO21", "AO22", "WRITE_GUARD"}
 _ONE = "0" * 31 + "1"
 
 
@@ -74,6 +74,22 @@ def _bindings(raw, top, instances):
     return bindings
 
 
+def meter_bits(module):
+    """Locate the registered usage words, excluding startup, CDC and STEP."""
+    words = ("debug_ram_used","debug_cache_used","debug_flash_used","debug_lifecycle",
+             *(f"live[{n}]" for n in range(4)), *(f"monitor_bank[{n}].snapshot.saved" for n in range(3)))
+    result = set()
+    for key in words:
+        signal = module.get("netnames", {}).get(key)
+        if signal is None:
+            continue
+        bits = signal["bits"]
+        if len(bits)!=32 or any(type(b) is not int for b in bits) or len(result.union(bits))!=len(result)+32:
+            raise ValueError(f"malformed or aliased activity word {key}")
+        result.update(bits)
+    return result
+
+
 def _cut(path, raw, top, instances):
     from .bounded_system import _strict_shell
 
@@ -90,6 +106,8 @@ def _cut(path, raw, top, instances):
         _strict_shell(path, top, macros)
     except KeyError as error:
         raise ValueError("unknown native cell or missing macro binding in mapped shell") from error
+    local_words = meter_bits(module)
+    core = cells.get("u_clock_control",{}).get("connections",{}).get("core_clk",[])
     drivers, sinks = {}, defaultdict(set)
     candidates, clock_inputs = set(), set()
 
@@ -131,7 +149,9 @@ def _cut(path, raw, top, instances):
                 required = template_for(kind).pins.keys()
             if set(cell.get("port_directions", {})) - required:
                 raise ValueError("mapped shell primitive has an invented pin direction")
-            if kind in _GATES:
+            local_register = (kind == "DFF" and len(core)==1 and cell["connections"]["C"]==core and
+                              len(cell["connections"]["Q"])==1 and cell["connections"]["Q"][0] in local_words)
+            if kind in _GATES or local_register:
                 if cell.get("parameters"):
                     raise ValueError("cannot extract a parameterized shell gate")
                 candidates.add(name)
@@ -140,7 +160,8 @@ def _cut(path, raw, top, instances):
             connect(name, bits, drives)
             # Leave the complete driver cones of gated clocks, STEP and
             # special guard primitives local, even when they use plain gates.
-            if not drives and (pin.lower() in {"c", "clk", "clock", "core_clk"}
+            if not drives and (pin.lower() in {"clk", "clock", "core_clk"}
+                    or (pin=="C" and (macro is not None or "DFF" in kind))
                     or key in {"u_clock_control", "u_step"}
                     or (macro is None and kind.startswith("CLOCK_"))):
                 clock_inputs.update(bits)
@@ -151,7 +172,7 @@ def _cut(path, raw, top, instances):
         if name in candidates:
             candidates.remove(name)
             for pin, bits in cells[name]["connections"].items():
-                if pin != "Y":
+                if pin not in ("Y", "Q"):
                     clock_inputs.update(bits)
 
     # A bit can feed many pins on both sides. Cross the boundary once and
