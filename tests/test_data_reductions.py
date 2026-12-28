@@ -178,9 +178,10 @@ def test_reduction_through_dense_route_uses_less_space_and_keeps_registers(tmp_p
     """)
     path = tmp_path / "sample.json"
     synthesize_json([src], top="shama_gpu", output_json=path, mapping_mode="abc-data")
-    before = measure(path, "shama_gpu", tmp_path/"before", "dense")
+    # This nine-register scratch circuit fits in a temporary test directory.
+    before = measure(path, "shama_gpu", tmp_path/"before", "dense", reserve_bytes=256 << 20)
     assert _compact_gates("shama_gpu", path, data=True)["removed_cells"] > 0
-    after = measure(path, "shama_gpu", tmp_path/"after", "dense")
+    after = measure(path, "shama_gpu", tmp_path/"after", "dense", reserve_bytes=256 << 20)
     assert before["registers"] == after["registers"] == 9
     assert after["minimum_hold_margin_ticks"] > 0
     assert after["minimum_period_ticks"] <= before["minimum_period_ticks"]

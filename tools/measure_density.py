@@ -53,9 +53,10 @@ REGISTERED = {
 }
 
 
-def measure(path, top, workspace, profile):
+def measure(path, top, workspace, profile, *, reserve_bytes=8 << 30):
     options = dict(_variants("u_cpu"))[profile]
-    pins = place_component(path, top, workspace, maximum_y=287, packed_geometry=True, **options)
+    pins = place_component(path, top, workspace, maximum_y=287, packed_geometry=True,
+                           reserve_bytes=reserve_bytes, **options)
     part = seal_placement(**pins, cache=workspace/"index", reuse_geometry=True,
                           period_ticks=period_for("u_cpu"))
     try:

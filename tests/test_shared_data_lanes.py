@@ -63,7 +63,8 @@ def test_registered_lane_reduces_the_routed_area_with_the_same_state(tmp_path):
         if key == "joined":
             cells = json.loads(path.read_bytes())["modules"]["registered"]["cells"]
             assert sum(c["type"] == "AO22" for c in cells.values()) == 8
-        samples.append(measure(path,"registered",tmp_path/key,"dense"))
+        # The eight-register test does not need full-machine workspace.
+        samples.append(measure(path, "registered", tmp_path/key, "dense", reserve_bytes=256 << 20))
     old, new = samples
     assert new["registers"] == old["registers"] == 8
     assert new["occupied_chunks"] < old["occupied_chunks"]
