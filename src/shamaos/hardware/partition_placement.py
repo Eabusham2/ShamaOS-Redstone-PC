@@ -284,11 +284,19 @@ def _pack_gate_row(context, cluster_id, finalize_tracks, normal):
     if not packed.modules[("leaf",cluster_id)].physical.packed_cells and order[::-1] != trial:
         packed = _dense_leaf(context, cluster_id, finalize_tracks, packed,
                              packed=True, cell_order=order[::-1])
-    return packed
+    # Keep the winning walk fixed. Try closing only one column between
+    # neighboring bodies, with the existing row as a complete fallback.
+    physical = packed.modules[("leaf", cluster_id)].physical
+    if len(physical.cell_origins) < 2:
+        return packed
+    order = sorted(physical.cell_origins, key=lambda name: physical.cell_origins[name].x)
+    return _dense_leaf(context, cluster_id, finalize_tracks, packed,
+                       packed=True, cell_order=order, single_gap=True)
 
 
 def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
-                baseline: PlacedCluster, *, packed=False, cell_order=None) -> PlacedCluster:
+                baseline: PlacedCluster, *, packed=False, cell_order=None,
+                single_gap=False) -> PlacedCluster:
     """Bound both longest and total directed delay on a smaller gate row."""
     from ..placement_footprint import ChunkFootprint
     from .route_timing import delay_reader
@@ -300,7 +308,8 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
     try:
         trial = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True,
                            group_port_nets=getattr(context, "group_port_nets", False),
-                           low_profile=True, dense_leaf=True, packed_cells=packed, cell_order=cell_order)
+                           low_profile=True, dense_leaf=True, packed_cells=packed,
+                           cell_order=cell_order, single_gap=single_gap)
     except ValueError:
         return baseline
     a, b = baseline.bounds.size, trial.bounds.size
@@ -308,7 +317,7 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
         return baseline
     # A tighter X pitch can afford a deeper stair corridor if both
     # projected area and actual occupied chunks stay within the old cost.
-    if (b.x > a.x or b.y > a.y or b.x*b.z > a.x*a.z or (not packed and b.z > a.z)
+    if (b.x > a.x or b.y > a.y or b.x*b.z > a.x*a.z or ((not packed or single_gap) and b.z > a.z)
             or trial.unique_blocks >= baseline.unique_blocks):
         return baseline
     new = trial.modules[key]
@@ -334,15 +343,18 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
     if new_max > old_max or added_ticks > 0:
         return baseline
     trial.packing.update(low_profile=True, dense_leaf=True, packed_cells=packed,
-                         reordered=cell_order is not None,
+                         reordered=baseline.packing.get("reordered", False) if single_gap else cell_order is not None,
                          previous_blocks=baseline.unique_blocks,
                          previous_chunks=footprints[0], occupied_chunks=footprints[1])
+    if single_gap:
+        trial.packing["gate_gap"] = 1
     return trial
 
 
 def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool,
                 group_port_nets: bool = False, low_profile: bool = False,
-                dense_leaf: bool = False, packed_cells: bool = False, cell_order=None) -> PlacedCluster:
+                dense_leaf: bool = False, packed_cells: bool = False, cell_order=None,
+                single_gap=False) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -418,9 +430,12 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
         options = dict(max_cells=context.plan["budgets"]["native_cells_per_leaf"],
                        compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,
                        low_profile=low_profile, dense_leaf=dense_leaf, cell_order=cell_order,
-                       clock_bits=getattr(context, "clock_signals", ()))
+                       clock_bits=getattr(context, "clock_signals", ()), single_gap=single_gap,
+                       # Keep the wider landings for busier parent crossings.
+                       # Sparse faces predominantly extend straight out.
+                       compact_contacts=single_gap and len(boundary_names) <= 8)
         tile = None
-        if dense_leaf and any(not template_for(kind).edge_triggered for kind in kinds.values()):
+        if dense_leaf and (single_gap or any(not template_for(kind).edge_triggered for kind in kinds.values())):
             try:
                 # Two opposing six-block leads and one empty block on
                 # each side. Wider crossings retain their original row.

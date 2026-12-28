@@ -256,8 +256,8 @@ def _direct_blocks(net: RoutedNet, *, cells=False) -> Iterator[Placement]:
     a, b = net.source.pos, sink.pos
     if a.z == b.z:
         # Turn in front of adjacent gates or behind adjacent ports. The
-        # four or five dust positions between the diodes need no refresh.
-        if a.y != b.y or abs(a.x-b.x) not in ((3,4) if cells else (3,)):
+        # three to five dust positions between the diodes need no refresh.
+        if a.y != b.y or abs(a.x-b.x) not in ((2, 3, 4) if cells else (3,)):
             raise ValueError("short turns require adjacent equal-height pins")
         dz = 2 if cells else -2
         left, right = a.offset(dz=dz), b.offset(dz=dz)
@@ -553,12 +553,17 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
 
 def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False,
                  group_port_nets: bool = False, low_profile: bool = False, front_clearance=None,
-                 dense_leaf: bool = False, clock_bits=(), cell_order=None) -> LocalTile:
+                 dense_leaf: bool = False, clock_bits=(), cell_order=None,
+                 single_gap=False, compact_contacts=False) -> LocalTile:
     """Plan a bounded native row. With per-cell spacing, cell_stride is its maximum pitch."""
     if max_cells<1:
         raise ValueError("tile cell budget must be positive")
     if type(dense_leaf) is not bool or (dense_leaf and not (low_profile and compact_cell_pitch)):
         raise ValueError("dense leaves require compact low-profile cells")
+    if (type(single_gap) is not bool or type(compact_contacts) is not bool
+            or (single_gap and not (dense_leaf and physical.packed_cells))
+            or (compact_contacts and not single_gap)):
+        raise ValueError("one-column gaps require packed gate rows")
     if len(physical.cell_types)>max_cells:
         raise ValueError("experimental tile exceeds its bounded cell budget")
     if any(endpoint.name.startswith("macro:") for net in physical.nets
@@ -570,10 +575,10 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     origin = physical.origin
     dense = low_profile and (physical.packed_cells or any(physical.cell_template(name).width in (7,9) for name in order))
     all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
-    # Leave two air columns at the outline of each gate. Boundary
-    # contacts below follow their real pin X instead of a uniform grid.
+    # Packed templates include both edge pins in their declared width.
+    # A spare column between boxes leaves every such pair two apart.
     compact_registers = dense_leaf and all_storage
-    gap = 2 if dense_leaf else 3 if low_profile else 8
+    gap = 1 if single_gap else 2 if dense_leaf else 3 if low_profile else 8
     register_front = 20 if compact_registers else 28
     front = front_clearance or (register_front if all_storage else 20 if low_profile else 48)
     pitches = {name: physical.cell_template(name).width + gap for name in physical.cell_types}
@@ -627,7 +632,8 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         for pin in all_ports:
             xs = sorted(pin_cells[pin])
             requests.append((xs[len(xs)//2] if xs else origin.x, pin))
-        positions.update({p: Vec3(x,origin.y+1,origin.z+front) for p,x in export_columns(requests).items()})
+        columns = export_columns(requests, pitch=2 if compact_contacts else 3)
+        positions.update({p: Vec3(x,origin.y+1,origin.z+front) for p,x in columns.items()})
         all_ports = []
     for pin in dict.fromkeys(all_ports):
         xs=sorted(pin_cells[pin]);target=xs[len(xs)//2] if xs else origin.x
@@ -663,7 +669,8 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
                     # stair corridor and replay all native contact checks.
                     return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=True,
                         group_port_nets=group_port_nets, low_profile=True, dense_leaf=True,
-                        clock_bits=clock_bits, front_clearance=6, cell_order=cell_order)
+                        clock_bits=clock_bits, front_clearance=6, cell_order=cell_order,
+                        single_gap=single_gap, compact_contacts=compact_contacts)
                 return LocalTile(updated, direct, {}, 0, branch_y, trunk_y)
             tile = plan_existing_layout(replace(updated, nets=remaining), branch_y=branch_y,
                 trunk_y=trunk_y, obstacles=native, access=access, dense_columns=True)

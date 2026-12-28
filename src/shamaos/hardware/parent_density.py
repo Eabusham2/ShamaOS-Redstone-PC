@@ -42,9 +42,11 @@ class _Columns:
         return self.reserve(min((west, east), key=cost))
 
 
-def export_columns(requests):
+def export_columns(requests, *, pitch=3):
     """Keep exact alignments before displacing repeated or nearby columns."""
-    slots = _Columns()
+    if type(pitch) is not int or pitch not in (2, 3):
+        raise ValueError("contact pitch must isolate adjacent wires")
+    slots = _Columns(pitch)
     columns, waiting = {}, []
     for x, key in sorted(requests, key=lambda item: (item[0], str(item[1]))):
         if x in slots.left:
@@ -119,7 +121,7 @@ def gate_handoffs(physical, native, clocks):
             a, b = net.source.pos, net.sinks[0].pos
             gate_a = net.source.name in physical.cell_types
             gate_b = net.sinks[0].name in physical.cell_types
-            pair = gate_a and gate_b and a.z == b.z and abs(a.x-b.x) in (3, 4)
+            pair = gate_a and gate_b and a.z == b.z and abs(a.x-b.x) in (2, 3, 4)
             aligned = gate_a != gate_b and a.x == b.x and (a.z < b.z) == gate_a
             if (pair or aligned) and _reserve(net, a, b, reservations, cells=pair, native=True):
                 native.extend(_direct_blocks(net, cells=pair))

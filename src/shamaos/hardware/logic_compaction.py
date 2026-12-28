@@ -88,6 +88,34 @@ def _score(origins, sizes, nets, *, rise_offset=10):
     return (wire + span + 1) * width * depth, span, width * depth
 
 
+def _align_stack(origins, sizes, nets):
+    """Slide narrower tiers inside the widest tier's footprint.
+
+    Start with centered tiers. Each contact on a moving tier then votes
+    for the offset that would align it with another endpoint. The median
+    minimizes total pair distance with the other tiers held fixed.
+    """
+    width = max(size.x for size in sizes.values())
+    slack = {key: width - size.x for key, size in sizes.items()}
+    if not any(slack.values()):
+        return
+    centered = {key: point.offset(dx=slack[key] // 2) for key, point in origins.items()}
+    if centered != origins:
+        yield "center", centered
+    moved = centered.copy()
+    for key, point in centered.items():
+        if not slack[key]:
+            continue
+        targets = sorted(moved[other].x + offset - dx
+                         for pins in nets for owner, dx, _ in pins if owner == key
+                         for other, offset, _ in pins if other != key)
+        if targets:
+            x = max(0, min(slack[key], targets[len(targets)//2]))
+            moved[key] = Vec3(x, point.y, point.z)
+    if moved != centered and moved != origins:
+        yield "contacts", moved
+
+
 def _shortlist(context, cid, children, baseline, maximum_y, nets):
     sizes = {key: child.bounds.size for key, child in children.items()}
     capacity = maximum_y - context.route_height(cid) - context.minimum_y + 1
@@ -122,9 +150,20 @@ def _shortlist(context, cid, children, baseline, maximum_y, nets):
         shape = len(rows), len(rows[0])
         if shape not in best or (score, rows) < best[shape][:2]:
             best[shape] = score, rows, origins
-    # A large ancestor can cover millions of blocks. Route just one alternative
-    # there and do not project any descendants if the block count grows.
-    for score, rows, origins in sorted(best.values())[:1 if large else 3]:
+
+    def candidates():
+        # Preserve the earlier layouts and bound the large-parent search.
+        for score, rows, origins in sorted(best.values())[:1 if large else 3]:
+            yield score, rows, origins, None
+        if not large and n <= 4 and getattr(context, "dense_logic", False) and (1, 1) in best:
+            # Narrow tiers can slide only inside their common stack. Try at
+            # most two offsets after the normal row and clock trials.
+            _, rows, initial = best[1, 1]
+            for alignment, shifted in _align_stack(initial, sizes, nets):
+                score = _score(shifted, sizes, nets, rise_offset=4 if context.low_profile else 10)
+                yield score, rows, shifted, alignment
+
+    for score, rows, origins, alignment in candidates():
         stacks = [list(stack) for row in rows for stack in row]
         packing = {"horizontal_layout": "compact-logic", "south_aligned": True,
                    "horizontal_columns": max(map(len, rows)), "horizontal_stacks": len(stacks),
@@ -133,6 +172,8 @@ def _shortlist(context, cid, children, baseline, maximum_y, nets):
                    "reserved_maximum_child_y": maximum_y - context.route_height(cid),
                    "vertical_gap": _VERTICAL_GAP, "horizontal_gap": _HORIZONTAL_GAP,
                    "row_gap": gap if len(rows) > 1 else 0, "estimated_trunk_span": score[1]}
+        if alignment:
+            packing["tier_alignment"] = alignment
         yield origins, packing
 
 
@@ -204,6 +245,8 @@ def try_compact_logic(context, cid, children, maximum_y, *, fallback):
     for origins, packing in _shortlist(context, cid, by_id, baseline, maximum_y, nets):
         candidate = _route(context, cid, by_id, maximum_y, origins, packing, padding)
         if candidate is None or candidate.unique_blocks > baseline.unique_blocks:
+            continue
+        if "tier_alignment" in packing and candidate.unique_blocks > winner.unique_blocks:
             continue
         if (candidate.terminals.keys() != baseline.terminals.keys()
                 or candidate.shared_contacts.keys() != baseline.shared_contacts.keys()):
