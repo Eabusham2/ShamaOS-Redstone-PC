@@ -106,3 +106,29 @@ def test_native_dirty_and_register_pairs_have_local_controls(tmp_path):
     for i in range(0, 16, 2):
         for lane in range(32):
             assert pairs[data[32*i+lane], select[i], data[32*(i+1)+lane], select[i+1]] == 1
+
+
+@pytest.mark.parametrize("width,height", [(37,23), (320,180)])
+def test_sprite_pages_are_independent_and_cannot_change_under_a_queued_draw(private_gpu, tmp_path, width, height):
+    s = Scenario(width, height)
+    s.read(0x60, 0).resource(252, b"TAG!")
+    pages = [0, *range(16, 32)]
+    for i, page in enumerate(pages):
+        s.select_sprite_page(page).read(0x60, page)
+        s.resource(0, bytes((page, 2, 4, 8)), sprite=True)
+        s.resource(1020, bytes((page, 0, 1, 0)), sprite=True)
+        s.resource(1023, bytes((page ^ 1,)), sprite=True)
+    for i, page in enumerate(reversed(pages)):
+        s.select_sprite_page(page)
+        s.select_sprite_page(31-page, strobes=14).read(0x60, page)
+        s.read(0x800, 0x08040200 | page)
+        s.read(0xbfc, ((page ^ 1) << 24) | (1 << 16) | page)
+        # Alternate even and odd source bytes. The next selector write
+        # must leave both of the outstanding blits on the original page.
+        s.command(G.BLIT, 1020, 1, i, 4, 1).command(G.SPRITE, 1023, 6, i, 1, 1)
+    s.select_sprite_page(0).read(0x4fc, int.from_bytes(b"TAG!", "little"))
+    s.command(G.SWAP_BUFFER).command(G.FENCE).check()
+    s.select_sprite_page(31).command(G.BLIT, 1023, 0, 0, 2, 1).check()
+    s.capacity_status(True, acknowledge=True).select_sprite_page(15).read(0x60, 0)
+    s.read(0x800, 0x08040200)
+    run(private_gpu, tmp_path, s, depth=3, drain_delay=13)

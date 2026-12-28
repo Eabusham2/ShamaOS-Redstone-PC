@@ -31,6 +31,12 @@ class Scenario:
             self.updates += len(self.gpu.last_updates)
         return self
 
+    def select_sprite_page(self, value, strobes=15):
+        self.records.append([1, 0x60, value, strobes, *([0] * 6)])
+        if strobes & 1:
+            self.gpu.select_sprite_page(value)
+        return self
+
     def resource(self, offset, data, sprite=False):
         target = self.gpu.sprites if sprite else self.gpu.text
         assert 0 <= offset <= len(target) - len(data)

@@ -52,7 +52,7 @@ module tb_gpu_cases #(
         assign bridge_data='0;
         assign bridge_row='0;
     end endgenerate
-    reg [7:0] mem[0:16383];
+    reg [7:0] mem[0:32767];
     reg screen[0:PIXELS-1];
     wire [31:0] vram_rdata={mem[{vram_addr[14:2],2'b00}+3],mem[{vram_addr[14:2],2'b00}+2],
                             mem[{vram_addr[14:2],2'b00}+1],mem[{vram_addr[14:2],2'b00}]};
@@ -89,8 +89,12 @@ module tb_gpu_cases #(
             if(display_stalled && (!disp_valid || disp_index!==held_disp_index || disp_data!==held_disp_data))
                 $fatal(1,"display request changed while stalled");
             if(vram_valid) begin
-                if(vram_addr>=FRAME_WORDS*8+1280 || vram_addr>=16384)
+                if(vram_addr>=FRAME_WORDS*8+1280 && !vram_addr[14])
                     $fatal(1,"GPU escaped its VRAM resource span at %h",vram_addr);
+                if(vram_addr[14] && (!(dut.state==dut.ST_BLIT_READ ||
+                   (dut.state==dut.ST_IDLE && mmio_addr>=12'h800 && mmio_addr<12'hc00))
+                   || vram_addr[14:10]!==dut.sprite_page))
+                    $fatal(1,"non-sprite traffic or incorrect upper page at %h",vram_addr);
                 if(vram_ready) vram_transactions<=vram_transactions+1;
                 if(vram_ready && vram_we)
                     for(k=0;k<4;k=k+1) if(vram_wstrb[k]) mem[vram_addr+k]<=vram_wdata[k*8 +: 8];
@@ -184,7 +188,7 @@ module tb_gpu_cases #(
         if($value$plusargs("DRAIN_DELAY=%d",drain_delay)) begin end
         $readmemh(command_path,commands,0,command_count*10-1);
         $readmemh(expected_path,expected,0,expected_count*EXPECT_STRIDE-1);
-        for(n=0;n<16384;n=n+1) mem[n]=0;
+        for(n=0;n<32768;n=n+1) mem[n]=0;
         for(n=0;n<PIXELS;n=n+1) screen[n]=0;
         repeat(3) @(negedge clk);rst=0;
         for(n=0;n<command_count;n=n+1) begin

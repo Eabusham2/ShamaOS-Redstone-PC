@@ -134,8 +134,9 @@ class GPUReference:
 
     Drawing targets the back buffer. SWAP_BUFFER presents and swaps; PUSH_DIRTY
     presents the current front (including a non-destructive cursor). Text uses
-    the resident font and 256-byte text RAM; sprite RAM stores 1024 one-byte
-    pixels whose low bit is used. Invalid resource spans fail before drawing.
+    the resident font and 256-byte text RAM. A 1 KiB sprite window selects
+    the original page or one of 16 additional pages. Invalid spans fail
+    before drawing, including a span that would cross a page boundary.
 
     Coordinates for raster shapes are signed 32-bit integers limited to
     [-4096,4096], dimensions to [0,4096], and circle radii to [0,512]. These are
@@ -154,7 +155,8 @@ class GPUReference:
         self.clip = (0, 0, width - 1, height - 1)
         self.cursor = (0, 0, 0)
         self.text = bytearray(256)
-        self.sprites = bytearray(1024)
+        self.sprite_page = 0
+        self._sprite_pages = {index: bytearray(1024) for index in (0, *range(16, 32))}
         self.buffer_diff_rows = set(range(height))
         self.present_rows = set(range(height))
         self.last_updates: list[tuple[int, int]] = []
@@ -213,6 +215,14 @@ class GPUReference:
         if offset < 0 or offset + len(data) > len(self.text):
             raise ValueError("text RAM range")
         self.text[offset:offset + len(data)] = data
+
+    @property
+    def sprites(self) -> bytearray:
+        return self._sprite_pages[self.sprite_page]
+
+    def select_sprite_page(self, value: int) -> None:
+        """Model the low five bits of the page register after queue drain."""
+        self.sprite_page = value & 31 if value & 16 else 0
 
     def write_sprites(self, data: bytes, offset: int = 0) -> None:
         if offset < 0 or offset + len(data) > len(self.sprites):

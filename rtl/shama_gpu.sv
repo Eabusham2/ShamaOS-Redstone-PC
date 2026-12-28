@@ -731,6 +731,17 @@ module shama_gpu #(
     wire reg_addr = !(|mmio_addr[11:7]) && !(|mmio_addr[1:0]);
     wire [4:0] reg_index = mmio_addr[6:2];
     wire submit_addr = reg_addr && reg_index==10;
+    // Page zero keeps the original direct window and sprite addresses.
+    // Pages 16..31 select 1 KiB boundaries in the upper 16 KiB of VRAM.
+    logic [4:0] sprite_page;
+    wire set_page = mmio_valid && mmio_we && mmio_wstrb[0] && reg_addr && reg_index==24;
+    // Change the bank only between completed commands. The selected
+    // page therefore needs no per-command bits in the physical FIFO.
+    always_ff @(posedge clk) begin
+        if (rst) sprite_page <= 0;
+        else if (set_page && !busy)
+            sprite_page <= mmio_wdata[4] ? mmio_wdata[4:0] : 5'b0;
+    end
     wire push_event=mmio_valid && mmio_we && submit_addr && q_count<QUEUE_DEPTH;
     wire push_accept = push_event && mmio_ready;
     // A direct text/sprite write waits for queued drawing to finish. It must
@@ -824,7 +835,8 @@ module shama_gpu #(
     wire stage_access = state==ST_IDLE || state==ST_BLIT_READ || state==ST_TEXT_CHAR_READ;
     wire sprite_access = state==ST_BLIT_READ || (state==ST_IDLE && mmio_addr[11]);
     wire read_front = state==ST_COPY_READ || state==ST_PUSH_READ;
-    wire [14:0] transfer_base = stage_access ? (sprite_access ? SPRITE_BASE : TEXT_BASE) :
+    wire [14:0] sprite_base = sprite_page[4] ? {sprite_page, 10'b0} : SPRITE_BASE;
+    wire [14:0] transfer_base = stage_access ? (sprite_access ? sprite_base : TEXT_BASE) :
                                 (read_front==front_sel ? FB1_BASE : FB0_BASE);
     logic [12:0] transfer_word;
     always_comb begin
@@ -891,6 +903,7 @@ module shama_gpu #(
             {2'b00,5'd21,1'b?}:narrow_result={31'd0,font_id};
             {2'b00,5'd22,1'b?}:narrow_result={31'd0,draw_color};
             {2'b00,5'd23,1'b?}:narrow_result={24'd0,notice_code};
+            {2'b00,5'd24,1'b?}:narrow_result={27'd0,sprite_page};
             default:narrow_result=0;
         endcase
     end
@@ -954,12 +967,12 @@ module shama_gpu #(
             font_row=notice_text_y[2:0];
         end
 
-        // Only a submit can stall outside the two VRAM windows.
+        // A page change waits for earlier sprite work and all queued commands.
         if(mmio_valid && !direct_vram_window) begin
             mmio_ready=1'b1;
             // A full queue applies backpressure; a successfully acknowledged
             // submit is never silently discarded.
-            if(mmio_we && submit_addr && q_count>=QUEUE_DEPTH)
+            if((set_page && busy) || (mmio_we && submit_addr && q_count>=QUEUE_DEPTH))
                 mmio_ready=1'b0;
 `ifdef SHAMA_PRIVATE_GPU_QUEUE
             if(mmio_we && submit_addr && (!queue_available || queue_start_read))
