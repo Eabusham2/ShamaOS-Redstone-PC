@@ -21,9 +21,11 @@ def test_all_bus_addresses_byte_lanes_and_wait_states(tmp_path):
     soc = (RTL/"shama_soc.sv").read_text()
     constants = soc[soc.index("    localparam [31:0]"):soc.index("    logic rst, core_clk;")]
     proof = PROOF.replace("// constants", constants).replace("// bus", combo).replace("// state", state)
-    (tmp_path/"verify.sv").write_text(proof)
-    command = ("read_verilog -sv verify.sv; prep -top verify; opt; "
-               "sat -verify -prove mismatch 0 -show-inputs -show-outputs")
+    # Read all addresses in an arbitrary pre-edge register state. Counter
+    # transitions and snapshots have a separate induction check.
+    (tmp_path/"verify.sv").write_text((RTL/"shama_native_cells.svh").read_text()+"\n"+proof)
+    command = ("read_verilog -sv -nosynthesis verify.sv; prep -top verify -flatten; memory_map; opt; "
+               "sat -seq 1 -verify -prove mismatch 0 -show-inputs -show-outputs")
     for name in ("shama_boot_params.svh", "shama_flash_params.svh"):
         shutil.copyfile(RTL/name, tmp_path/name)
     p = subprocess.run([yosys, "-p", command], cwd=tmp_path, timeout=45, capture_output=True, text=True)
@@ -34,6 +36,7 @@ PROOF = r"""
 `include "shama_boot_params.svh"
 `include "shama_flash_params.svh"
 module verify(
+ input core_clk, rst, debug_stall, halted, sha_busy, gpu_busy,
  input supervisor, cpu_mem_valid, shutdown_ready, cpu_mem_we, flash_write_protected,
  input [2:0] bus_owner, input [31:0] cpu_mem_addr, cpu_mem_wdata, debug_lifecycle,
  input [3:0] cpu_mem_wstrb,
@@ -71,7 +74,9 @@ module verify(
  wire [31:0] data = cache ? cache_req_rdata : ram ? ram_req_rdata :
      (kernel || flash) ? flash_req_rdata : gpu ? gpu_mmio_rdata :
      a==INPUT_BASE+16 ? debug_lifecycle : a==INPUT_BASE+40 ?
-     {28'd0, flash_notice, gpu_capacity_fault, shutdown_pending, power_switch} : 0;
+     {28'd0, flash_notice, gpu_capacity_fault, shutdown_pending, power_switch} :
+     a==INPUT_BASE+52 ? sampled[0] : a==INPUT_BASE+56 ? sampled[1] :
+     a==INPUT_BASE+60 ? sampled[2] : a==INPUT_BASE+64 ? live[3] : 0;
  wire committed = ready && supervisor && cpu_mem_we && (&cpu_mem_wstrb);
  assign mismatch =
      (cache_req_valid != (active && cache)) || (ram_req_valid != (active && ram)) ||
