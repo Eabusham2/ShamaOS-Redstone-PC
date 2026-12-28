@@ -152,8 +152,8 @@ def test_clock_shift_minimizes_occupied_chunks_without_moving_toward_console():
             dx,dz = clock_shift(Vec3(x,0,z))
             assert -8<=dx<8 and -16<dz<=0
             assert details["counts"][(x+dx)%16][(z+dz)%16]==details["least_stored_chunks"]
-    assert details["least_stored_chunks"] == 16771
-    assert details["greatest_stored_chunks"] == 18009
+    assert details["least_stored_chunks"] == 16785
+    assert details["greatest_stored_chunks"] == 18025
     reference = _stored_clock(clock_control.TEMPLATE.read_bytes(),raw_counter.TEMPLATE.read_bytes())
     assert reference["least_stored_chunks"] == 28811
     assert reference["greatest_stored_chunks"] == 38501

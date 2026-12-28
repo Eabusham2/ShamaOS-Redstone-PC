@@ -447,7 +447,7 @@ def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, m
     assert floor["minimum_chunk_width"] == 1295 and floor["minimum_chunk_depth"] == 267
     assert floor["minimum_chunk_depth"] == (floor["clock_control"]["minimum_chunk_depth"] +
                                              result["fixed_footprint"]["devices"]["chunk_depth"])
-    assert floor["minimum_occupied_chunks"] == 37_398
+    assert floor["minimum_occupied_chunks"] == 37_412
     report = result["fixed_footprint"]
     assert report["computer"] is None and len(report["components"]) == 8
     cfg = generator.load_config("configs/default.toml")

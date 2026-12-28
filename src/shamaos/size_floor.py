@@ -82,6 +82,15 @@ def _stored_clock(control, counter):
                     rows[z][k>>3] |= 1 << (k&7)
             if count != header["assigned"]:
                 raise ValueError("short clock template")
+    if folded:
+        from .hardware.speed_selector import states
+        # The removed stub still has its original supports at each X/Z.
+        for p, _ in states():
+            if not west <= p.x <= east or not north <= p.z <= south:
+                raise ValueError("clock selector leaves the stored footprint")
+            line = rows.setdefault(p.z, bytearray(row_bytes))
+            k = p.x - west
+            line[k>>3] |= 1 << (k & 7)
     counts = _phases(rows,west,width)
     return dict(_extent(width,south-north+1,limits["max"][1]-limits["min"][1]+1),
                 counts=tuple(tuple(row) for row in counts),
@@ -111,7 +120,7 @@ def minimum_machine_size(devices):
         minimum_chunk_width=max(devices["chunk_width"],clock["minimum_chunk_width"]),
         minimum_chunk_depth=devices["chunk_depth"]+clock["minimum_chunk_depth"],
         scope="Lower bounds for the current layout. Occupancy includes the fixed devices and the two "
-              "stored clock templates. Other logic, auxiliary clock blocks and system wiring are excluded.",
+              "stored clock templates with the profile selector. Other logic, auxiliary clock blocks and system wiring are excluded.",
         measured_complete_machine=False)
 
 

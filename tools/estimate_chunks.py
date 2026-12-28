@@ -66,10 +66,10 @@ FIFO_CELLS = 10_882
 REFERENCE_FIFO_WEIGHT = 10_409
 PRIVATE_STORE = Estimate(18, 98, 1662, 89)
 PULSE_BANK = Estimate(1, 1, 1, 106)
-# Same 1,189 chunks of allowance over the two stored templates as before.
+# Same 1,189 chunks of allowance over the stored templates and the new selector.
 # The folded template also includes its reset receipt. The controller's
 # three other children are placed only when a real build is requested.
-CLOCK_ALLOWANCE = Estimate(1296, 146, 16771 + 1189, 213)
+CLOCK_ALLOWANCE = Estimate(1296, 146, 16785 + 1189, 213)
 
 def _memory_cost(module):
     """Charge only storage still abstract in this particular elaborated instance."""

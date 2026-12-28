@@ -8,8 +8,8 @@ def test_making_the_fifo_smaller_cannot_scale_unrelated_hardware():
     weights.update(u_shell_logic=1900, u_input=model.REFERENCE_FIFO_WEIGHT)
     names = [key for key,_ in modules] + ["u_shell_logic", "u_panel_pulse", None]
     names += [bank for banks in model.system.PRIVATE_BANKS.values() for bank in banks]
-    before = model._sizes(names, weights, 1919, 1, 1, (266,278,110))
-    after = model._sizes(names, dict(weights,u_input=8000), 1919, 1, 1, (266,278,110))
+    before = model._sizes(names, weights, 1921, 1, 1, (266,278,110))
+    after = model._sizes(names, dict(weights,u_input=8000), 1921, 1, 1, (266,278,110))
     assert after.pop("u_input").occupied < before.pop("u_input").occupied
     assert after == before
 
@@ -88,8 +88,8 @@ def test_all_three_size_profiles_keep_all_generated_hardware():
     names += ["u_shell_logic", "u_panel_pulse", None]
     assert len(names) == len(set(names)) == 20
     for scale in (0.65, 1.0, 1.4):
-        values = model._sizes(names, weights, 1919, scale, 1, (266,278,110))
-        assert values[None].x == 480
+        values = model._sizes(names, weights, 1921, scale, 1, (266,278,110))
+        assert values[None].x == 481
         assert all(0 < values[k].occupied <= values[k].x*values[k].z for k in names if k)
         assert list(values.values()).count(model.PRIVATE_STORE) == 6
         assert values["u_panel_pulse"] == model.PULSE_BANK
