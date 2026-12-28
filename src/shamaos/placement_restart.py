@@ -231,6 +231,13 @@ def _stack_logic(context, cid, children, limit):
 
 
 def _join(context, cid, children, limit, *, shorter_row, stacked_logic):
+    from .hardware.logic_compaction import fold_group
+
+    connect = partial(_connect_rows, context, cid, limit, shorter_row=shorter_row, stacked_logic=stacked_logic)
+    return fold_group(context, children, connect)
+
+
+def _connect_rows(context, cid, limit, children, *, shorter_row, stacked_logic):
     ready = trial_children(context, cid, children)
     def standard(ctx, key, group, ceiling):
         if stacked_logic:
@@ -260,7 +267,8 @@ def _join(context, cid, children, limit, *, shorter_row, stacked_logic):
 
 def _leaf(context, cid, limit):
     leaf = placement._leaf(context, cid, finalize_tracks=context.finalize_tracks)
-    node = facade.EgressCluster(**vars(leaf), exposed_ports=dict(leaf.ports))
+    from .hardware.logic_compaction import fold_root_leaf
+    node = fold_root_leaf(context, facade.EgressCluster(**vars(leaf), exposed_ports=dict(leaf.ports)))
     if node.bounds.max.y > limit:
         raise placement.PlacementError("insufficient reserved leaf height")
     return node

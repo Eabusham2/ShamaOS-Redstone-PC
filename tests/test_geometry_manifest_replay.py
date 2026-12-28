@@ -198,7 +198,7 @@ def test_manifest_accepts_only_complete_cell_layouts_and_preserves_direct_turns(
     assert len(placement._literal_states(restored.iter_placements())) == leaf.unique_blocks
     record, = document["modules"]
     assert len(record["tracks"]) < len(record["physical"]["nets"])
-    for key in ("narrow_drivers", "narrow_registers", "narrow_gates"):
+    for key in ("narrow_drivers", "narrow_registers", "narrow_gates", "folded_gates", "folded_registers"):
         for altered in (None, 1):
             broken = deepcopy(document)
             fields = broken["modules"][0]["physical"]

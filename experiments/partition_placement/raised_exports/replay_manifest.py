@@ -87,13 +87,17 @@ def _endpoint(record):
 def _physical(record):
     layout = {"narrow_gates", "narrow_registers", "narrow_drivers"}
     expected = {field.name for field in fields(PhysicalNetlist)}
+    folded = {"folded_gates", "folded_registers"}
+    if not folded.intersection(record):
+        record = {**record, **dict.fromkeys(folded, False)}
     # The original retained pipeline predates all three cell variants.
     # Preserve its exact pin layout. Partial declarations are ambiguous.
     if set(record) == expected - layout - {"packed_cells"}:
         record = {**record, **dict.fromkeys(layout, False)}
     if set(record) == expected - {"packed_cells"}:
         record = {**record,"packed_cells":False}
-    if set(record) != expected or any(type(record[k]) is not bool for k in layout | {"packed_cells"}):
+    if (set(record) != expected or any(type(record[k]) is not bool for k in layout | folded | {"packed_cells"})
+            or (not record["packed_cells"] and any(record[k] for k in folded))):
         raise ValueError("manifest does not preserve the complete physical netlist")
     value = dict(record)
     value["origin"] = _vector(value["origin"])

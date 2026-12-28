@@ -23,6 +23,8 @@ def test_old_archives_cannot_switch_to_the_new_cell_pins():
     del physical.narrow_registers
     del physical.narrow_drivers
     del physical.packed_cells
+    del physical.folded_gates
+    del physical.folded_registers
     checked_dataclass(physical,PhysicalNetlist)
     assert physical.cell_template("gate").pins["Y"].x == 21
     assert list(physical._iter_local_placements("test")) == list(logic.emit_and(origin,"test:gate"))
@@ -109,13 +111,13 @@ def test_complete_timed_chain_uses_smaller_real_cell_geometry(tmp_path, monkeypa
         part.audit()
 
 
-@pytest.mark.parametrize("packed",[False,True])
-def test_register_storage_and_delay_on_both_edges_with_live_neighbors(packed):
+@pytest.mark.parametrize("packed,folded,width", [(False,False,9),(True,False,6),(True,True,5)])
+def test_register_storage_and_delay_on_both_edges_with_live_neighbors(packed,folded,width):
     wide = logic.template_for("DFF")
-    tight = logic.template_for("$_DFF_P_",narrow=True,packed=packed)
-    assert tight.width==(6 if packed else 9) and tight.depth==9 and tight.edge_triggered
+    tight = logic.template_for("$_DFF_P_",narrow=True,packed=packed,folded=folded)
+    assert tight.width==width and tight.depth==9 and tight.edge_triggered
     assert (tight.setup_ticks,tight.hold_ticks,tight.minimum_clock_half_period)==(8,2,12)
-    stride = tight.width+2
+    stride = tight.width + (1 if folded else 2)
     offsets = (0,stride,2*stride)
     compact = BoundedRedstone(p for x in offsets for p in tight.emitter(Vec3(x,0,0),"tight"))
     standard = BoundedRedstone(wide.emitter(Vec3(0,0,0),"standard"))

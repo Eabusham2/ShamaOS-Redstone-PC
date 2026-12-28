@@ -264,3 +264,108 @@ def try_compact_logic(context, cid, children, maximum_y, *, fallback):
                                      occupied_chunks=after[0])
             winner, best = candidate, after
     return winner
+
+
+def _clock_fit(plan, before, after):
+    """Check the whole register path where a group is a complete graph."""
+    from .register_timing import analyze_register_timing
+
+    a, b = (analyze_register_timing(plan, node) for node in (before, after))
+    return (a["complete"] and b["complete"] and a["registers"] == b["registers"]
+            and b["hold_ok"] is not False
+            and (b["minimum_clock_period_ticks"] or 0) <= (a["minimum_clock_period_ticks"] or 0))
+
+
+def _handoff_cost(node):
+    """Partial trees have no complete path report. Bound the new parent wires."""
+    from .route_timing import delay_reader
+
+    peak = total = 0
+    for tile in (*node.modules.values(), *node.facade_modules.values()):
+        delays = delay_reader(tile)
+        for net in tile.physical.nets:
+            for arc in delays(net):
+                peak = max(peak, arc.ticks)
+                total += arc.ticks
+    return peak, total
+
+
+def _better_group(context, baseline, candidate):
+    if (baseline.terminals.keys() != candidate.terminals.keys()
+            or baseline.exposed_ports.keys() != candidate.exposed_ports.keys()
+            or baseline.shared_contacts.keys() != candidate.shared_contacts.keys()
+            or baseline.facade_contacts.keys() != candidate.facade_contacts.keys()):
+        raise PlacementError("folded gate group changed the contact inventory")
+    if candidate.unique_blocks >= baseline.unique_blocks:
+        return False
+    chunks, _, area = _measure(baseline)
+    newer, _, size = _measure(candidate)
+    if newer > chunks or size > area:
+        return False
+    if baseline.cluster_id == context.plan["root_cluster"]:
+        return _clock_fit(context.plan, baseline, candidate)
+    return all(b <= a for a, b in zip(_handoff_cost(baseline), _handoff_cost(candidate), strict=True))
+
+
+def _refit(context, child, *, storage):
+    from .partition_placement import _fold_row
+
+    if child.children:
+        return child
+    result = _fold_row(context, child.cluster_id, context.finalize_tracks, child, storage=storage)
+    if result is child:
+        return child
+    return facade.EgressCluster(**vars(result), exposed_ports=dict(result.ports))
+
+
+def fold_group(context, children, connect):
+    """Refit gate pins only after routing their enclosing wiring as well.
+
+    A join consumes its child dictionaries. Work on copies only in bounded
+    groups with immediate gate rows and at most one other joined level.
+    """
+    if (not getattr(context, "dense_logic", False) or not context.compact_routes
+            or len(children) > 4 or sum(child.unique_blocks for child in children) >= 1_000_000
+            or not any(not c.children and context.clusters[c.cluster_id]["cell_ids"] for c in children)
+            or any(len(c.children) > 4 or any(g.children for g in c.children) for c in children)):
+        return connect(children)
+
+    original = blocked = None
+    for storage in (True, False):
+        rows = tuple(_refit(context, child, storage=storage) for child in children)
+        if all(a is b for a, b in zip(rows, children, strict=True)):
+            continue
+        if original is None and blocked is None:
+            try:
+                original = connect(tuple(c.translated(Vec3(0, 0, 0)) for c in children))
+            except (PlacementError, ClockCapacityError) as error:
+                blocked = error
+        retry = storage and any(tile.physical.folded_registers for row in rows for tile in row.modules.values())
+        # The data-only pass must see the same unchanged clocked input rows.
+        if retry:
+            rows = tuple(row.translated(Vec3(0, 0, 0)) if row is old else row
+                         for row, old in zip(rows, children, strict=True))
+        try:
+            candidate = connect(rows)
+        except (PlacementError, ClockCapacityError):
+            pass
+        else:
+            if original is None or _better_group(context, original, candidate):
+                return candidate
+        if not retry:
+            break
+    if blocked is not None:
+        raise blocked
+    return original if original is not None else connect(children)
+
+
+def fold_root_leaf(context, node):
+    """A standalone row needs no parent but still has a complete clock path."""
+    if (not getattr(context, "dense_logic", False) or not context.compact_routes or
+            node.cluster_id != context.plan["root_cluster"]):
+        return node
+    for storage in (True, False):
+        candidate = _refit(context, node, storage=storage)
+        if candidate is not node and _better_group(context, node, candidate):
+            return candidate
+    return node

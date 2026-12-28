@@ -18,7 +18,7 @@ from typing import Iterator, Mapping
 
 from .external_router import _nearby_wire_points
 from .local_router import LocalTile, compact_tile, plan_bounded_domains
-from .logic import template_for
+from .logic import FOLDED_TEMPLATES, normalize_cell_type, template_for
 from .memory import DUST, SUPPORT
 from .partition_planner import Graph, audit_plan
 from ..model import BlockState, Box, Placement, Vec3
@@ -257,6 +257,51 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
     return placed
 
 
+def _fold_row(context, cluster_id, finalize_tracks, baseline, *, storage):
+    """Try shorter bodies and a pin-aware walk on congested gate rows."""
+    from .local_router import frontier_order
+
+    physical = baseline.modules[("leaf", cluster_id)].physical
+    kinds = {normalize_cell_type(kind) for kind in physical.cell_types.values()}
+    storage = storage and "DFF" in kinds
+    data = bool((kinds & FOLDED_TEMPLATES.keys()) - {"DFF"})
+    if not (data or storage):
+        return baseline
+    order = sorted(physical.cell_origins, key=lambda name: physical.cell_origins[name].x)
+    gap = bool(baseline.packing.get("gate_gap"))
+    trials = [(order, True, False)]
+    if baseline.packing.get("wider_apron"):
+        trials.append((order, True, True))
+    # A wide shared bus can block a one-column turn. With a shorter
+    # body two-column spacing can still beat the original total width.
+    if data and 32 <= len(order) <= 64 and baseline.bounds.size.z >= 48:
+        shorter = replace(physical, packed_cells=True, folded_gates=True, folded_registers=storage)
+        walk = frontier_order(shorter, order)
+        if gap and walk != order:
+            trials.append((walk, True, False))
+        if not gap:
+            trials.extend(((walk, False, True), (walk[::-1], True, True)))
+            # On a deep row, try returning to the near side without
+            # reserving the extra six-block landing strip.
+            if baseline.bounds.size.z >= 96:
+                trials.append((walk[::-1], False, False))
+    best = baseline
+    for sequence, tight, wide in trials:
+        trial = _dense_leaf(context, cluster_id, finalize_tracks, baseline, packed=True,
+                            cell_order=sequence, single_gap=tight, wider_apron=wide,
+                            folded_gates=data, folded_registers=storage)
+        if trial is baseline or trial.bounds.size.z > baseline.bounds.size.z:
+            continue
+        if best is not baseline and (trial.unique_blocks >= best.unique_blocks or
+                trial.packing["occupied_chunks"] > best.packing["occupied_chunks"]):
+            continue
+        trial.packing.update(wider_apron=wide,
+                             frontier_order=sequence != order or baseline.packing.get("frontier_order", False),
+                             reordered=sequence != order or baseline.packing.get("reordered", False))
+        best = trial
+    return best
+
+
 def _pack_gate_row(context, cluster_id, finalize_tracks, normal):
     """Try tightly spaced cells even if the first regular stair was blocked."""
     if not getattr(context,"dense_logic",False) or not context.clusters[cluster_id]["cell_ids"]:
@@ -328,7 +373,7 @@ def _pack_gate_row(context, cluster_id, finalize_tracks, normal):
 
 def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                 baseline: PlacedCluster, *, packed=False, cell_order=None,
-                single_gap=False, wider_apron=False) -> PlacedCluster:
+                single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False) -> PlacedCluster:
     """Bound both longest and total directed delay on a smaller gate row."""
     from ..placement_footprint import ChunkFootprint
     from .route_timing import delay_reader
@@ -341,7 +386,8 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
         trial = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True,
                            group_port_nets=getattr(context, "group_port_nets", False),
                            low_profile=True, dense_leaf=True, packed_cells=packed,
-                           cell_order=cell_order, single_gap=single_gap, wider_apron=wider_apron)
+                           cell_order=cell_order, single_gap=single_gap, wider_apron=wider_apron,
+                           folded_gates=folded_gates, folded_registers=folded_registers)
     except ValueError:
         return baseline
     a, b = baseline.bounds.size, trial.bounds.size
@@ -386,7 +432,7 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
 def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool,
                 group_port_nets: bool = False, low_profile: bool = False,
                 dense_leaf: bool = False, packed_cells: bool = False, cell_order=None,
-                single_gap=False, wider_apron=False) -> PlacedCluster:
+                single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -416,7 +462,9 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
             return port(f"entity{entity['id']}", entity["direction"])
         if record["index"] != 0:
             raise PlacementError("expanded native cell pins must be scalar")
-        offset = template_for(entity["cell_type"], narrow=low_profile,packed=packed_cells).pins[record["pin"]]
+        kind = entity["cell_type"]
+        folded = folded_registers if normalize_cell_type(kind) == "DFF" else folded_gates
+        offset = template_for(kind, narrow=low_profile, packed=packed_cells, folded=folded).pins[record["pin"]]
         return Endpoint(entity["name"], record["pin"],
                         _translate(origins[entity["name"]], offset), source)
 
@@ -457,7 +505,8 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
     physical = PhysicalNetlist(f"leaf-{cluster_id}", origin, origins, kinds, inputs, outputs,
         tuple(nets), tuple(constants), minimum_build_y=context.minimum_y,
         north_constant_high=tuple(north_constants), narrow_gates=low_profile, narrow_registers=low_profile,
-        narrow_drivers=low_profile, packed_cells=packed_cells)
+        narrow_drivers=low_profile, packed_cells=packed_cells,
+        folded_gates=folded_gates, folded_registers=folded_registers)
     if nets or compact_cell_pitch:
         options = dict(max_cells=context.plan["budgets"]["native_cells_per_leaf"],
                        compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,

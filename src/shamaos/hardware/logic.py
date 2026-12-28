@@ -11,6 +11,7 @@ from .routing import iter_stair
 
 WALL_TORCH_E = BlockState.of("minecraft:redstone_wall_torch", facing="east", lit="true")
 WALL_TORCH_N = BlockState.of("minecraft:redstone_wall_torch", facing="north", lit="true")
+WALL_TORCH_W = BlockState.of("minecraft:redstone_wall_torch", facing="west", lit="true")
 WALL_TORCH_S = BlockState.of("minecraft:redstone_wall_torch", facing="south", lit="true")
 REDSTONE_BLOCK = BlockState.of("minecraft:redstone_block")
 
@@ -168,7 +169,7 @@ def _parity(origin: Vec3, component: str, *, invert: bool, pitch=4):
     The inner pair of diodes isolates the OR from both input inverters.
     The output crosses above the right input at a three-block separation.
     """
-    center, right, out = (2,6,8) if pitch==3 else (4,8,12)
+    center, right, out = {2: (2, 4, 6), 3: (2, 6, 8), 4: (4, 8, 12)}[pitch]
     for x, direction, dx in ((0, "east", 1), (right, "west", -1)):
         yield from _dust(origin, x, 0, component)
         yield from _repeater(origin, x, -1, "north", component)
@@ -183,11 +184,15 @@ def _parity(origin: Vec3, component: str, *, invert: bool, pitch=4):
         yield from _dust(origin, x, -2, component)
     yield from _repeater(origin, center, -3, "north", component, delay=2)
     yield _place(origin, center, 1, -4, SUPPORT, component)
-    yield _place(origin, center, 1, -5, WALL_TORCH_N, component)
+    if pitch != 2:
+        yield _place(origin, center, 1, -5, WALL_TORCH_N, component)
     for x in range(right+1):
         yield from _dust(origin, x, -10, component)
     yield from _repeater(origin, center, -9, "south", component)
     yield _place(origin, center, 1, -8, SUPPORT, component)
+    if pitch == 2:
+        yield from _parity_bridge(origin, component, invert=invert)
+        return
     yield _place(origin, center, 1, -7, WALL_TORCH_S, component)
 
     yield from _dust(origin, center, -6, component)
@@ -450,11 +455,15 @@ def _register(origin: Vec3, component: str, *, clock: int, output: int, back: in
     yield from _dust(origin, 2, -2, component)
     yield from _repeater(origin, 1, -2, "west", component)
 
-    yield from _repeater(origin, clock, -2, "north", component)
-    yield _place(origin, clock, 1, -3, SUPPORT, component)
-    yield _place(origin, clock, 1, -4, WALL_TORCH_N, component)
-    for x in range(2, clock+1):
-        yield from _dust(origin, x, -5, component)
+    # In a five-column register the clock split sits on the center line.
+    # Feed the slave inverter directly behind the master lock's dust.
+    bend = -3 if clock == 2 else -2
+    yield from _repeater(origin, clock, bend, "north", component)
+    yield _place(origin, clock, 1, bend-1, SUPPORT, component)
+    yield _place(origin, clock, 1, bend-2, WALL_TORCH_N, component)
+    if clock != 2:
+        for x in range(2, clock+1):
+            yield from _dust(origin, x, -5, component)
     yield from _dust(origin, 2, -6, component)
     yield from _repeater(origin, 1, -6, "west", component)
 
@@ -698,8 +707,91 @@ for _n, _pairs in (("AO21",1),("AO22",2)):
         emitter=partial(_compound, pairs=_pairs, conjunction=True, pitch=2, positive=True))
 
 
-def template_for(cell_type: str, *, narrow: bool = False, packed: bool = False) -> LogicTemplate:
+def _folded_select(origin, component, *, invert):
+    """Merge the select at the data inputs and turn both products inward."""
+    # At tick two the two dust lanes carry (A | S) and (B | !S).
+    # They are isolated from each input by a diode or the selector torch.
+    for x in (0, 4):
+        yield from _dust(origin, x, 0, component)
+        yield from _repeater(origin, x, -1, "north", component, delay=2)
+        yield from _dust(origin, x, -2, component)
+        yield from _repeater(origin, x, -3, "north", component)
+        yield _place(origin, x, 1, -4, SUPPORT, component)
+    yield from _dust(origin, 2, 0, component)
+    yield from _repeater(origin, 2, -1, "north", component)
+    yield _place(origin, 2, 1, -2, SUPPORT, component)
+    yield from _repeater(origin, 1, -2, "west", component)
+    yield _place(origin, 3, 1, -2, WALL_TORCH_E, component)
+
+    # Their NOR outputs form the complement of the selected bit at tick
+    # four. Restore the specified polarity and exact six/seven-tick delay.
+    yield _place(origin, 1, 1, -4, WALL_TORCH_E, component)
+    yield _place(origin, 3, 1, -4, WALL_TORCH_W, component)
+    for x in range(1, 4):
+        yield from _dust(origin, x, -5, component)
+    if not invert:
+        yield from _return_bus(origin, component, 6, -5, invert=True, tight=True)
+        return
+    yield from _repeater(origin, 4, -5, "east", component)
+    yield from _dust(origin, 5, -5, component)
+    yield from _dust(origin, 6, -5, component)
+    for z in range(-4, 1):
+        if z in (-3, -1):
+            yield from _repeater(origin, 6, z, "south", component)
+        else:
+            yield from _dust(origin, 6, z, component)
+
+
+def _parity_bridge(origin, component, *, invert):
+    """Join NOR and AND on their roofs, above the two independent input rails."""
+    for z in (-4, -8):
+        yield _place(origin, 2, 2, z, TORCH, component)
+        yield _place(origin, 2, 3, z, SUPPORT, component)
+        yield _place(origin, 2, 4, z, DUST, component)
+    for z in range(-5, -8, -1):
+        yield from _dust(origin, 2, z, component, y=4)
+    for x in range(3, 6):
+        yield from _dust(origin, x, -8, component, y=4)
+    yield from iter_stair(origin.offset(6, 4, -8), origin.offset(6, 1, -5), axis="z",
+                          signal_forward=True, component=component)
+    yield from _repeater(origin, 6, -4, "south", component)
+    if invert:
+        yield from _repeater(origin, 6, -3, "south", component)
+        yield from _repeater(origin, 6, -2, "south", component)
+    else:
+        yield _place(origin, 6, 1, -3, SUPPORT, component)
+        yield _place(origin, 6, 1, -2, WALL_TORCH_S, component)
+    yield from _repeater(origin, 6, -1, "south", component)
+    yield from _dust(origin, 6, 0, component)
+
+
+def _folded_buffer(origin, component):
+    yield from _dust(origin, 0, 0, component)
+    yield from _repeater(origin, 1, 0, "east", component)
+    yield from _dust(origin, 2, 0, component)
+
+
+# An explicit selection keeps prior checkpoints and their pin positions
+# reproducible. Production chooses these only after routing the complete row.
+FOLDED_TEMPLATES = {
+    "BUF": _short_template("BUF", {"A": 0, "Y": 2}, _folded_buffer),
+    "DFF": _short_template("DFF", {"D": 0, "C": 2, "Q": 4},
+                           partial(_register, clock=2, output=4, back=8)),
+}
+for _kind in ("MUX", "NMUX"):
+    FOLDED_TEMPLATES[_kind] = replace(_short_template(
+        _kind, {"A": 0, "S": 2, "B": 4, "Y": 6},
+        partial(_folded_select, invert=_kind == "NMUX")), depth=6)
+for _kind in ("XOR", "XNOR"):
+    FOLDED_TEMPLATES[_kind] = _short_template(
+        _kind, {"A": 0, "B": 4, "Y": 6}, partial(_parity, invert=_kind == "XNOR", pitch=2))
+
+
+def template_for(cell_type: str, *, narrow: bool = False, packed: bool = False,
+                 folded: bool = False) -> LogicTemplate:
     key = normalize_cell_type(cell_type)
+    if folded and packed and key in FOLDED_TEMPLATES:
+        return FOLDED_TEMPLATES[key]
     if packed and key in PACKED_TEMPLATES:
         return PACKED_TEMPLATES[key]
     if narrow and key in NARROW_TEMPLATES:

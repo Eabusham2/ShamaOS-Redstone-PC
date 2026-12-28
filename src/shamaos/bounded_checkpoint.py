@@ -229,11 +229,14 @@ def checked_dataclass(value, exact):
     if exact is PhysicalNetlist:
         # Older archives had only the original gate shapes. An absent
         # selector means precisely that shape, never the current default.
-        for field in ("narrow_gates","narrow_registers","narrow_drivers","packed_cells"):
+        for field in ("narrow_gates","narrow_registers","narrow_drivers","packed_cells",
+                      "folded_gates","folded_registers"):
             if field not in vars(value):
                 setattr(value,field,False)
             if type(getattr(value,field)) is not bool:
                 raise ValueError("invalid physical gate layout selection")
+        if (value.folded_gates or value.folded_registers) and not value.packed_cells:
+            raise ValueError("folded gates require the packed gate layout")
     if set(vars(value)) != keys:
         raise ValueError(f"only ordinary {exact.__name__} data is supported")
 
@@ -641,7 +644,7 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                     for name, point in tile.physical.cell_origins.items():
                         kind = tile.physical.cell_types[name]
                         database.execute("INSERT INTO cells VALUES (?,?,?,?,?,?)", (count, name, kind, point.x, point.y, point.z))
-                        kinds[kind,tile.physical.uses_narrow_cell(name),tile.physical.packed_cells] += 1
+                        kinds[tile.physical.cell_variant(name)] += 1
                         count += 1
             database.close()
             if count != part.graph.cell_count:

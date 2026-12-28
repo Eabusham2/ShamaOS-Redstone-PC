@@ -160,8 +160,8 @@ class BoundedPartition:
         from collections import Counter
         from .resource_accounting import native_cell_inventory
         return native_cell_inventory(Counter(
-            (kind,tile.physical.uses_narrow_cell(name),tile.physical.packed_cells) for tile in self.placed.all_modules().values()
-            for name,kind in tile.physical.cell_types.items()))
+            tile.physical.cell_variant(name) for tile in self.placed.all_modules().values()
+            for name in tile.physical.cell_types))
 
     def manifest(self):
         modules = (*self.placed.all_modules().values(), *self.placed.all_facade_modules().values())
