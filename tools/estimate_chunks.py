@@ -69,7 +69,7 @@ PULSE_BANK = Estimate(1, 1, 1, 106)
 # Same 1,189 chunks of allowance over the two stored templates as before.
 # The folded template also includes its reset receipt. The controller's
 # three other children are placed only when a real build is requested.
-CLOCK_ALLOWANCE = Estimate(1330, 215, 18345 + 1189, 213)
+CLOCK_ALLOWANCE = Estimate(1296, 198, 17623 + 1189, 213)
 
 def _memory_cost(module):
     """Charge only storage still abstract in this particular elaborated instance."""
@@ -336,11 +336,11 @@ def _layouts(names, nets, sizes, port_x=None):
                 name: (round(cx + shifts[owner[name]][0]/16), round(shifts[owner[name]][1]/16))
                 for name,(cx, _) in straight.items()
             }, []
-    # Keep a conservative 928 chunks of the eastern counter in the
+    # Keep a conservative 892 chunks of the eastern counter in the
     # model. Actual terminal bands and the controller extents are checked
     # by the generator against the measured clock templates.
     east = columns[clock][1]
-    low = Box(Vec3(east-928*16+1,-60,-3417), Vec3(east,1,-2312))
+    low = Box(Vec3(east-892*16+1,-60,-3147), Vec3(east,1,-2312))
     heights = [(-60, -61+sum(sizes[n].height for n in s.members)+2*(len(s.members)-1), 287)
                for s in stacks]
     moves = counter_offsets(columns, heights, (-96,95,-64), 0, spans, clock, low)

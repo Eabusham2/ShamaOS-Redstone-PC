@@ -22,18 +22,90 @@ from shamaos.model import BlockState, Vec3
 PITCH = 1504
 FIRST, STOP = 1148, 1433
 START, END = 656, 4480
-DX, DZ = 240, 3419
+DX, DZ = 240, 3689
 GAPS = range(4, 15)
 CARDINAL = {(1, 0): "east", (-1, 0): "west", (0, 1): "south", (0, -1): "north"}
 
 
+# Short straight channels between the native cells in digits 4..15.
+# Preserve the first and last blocks on every lane. All interior cells
+# here are dust except for at most one diode per lane.
+_DIGIT_SPANS = ((251,5), (281,7), (377,7), (409,7), (443,5), (763,5),
+                (795,5), (825,7), (857,7), (891,5), (923,5), (955,5),
+                (985,7), (1081,7), (1113,7))
+_STRIPS = {d*PITCH+a: width for d in range(4,16) for a,width in _DIGIT_SPANS}
+_STRIP_AT = {x+i:x for x, width in _STRIPS.items() for i in range(width)}
+X_SAVED = DX*len(GAPS) + sum(n-3 for n in _STRIPS.values())
+
+
+def _column_offsets():
+    # The same offset table moves every pin, native gate and wire.
+    delta = 0
+    ends = {x+width:width-3 for x,width in _STRIPS.items()}
+    ends.update({d*PITCH+STOP:DX for d in GAPS})
+    values = []
+    for x in range(16*PITCH):
+        delta += ends.get(x,0)
+        values.append(delta)
+    return tuple(values)
+
+
+_OFFSETS = _column_offsets()
+
+
 def _shift(x):
-    return x - DX*max(0, min(len(GAPS), (x-STOP)//PITCH - GAPS.start + 1))
+    return x - _OFFSETS[x] if x >= 0 else x
+
+
+def _contract(old):
+    """Only delete dust. No new diode, polarity, tap or direction is allowed."""
+    for b in old:
+        if b == DUST:
+            continue
+        props = dict(b.properties)
+        if (b.name != "minecraft:repeater" or props["facing"] not in ("east","west")
+                or props["locked"] != "false" or props["powered"] != "false"):
+            raise ValueError("a digit gap contains a non-horizontal component")
+    middle = [b for b in old[1:-1] if b != DUST]
+    if len(middle) > 1:
+        raise ValueError("digit gap would lose a repeater")
+    return [old[0], middle[0] if middle else DUST, old[-1]]
+
+
+def _shrink_digits(strips, result, ids, stats):
+    """Prove every crossing has identical support and endpoints."""
+    palette = list(ids)
+    for left, plane in sorted(strips.items()):
+        width = _STRIPS[left]
+        if any(255 in v for v in plane.values()):
+            raise ValueError("a branch starts inside a digit gap")
+        active = {key for key,row in plane.items() if row[0] != ids[SUPPORT]}
+        if set(plane) != active | {(y-1,z) for y,z in active}:
+            raise ValueError("a digit gap has incomplete or stray supports")
+        for y,z in sorted(active):
+            if any((y+dy,z+dz) in active for dy in (-1,0,1) for dz in (-1,0,1) if dy or dz):
+                raise ValueError("data lanes could connect inside a digit gap")
+            if plane[y-1,z] != bytes([ids[SUPPORT]])*width:
+                raise ValueError("non-flat support in a digit gap")
+            old = [palette[i] for i in plane[y,z]]
+            short = _contract(old)
+            for j,b in enumerate(short):
+                x = _shift(left)+j
+                new_z = z+DZ if z<START else z
+                result.extend(raw.RECORD.pack(x,y-1,new_z,ids[SUPPORT]))
+                result.extend(raw.RECORD.pack(x,y,new_z,ids[b]))
+            stats["blocks_saved"] += 2*(width-len(short))
+            stats["internal_links"] += 1
+            for b in short:
+                if b != DUST:
+                    stats["diodes"] += 1
+                    stats["ticks"] += int(dict(b.properties)["delay"])
+        stats["internal_gaps"] += 1
 
 
 def _move(point):
     x, y, z = point
-    if START <= z < END or (x//PITCH in GAPS and FIRST <= x%PITCH < STOP):
+    if x in _STRIP_AT or START <= z < END or (x//PITCH in GAPS and FIRST <= x%PITCH < STOP):
         raise ValueError("a logic pin lies inside a counter wire channel")
     return [_shift(x), y, z+DZ if z < START else z]
 
@@ -99,19 +171,21 @@ def _fold(states, *, horizontal, direction):
     last = len(states)-1-entries[-1][0]
     length = len(states)-(DX if horizontal else DZ)
     count = len(entries)
-    # Each lateral step adds two positions and consumes two bends. Keep
-    # the extra positions in the final crossing free when picking depth.
+    # Each transverse step adds two positions and consumes two bends.
+    # The final crossing contributes two positions per step less its ends.
     turns = depth = 0
     if count+first+last > length:
         if horizontal:
             raise ValueError("no space to join the counter digits")
-        capacity = length-36
+        capacity = length-36+2
+        if capacity <= 0:
+            raise ValueError("insufficient room for a return path")
         turns = 2
         while turns*capacity < count+first+last+2-length:
             turns += 2
-        if turns > 8:
+        if turns > 32:
             raise ValueError("the return path would leave the reserved strip")
-        depth = max(3, (count+first+last+2-length+turns-1)//turns)
+        depth = max(3, (count+first+last+2-length+turns-1)//turns - 2)
     trace = _trace(length, 2*direction, turns, depth)
     hot = _positions(trace, first, last, count)
     new = [DUST]*len(trace)
@@ -125,6 +199,8 @@ def _fold(states, *, horizontal, direction):
             dx, dz = trace[j][0]-trace[j-1][0], trace[j][1]-trace[j-1][1]
         new[j] = repeater(CARDINAL[sign*dx, sign*dz], delay=delay)
     return trace, new, count, sum(d for _, d in entries)
+
+
 def _check_line(old, trace, states, horizontal):
     """Read the proposed chain separately and compare it to the source."""
     begin = (1, 0) if horizontal else (0, 1)
@@ -177,11 +253,23 @@ def pack():
         ids = {b: i for i, b in enumerate(palette)}
         support = ids[SUPPORT]
         channels = {}
+        strips = defaultdict(dict)
         result = bytearray()
         seen = 0
         def write(x, y, z, pid):
             nonlocal seen
             seen += 1
+            if x in _STRIP_AT:
+                if START <= z < END:
+                    raise ValueError("digit gap intersects a vertical path")
+                left = _STRIP_AT[x]
+                plane = strips[left]
+                if (y,z) not in plane:
+                    plane[y,z] = bytearray([255])*_STRIPS[left]
+                if plane[y,z][x-left] != 255:
+                    raise ValueError("duplicate block in digit gap")
+                plane[y,z][x-left] = pid
+                return
             horizontal = x//PITCH in GAPS and FIRST <= x%PITCH < STOP
             if horizontal or START <= z < END:
                 if horizontal and START <= z < END:
@@ -213,6 +301,7 @@ def pack():
     palette = list(ids)
     rectangles = []
     stats = Counter()
+    _shrink_digits(strips, result, ids, stats)
     for (group, line, y), codes in sorted(channels.items()):
         if codes == bytes([support])*len(codes):
             if (group, line, y+1) not in channels:
@@ -224,11 +313,16 @@ def pack():
         old = [palette[i] for i in codes]
         # The counter's two publications on Y=-43 use separate strips.
         # Lanes on different levels stay at least four blocks apart.
-        direction = 1 if line%PITCH >= PITCH-32 else -1
+        direction = 1 if ((line%PITCH >= PITCH-32 and y<0) or
+                          (line in (-124,-110) and y==-59)) else -1
         trace, new, count, ticks = _fold(old, horizontal=horizontal, direction=direction)
+        # Keep the second Y=-43 line east of its neighbor even when
+        # its long delay needs more than eleven passes through the strip.
+        if not horizontal and line%PITCH == 24 and min(x for x,_ in trace) <= -23:
+            trace, new, count, ticks = _fold(old, horizontal=False, direction=1)
         _check_line(old, trace, new, horizontal)
         if horizontal:
-            x0 = group*PITCH + FIRST - DX*(group-GAPS.start)
+            x0 = _shift(group*PITCH + FIRST)
             z0 = line+DZ if line < START else line
         else:
             x0, z0 = _shift(line), START+DZ
@@ -247,6 +341,7 @@ def pack():
         stats["ticks"] += ticks
         stats["blocks_saved"] += 2*(len(old)-len(trace))
     if (stats["digit_links"] != 3*len(GAPS) or stats["delay_lines"] != 117 or
+            stats["internal_gaps"] != len(_STRIPS) or
             len(result) != (seen-stats["blocks_saved"])*raw.RECORD.size):
         raise ValueError("counter wire inventory mismatch")
     for field in ("source", "source_tag", "binary", "logical_cell_origins"):
@@ -259,7 +354,7 @@ def pack():
     header["assigned"] = len(result)//raw.RECORD.size
     header["palette"] = [{"name":b.name,"properties":dict(b.properties)} for b in ids]
     header["folded"] = dict(stats, source_sha256=raw.TEMPLATE_SHA, receipt_sha256=raw.RECEIPT_GEOMETRY_SHA256,
-                            depth_saved=DZ, width_saved=DX*len(GAPS), original=seen)
+                            depth_saved=DZ, width_saved=X_SAVED, original=seen)
     data = json.dumps(header, separators=(",",":"),sort_keys=True).encode()+b"\n"+result
     return data, header
 

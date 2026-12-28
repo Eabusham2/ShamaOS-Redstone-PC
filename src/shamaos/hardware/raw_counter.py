@@ -165,10 +165,10 @@ TEMPLATE_SHA = "018a575ea3350c70955753d920954f24a2a3b2c13451f8c680856210645cc5f7
 # tools/fold_counter.py packs its straight wires and includes the reset
 # receipt in the same stream. Western clock and ticket contacts stay put.
 FOLDED_TEMPLATE = TEMPLATE.with_name("folded_counter.blocks.xz")
-FOLDED_SHA = "249ac1d8777b1e470762a54f307e9fe98bebc15e1e9907d168dc4b11ab5a18e6"
-FOLDED_DEPTH_SAVED = 3419
-FOLDED_WIDTH_SAVED = 2640
-FOLDED_LITERAL_BLOCKS = 1690198
+FOLDED_SHA = "969d47d63eb833d4206cc9be7bf34e0a61b13b6894d09b1a624256e28ed37ca8"
+FOLDED_DEPTH_SAVED = 3689
+FOLDED_WIDTH_SAVED = 3192
+FOLDED_LITERAL_BLOCKS = 1683254
 RECORD = Struct("<hhhH")
 RECEIPT_CLOCK = Vec3(-42,-59,412)
 RECEIPT_VALID = Vec3(-32,-59,412)

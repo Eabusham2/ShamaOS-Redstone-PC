@@ -23,14 +23,15 @@ def test_all_folded_records_rebuild_from_the_two_original_receipts():
     stored = raw.FOLDED_TEMPLATE.read_bytes()
     assert sha256(stored).hexdigest() == raw.FOLDED_SHA
     assert data == lzma.decompress(stored)
-    assert header["assigned"] == raw.FOLDED_LITERAL_BLOCKS == 1_690_198
+    assert header["assigned"] == raw.FOLDED_LITERAL_BLOCKS == 1_683_254
     stats = header["folded"]
     assert stats["original"] == raw.LITERAL_BLOCKS
-    assert stats["blocks_saved"] == raw.LITERAL_BLOCKS - header["assigned"] == 398_770
+    assert stats["blocks_saved"] == raw.LITERAL_BLOCKS - header["assigned"] == 405_714
     assert stats["depth_saved"] == raw.FOLDED_DEPTH_SAVED
     assert stats["width_saved"] == raw.FOLDED_WIDTH_SAVED
     assert stats["delay_lines"] == 117 and stats["digit_links"] == 33
-    assert stats["diodes"] == 252_895 and stats["ticks"] == 1_003_425
+    assert stats["internal_gaps"] == 180 and stats["internal_links"] == 1971
+    assert stats["diodes"] == 254_264 and stats["ticks"] == 1_005_058
     assert header["binary"]["17"] == _header(raw.TEMPLATE)["binary"]["17"]
 
 
@@ -77,7 +78,7 @@ def test_no_collisions_and_footprint_includes_receipt_once():
 def test_controller_uses_moved_publications_without_changing_divider_or_source_clock():
     wrapper = _header(clock.TEMPLATE)
     counter = _header(raw.FOLDED_TEMPLATE)
-    delta = Vec3(194, 0, -3383)
+    delta = Vec3(194, 0, -3653)
     raw_part = SimpleNamespace(layout=raw.FOLDED_TEMPLATE.read_bytes(), translation=delta, metadata=counter,
                                point=lambda v: delta.offset(*v) if not isinstance(v,Vec3) else delta.offset(v.x,v.y,v.z))
     raw_part.bounds = raw.RawCounterPartition.bounds.fget(raw_part)
@@ -92,13 +93,16 @@ def test_controller_uses_moved_publications_without_changing_divider_or_source_c
                               children=(("u_raw_counter",raw_part),("u_step",step)))
     control.bounds = clock.ClockControlPartition.bounds.fget(control)
     assert control.bounds.min == Vec3(0,-60,0)
-    assert control.bounds.size == Vec3(21_261,213,3418)
+    assert control.bounds.size == Vec3(20_709,213,3148)
     original = [control.point(v) for v in wrapper["outputs"]["time_counter"]]
     control.output_ports = clock.ClockControlPartition.output_ports.fget(control)
     actual = control.output_ports["time_counter"]
     assert len(set(actual)) == 64
     assert list(actual[:20]) == original[:20]
-    assert actual[63].offset(dx=raw.FOLDED_WIDTH_SAVED) == original[63]
+    for j, pin in enumerate(actual):
+        # Each complete digit after the fixed taps saves 240 exterior and
+        # 46 interior columns. The last word exits before the last strip.
+        assert pin.offset(dx=286*max(0, j//4-4)) == original[j]
     boxes = control.collision_boxes = clock.ClockControlPartition.collision_boxes.fget(control)
     assert len(boxes) == 4
     assert boxes[3].max.z == raw_part.bounds.max.z-clock.SHELF_ACCESS-1
@@ -123,3 +127,14 @@ def test_checker_rejects_wrong_delay_facing_and_self_contact():
         fold_counter._check_line(line, trace, [repeater("north",delay=4),*states[1:]], False)
     with pytest.raises(ValueError, match="crosses|turn"):
         fold_counter._check_line(line, [*trace[:2], trace[0], *trace[3:]], states, False)
+
+
+def test_flat_digit_links_keep_each_endpoint_and_every_diode():
+    east = repeater("east", delay=3)
+    west = repeater("west", delay=2)
+    assert fold_counter._contract([east, DUST, DUST, DUST, DUST]) == [east, DUST, DUST]
+    assert fold_counter._contract([DUST, DUST, west, DUST, west]) == [DUST, west, west]
+    with pytest.raises(ValueError, match="lose a repeater"):
+        fold_counter._contract([DUST, east, east, DUST, DUST])
+    with pytest.raises(ValueError, match="non-horizontal"):
+        fold_counter._contract([DUST, DUST, repeater("north", delay=2), DUST, DUST])
