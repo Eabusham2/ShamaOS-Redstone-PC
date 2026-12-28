@@ -122,7 +122,8 @@ def _queue_tags(root, tool):
     results = {}
     for name, logic, mode in (("indexed", old, "abc"), ("grouped", new, "abc-data")):
         source = root/(name+".sv")
-        source.write_text("""module tag_bit(input clk,rst,push_event,mmio_ready,queue_start_read,pop_event,
+        source.write_text("""`include "shama_native_cells.svh"
+        module tag_bit(input clk,rst,push_event,mmio_ready,queue_start_read,pop_event,
             input [7:0] q_head,q_tail, input [128:0] submitted, output reg current);
             localparam QUEUE_DEPTH=256;
             logic [QUEUE_DEPTH-1:0] queue_tags;
