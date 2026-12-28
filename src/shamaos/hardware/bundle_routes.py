@@ -43,7 +43,7 @@ def _ticks(ends, row):
     return total
 
 
-def _slide_bends(points, original, fixed, *, pitch, prior):
+def _slide_bends(points, original, fixed, *, pitch, prior, by_face=False):
     """Slide bends of two-terminal wires between their existing stair landings.
 
     The trunk stays between both ends. Moving one end of a flat run
@@ -70,13 +70,16 @@ def _slide_bends(points, original, fixed, *, pitch, prior):
         if i in fixed or len(zs) != 2 or not min(zs)+12 <= row <= max(zs)-12:
             record(arms,a,b,row)
             continue
-        queue.append((min(zs)-max(zs),i,a,b,zs))
+        # Occupying adjacent columns on one face first can keep an
+        # entire bank of parallel returns in the same horizontal chunks.
+        priority = (min(zs), -a) if by_face else min(zs)-max(zs)
+        queue.append((priority,i,a,b,zs))
     for intervals in tracks.values():
         intervals.sort()
         if any(r+4 > l for (_,r),(l,_) in zip(intervals,intervals[1:])):
             raise ValueError("overlapping shell tracks")
     result = list(original)
-    # Long runs give later signals more opportunities to use the same chunks.
+    # Reserve every other track while moving just this bend.
     for _,i,a,b,ends in sorted(queue):
         start = original[i]
         tracks[start].remove((a,b))
@@ -162,7 +165,7 @@ def _busy_columns(points, original, fixed, pitch, prior):
 
 
 def bundled_rows(points, original, fixed, *, pitch, prior):
-    """Compare the two placements without expanding individual wire blocks."""
+    """Compare the occupied union of all candidates without expanding wires."""
     from ..placement_footprint import ChunkFootprint
 
     def cost(rows):
@@ -174,8 +177,12 @@ def bundled_rows(points, original, fixed, *, pitch, prior):
                 xs.append(x)
             union.horizontal(z,min(xs),max(xs))
         return sum(mask.bit_count() for mask in union.regions.values())
-    slid = _slide_bends(points,original,fixed,pitch=pitch,prior=prior)
-    grouped = _busy_columns(points,original,fixed,pitch,prior)
-    if grouped == tuple(original) or grouped == slid:
-        return slid
-    return min((slid,grouped),key=cost)
+    candidates = dict.fromkeys((
+        tuple(original),
+        _slide_bends(points,original,fixed,pitch=pitch,prior=prior),
+        _busy_columns(points,original,fixed,pitch,prior),
+        _slide_bends(points,original,fixed,pitch=pitch,prior=prior,by_face=True),
+    ))
+    if len(candidates) == 1:
+        return tuple(original)
+    return min(candidates, key=cost)

@@ -189,3 +189,30 @@ def test_bundled_rows_preserve_phase_spans_and_every_protected_contact():
                 assert min(abs(a-after) for a in ends) >= 12
     with pytest.raises(ValueError,match="overlapping"):
         bundled_rows(points,[0]*24,set(),pitch=3,prior=rows)
+
+
+def test_nearby_connector_faces_share_chunks_without_lengthening_bends():
+    from shamaos.hardware.bundle_routes import bundled_rows, _busy_columns, _slide_bends, _ticks
+
+    points = [((88, -160), (388, 112)), ((172, -160), (276, 112)), ((4, -160), (344, 112)),
+              ((52, -96), (396, 144)), ((156, -96), (272, 144)), ((60, -128), (308, 112))]
+    rows = (-18, -15, -12, -9, -6, -3)
+    prior = (-176, -179, -182, -185, -188, -191)
+
+    def area(tracks):
+        fp = ChunkFootprint()
+        for pair, row in zip(points, tracks, strict=True):
+            fp.horizontal(row, pair[0][0], pair[1][0])
+            for x, z in pair:
+                fp.vertical(x, z, row)
+        return sum(mask.bit_count() for mask in fp.regions.values())
+
+    long_first = _slide_bends(points, rows, set(), pitch=3, prior=prior)
+    dense_first = _busy_columns(points, rows, set(), 3, prior)
+    result = bundled_rows(points, rows, set(), pitch=3, prior=prior)
+    assert area(result) == 106 < min(map(area, (rows, long_first, dense_first)))
+    assert len(set(result)) == len(rows)
+    for pair, start, row in zip(points, prior, result, strict=True):
+        ends = [z for _, z in pair]
+        assert ends[0]+12 <= row <= ends[1]-12
+        assert _ticks(ends, row) <= _ticks(ends, start)
