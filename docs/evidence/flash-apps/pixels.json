@@ -1,44 +1,44 @@
 {
   "desktop": {
     "checked_pixels": 3815,
-    "ram_bytes": 2104,
-    "cache_bytes": 184,
-    "flash_bytes": 164352
+    "ram_bytes": 2304,
+    "cache_bytes": 384,
+    "flash_bytes": 170752
   },
   "miner": {
     "checked_pixels": 10850,
-    "ram_bytes": 8300,
+    "ram_bytes": 8736,
     "cache_bytes": 4096,
-    "flash_bytes": 164352
+    "flash_bytes": 170752
   },
   "monitor": {
-    "checked_pixels": 3885,
-    "ram_bytes": 1960,
-    "cache_bytes": 40,
-    "flash_bytes": 164352
+    "checked_pixels": 4795,
+    "ram_bytes": 3768,
+    "cache_bytes": 1784,
+    "flash_bytes": 170752
   },
   "terminal": {
     "checked_pixels": 3675,
     "ram_bytes": 4432,
     "cache_bytes": 1488,
-    "flash_bytes": 164352
+    "flash_bytes": 170752
   },
   "calculator": {
     "checked_pixels": 4480,
     "ram_bytes": 3368,
     "cache_bytes": 1448,
-    "flash_bytes": 164352
+    "flash_bytes": 170752
   },
   "settings": {
     "checked_pixels": 4060,
     "ram_bytes": 2800,
     "cache_bytes": 608,
-    "flash_bytes": 164608
+    "flash_bytes": 171008
   },
   "paint": {
     "checked_pixels": 3434,
     "ram_bytes": 2888,
     "cache_bytes": 696,
-    "flash_bytes": 164608
+    "flash_bytes": 171008
   }
 }

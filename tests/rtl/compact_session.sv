@@ -70,8 +70,10 @@
         end
     endtask
     task automatic key(input integer r, input integer c, input [7:0] code, input [3:0] app);
+        integer t0,r0;
         begin
             @(negedge clk);
+            t0=ticks; r0=rows;
             kb_rows[r]=1;
             #18;kb_cols[c]=1;
             #101;kb_rows[r]=0;
@@ -81,6 +83,7 @@
                 $fatal(1,"wrong key ACK %h expected %h",dut.event_ack_data,code);
             wait(!dut.event_ack);
             idle(app);
+            $display("KEY app=%0d code=%02x cycles=%0d rows=%0d",app,code,ticks-t0,rows-r0);
         end
     endtask
     task automatic program_test;
@@ -146,9 +149,18 @@
                 ram_store.memory[(16'h40b0+112)>>2]==0 ||
                 ram_store.memory[(16'h40b0+116)>>2]==0)
                 $fatal(1,"native and software Miner digests disagree");
+            $display("COMPARE native=%0d software=%0d",
+                ram_store.memory[(16'h40b0+112)>>2],ram_store.memory[(16'h40b0+116)>>2]);
             capture("miner");
             control(6,0);
+            if (flash_store.memory[(`SHAMA_FS_TABLE_FLASH_OFFSET>>2)+`SHAMA_MINER_HISTORY_ENTRY*16+2]===0)
+                $fatal(1,"missing history extent");
+            if (flash_store.memory[flash_store.memory[(`SHAMA_FS_TABLE_FLASH_OFFSET>>2)+
+                    `SHAMA_MINER_HISTORY_ENTRY*16+2]*64]!==32'h31524d53)
+                $fatal(1,"Home did not commit the history record");
             open_menu(4);
+            if (ram_store.memory['h2164>>2]<3 || ram_store.memory['h4010>>2]===0)
+                $fatal(1,"missing historical or live monitor interval");
             capture("monitor");
             control(6,0);
 
@@ -195,6 +207,9 @@
             if(dut.u_cpu.cycle_counter!==frozen+1) $fatal(1,"STEP credit error");
             pause_switch=0;
             control(8,1);
+            if (ram_store.memory['h214c>>2]!==0 ||
+                    dut.debug_ram_used!==1920+212+`SHAMA_EDITOR_BINARY_BYTES)
+                $fatal(1,"Editor menu reserved a document");
             capture("editor");
             control(4,1);
             key(2,7,"X",1);
@@ -203,6 +218,9 @@
             key(0,0,"A",1); key(0,1,"B",1); key(0,2,"C",1);
             if(ram_store.memory[`SHAMA_EDIT_BUF>>2][23:0]!==24'h434241 ||
                ram_store.memory[(`SHAMA_EDIT_CTX+20)>>2]!==1) $fatal(1,"typed content or dirty flag missing");
+            if (ram_store.memory['h214c>>2]!==4096 ||
+                    dut.debug_ram_used!==1920+212+4096+`SHAMA_EDITOR_BINARY_BYTES)
+                $fatal(1,"wrong document allocation");
             capture("typed");
             control(6,0);
             if(ram_store.memory[`SHAMA_EDIT_BUF>>2]!==0 || debug_lifecycle!==0)

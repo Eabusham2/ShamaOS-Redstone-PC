@@ -5,20 +5,20 @@
     320,
     180
   ],
-  "firmware_sha256": "8884fae8c9daf33bb2a2ee5268898e6b1bcaadbe9eb80e079f958fa1e215705d",
-  "rtl_source_digest": "b36d08ae8b2b5975893d7e751a8e26a578bdcf40c136e6dd55aea1d997f24b47",
+  "firmware_sha256": "c39eb5791ea8f1e50729f1eb36df144dc6969d4a7bf9332960064ba56b52151a",
+  "rtl_source_digest": "8469c07cbd198c52dbbe1b502cb2874b4f43badafca4082b2262f4a98b528329",
   "supervisor": {
     "execution": "shama-cpu-flash",
     "file": "os.sys",
-    "offset_bytes": 145920,
+    "offset_bytes": 150016,
     "reset_pc_word": 65536,
     "trap_pc_word": 65537,
-    "code_bytes": 12748,
-    "table_bytes": 5500,
-    "file_bytes": 18248,
-    "allocated_bytes": 18432,
+    "code_bytes": 14932,
+    "table_bytes": 5764,
+    "file_bytes": 20696,
+    "allocated_bytes": 20736,
     "resident_ram_bytes": 1920,
-    "sha256": "11f16d2f88be1f7dbc1c84eecc6a83a921e0e74d22a744300441d8565d7c5ff5"
+    "sha256": "397b9017bcaa3663e66ff60e8f7391b5ed8b882cfd9e848df71e27832bdf5197"
   },
   "save_reopen_checked": true,
   "program_checked": true,
@@ -27,83 +27,83 @@
     {
       "name": "desktop",
       "app_id": 0,
-      "core_edges": 326135,
-      "row_commits": 220,
-      "pc": 5,
+      "core_edges": 204360,
+      "row_commits": 180,
+      "pc": 7,
       "lit_pixels": 1792,
-      "rows_sha256": "2c3f1fb074b19d9ec1b450a06c10ffc0cc5522b2a48e1183ea6b5794dce91025"
+      "rows_sha256": "16609fc6dedb6453aa1e725efec287717cb55918c7b0d8366311342055a752a5"
     },
     {
       "name": "editor",
       "app_id": 1,
-      "core_edges": 545336,
-      "row_commits": 400,
-      "pc": 51,
-      "lit_pixels": 1784,
-      "rows_sha256": "96be4827fe6e252c894a73e5ae683a49d66c10b25c0f86feae1f193f4a5f4d99"
+      "core_edges": 346564,
+      "row_commits": 360,
+      "pc": 57,
+      "lit_pixels": 1787,
+      "rows_sha256": "319431777dd5226eaabb2480d01aa5b4963d83e514dbd892a371630b44e97dba"
     },
     {
       "name": "typed",
       "app_id": 1,
-      "core_edges": 1142139,
-      "row_commits": 1550,
-      "pc": 51,
-      "lit_pixels": 2020,
-      "rows_sha256": "f2f005503236bb0eb6ec5ef24d1b7bfad55b18f4fbeff9954ccd6b2347554ac4"
+      "core_edges": 465426,
+      "row_commits": 630,
+      "pc": 57,
+      "lit_pixels": 2027,
+      "rows_sha256": "a51a39c8da5b579ded09568707caa5c7e7dec5d45e67027a2b7effc48f4f1526"
     },
     {
       "name": "reboot",
       "app_id": 0,
-      "core_edges": 2017757,
-      "row_commits": 1990,
-      "pc": 5,
-      "lit_pixels": 1793,
-      "rows_sha256": "e45e4e0219392f1c37a5ee01017cdf2285d2af1418755486e5c61dea9377596a"
+      "core_edges": 841189,
+      "row_commits": 990,
+      "pc": 7,
+      "lit_pixels": 1785,
+      "rows_sha256": "9d25d9eb6009e3325300facf36305b80f0ac2911587b29318320fd4e7886db24"
     },
     {
       "name": "files",
       "app_id": 2,
-      "core_edges": 2612620,
-      "row_commits": 2500,
-      "pc": 44,
-      "lit_pixels": 2955,
-      "rows_sha256": "7d3ac3a125e60dbdfec24c66ff3872cabfb3a7a88a3b2a6dcae518bf4b3ad1ef"
+      "core_edges": 1152501,
+      "row_commits": 1340,
+      "pc": 43,
+      "lit_pixels": 2950,
+      "rows_sha256": "b2eed751ad0a9c9b455e46105510ece7b0f2bc2d2bd50bcf38d0b9341815b46d"
     },
     {
       "name": "reopened",
       "app_id": 1,
-      "core_edges": 2850406,
-      "row_commits": 2697,
-      "pc": 51,
-      "lit_pixels": 2021,
-      "rows_sha256": "33a8f8eec34684578bddfa75c1e8df4f604ab4c49e67359d430b4ee6642bbec2"
+      "core_edges": 1323554,
+      "row_commits": 1537,
+      "pc": 57,
+      "lit_pixels": 2020,
+      "rows_sha256": "359c54206c6fd39877c4f8063d00b8ed3c8439749fbaf34e7a4d9456aff9acb1"
     },
     {
       "name": "source",
       "app_id": 1,
-      "core_edges": 5388321,
-      "row_commits": 6626,
-      "pc": 51,
-      "lit_pixels": 2127,
-      "rows_sha256": "07a621e4c39d953e2a195338c502ec352a20e823950c71ceb4f8db60f5a8e333"
+      "core_edges": 1775424,
+      "row_commits": 2374,
+      "pc": 57,
+      "lit_pixels": 2126,
+      "rows_sha256": "ad64b0c42bdd6297d7526a23ee6e998c2737dc2e2ee6d6df16847a1c78e6373d"
     },
     {
       "name": "assemble",
       "app_id": 1,
-      "core_edges": 5958464,
-      "row_commits": 7748,
-      "pc": 51,
-      "lit_pixels": 1977,
-      "rows_sha256": "1cb98b9cc1a88b123b01063dd2eb5e145a636fc0fc4a4df7ed34ed2aabfdbd06"
+      "core_edges": 2003434,
+      "row_commits": 3058,
+      "pc": 57,
+      "lit_pixels": 1976,
+      "rows_sha256": "7fc9d2ff8f9438b20f90034530d323ac2574319a8a88b619a147c3f03c171aaf"
     },
     {
       "name": "home",
       "app_id": 0,
-      "core_edges": 6597188,
-      "row_commits": 7968,
-      "pc": 5,
-      "lit_pixels": 1795,
-      "rows_sha256": "74938067e196da8f324370f4f9280181b5a2bf970f37d7fc947cd3d8dbc1ead2"
+      "core_edges": 2221026,
+      "row_commits": 3238,
+      "pc": 7,
+      "lit_pixels": 1790,
+      "rows_sha256": "211973add9e2d28c9f1b25e50c4676960b55d854b1b0536d23dd9b2930898a2d"
     }
   ]
 }
