@@ -1,0 +1,299 @@
+{
+  "examples": {
+    "add4": {
+      "after": {
+        "height_blocks": 15,
+        "minimum_hold_margin_ticks": 25,
+        "minimum_period_ticks": 137,
+        "occupied_chunks": 78,
+        "registers": 13,
+        "unique_blocks": 10850,
+        "x": 20,
+        "z": 4
+      },
+      "before": {
+        "height_blocks": 41,
+        "minimum_hold_margin_ticks": 25,
+        "minimum_period_ticks": 153,
+        "occupied_chunks": 137,
+        "registers": 13,
+        "unique_blocks": 22292,
+        "x": 25,
+        "z": 7
+      },
+      "kinds": {
+        "AND": 1,
+        "ANDNOT": 1,
+        "AOI3": 2,
+        "DFF": 13,
+        "NAND": 3,
+        "OAI3": 1,
+        "ORNOT": 2,
+        "XNOR": 2,
+        "XOR": 5
+      },
+      "rtl_sha256": "8bd014420673ebaa414a10ed73ee30b95dcdaa55a5e1f8596bb884443eac901b"
+    },
+    "add8": {
+      "after": {
+        "height_blocks": 60,
+        "minimum_hold_margin_ticks": 27,
+        "minimum_period_ticks": 249,
+        "occupied_chunks": 154,
+        "registers": 25,
+        "unique_blocks": 36020,
+        "x": 26,
+        "z": 7
+      },
+      "before": {
+        "height_blocks": 41,
+        "minimum_hold_margin_ticks": 29,
+        "minimum_period_ticks": 273,
+        "occupied_chunks": 390,
+        "registers": 25,
+        "unique_blocks": 66388,
+        "x": 56,
+        "z": 11
+      },
+      "kinds": {
+        "AND": 2,
+        "ANDNOT": 4,
+        "AOI3": 4,
+        "DFF": 25,
+        "NAND": 5,
+        "NOT": 1,
+        "OAI3": 5,
+        "OR": 3,
+        "ORNOT": 2,
+        "XNOR": 4,
+        "XOR": 11
+      },
+      "rtl_sha256": "02e1cd006e65e27c5198628136bc54c655e174ed4159e659ac7e9ccab9939388"
+    },
+    "combined4": {
+      "after": {
+        "height_blocks": 31,
+        "minimum_hold_margin_ticks": 47,
+        "minimum_period_ticks": 97,
+        "occupied_chunks": 73,
+        "registers": 11,
+        "unique_blocks": 10158,
+        "x": 14,
+        "z": 6
+      },
+      "before": {
+        "height_blocks": 43,
+        "minimum_hold_margin_ticks": 48,
+        "minimum_period_ticks": 107,
+        "occupied_chunks": 97,
+        "registers": 11,
+        "unique_blocks": 17890,
+        "x": 17,
+        "z": 7
+      },
+      "kinds": {
+        "ANDNOT": 3,
+        "DFF": 11,
+        "NOR": 3,
+        "XOR": 3
+      },
+      "rtl_sha256": "6007dd88f84ebe255c8d33ca8e8ef16e4f606387680a0874e28a14eac75d3f1b"
+    },
+    "combined8": {
+      "after": {
+        "height_blocks": 31,
+        "minimum_hold_margin_ticks": 44,
+        "minimum_period_ticks": 108,
+        "occupied_chunks": 175,
+        "registers": 23,
+        "unique_blocks": 21708,
+        "x": 33,
+        "z": 6
+      },
+      "before": {
+        "height_blocks": 41,
+        "minimum_hold_margin_ticks": 44,
+        "minimum_period_ticks": 114,
+        "occupied_chunks": 218,
+        "registers": 23,
+        "unique_blocks": 42164,
+        "x": 35,
+        "z": 10
+      },
+      "kinds": {
+        "ANDNOT": 7,
+        "DFF": 23,
+        "NOR": 7,
+        "XOR": 7
+      },
+      "rtl_sha256": "487d7a581a385c2d4a240b0de5085dce4369a2293bb97b1016897e5a0f34cb15"
+    },
+    "enable32": {
+      "after": {
+        "height_blocks": 12,
+        "minimum_hold_margin_ticks": 26,
+        "minimum_period_ticks": 36,
+        "occupied_chunks": 171,
+        "registers": 32,
+        "unique_blocks": 19674,
+        "x": 43,
+        "z": 4
+      },
+      "before": {
+        "height_blocks": 24,
+        "minimum_hold_margin_ticks": 26,
+        "minimum_period_ticks": 38,
+        "occupied_chunks": 623,
+        "registers": 32,
+        "unique_blocks": 87682,
+        "x": 57,
+        "z": 16
+      },
+      "kinds": {
+        "DFF": 32,
+        "MUX": 32
+      },
+      "rtl_sha256": "5d8328a1072f92144200a00d5e046748b94cacc74871eae2860cb7f334e1f27a"
+    },
+    "enable8": {
+      "after": {
+        "height_blocks": 12,
+        "minimum_hold_margin_ticks": 26,
+        "minimum_period_ticks": 37,
+        "occupied_chunks": 35,
+        "registers": 8,
+        "unique_blocks": 5058,
+        "x": 12,
+        "z": 3
+      },
+      "before": {
+        "height_blocks": 24,
+        "minimum_hold_margin_ticks": 26,
+        "minimum_period_ticks": 38,
+        "occupied_chunks": 100,
+        "registers": 8,
+        "unique_blocks": 14234,
+        "x": 15,
+        "z": 10
+      },
+      "kinds": {
+        "DFF": 8,
+        "MUX": 8
+      },
+      "rtl_sha256": "07a0c389c80b9238cbc67775acff88172ff2ae9a02d7842a0e9dc3c7d93b1223"
+    },
+    "select16": {
+      "after": {
+        "height_blocks": 54,
+        "minimum_hold_margin_ticks": 23,
+        "minimum_period_ticks": 124,
+        "occupied_chunks": 126,
+        "registers": 49,
+        "unique_blocks": 30792,
+        "x": 26,
+        "z": 6
+      },
+      "before": {
+        "height_blocks": 38,
+        "minimum_hold_margin_ticks": 25,
+        "minimum_period_ticks": 146,
+        "occupied_chunks": 621,
+        "registers": 49,
+        "unique_blocks": 117222,
+        "x": 53,
+        "z": 19
+      },
+      "kinds": {
+        "DFF": 49,
+        "MUX": 16
+      },
+      "rtl_sha256": "2f5ed9246a530aeb34b76366bd581b82aa15acbdbadcd62d7e351990e958989f"
+    },
+    "select8": {
+      "after": {
+        "height_blocks": 12,
+        "minimum_hold_margin_ticks": 34,
+        "minimum_period_ticks": 72,
+        "occupied_chunks": 62,
+        "registers": 25,
+        "unique_blocks": 9938,
+        "x": 21,
+        "z": 3
+      },
+      "before": {
+        "height_blocks": 24,
+        "minimum_hold_margin_ticks": 35,
+        "minimum_period_ticks": 83,
+        "occupied_chunks": 166,
+        "registers": 25,
+        "unique_blocks": 25454,
+        "x": 28,
+        "z": 9
+      },
+      "kinds": {
+        "DFF": 25,
+        "MUX": 8
+      },
+      "rtl_sha256": "4698349aece0e731d08279c7e69c73b187963b41f16f67b3cc12f4bf0e434bb2"
+    },
+    "xor16": {
+      "after": {
+        "height_blocks": 15,
+        "minimum_hold_margin_ticks": 28,
+        "minimum_period_ticks": 50,
+        "occupied_chunks": 119,
+        "registers": 48,
+        "unique_blocks": 16316,
+        "x": 40,
+        "z": 3
+      },
+      "before": {
+        "height_blocks": 27,
+        "minimum_hold_margin_ticks": 29,
+        "minimum_period_ticks": 54,
+        "occupied_chunks": 401,
+        "registers": 48,
+        "unique_blocks": 57510,
+        "x": 53,
+        "z": 13
+      },
+      "kinds": {
+        "DFF": 48,
+        "XOR": 16
+      },
+      "rtl_sha256": "2f95ba546ff246216133b71fade87df4c1dd8e16383e0a13771904649b185c01"
+    },
+    "xor8": {
+      "after": {
+        "height_blocks": 15,
+        "minimum_hold_margin_ticks": 37,
+        "minimum_period_ticks": 51,
+        "occupied_chunks": 59,
+        "registers": 24,
+        "unique_blocks": 9028,
+        "x": 20,
+        "z": 3
+      },
+      "before": {
+        "height_blocks": 27,
+        "minimum_hold_margin_ticks": 39,
+        "minimum_period_ticks": 53,
+        "occupied_chunks": 162,
+        "registers": 24,
+        "unique_blocks": 23704,
+        "x": 27,
+        "z": 9
+      },
+      "kinds": {
+        "DFF": 24,
+        "XOR": 8
+      },
+      "rtl_sha256": "421108877265764fbfdb3883697cd0b346fbc5f583cf71a558dc71d457e575f7"
+    }
+  },
+  "full_machine_measured": false,
+  "in_game_verified": false,
+  "period_ticks": 18350080,
+  "scope": "Same ABC data maps, dense placement, isolated registers and logic",
+  "tool": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
+}
