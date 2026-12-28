@@ -244,7 +244,7 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof, device_sl
                         yield "tight-counter-"+label, aligned
 
 
-def video_bus_offsets(boxes, links, *, shared_bus=False):
+def video_bus_offsets(boxes, links, *, shared_bus=False, balanced=False):
     """Center the long GPU runs and the display inputs over the CPU outlets.
 
     `links` lists (owner, contact X) pairs with the driver first. Each
@@ -259,10 +259,12 @@ def video_bus_offsets(boxes, links, *, shared_bus=False):
     front = {name for name, box in boxes.items() if box[2] > cpu[3]}
     if "u_display_bridge" not in front or boxes["u_gpu"][3] >= cpu[2]:
         return {}
-    external, video, bridge = [], [], []
+    external, video, bridge, processor = [], [], [], []
     shared = 0
     for link in links:
         pins = dict(link)
+        if "u_cpu" in pins:
+            processor.append(pins["u_cpu"])
         if len(link) == 2 and link[0][0] == "u_cpu" and None in pins:
             external.append(pins["u_cpu"])
         if (link[0][0] == "u_cpu" and "u_gpu" in pins and "u_flash" in pins
@@ -290,7 +292,10 @@ def video_bus_offsets(boxes, links, *, shared_bus=False):
     west = min(b[0] for b in boxes.values())
     east = max(b[1] for b in boxes.values())
     shifts = {}
-    for group, contacts, center in ((front, bridge, target-separation), ({"u_gpu"}, video, target)):
+    # Wide debug and memory interfaces can pull the median far from the
+    # other CPU pins. Try the midpoint of both medians for the GPU alone.
+    gpu_center = (target+median_low(processor))//2 if balanced else target
+    for group, contacts, center in ((front, bridge, target-separation), ({"u_gpu"}, video, gpu_center)):
         low = west - min(boxes[k][0] for k in group)
         high = east - max(boxes[k][1] for k in group)
         for k in group:
@@ -313,6 +318,57 @@ def video_bus_offsets(boxes, links, *, shared_bus=False):
     return shifts
 
 
+def _queue_slide(boxes, links, shifts):
+    """Bring the private command banks under the same bus as the GPU.
+
+    All four banks must be wholly behind the VRAM controller. Their new
+    X interval stays within the controller's existing strip of the shelf.
+    The stacked columns move together, so no bank changes level or order.
+    """
+    from .system_build import PRIVATE_BANKS
+    banks = PRIVATE_BANKS["u_gpu"]
+    if "u_vram" not in boxes or not set(banks) <= boxes.keys():
+        return {}
+    left, right, back, _ = boxes["u_vram"]
+    if any(boxes[b][3]+SIDE_GAP >= back for b in banks):
+        return {}
+    west = min(boxes[b][0] for b in banks)
+    east = max(boxes[b][1] for b in banks)
+    if not left <= west <= east <= right:
+        return {}
+    columns, gpu = [], []
+    for link in links:
+        pins = dict(link)
+        # Exclude the shared address and write strobe. Only private
+        # word bits need a separate return column for each bank.
+        if len(link) != 2 or "u_gpu" not in pins:
+            continue
+        for bank in banks:
+            if bank in pins:
+                columns.append(pins[bank])
+                gpu.append(pins["u_gpu"]+shifts.get("u_gpu",0))
+    if not columns:
+        return {}
+    # Meet the video bank partway. Keep each direction of a 32-bit
+    # transfer in its own group of three-block landing columns.
+    target = median_low(gpu)
+    center = median_low(columns)
+    difference = target-center
+    step = min(abs(difference), 3*len(columns)//len(banks))
+    dx = min(right-east, max(left-west, step if difference>0 else -step))
+    if not dx:
+        return {}
+    for bank in banks:
+        x0,x1,z0,z1 = boxes[bank]
+        for name,(a,b,n,s) in boxes.items():
+            if name in banks or name == "u_clock_control" or s < z0 or z1 < n:
+                continue
+            offset = shifts.get(name,0)
+            if x0+dx <= b+offset+SIDE_GAP and a+offset <= x1+dx+SIDE_GAP:
+                return {}
+    return dict.fromkeys(banks,dx)
+
+
 def _video_candidates(parts, provisional, shell):
     bounds = {n:(p.bounds.min.x, p.bounds.max.x, p.bounds.min.z, p.bounds.max.z)
               for n,p in parts.items()}
@@ -320,12 +376,19 @@ def _video_candidates(parts, provisional, shell):
     links = [tuple((None if k == -1 else k, (a+b)//2) for k,a,b,_,_,_ in net)
              for net in spans]
     for label,shifts in video_trials(bounds,links):
-        yield label, {n:part.translated(Vec3(shifts[n],0,0)) if n in shifts else part
-                      for n,part in parts.items()}
+        moved = {n:part.translated(Vec3(shifts[n],0,0)) if n in shifts else part
+                 for n,part in parts.items()}
+        if label == "local" and "u_clock_control" in parts:
+            # A real shelf depends on the exact extent of the reset rail.
+            # The horizontal model alone cannot authorize a move over it.
+            regions = parts["u_clock_control"].collision_boxes
+            if any(moved[name].bounds.intersects(box) for name in shifts for box in regions):
+                continue
+        yield label,moved
 
 
 def video_trials(bounds, links):
-    """Share the two real port alignments with the source-only estimate."""
+    """Use the same complete module moves in the estimate and generator."""
     links = tuple(links)
     standard = video_bus_offsets(bounds, links)
     if standard:
@@ -333,6 +396,11 @@ def video_trials(bounds, links):
     split = video_bus_offsets(bounds, links, shared_bus=True)
     if split and split != standard:
         yield "bus", split
+    if split:
+        local = video_bus_offsets(bounds,links,shared_bus=True,balanced=True)
+        queue = _queue_slide(bounds,links,local)
+        if local and queue:
+            yield "local", {**local,**queue}
 
 
 def _align_video(parts, provisional, shell):

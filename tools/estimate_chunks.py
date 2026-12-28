@@ -142,7 +142,7 @@ def _graph(modules, *, signals=None):
                 if descend:
                     costs[kind] += total(modules[kind])
             elif ((kind.startswith("$") and not kind.startswith("$paramod")) or
-                  kind in ("WRITE_GUARD", "CLOCK_OR", "DFF_CLOCK_RECEIPT", "AO22", "BUF")):
+                  kind in ("WRITE_GUARD", "CLOCK_OR", "DFF_CLOCK_RECEIPT", "AO21", "AO22", "BUF")):
                 costs[kind] += _weight(cell)
         return sum(costs.values())
 
@@ -538,7 +538,7 @@ def _choose_layout(names,nets,sizes,leads,pin_orders):
 
     chosen, decks = None, []
     for layout,placement,elevated in _layouts(names,nets,sizes,pin_orders[3]):
-        if layout in ("counter-deck","counter-shelf","counter-video","counter-bus"):
+        if layout in ("counter-deck","counter-shelf","counter-video","counter-bus","counter-local"):
             decks.append((layout,placement,elevated))
             continue
         for interior in (False,True):

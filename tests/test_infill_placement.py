@@ -197,3 +197,33 @@ def test_shared_processor_bus_offers_one_more_whole_row_alignment():
     # With no sideways room both candidates hit the same board edge.
     limited = dict(boxes,u_flash=(105,599,-160,-1))
     assert len(list(video_trials(limited,ordinary+shared))) == 1
+
+
+def test_queue_slide_keeps_all_banks_over_the_same_clear_strip():
+    from shamaos.compact_placement import _queue_slide, video_trials
+    from shamaos.system_build import PRIVATE_BANKS
+
+    banks = PRIVATE_BANKS["u_gpu"]
+    boxes = {"u_cpu":(-1000,1000,-500,-200), "u_gpu":(-500,500,-2000,-1400),
+             "u_display_bridge":(-10,100,-150,-1), "u_flash":(120,360,-160,-1),
+             "u_vram":(-400,400,-880,-600), "u_clock_control":(-620,800,-1000,-520)}
+    for i,bank in enumerate(banks):
+        first = -100 + (i//2)*84
+        boxes[bank] = (first,first+79,-1280,-900)
+    links = [(("u_cpu",200),(None,60)), (("u_gpu",20),("u_display_bridge",5))]
+    links += [(("u_cpu",x),("u_gpu",x),("u_flash",x+135)) for x in range(42)]
+    links += [(("u_gpu",300),(bank,-20)) for bank in banks for _ in range(32)]
+    links += [((bank,0),("u_gpu",450)) for bank in banks for _ in range(32)]
+    shared = (("u_gpu",200), *((n,1) for n in banks))
+    links.extend([shared]*9)
+    moves = dict(video_trials(boxes,links))
+    assert moves.keys() == {"video","bus","local"}
+    assert len({moves["local"][b] for b in banks}) == 1
+    assert moves["local"][banks[0]] == 3*64
+    assert moves["local"]["u_gpu"] < moves["bus"]["u_gpu"]
+    assert moves["local"]["u_flash"] == moves["bus"]["u_flash"]
+    assert moves == dict(video_trials(boxes,reversed(links)))
+    assert not _queue_slide(boxes,[shared],{})
+    assert not _queue_slide(dict(boxes,foreign=(132,152,-1130,-912)),links,{})
+    assert not _queue_slide(dict(boxes,u_vram=(-400,400,-904,-620)),links,{})
+    assert not _queue_slide({n:b for n,b in boxes.items() if n != banks[0]},links,{})
