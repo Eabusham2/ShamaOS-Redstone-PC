@@ -26,7 +26,7 @@ REQUIRED_SOURCE_BINDINGS = (
     "src/shamaos/hardware/memory.py", "src/shamaos/synthesis.py",
 )
 
-from shamaos.hardware.external_router import _Escape
+from shamaos.hardware.external_router import _Escape, _GateEscape
 from shamaos.hardware.local_router import LocalTile
 from shamaos.hardware.partition_placement import PlacedCluster
 from shamaos.model import BlockState, Box, Vec3
@@ -144,13 +144,11 @@ def _tile(record):
         point = _vector(escape.pop("point"))
         if point in escapes:
             raise ValueError("duplicate endpoint escape in retained geometry")
-        # Earlier archives have an ordinary flat approach at each pin.
-        escape.setdefault("early_rise", False)
-        if (set(escape) != {field.name for field in fields(_Escape)}
-                or type(escape["early_rise"]) is not bool or
-                (escape["early_rise"] and (not physical.packed_cells or
-                 escape["escape_x"] is not None or escape["wall_lead_z"] is not None or
-                 escape["branch_direction"] != -1))):
+        kind = _GateEscape if "early_rise" in escape else _Escape
+        if (set(escape) != {field.name for field in fields(kind)}
+                or (kind is _GateEscape and (escape["early_rise"] is not True or not physical.packed_cells
+                    or escape["escape_x"] is not None or escape["wall_lead_z"] is not None
+                    or escape["branch_direction"] != -1))):
             raise ValueError("invalid retained escape fields")
         escape["endpoint"] = _vector(escape["endpoint"])
         if point != escape["endpoint"]:
@@ -160,7 +158,7 @@ def _tile(record):
         for field in ("escape_x", "wall_lead_z"):
             if escape[field] is not None:
                 _integer(escape[field])
-        escapes[point] = _Escape(**escape)
+        escapes[point] = kind(**escape)
     endpoints = {endpoint.pos for net in physical.nets for endpoint in (net.source, *net.sinks)}
     if set(escapes) != endpoints:
         raise ValueError("retained escapes differ from the exact routed endpoint inventory")

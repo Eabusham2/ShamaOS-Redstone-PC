@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from itertools import combinations
 from typing import Iterator, Mapping
 
-from .external_router import _Escape, _nearby_wire_points
+from .external_router import _nearby_wire_points
 from .local_router import LocalTile, compact_tile, plan_bounded_domains
 from .logic import template_for
 from .memory import DUST, SUPPORT
@@ -54,9 +54,9 @@ def translate_tile(tile: LocalTile, delta: Vec3) -> LocalTile:
                    for net in old.nets),
         constant_high=tuple(map(move, old.constant_high)),
         north_constant_high=tuple(map(move, old.north_constant_high)))
-    escapes = {move(point): _Escape(move(value.endpoint), value.escape_z + delta.z,
-        value.branch_x + delta.x, None if value.escape_x is None else value.escape_x + delta.x,
-        None if value.wall_lead_z is None else value.wall_lead_z + delta.z, value.branch_direction, value.early_rise)
+    escapes = {move(point): replace(value, endpoint=move(value.endpoint), escape_z=value.escape_z+delta.z,
+        branch_x=value.branch_x+delta.x, escape_x=None if value.escape_x is None else value.escape_x+delta.x,
+        wall_lead_z=None if value.wall_lead_z is None else value.wall_lead_z+delta.z)
         for point, value in tile.escapes.items()}
     return LocalTile(physical, escapes, dict(tile.tracks), tile.track_base_z + delta.z,
         tile.branch_y + delta.y, tile.trunk_y + delta.y,

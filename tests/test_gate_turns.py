@@ -49,13 +49,14 @@ def test_rising_gate_turn_preserves_strength_direction_and_literal_replay(source
 def test_legacy_escape_restores_flat_approach_and_rejects_inconsistent_modes():
     pin = Vec3(3,-59,20)
     old = routes._Escape(pin,26,8)
-    object.__delattr__(old,"early_rise")
     checked_dataclass(old,routes._Escape)
-    assert vars(old)["early_rise"] is False
-    for invalid in (replace(old,early_rise=1), replace(old,early_rise=True,escape_x=1),
-                    replace(old,early_rise=True,branch_direction=0)):
+    assert "early_rise" not in vars(old) and old.early_rise is False
+    rising = routes._GateEscape(pin,26,8)
+    checked_dataclass(rising,routes._GateEscape)
+    for invalid in (replace(rising,early_rise=1), replace(rising,escape_x=1),
+                    replace(rising,branch_direction=0)):
         with pytest.raises(ValueError,match="invalid rising gate"):
-            checked_dataclass(invalid,routes._Escape)
+            checked_dataclass(invalid,routes._GateEscape)
     with pytest.raises(ValueError,match="insufficient approach"):
         routes._corner_stair(pin,pin.offset(dx=1,dy=2,dz=6))
     with pytest.raises(ValueError,match="dedicated landings"):

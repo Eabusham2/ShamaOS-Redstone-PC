@@ -26,7 +26,14 @@ class _Escape:
     escape_x: int | None = None
     wall_lead_z: int | None = None
     branch_direction: int = -1
-    early_rise: bool = False
+    # Keep the recorded shape of ordinary external and macro routes.
+    early_rise = False
+
+
+@dataclass(frozen=True)
+class _GateEscape(_Escape):
+    """A local gate turn with two of its rising steps on the Z approach."""
+    early_rise: bool = True
 
 
 def _corner_stair(endpoint, landing):
@@ -590,7 +597,10 @@ def _plan_escapes(
                 span = anchor,lo,hi
             args = start,escape_z,candidate,branch_y,escape_x,wall_lead_z,branch_direction
             early = close_columns and not compact_faces and escape_x is None and wall_lead_z is None
-            geometry = _escape_points(*args,omit_middle=bool(span),early_rise=early)
+            if early:
+                geometry = _escape_points(*args,early_rise=True)
+            else:
+                geometry = _escape_points(*args,omit_middle=True) if span else _escape_points(*args)
             heads=_climb_headroom(geometry)
             conflict=False
             # Nearby local tracks can reverse the final turn. Reject a
@@ -648,7 +658,8 @@ def _plan_escapes(
                     conflict=True
                     break
             if not conflict:
-                result[p]=_Escape(p,escape_z,candidate,escape_x,wall_lead_z,branch_direction,early)
+                record = _GateEscape if early else _Escape
+                result[p]=record(p,escape_z,candidate,escape_x,wall_lead_z,branch_direction)
                 if start != p:
                     lo, hi = sorted((p.z, checked_z))
                     reserved.update_z(p, lo, hi)

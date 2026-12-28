@@ -132,7 +132,7 @@ BOOT_SOURCES = _runtime_source_pins()
 
 from shamaos.bounded_system import BoundedPartition, _contains
 from shamaos.hardware.bounded_facade import EgressCluster
-from shamaos.hardware.external_router import _Escape
+from shamaos.hardware.external_router import _Escape, _GateEscape
 from shamaos.hardware.interfaces import RoutingInterfaces
 from shamaos.hardware.local_router import LocalTile
 from shamaos.hardware.partition_planner import Graph, audit_plan
@@ -223,12 +223,9 @@ def checked_dataclass(value, exact):
                 or bit in value.clock_delays or bit in value._balanced_positions
                 for bit,d in shifts.items())):
             raise ValueError("invalid local row adjustments")
-    if exact is _Escape:
-        if "early_rise" not in vars(value):
-            object.__setattr__(value, "early_rise", False)
-        if type(value.early_rise) is not bool or (value.early_rise and (
-                value.escape_x is not None or value.wall_lead_z is not None or value.branch_direction != -1)):
-            raise ValueError("invalid rising gate approach")
+    if exact is _GateEscape and (value.early_rise is not True or value.escape_x is not None
+                                 or value.wall_lead_z is not None or value.branch_direction != -1):
+        raise ValueError("invalid rising gate approach")
     if exact is PhysicalNetlist:
         # Older archives had only the original gate shapes. An absent
         # selector means precisely that shape, never the current default.
@@ -253,7 +250,7 @@ def tiles(node):
 
 
 _GEOMETRY_TYPES = (EgressCluster, LocalTile, PhysicalNetlist, Endpoint, RoutedNet,
-                   _Escape, Vec3, Box, BlockState)
+                   _Escape, _GateEscape, Vec3, Box, BlockState)
 _GEOMETRY_GLOBALS = {(kind.__module__, kind.__name__): kind for kind in _GEOMETRY_TYPES}
 
 
