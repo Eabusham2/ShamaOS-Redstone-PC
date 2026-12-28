@@ -7,15 +7,18 @@ operations. The software path does not call a native SHA opcode or a host hash
 function. Python `hashlib` is an independent test oracle, not a Minecraft runtime
 service.
 
-The 5,440-byte program uses the 4 KiB executable bank and a 1,344-byte
-RAM tail. The first 3,600 bytes contain its user interface and native path.
-It uses 1,376 bytes of private workspace and shares the 1,920-byte supervisor,
-for **8,736 bytes of RAM** including the executable backing.
+The 5,532-byte program uses the 4 KiB executable bank and a 1,436-byte
+RAM tail. The first 3,964 bytes contain its user interface and native path.
+It uses 1,008 bytes of private workspace and shares the 1,920-byte supervisor,
+for **8,460 bytes of RAM** including the executable backing.
 
 The loop polls for input on each attempt. It publishes the latest coherent
 counter, nonce and digest before polling again. It refreshes live fields
-after 262,144 core cycles and repaints only changing spans. A completed
-result, Stop and explicit controls bypass that delay. The independent CPU
+after 262,144 core cycles. If the GPU is still occupied, the CPU skips
+that refresh and continues the loop. A captured set of up to six rows
+stays in GPU text staging while the CPU works on the next attempts.
+The periodic path queues the swap and mirror and returns without a fence.
+A completed result, Stop and explicit controls bypass the refresh delay. The independent CPU
 implementation of SHA-256 remains selectable.
 
 ## Controls
@@ -93,7 +96,8 @@ unit and `hashlib`. Reference-model instruction counts validate firmware control
 flow; they are not used as a claim about native hardware cycle performance.
 
 [A live dashboard capture](evidence/miner-live/live.png) shows a scheduled
-refresh after 194 attempts. The separate comparison screen records both
+refresh after 224 attempts. The CPU completed 42 more attempts while the GPU
+processed that update in the [simulation](PERFORMANCE.md). The separate comparison screen records both
 digest paths, before a timed run has started. Its `R-` indicates that a
 run has yet to publish its first interval.
 
@@ -106,13 +110,14 @@ run has yet to publish its first interval.
 | `0x4070..0x408F` | 32-byte target |
 | `0x4090..0x40AF` | 32-byte software comparison digest |
 | `0x40B0..0x41AF` | 256-byte state snapshot; first 128 bytes are a history record |
-| `0x41B0..0x422F` | Loaded 128-byte history record |
-| `0x4230..0x427F` | 80-byte edit staging buffer |
-| `0x4280..0x42BF` | Software-SHA working state |
-| `0x42C0..0x433F` | Software-SHA padded message |
-| `0x4340..0x443F` | Software-SHA schedule |
-| `0x4440..0x453F` | Software-SHA constants |
-| `0x4540..0x455F` | Software-SHA temporary digest |
+| `0x41B0..0x422F` | Loaded 128-byte history record while paused, row descriptors and change tracking while running |
+| `0x4230..0x427F` | 80-byte edit staging buffer while paused |
+| `0x4230..0x426F` | Software SHA working state |
+| `0x4270..0x42EF` | Software SHA padded message |
+| `0x42F0..0x43EF` | Software SHA schedule, first 32 bytes reused at digest writeback |
+
+Software SHA reads the round constants directly from its executable.
+No startup loop or private RAM copy is needed.
 
 These locations overlay the Editor/Files source buffer because only one
 foreground app runs at a time. Lifecycle cleanup clears the outgoing workspace
@@ -177,7 +182,7 @@ table slot. The 95% flash guard rejects new saves while allowing recovery of a
 previously committed record. See [FILESYSTEM.md](FILESYSTEM.md) for the exact
 journal format, recovery order and full-disk behavior.
 
-The complete installed image occupies **167.5 KiB / 83.75% of 200 KiB flash**.
+The complete installed image occupies **164.75 KiB / 82.375% of 200 KiB flash**.
 A history save does not increase that allocation. State saves temporarily need
 one additional 256-byte data block and reclaim the old block after commit.
 

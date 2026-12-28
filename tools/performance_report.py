@@ -35,22 +35,29 @@ def measurements(directory):
     keys = samples["key_samples"]
     if [k["letter"] for k in keys] != ["A", "B", "C"]:
         raise ValueError("missing Editor key samples")
-    intervals = {}
+    intervals, overlap = {}, {}
     for name in ("native", "software"):
         run = samples["miner"][name]
         total, count = run["interval_cycles"], run["attempts"]
         if (type(count) is not int or count < 1 or not 0 < run["refresh_cycles"] < total
                 or total/count != run["cycles_per_attempt"]):
             raise ValueError("inconsistent mining interval")
+        started, finished = run["started_during_draw"], run["completed_during_draw"]
+        work, busy = run["concurrent_sha_cycles"], run["background_cycles"]
+        if (not all(type(n) is int for n in (started, finished, work, busy))
+                or not 0 < work <= busy or started < 1 or not 0 <= finished <= started
+                or (name == "native" and finished < 1)):
+            raise ValueError("inconsistent concurrent dashboard sample")
         intervals[name] = (total, count)
-    # Each older value is from the same sequence in ef3da39.
+        overlap[name] = [started, finished, work, busy]
+    # Each older value is from the same sequence in 8daaf8b.
     return dict(
         raw=RAW, firmware=code[:12], sources=rtl[:12],
         startup=editing["frames"][0]["core_edges"],
         program=editing["frames"][-1]["core_edges"],
         apps=apps["frames"][-1]["core_edges"],
         keys=[k["core_cycles"] for k in keys],
-        rows=[k["rows"] for k in keys], intervals=intervals,
+        rows=[k["rows"] for k in keys], intervals=intervals, overlap=overlap,
     )
 
 
@@ -122,12 +129,13 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 <p>Both designs have the same physical memory capacities. The measurements include display work and input handling.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Core cycles and estimated time">
 <table><thead><tr><th>Workflow</th><th>Earlier cycles</th><th>Current cycles</th><th>Reduction</th><th>Estimated time</th></tr></thead><tbody id="runs"></tbody></table></div>
-<p class="note">Earlier runs use ef3da39. The program workflow includes a power cycle, reopening a file, assembling instructions and returning Home. The app workflow visits Miner, Monitor, Terminal, Calculator, Settings and Paint. The current run also opens Monitor’s new allocation page.</p>
+<p class="note">Earlier runs use 8daaf8b. The program workflow includes a power cycle, reopening a file, assembling instructions and returning Home. The app workflow visits Miner, Monitor, Terminal, Calculator, Settings and Paint. Both runs open Monitor’s allocation page.</p>
 </section>
 <section><h2>Editor and Miner</h2><p id="editing"></p>
 <div class="scroll" tabindex="0" role="region" aria-label="Mining work and attempts"><table>
 <thead><tr><th>Mode</th><th>Core cycles</th><th>Attempts</th><th>Cycles per attempt</th><th>Attempts / second</th></tr></thead>
 <tbody id="miners"></tbody></table></div>
+<p id="overlap"></p>
 <p class="note">The Miner samples cover one ordinary non-winning interval each, with the display warmed up. The rate on the actual dashboard covers the hashing section only and uses raw periods per hash.</p>
 <details><summary>How the clock calculation works</summary>
 <p>Turbo uses 70 × 2<sup>tap + 1</sup> redstone ticks per core cycle. Normal admits alternate pulses and takes twice as long. The examples illustrate the effect of the tap. A lower tap is usable only if the rerouted circuit passes its clock, storage, STEP and signal checks.</p>
@@ -154,7 +162,7 @@ const rows=(id,items)=>{
    for(const value of line)r.insertCell().textContent=value;
  }
 };
-const scenarios=[['Boot to Desktop',326135,data.startup],['Editor to program return',6597188,data.program],['Six additional apps',6281967,data.apps]];
+const scenarios=[['Boot to Desktop',204977,data.startup],['Editor to program return',2222164,data.program],['Six additional apps',2446198,data.apps]];
 function update(){
  const k=Number(el('tap').value), rate=el('rate').valueAsNumber;
  const ticks=data.raw*2**(k+1)*(turbo?1:2);
@@ -208,6 +216,7 @@ el('file').onchange=async event=>{
  }catch{if(task===request)example('Could not confirm a safe static profile. Showing an example.')}
 };
 output('editing','The A, B and C keys took '+data.keys.map(x=>fmt(x)).join(', ')+' core cycles respectively. They committed '+data.rows.join(', ')+' rows out of 180.');
+output('overlap','While the GPU drew the new dashboard, the CPU started '+fmt(data.overlap.native[0])+' native attempts and completed '+fmt(data.overlap.native[1])+'. The separate software run overlapped '+fmt(data.overlap.software[2])+' cycles of work with drawing.');
 output('revision','RTL '+data.sources+' / FLASH '+data.firmware);
 update();
 </script></body></html>

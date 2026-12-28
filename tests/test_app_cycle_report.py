@@ -28,6 +28,10 @@ def test_current_firmware_measurements_and_periodic_work():
         assert 0<row["refresh_cycles"]<row["interval_cycles"]-262144
         assert row["cycles_per_attempt"]==row["interval_cycles"]/row["attempts"]
         assert row["first_attempt_cycles"]>0
+        assert 0 < row["concurrent_sha_cycles"] <= row["background_cycles"]
+        assert row["started_during_draw"] >= 1
+        assert 0 <= row["completed_during_draw"] <= row["started_during_draw"]
+    assert record["miner"]["native"]["completed_during_draw"] > 0
     assert record["miner"]["native"]["cycles_per_attempt"]<2000
     bench=stimulus(image)
     assert "$fatal" in bench and "incoherent snapshot" in bench and "digest 7" in bench
@@ -85,6 +89,12 @@ def test_clock_calculator_uses_complete_sessions_and_rejects_unrelated_runs(tmp_
     path.write_text(json.dumps({**data,"firmware_sha256":"0"*64}))
     with pytest.raises(ValueError, match="refresh"):
         measurements(tmp_path)
+    finished = data["miner"]["native"].pop("completed_during_draw")
+    data["miner"]["native"]["completed_during_draw"] = 0
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="concurrent"):
+        measurements(tmp_path)
+    data["miner"]["native"]["completed_during_draw"] = finished
     data["miner"]["native"]["attempts"] += 1
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="inconsistent"):

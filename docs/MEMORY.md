@@ -272,15 +272,20 @@ includes all supported document and assembly workspaces.
 
 | App | Code bytes | Initial RAM | RAM used | FAST bytes | Uncached tail | Peak RAM |
 |---|---:|---:|---:|---:|---:|---:|
-| Desktop | 384 | 2,304 | 2.34% | 384 | 0 | 2,304 |
+| Desktop | 356 | 2,276 | 2.32% | 356 | 0 | 2,276 |
 | Editor | 4,084 | 6,216 | 6.32% | 4,084 | 0 | 71,764 |
-| File Explorer | 3,208 | 5,340 | 5.43% | 3,208 | 0 | 5,340 |
-| Bitcoin Miner | 5,440 | 8,736 | 8.89% | 4,096 | 1,344 | 8,736 |
-| System Monitor | 1,792 | 3,776 | 3.84% | 1,792 | 0 | 3,776 |
-| Terminal | 1,488 | 4,432 | 4.51% | 1,488 | 0 | 4,432 |
-| Calculator | 1,448 | 3,368 | 3.43% | 1,448 | 0 | 3,368 |
-| Paint | 696 | 2,888 | 2.94% | 696 | 0 | 2,888 |
-| Settings | 608 | 2,800 | 2.85% | 608 | 0 | 2,800 |
+| File Explorer | 3,200 | 5,332 | 5.42% | 3,200 | 0 | 5,332 |
+| Bitcoin Miner | 5,532 | 8,460 | 8.61% | 4,096 | 1,436 | 8,460 |
+| System Monitor | 1,800 | 3,784 | 3.85% | 1,800 | 0 | 3,784 |
+| Terminal | 756 | 2,828 | 2.88% | 756 | 0 | 2,828 |
+| Calculator | 1,464 | 3,384 | 3.44% | 1,464 | 0 | 3,384 |
+| Paint | 704 | 2,896 | 2.95% | 704 | 0 | 2,896 |
+| Settings | 616 | 2,808 | 2.86% | 616 | 0 | 2,808 |
+
+Terminal uses 32 bytes for input and 120 bytes for a reusable five-command
+list in RAM. This saves 872 workspace bytes. Its smaller executable brings
+the total reduction to 1,604 bytes. Miner overlays the history and edit
+buffers with temporary data only while those views are inactive.
 
 Editor and Files each have 144 bytes for names and 68 bytes for lifecycle
 state. Editor's menu uses no text pages. Each live document uses 1–16
@@ -302,19 +307,19 @@ borrows the existing 4 KiB RAM backing under cache. The additional
 | Allocation | Bytes | KiB | Share |
 |---|---:|---:|---:|
 | Filesystem metadata and journal | 4,608 | 4.50 | 2.250% |
-| Complete editable program sources | 82,944 | 81.00 | 40.500% |
-| Application BIN files | 19,968 | 19.50 | 9.750% |
+| Complete editable program sources | 80,128 | 78.25 | 39.125% |
+| Application BIN files | 19,456 | 19.00 | 9.500% |
 | Boot and kernel compatibility files | 512 | 0.50 | 0.250% |
-| Recovery copies of kernel, Desktop, Editor and Files | 7,936 | 7.75 | 3.875% |
-| Shared CPU firmware and read-only tables in os.sys | 21,504 | 21.00 | 10.500% |
+| Recovery copies of kernel, Desktop, Editor and Files | 7,680 | 7.50 | 3.750% |
+| Shared CPU firmware and read-only tables in os.sys | 22,272 | 21.75 | 10.875% |
 | Miner history: 256 complete records | 32,768 | 32.00 | 16.000% |
 | Miner saved state | 256 | 0.25 | 0.125% |
 | Welcome documents | 1,024 | 1.00 | 0.500% |
-| **Total** | **171,520** | **167.50** | **83.750%** |
+| **Total** | **168,704** | **164.75** | **82.375%** |
 
-Flash has **33,280 bytes free**, including the reserved 5%. New allocations
-can use **23,040 bytes** before reaching the 190 KiB guard.
-The 7,704-byte recovery bundle holds the kernel and protected copies of
+Flash has **36,096 bytes free**, including the reserved 5%. New allocations
+can use **25,856 bytes** before reaching the 190 KiB guard.
+The 7,668-byte recovery bundle holds the kernel and protected copies of
 Desktop, Editor and Files. All nine applications also have normal editable
 assembly source and live binary files. Launching from a shortcut re-resolves
 the saved binary. A history update preserves all 256 entries
@@ -322,12 +327,12 @@ and uses the bounded [recovery journal](FILESYSTEM.md).
 
 | App | Source bytes | BIN bytes | Recovery record | Persistent data | Total attributed |
 |---|---:|---:|---:|---:|---:|
-| Desktop | 2,048 | 512 | 388 | 0 | 2,948 |
+| Desktop | 1,792 | 512 | 360 | 0 | 2,664 |
 | Editor | 18,688 | 4,096 | 4,088 | 0 | 26,872 |
-| File Explorer | 15,360 | 3,328 | 3,212 | 0 | 21,900 |
-| Bitcoin Miner | 21,504 | 5,632 | 0 | 33,024 | 60,160 |
-| System Monitor | 6,144 | 1,792 | 0 | 0 | 7,936 |
-| Terminal | 6,144 | 1,536 | 0 | 0 | 7,680 |
+| File Explorer | 15,360 | 3,328 | 3,204 | 0 | 21,892 |
+| Bitcoin Miner | 22,272 | 5,632 | 0 | 33,024 | 60,928 |
+| System Monitor | 6,144 | 2,048 | 0 | 0 | 8,192 |
+| Terminal | 2,816 | 768 | 0 | 0 | 3,584 |
 | Calculator | 6,912 | 1,536 | 0 | 0 | 8,448 |
 | Paint | 2,816 | 768 | 0 | 0 | 3,584 |
 | Settings | 2,560 | 768 | 0 | 0 | 3,328 |
@@ -352,9 +357,9 @@ system code and welcome documents are accounted for separately.
 | General page arena, with per-app exclusions below | `0x3000..0x17FFF` | 84 KiB |
 | On-demand Editor document and assembly output | `0x4000..0x13FFF` | 64 KiB |
 | Optional user-program RAM staging | `0x14000..0x17FFF` | 16 KiB |
-| Miner header / digests / state / history / software SHA, overlays source | `0x4000..0x455F` | 1,376 bytes |
+| Miner header / digests / state / history / software SHA, overlays source | `0x4000..0x43EF` | 1,008 bytes |
 | Monitor counters and viewer state | `0x4000..0x403F` | 64 bytes |
-| Terminal workspace, overlays source | `0x5000..0x53FF` | 1,024 bytes |
+| Terminal workspace, overlays source | `0x5000..0x5097` | 152 bytes |
 | Settings record and filename, overlays source | `0x4000..0x410F` | 272 bytes |
 | Paint record and filename, overlays source | `0x4200..0x430F` | 272 bytes |
 

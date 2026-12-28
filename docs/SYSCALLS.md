@@ -93,8 +93,8 @@ adds 4.1667 percentage points to RAM use.
 | Editor | 212 + requested pages | `0x2400..0x248F`, `0x2600..0x2643`, up to `0x4000..0x13FFF` |
 | Monitor | 64 | `0x4000..0x403F` |
 | File Explorer | 212 | `0x2400..0x248F`, `0x2600..0x2643` |
-| Miner | 1,376 | `0x4000..0x455F` |
-| Terminal | 1,024 | `0x5000..0x53FF` |
+| Miner | 1,008 | `0x4000..0x43EF` |
+| Terminal | 152 | `0x5000..0x5097` |
 | Settings | 272 | `0x4000..0x410F` |
 | Paint | 272 | `0x4200..0x430F` |
 | Desktop / Calculator / staged user code (app 15) | 0 | No fixed main-RAM workspace |
@@ -224,8 +224,20 @@ the RAM list after return. Use a fence before relying on the rendered result.
 
 Text offsets refer to GPU text staging. Applications
 write staging through MMIO before drawing and must respect queued-use lifetime.
-Full UI views present and fence before returning. [GPU.md](GPU.md) defines all
-commands, presentation/clip/color/cursor semantics, bounds, and queue status.
+By default the supervisor presents and fences a complete view. Built-in
+view calls can also use one of two mutually exclusive additions to r1.
+
+* Add 256 for a selection within the current menu. The existing content
+  must still be valid. The supervisor can repaint just the changed title.
+* Add 512 to prepare the back buffer for application drawing. When r2
+  returns 1, append the content and issue a single SWAP and fence.
+  A zero in r2 means the supervisor finished an ordinary presentation.
+  Check for errors before using the result.
+
+The direct text window waits for earlier draws. A single fence at the end
+of a composed frame suffices. The fast fence path drains older commands,
+preserves the capacity error and matches the next 32-bit fence value even
+at wraparound. [GPU.md](GPU.md) defines the commands and bounds.
 
 ## Assembly and execution
 

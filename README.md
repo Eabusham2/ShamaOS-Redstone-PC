@@ -79,12 +79,15 @@ and [the input and display controls](docs/CONTROLS.md).
 The CPU overlaps four instruction stages, predicts branch direction and
 keeps small tagged instruction and data caches in addition to the 4 KiB
 executable bank. The GPU copies changed rows, supports two fonts and can
-accept batches from RAM. The dashboard can show live utilization and past
+accept batches from RAM. Terminal updates one glyph with a single list.
+Editor finishes copying changed rows before accepting another edit.
+The Miner can continue working while its dashboard draws.
+System Monitor shows live utilization and past
 app sessions. Press Left from the activity page for a live memory breakdown.
 The four hex views let you inspect memory contents.
 
-The physical generator tries faster matched clock taps on the actual
-routes. The pink Turbo lever admits every eligible pulse. Normal admits
+The generator uses local timing bounds to select the first clock tap to
+route. It checks both settings against the connected paths. The pink Turbo lever admits every eligible pulse. Normal admits
 alternate pulses. A usable in-game frequency remains unverified. See
 [cycle measurements and timing limits](docs/PERFORMANCE.md).
 
@@ -186,7 +189,7 @@ Editor starts at **6,216 bytes of RAM**. A new document takes one more
 allocates and clears pages as the document grows or shrinks. At the
 65,535-byte editing limit, assembling can still reach **71,764 bytes
 (73.00%)**. A 92 KiB configuration would raise that to 76.18%, so the
-generator retains 96 KiB. Files reads directly from flash and uses 5,340 bytes.
+generator retains 96 KiB. Files reads directly from flash and uses 5,332 bytes.
 
 ### Per-app software occupancy
 
@@ -197,18 +200,18 @@ for transient reservations, remaining heap and source-file breakdowns.
 
 | App | Code bytes | RAM bytes | RAM | Cache bytes | Of 4 KiB cache | Attributed flash |
 |---|---:|---:|---:|---:|---:|---:|
-| Desktop | 384 | 2,304 | 2.34% | 384 | 9.38% | 1.44% |
+| Desktop | 356 | 2,276 | 2.32% | 356 | 8.69% | 1.30% |
 | Editor | 4,084 | 6,216 | 6.32% | 4,084 | 99.71% | 13.12% |
-| File Explorer | 3,208 | 5,340 | 5.43% | 3,208 | 78.32% | 10.69% |
-| Bitcoin Miner | 5,440 | 8,736 | 8.89% | 4,096 | 100.00% | 29.38% |
-| System Monitor | 1,792 | 3,776 | 3.84% | 1,792 | 43.75% | 3.88% |
-| Terminal | 1,488 | 4,432 | 4.51% | 1,488 | 36.33% | 3.75% |
-| Calculator | 1,448 | 3,368 | 3.43% | 1,448 | 35.35% | 4.12% |
-| Paint | 696 | 2,888 | 2.94% | 696 | 16.99% | 1.75% |
-| Settings | 608 | 2,800 | 2.85% | 608 | 14.84% | 1.62% |
+| File Explorer | 3,200 | 5,332 | 5.42% | 3,200 | 78.12% | 10.69% |
+| Bitcoin Miner | 5,532 | 8,460 | 8.61% | 4,096 | 100.00% | 29.75% |
+| System Monitor | 1,800 | 3,784 | 3.85% | 1,800 | 43.95% | 4.00% |
+| Terminal | 756 | 2,828 | 2.88% | 756 | 18.46% | 1.75% |
+| Calculator | 1,464 | 3,384 | 3.44% | 1,464 | 35.74% | 4.12% |
+| Paint | 704 | 2,896 | 2.95% | 704 | 17.19% | 1.75% |
+| Settings | 616 | 2,808 | 2.86% | 616 | 15.04% | 1.62% |
 
-The initial flash image uses **167.5 KiB (83.75%)**, or
-171,520 bytes exactly. It leaves **22.5 KiB** below the 95% write guard.
+The initial flash image uses **164.8 KiB (82.38%)**, or
+168,704 bytes exactly. It leaves **25.25 KiB** below the 95% write guard.
 A replacement needs temporary space for the new file. Each installed
 app source fits an individual replacement on the initial image.
 A fresh installation cannot save a new 65,535-byte file without first

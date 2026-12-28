@@ -13,25 +13,34 @@ slack. Selecting a tap in the viewer only changes the calculation.
 
 ## Work per operation
 
-| Operation | Earlier reference | Current |
+| Operation | 8daaf8b | Current |
 |---|---:|---:|
-| Boot to Desktop event loop | 326,135 cycles | 204,977 cycles |
-| Boot through editing, reboot, assembly, run and Home | 6,597,188 cycles | 2,222,164 cycles |
-| Boot through the six other apps to Paint | 6,281,967 cycles | 2,446,198 cycles |
-| Type A in the open Editor document | 100,353 cycles in an isolated test | 3,640 cycles in the connected workflow |
-| Native comparison section | 377 cycles | 361 cycles |
-| Software comparison section | 98,535 cycles | 79,243 cycles |
-| Full 1,800-word front-to-back copy | 23,400 cycles | 19,800 cycles |
-| Copy one changed interior row | 23,400 cycles | 291 cycles |
-| Copy already identical buffers | 23,400 cycles | 181 cycles, zero memory transfers |
-| Sequential full-word write | 8 clocks | 6 clocks |
+| Boot to Desktop event loop | 204,977 cycles | 204,807 cycles |
+| Boot through editing, reboot, assembly, run and Home | 2,222,164 cycles | 1,863,251 cycles |
+| Boot through the six other apps to Paint | 2,446,198 cycles | 2,313,981 cycles |
+| Create the named document and enter editing | 46,070 cycles | 20,526 cycles |
+| Type A in the open Editor document | 3,640 cycles | 2,994 cycles |
+| Explorer jumps to X.TXT | 141,790 cycles, 135 rows | 110,870 cycles, 14 rows |
+| Terminal types A after C | 6,603 cycles, 14 rows | 3,225 cycles, 7 rows |
+| Native comparison section | 361 cycles | 361 cycles |
+| Software comparison section | 79,243 cycles | 78,385 cycles |
 
-The [previous screen sessions](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/ef3da39a0673ecfec593f625928c2069f86a8281/docs/evidence)
-and [current sessions](COMPACT_RTL.md) use the same resolution, memory
-capacities and menu order. The new six-app run also opens the allocation
-page in Monitor. The old one-key test began in a prepared
-empty document. The connected test opens a named file first. The longer
-workflow includes file creation, saves and a restart.
+The [earlier sessions](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/8daaf8b1fe5af0b0e5928259e2c6ee92c461933b/docs/evidence)
+and [current sessions](COMPACT_RTL.md) cover the same apps, data and memory
+capacities. The two runs now commit 2,003 and 2,384 rows respectively,
+down from 3,238 and 2,749. The full editing session uses 16.2% fewer
+cycles. The six-app run saves 5.4%.
+
+Some work moves between actions. For example, opening Calculator from
+Terminal takes 115,659 cycles instead of 139,836. Its first digit takes
+25,450 cycles instead of 9,291 because the front buffer must be copied.
+Together the two actions cost 141,109 cycles, down from 149,127.
+Editor synchronizes both planes when opening a document and after each
+text update. Cursor-only movement presents the overlay directly.
+
+The [GPU copy test](GPU.md) still measures 19,800 cycles for the full
+1,800-word copy, 291 for one interior row and 181 for identical planes.
+The memory controller still completes full-word writes in six clocks.
 
 The [CPU pipeline tests](../tests/test_cpu_pipeline.py) exercise independent
 and dependent instructions, holds, IRQs, branches, fences and a self-modifying
@@ -49,17 +58,24 @@ mode must match all eight expected words. The firmware checks for input
 between attempts. Completed results, manual controls and Stop take their own
 presentation and save paths.
 
-| Mode | First attempt | Attempts before refresh | Refresh including poll | Total clocks | Clocks per attempt |
+| Mode | First attempt | Attempts before refresh | Refresh submission with poll | Total clocks | Clocks per attempt |
 |---|---:|---:|---:|---:|---:|
-| Native | 1,348 | 194 | 62,725 | 325,009 | 1,675.30 |
-| CPU software | 80,230 | 4 | 63,136 | 384,068 | 96,017.00 |
+| Native | 1,170 | 224 | 16,724 | 279,696 | 1,248.64 |
+| CPU software | 79,194 | 4 | 16,717 | 333,505 | 83,376.25 |
 
-In both cases 42 rows were sent during the scheduled refresh. The previous
-app redrew its dashboard after every attempt. An earlier single unsuccessful
-native attempt cost 208,303 clocks including a 204,758-clock redraw. It used
-the default target and a cold display. The new interval average includes one
-refresh over 194 attempts. The two measurements have different refresh
-conditions and should not be presented as a pure SHA speedup.
+The earlier native loop averaged 1,675.30 cycles per attempt, including
+the wait for the dashboard. The new loop saves 25.5% of that work per
+attempt. Software averaged 96,017 cycles previously. These averages
+cover the interval through submission and return to the input loop.
+They measure the pace at which the app can keep working.
+
+In both runs the GPU presented 42 rows. With native hashing, 43 more
+attempts began and 42 completed during the 49,535 cycles of background
+drawing. The SHA unit was busy for 8,316 of those cycles. In software
+mode one attempt started while the GPU was busy, with 9,270 execution
+cycles inside the software routine before drawing completed. That attempt
+continued after the last row. The checker samples the nonce and digest
+before dispatch so the screen must match one coherent snapshot.
 
 The rate field on the screen is a reciprocal count of raw periods for the
 hashing section. The whole-loop cost above includes input polls, coherent
@@ -69,7 +85,7 @@ measurement of hashes per second in a running save.
 The [running dashboard](evidence/miner-live/live.png) shows the final
 nonce of the native interval. The row capture and [record](evidence/miner-live/live.json)
 cover both halves of the digest and target, the full rate, elapsed time,
-state and attempt count. The example of 1,092 raw periods is specific to
+state and attempt count. The example of 832 raw periods is specific to
 the short test divider. It does not set the production clock.
 
 To repeat the measurement and rebuild the viewer after both connected
@@ -102,17 +118,21 @@ asynchronous clocks would require new crossing protocols. The generator
 keeps the current transaction protocol and verifies each local clock
 arrival, including paths through the outer gates.
 
-The first placement uses tap 17 as a conservative ceiling. The generator
-then tries earlier taps, starting with those allowed by the placed local
-paths. A trial reconnects both selector inputs and the CPU time-counter
-bits, reroutes the shell around the existing component placements, and
-rechecks the exterior memory banks and display. It verifies setup, hold,
-private storage, data/clock skew, input acknowledgment, the STEP ticket,
-the timer capture window and the changed route footprint. The selector
-also reserves publication and controller delay based on stored circuit
-references. It rejects candidates that increase a footprint dimension or
-occupancy by more than 1%. The fastest eligible trial wins. If none passes,
-only a valid original layout can proceed.
+The [clock planner](../src/shamaos/clock_profile.py) reads each placed
+component’s timing, the mailbox schedule, the selector reserve and
+measured delivery and feedback delays. It starts at the first eligible
+tap. Tap 17 is the slowest fallback if the initial connection cannot
+be routed. A failed exterior check leads to trials of successively
+longer periods. A complete connection can also admit an earlier tap.
+
+Each change reconnects both selector inputs and the CPU time counter.
+The generator restores short data and clock routes when they still fit
+and checks setup, hold, memory transactions, private storage, timer
+capture, display latches, input acknowledgment and STEP. A candidate
+replacing a working route may increase a footprint dimension or occupied
+count by at most 1%. If every tap fails, no world can be emitted.
+[Selection tests](../tests/test_clock_choices.py) cover a failed first tap,
+slower recovery and mismatches between the limiting path and the report.
 
 The pink lever controls the latch at the divider input. **Turbo** admits
 every complete fast pulse. **Normal** admits alternate pulses. Switching

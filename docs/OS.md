@@ -146,6 +146,15 @@ nonce-exhaustion handling, complete live hashes and persistent 128-byte records.
 See [MINER.md](MINER.md) for controls, exact units, the 256-slot history and saved
 state ABI.
 
+## Updating the display
+
+On a page change the supervisor can prepare the static rows without
+displaying them. The foreground app writes its content and presents one
+complete frame. Selecting a file replaces the name and metadata rows.
+A selection change on the same Editor menu preserves the document.
+Moving the Paint cursor leaves the canvas unchanged. [Screen tests](../tests/test_composed_gui.py)
+check the actual commands, both buffers and the presented pixels.
+
 ## System Monitor
 
 Use Left and Right to move through seven pages. The activity page has

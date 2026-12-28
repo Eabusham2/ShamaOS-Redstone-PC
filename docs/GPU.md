@@ -8,6 +8,23 @@ an acknowledged command is not dropped during normal operation. A resource
 capacity fault discards the remaining app queue at a safe command boundary so
 the OS can recover.
 
+### RAM command lists
+
+`SYS_GPU_BATCH` takes a CPU-visible array of six-word records. The
+supervisor validates the whole array before feeding the independent
+hardware queue. The program can reuse its RAM once the call returns.
+The GPU can keep drawing while the CPU works on another list. This
+preserves the private queue's independent memory port and avoids
+reserving a second full queue in main RAM. There is no GPU DMA reader
+on the CPU's main RAM bus.
+
+Terminal keeps 120 bytes at `0x5020` for five records. An appended
+glyph needs three commands and an erasure needs five. Miner stages
+up to six immutable rows in the text window using descriptors in its
+paused-history RAM. It queues the edits, swap and mirror, then resumes
+work while the GPU presents the rows. A direct staging write waits for
+the queue to drain.
+
 ## Command interface
 
 The MMIO base is `0x02000000`. Register accesses are 32-bit words. Write the

@@ -33,9 +33,9 @@ and mapped-shell checks reject the retired hardware interfaces.
 ## Boot and execution
 
 The [linker](../src/shamaos/flash_link.py) resolves absolute word-PC branches
-and byte-addressed read-only data. The current system file contains **15,340
-bytes of instructions and 6,084 bytes of tables**. Its 21,424 bytes occupy
-84 blocks, or 21,504 bytes, starting at flash offset `0x24A00`.
+and byte-addressed read-only data. The current system file contains **16,004
+bytes of instructions and 6,212 bytes of tables**. Its 22,216 bytes occupy
+87 blocks, or 22,272 bytes, starting at flash offset `0x23C00`.
 The compatibility files `kernel.sys` and `boot.sys` remain on the installation
 media. Reset and trap dispatch use the first two words of `os.sys`.
 
@@ -47,7 +47,7 @@ media. Reset and trap dispatch use the first two words of `os.sys`.
 | Byte `0x0000..0x0FFF` | Physical cache with the active program prefix |
 | Byte `0x1000..0x1FFF` | Executable tail in RAM |
 | Byte `0x20000..0x20FFF` | Supervisor access to the underlying RAM prefix |
-| Byte `0x40000..0x453AF` | Read-only supervisor mapping of the installed system file |
+| Byte `0x40000..0x456C7` | Read-only supervisor mapping of the installed system file |
 | Byte `0x01000000..0x01031FFF` | 200 KiB persistent flash |
 
 The CPU checks both vector instructions and the executable boundary.
@@ -74,8 +74,11 @@ On `SYS`, the CPU saves the return PC, r15, flags and halt state. It
 places the service number in r15 and enters the supervisor. The supervisor
 uses its own RAM stacks, so a program can call the OS with both user stacks
 full. A normal return restores the application registers other than r1 and
-r2, the two result registers. `IRET` restores the saved CPU state. Yield
-and an empty event poll avoid writing the full software frame.
+r2, the two result registers. `IRET` restores the saved CPU state. Yield,
+ordinary input reads and GPU fences use only the result registers and
+hardware-saved r15. A universal action takes the full switch path using
+the record already captured on the acknowledgment edge. The next queued
+key stays available to the destination app.
 
 Power-off, universal controls, device faults and blocked flash stores
 can enter the supervisor at an instruction boundary. A halted foreground

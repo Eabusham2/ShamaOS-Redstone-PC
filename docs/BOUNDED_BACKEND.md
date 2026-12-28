@@ -119,11 +119,11 @@ The ordinary command runs these stages when invoked.
 
 ## Storage and timing
 
-The compact controller begins with tap 17 as a ceiling. A routing pass
-tries faster taps that fit local register timing and the input producer.
-It recomputes shell paths, STEP timing, memory and display margins and
-physical footprint after rewiring. The first admissible candidate wins.
-The slow layout remains available if the faster alternatives fail.
+The first connection uses the fastest tap allowed by local register,
+selector and mailbox timings. Tap 17 is the slowest fallback. A tap change
+rebinds the actual leads and restores shorter routes where they still fit.
+Each trial checks shell paths, STEP, memory, display and both pulse
+settings. If no complete profile passes, the generator blocks emission.
 See [clock selection and limits](PERFORMANCE.md).
 
 The CPU has separate 256 × 32-bit CALL and PUSH stores. Four banks hold
