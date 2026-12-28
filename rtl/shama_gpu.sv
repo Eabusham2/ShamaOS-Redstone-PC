@@ -125,7 +125,9 @@ module shama_gpu #(
     logic [31:0] arg_reg [0:7];
 
     logic [QUEUE_PTR_BITS-1:0] q_head,q_tail;
-    logic [$clog2(QUEUE_DEPTH+1)-1:0] q_count;
+    localparam integer COUNT_BITS = $clog2(QUEUE_DEPTH+1);
+    localparam bit WRAPS_NATURALLY = QUEUE_DEPTH==(1<<QUEUE_PTR_BITS);
+    logic [COUNT_BITS-1:0] q_count;
 
     // SET_CLIP exposes four arbitrary 32-bit words via MMIO. Its tag leaves
     // all 128 payload bits intact. In every other command argument 3 is a
@@ -155,18 +157,22 @@ module shama_gpu #(
     logic [(HEIGHT>1 ? $clog2(HEIGHT) : 1)-1:0] pix_y;
     logic [2:0] pixel_action;
     logic pixel_value;
-    logic [14:0] pixel_word_addr;
+    logic [FRAME_BITS-1:0] pixel_word_index;
     logic [4:0] pixel_bit_index;
     logic [31:0] pixel_word;
 
-    // Clear/copy.
-    logic [FRAME_BITS-1:0] work_word;
+    // Only one stream is active. The word cursor for clear, copy and
+    // scroll is also the byte cursor for text and sprite DMA. Keep the
+    // carry at byte 1024 even with a one-word framebuffer.
+    localparam integer WORK_BITS = FRAME_BITS>11 ? FRAME_BITS : 11;
+    logic [WORK_BITS-1:0] work_word;
     logic [31:0] copy_word;
     logic clear_value;
 
-    // Full-width validity checks precede dispatch. Valid shape coordinates
-    // fit signed 14 bits, including +4096. The command stays latched until
-    // completion, so endpoints and the circle's first column need no copies.
+    // The full command is available through dispatch. Valid shape
+    // coordinates fit signed 14 bits, including +4096. Keep their low
+    // bits in place and reuse the spare high bits as traversal storage.
+    // SET_CLIP and SET_CURSOR consume full words directly at dispatch.
     wire signed [13:0] shape_x = ca[0][13:0], shape_y = ca[1][13:0];
     wire signed [13:0] line_x1 = ca[2][13:0], line_y1 = ca[3][13:0];
     wire signed [14:0] delta_x = line_x1 - shape_x;
@@ -180,13 +186,17 @@ module shama_gpu #(
     // across commands. For lines, these hold the absolute point and
     // signed Bresenham deltas. Rectangles, circles and blits instead
     // store the current offsets and inclusive last offsets. Text uses
-    // just the X counter for its column.
+    // the X counter and the last column field for the glyph origin.
     logic signed [13:0] lx,ly;
-    logic signed [14:0] ldx,ldy;
-    // A line only needs the low 15 bits of the circle's signed margin.
-    // The selected command initializes it before the first advance.
-    logic signed [19:0] row_margin, pixel_margin;
-    wire signed [14:0] lerr = pixel_margin[14:0];
+    // Deltas use bits 31:17 of arguments 0 and 1. Line error uses the
+    // same slice in argument 2. Circles need only its ten-bit radius
+    // and no fourth operand, leaving room for both signed margins.
+    localparam integer DX_SLOT=17, DY_SLOT=49, ERR_SLOT=81;
+    localparam integer MARGIN_SLOT=76, ROW_SLOT=96;
+    wire signed [14:0] ldx = current[DX_SLOT+:15], ldy = current[DY_SLOT+:15];
+    wire signed [14:0] lerr = current[ERR_SLOT+:15];
+    wire signed [19:0] pixel_margin = current[MARGIN_SLOT+:20];
+    wire signed [19:0] row_margin = current[ROW_SLOT+:20];
     wire last_column = lx==ldx;
     wire last_row = ly==ldy;
     wire line_left = delta_x[14], line_up = delta_y[14];
@@ -249,9 +259,9 @@ module shama_gpu #(
     // Text and sprites share one absolute byte counter. A sprite advances
     // once per pixel, even if clipped or transparent. Text advances after
     // the last glyph row and keeps the carry for the 256-byte endpoint.
-    logic [10:0] stage_pos;
-    // The issued command cannot change before retirement. Its validated
-    // dimensions also encode the last offset for 1024 via ten-bit wrap.
+    wire [10:0] stage_pos = work_word[10:0];
+    // BLIT retains its issued dimensions through retirement. They also
+    // encode the last offset for 1024 via ten-bit wrap.
     wire [10:0] bw = ca[3][10:0], bh = ca[4][10:0];
     wire [9:0] blit_last_x = bw[9:0]-1'b1;
     wire [9:0] blit_last_y = bh[9:0]-1'b1;
@@ -294,13 +304,13 @@ module shama_gpu #(
     wire signed [FRAME_BITS+1:0] scroll_rows = scroll_dy * (WIDTH/32);
     wire signed [FRAME_BITS+1:0] scroll_offset = scroll_first - scroll_rows;
     wire signed [FRAME_BITS+1:0] scroll_source_word =
-        $signed({1'b0,work_word}) + scroll_offset;
+        $signed({1'b0,work_word[FRAME_BITS-1:0]}) + scroll_offset;
     wire signed [FRAME_BITS+1:0] scroll_neighbor = scroll_source_word + 1'b1;
     wire [4:0] scroll_shift = -ca[0][4:0];
     // For |dx| < WIDTH, the sign of dy alone fixes direction unless dy=0.
     wire move_backwards = scroll_dy>0 || (scroll_dy==0 && scroll_dx>0);
-    wire [FRAME_BITS-1:0] next_work_word =
-        work_word + (state==ST_SCROLL_WORD_WRITE && move_backwards ? {FRAME_BITS{1'b1}} : 1'b1);
+    wire [WORK_BITS-1:0] next_work_word =
+        work_word + (state==ST_SCROLL_WORD_WRITE && move_backwards ? {WORK_BITS{1'b1}} : 1'b1);
     // Two complementary edges from a single 5-bit thermometer decoder.
     wire [31:0] scroll_wrap;
     for (genvar bit_no=0; bit_no<32; bit_no++)
@@ -415,19 +425,24 @@ module shama_gpu #(
     // overlay composition. The latter operates only on the scanout copy.
     wire edit_pixel = state==ST_PIXEL_READ;
     wire [4:0] edit_index = edit_pixel ? pixel_bit_index : push_bit_index;
-    wire [31:0] edit_source = edit_pixel ? vram_rdata : push_word;
+    // An inactive lane decoder lets unedited VRAM data pass straight
+    // through to the word registers. Each group shares a local enable.
+    wire compose_word = state==ST_PUSH_COMPOSE;
+    wire [31:0] edit_source = compose_word ? push_word : vram_rdata;
+    wire [3:0] edit_group;
+    wire [7:0] edit_lane;
+    for(genvar group=0;group<4;group++)
+        assign edit_group[group] = (edit_pixel || compose_word) && edit_index[4:3]==group;
+    for(genvar lane=0;lane<8;lane++)
+        assign edit_lane[lane] = edit_index[2:0]==lane;
     wire [31:0] edit_mask;
     for(genvar lane=0;lane<32;lane=lane+1)
-        assign edit_mask[lane] = edit_index==lane;
+        assign edit_mask[lane] = edit_group[lane/8] && edit_lane[lane%8];
     wire selected_bit = |(edit_source & edit_mask);
     // SET and CLEAR supply explicit 1 and 0 in start_pixel.
     wire draw_bit = pixel_action==PIX_INVERT ? ~selected_bit : pixel_value;
     wire edit_value = edit_pixel ? draw_bit : visible_pixel;
-    wire [31:0] edited_word = (edit_source & ~edit_mask) | ({32{edit_value}} & edit_mask);
-
-    // Both scanout and raster writes accept either a freshly fetched
-    // word or the output of the bit editor. Select it once for both.
-    wire [31:0] next_word = (edit_pixel || state==ST_PUSH_COMPOSE) ? edited_word : vram_rdata;
+    wire [31:0] next_word = (edit_source & ~edit_mask) | ({32{edit_value}} & edit_mask);
 
     logic [7:0] font_char;
     logic [2:0] font_row;
@@ -552,7 +567,6 @@ module shama_gpu #(
     wire raster_visible = in_screen(raster_x,raster_y) && past_left && past_top &&
                           before_right && before_bottom;
     wire [17:0] raster_index = linear_index(raster_x,raster_y);
-    wire [14:0] raster_addr = (front_sel ? FB0_BASE : FB1_BASE)+{raster_index[17:5],2'b00};
     wire [4:0] raster_bit = raster_index[4:0];
     // Capture a candidate pixel before issuing the transaction. The
     // state machine only enters READ or WRITE for a visible pixel and
@@ -563,7 +577,7 @@ module shama_gpu #(
            state==ST_CIRCLE_PIXEL || state==ST_BLIT_PIXEL || state==ST_TEXT_PIXEL ||
            (SCAN_BITS==1 && (state==ST_SCROLL_ADV || state==ST_SCROLL_DST_PIXEL))) begin
             pix_y<=local_y;
-            pixel_word_addr<=raster_addr;
+            pixel_word_index<=raster_index[17:5];
             pixel_bit_index<=raster_bit;
         end
         if(vram_ready && (state==ST_COPY_READ || (SCAN_BITS==32 && state==ST_SCROLL_WORD_LO)))
@@ -611,6 +625,7 @@ module shama_gpu #(
     wire [4:0] reg_index = mmio_addr[6:2];
     wire submit_addr = reg_addr && reg_index==10;
     wire push_event=mmio_valid && mmio_we && submit_addr && q_count<QUEUE_DEPTH;
+    wire push_accept = push_event && mmio_ready;
     // A direct text/sprite write waits for queued drawing to finish. It must
     // not prevent that queue from draining, or the two sides deadlock.
 `ifdef SHAMA_PRIVATE_GPU_QUEUE
@@ -632,8 +647,11 @@ module shama_gpu #(
     // decoding and the read reduction are local to a group. Sample on
     // address launch so a simultaneous pop/submit still sees the old tag.
     localparam integer TAG_GROUPS = (QUEUE_DEPTH+15)/16;
-    wire [7:0] tag_read = q_head, tag_write = q_tail;
-    wire [15:0] read_column, write_column;
+    // Share the high address decode between tag reads and writes.
+    // Separate low decoders keep each column wire at sixteen loads.
+    wire [7:0] queue_next_addr = queue_start_read ? q_head : q_tail;
+    wire [7:0] tag_read=q_head, tag_write=q_tail;
+    wire [15:0] read_column,write_column;
     wire [TAG_GROUPS-1:0] tag_enable, tag_value, tag_hit;
     wire [TAG_GROUPS*16-1:0] tag_matches;
     logic read_tag;
@@ -642,10 +660,10 @@ module shama_gpu #(
         assign write_column[slot] = tag_write[3:0] == slot;
     end
     for (genvar group=0; group<TAG_GROUPS; group++) begin : tag_rows
-        wire writing = tag_write[7:4] == group;
-        assign tag_enable[group] = !rst && push_event && mmio_ready && writing;
-        assign tag_value[group] = writing && submitted[128];
-        assign tag_hit[group] = tag_read[7:4] == group && |tag_matches[group*16+:16];
+        wire selected = queue_next_addr[7:4] == group;
+        assign tag_enable[group] = !rst && push_event && mmio_ready && selected;
+        assign tag_value[group] = selected && submitted[128];
+        assign tag_hit[group] = selected && |tag_matches[group*16+:16];
     end
     for (genvar entry=0; entry<TAG_GROUPS*16; entry++) begin : clip_tag
         if (entry < QUEUE_DEPTH) begin
@@ -667,7 +685,7 @@ module shama_gpu #(
     for(genvar row=0;row<QUEUE_DEPTH;row=row+1) begin: queue_row
         logic [COMMAND_BITS-1:0] entry;
         always_ff @(posedge clk)
-            if(!rst && push_event && mmio_ready && q_tail==row) entry<=submitted;
+            if(!rst && push_accept && q_tail==row) entry<=submitted;
         assign q_tree[QUEUE_DEPTH+row] = entry & {COMMAND_BITS{q_head==row}};
     end
     for(genvar node=1;node<QUEUE_DEPTH;node=node+1) begin: queue_merge
@@ -683,30 +701,80 @@ module shama_gpu #(
     assign direct_vram_access =
         mmio_valid && direct_vram_window
         && state==ST_IDLE && q_count==0;
-    // Both direct windows start on a 1 KiB boundary. Only an idle GPU
-    // grants one, so MMIO and raster DMA share a single word adder.
-    wire sprite_access = direct_vram_access ? mmio_addr[11] : state==ST_BLIT_READ;
-    wire [8:0] stage_word = direct_vram_access ? {1'b0,mmio_addr[9:2]} : stage_pos[10:2];
-    wire [14:0] staging_addr = (sprite_access ? SPRITE_BASE : TEXT_BASE) + {stage_word,2'b00};
-
-    // A single adder addresses word-stream accesses to both framebuffers.
+    // Only an idle GPU grants a direct window. Read/modify/write holds
+    // the relative word number, with front_sel stable until retirement.
+    // The single VRAM port can therefore share one base adder across
+    // both frames, both resources and both direct windows.
+    wire stage_access = state==ST_IDLE || state==ST_BLIT_READ || state==ST_TEXT_CHAR_READ;
+    wire sprite_access = state==ST_BLIT_READ || (state==ST_IDLE && mmio_addr[11]);
     wire read_front = state==ST_COPY_READ || state==ST_PUSH_READ;
-    wire stream_scroll = (state==ST_SCROLL_WORD_LO || state==ST_SCROLL_WORD_HI);
-    wire [12:0] transfer_word =
-        SCAN_BITS==32 && stream_scroll ? (state==ST_SCROLL_WORD_HI ? scroll_neighbor : scroll_source_word) :
-        SCAN_BITS==1 && state==ST_SCROLL_SRC_READ ? scroll_source_index[17:5] :
-        state==ST_PUSH_READ ? push_word_index : work_word;
-    wire [14:0] transfer_addr = (read_front==front_sel ? FB1_BASE : FB0_BASE) +
-                                {transfer_word,2'b00};
+    wire [14:0] transfer_base = stage_access ? (sprite_access ? SPRITE_BASE : TEXT_BASE) :
+                                (read_front==front_sel ? FB1_BASE : FB0_BASE);
+    logic [12:0] transfer_word;
+    always_comb begin
+        case(state)
+            ST_PIXEL_READ,ST_PIXEL_WRITE: transfer_word=pixel_word_index;
+            ST_PUSH_READ: transfer_word=push_word_index;
+            ST_SCROLL_WORD_LO: transfer_word=SCAN_BITS==32 ? scroll_source_word : work_word;
+            ST_SCROLL_WORD_HI: transfer_word=SCAN_BITS==32 ? scroll_neighbor : work_word;
+            ST_SCROLL_SRC_READ: transfer_word=SCAN_BITS==1 ? scroll_source_index[17:5] : work_word;
+            ST_BLIT_READ,ST_TEXT_CHAR_READ: transfer_word=stage_pos[10:2];
+            ST_IDLE: transfer_word=mmio_addr[9:2];
+            default: transfer_word=work_word;
+        endcase
+    end
+    wire [14:0] transfer_addr = {transfer_base[14:2]+transfer_word,2'b00};
+
+    // Decode directly onto one return bus. The low bit is only used at
+    // address 11. After a fence, registers 11 and 12 share the counter.
+    // The top two bits separate direct VRAM, inactive and register reads.
+    wire [7:0] response_index = {direct_vram_access, !(mmio_valid && reg_addr),
+                                 reg_index, read_fence};
+    always_comb begin
+        casez(response_index)
+            {2'b00,5'd0,1'b?}:mmio_rdata=(capacity_fault<<18)|(queue_error<<17)|(front_sel<<16)|(q_count<<4)|(state!=ST_IDLE);
+            {2'b00,5'd1,1'b?}:mmio_rdata={24'd0,command_reg};
+            {2'b00,5'd2,1'b?}:mmio_rdata=arg_reg[0];
+            {2'b00,5'd3,1'b?}:mmio_rdata=arg_reg[1];
+            {2'b00,5'd4,1'b?}:mmio_rdata=arg_reg[2];
+            {2'b00,5'd5,1'b?}:mmio_rdata=arg_reg[3];
+            {2'b00,5'd6,1'b?}:mmio_rdata=arg_reg[4];
+            {2'b00,5'd7,1'b?}:mmio_rdata=arg_reg[5];
+            {2'b00,5'd8,1'b?}:mmio_rdata=arg_reg[6];
+            {2'b00,5'd9,1'b?}:mmio_rdata=arg_reg[7];
+            {2'b00,5'd11,1'b0}:mmio_rdata={31'd0,read_pixel};
+            {2'b00,5'd11,1'b1},
+            {2'b00,5'd12,1'b?}:mmio_rdata=fence_count;
+            {2'b00,5'd13,1'b?}:mmio_rdata=cursor_x;
+            {2'b00,5'd14,1'b?}:mmio_rdata=cursor_y;
+            {2'b00,5'd15,1'b?}:mmio_rdata=presented_rows;
+            {2'b00,5'd16,1'b?}:mmio_rdata={30'd0,cursor_single,cursor_enabled};
+            {2'b00,5'd17,1'b?}:mmio_rdata=clip_x0;
+            {2'b00,5'd18,1'b?}:mmio_rdata=clip_y0;
+            {2'b00,5'd19,1'b?}:mmio_rdata=clip_x1;
+            {2'b00,5'd20,1'b?}:mmio_rdata=clip_y1;
+            {2'b00,5'd21,1'b?}:mmio_rdata={24'd0,font_id};
+            {2'b00,5'd22,1'b?}:mmio_rdata={31'd0,draw_color};
+            {2'b00,5'd23,1'b?}:mmio_rdata={24'd0,notice_code};
+            8'b1???????:mmio_rdata=vram_rdata;
+            default:mmio_rdata=0;
+        endcase
+    end
+
+    // Independent sources drive the write bus in mutually exclusive
+    // states. Preserve the direct data on reads as well as writes.
+    assign vram_wdata = ({32{direct_vram_access}} & mmio_wdata) |
+                        {32{state==ST_CLEAR_WRITE && clear_value}} |
+                        ({32{state==ST_COPY_WRITE}} & copy_word) |
+                        ({32{state==ST_PIXEL_WRITE}} & pixel_word) |
+                        ({32{state==ST_SCROLL_WORD_WRITE}} & shifted_scroll & scroll_word_mask);
 
     always_comb begin
         mmio_ready=1'b0;
-        mmio_rdata=32'd0;
 
         vram_valid=1'b0;
         vram_we=1'b0;
         vram_addr=15'd0;
-        vram_wdata=32'd0;
         vram_wstrb=4'b1111;
 
         disp_valid=(state==ST_PUSH_SEND);
@@ -729,35 +797,9 @@ module shama_gpu #(
             font_row=notice_text_y[2:0];
         end
 
-        // Register MMIO. The case labels are word indices.
+        // Only a submit can stall outside the two VRAM windows.
         if(mmio_valid && !direct_vram_window) begin
             mmio_ready=1'b1;
-            if(reg_addr) case(reg_index)
-                5'd0:mmio_rdata=(capacity_fault<<18)|(queue_error<<17)|(front_sel<<16)|(q_count<<4)|(state!=ST_IDLE);
-                5'd1:mmio_rdata={24'd0,command_reg};
-                5'd2:mmio_rdata=arg_reg[0];
-                5'd3:mmio_rdata=arg_reg[1];
-                5'd4:mmio_rdata=arg_reg[2];
-                5'd5:mmio_rdata=arg_reg[3];
-                5'd6:mmio_rdata=arg_reg[4];
-                5'd7:mmio_rdata=arg_reg[5];
-                5'd8:mmio_rdata=arg_reg[6];
-                5'd9:mmio_rdata=arg_reg[7];
-                5'd11:mmio_rdata=readback;
-                5'd12:mmio_rdata=fence_count;
-                5'd13:mmio_rdata=cursor_x;
-                5'd14:mmio_rdata=cursor_y;
-                5'd15:mmio_rdata=presented_rows;
-                5'd16:mmio_rdata={30'd0,cursor_single,cursor_enabled};
-                5'd17:mmio_rdata=clip_x0;
-                5'd18:mmio_rdata=clip_y0;
-                5'd19:mmio_rdata=clip_x1;
-                5'd20:mmio_rdata=clip_y1;
-                5'd21:mmio_rdata={24'd0,font_id};
-                5'd22:mmio_rdata={31'd0,draw_color};
-                5'd23:mmio_rdata={24'd0,notice_code};
-                default:mmio_rdata=0;
-            endcase
             // A full queue applies backpressure; a successfully acknowledged
             // submit is never silently discarded.
             if(mmio_we && submit_addr && q_count>=QUEUE_DEPTH)
@@ -772,33 +814,27 @@ module shama_gpu #(
         if(direct_vram_access) begin
             vram_valid=1'b1;
             vram_we=mmio_we;
-            vram_addr=staging_addr;
-            vram_wdata=mmio_wdata;
+            vram_addr=transfer_addr;
             vram_wstrb=mmio_wstrb;
             mmio_ready=vram_ready;
-            mmio_rdata=vram_rdata;
         end else begin
             // Raster engine VRAM transactions.
             case(state)
                 ST_CLEAR_WRITE,ST_COPY_WRITE,ST_SCROLL_WORD_WRITE: begin
                     vram_valid=1;vram_we=1;
                     vram_addr=transfer_addr;
-                    if(state==ST_CLEAR_WRITE) vram_wdata={32{clear_value}};
-                    else if(state==ST_COPY_WRITE) vram_wdata=copy_word;
-                    else vram_wdata=shifted_scroll&scroll_word_mask;
                 end
                 ST_PIXEL_READ,ST_PIXEL_WRITE: begin
                     vram_valid=1;vram_we=(state==ST_PIXEL_WRITE);
-                    vram_addr=pixel_word_addr;
-                    if(state==ST_PIXEL_WRITE) vram_wdata=pixel_word;
+                    vram_addr=transfer_addr;
                 end
                 ST_BLIT_READ: begin
                     vram_valid=(bw>0 && bh>0 && !stage_pos[10]);
-                    vram_addr=staging_addr;
+                    vram_addr=transfer_addr;
                 end
                 ST_TEXT_CHAR_READ: begin
                     vram_valid=(!text_done && !stage_pos[8]);
-                    vram_addr=staging_addr;
+                    vram_addr=transfer_addr;
                 end
                 ST_COPY_READ,ST_SCROLL_WORD_LO,ST_SCROLL_WORD_HI,
                 ST_SCROLL_SRC_READ,ST_PUSH_READ: begin
@@ -858,7 +894,13 @@ module shama_gpu #(
             read_fence<=0;read_pixel<=0;fence_count<=0;queue_error<=0;capacity_fault<=0;notice_code<=0;
             command_reg<=0;
             for(i=0;i<8;i=i+1) arg_reg[i]<=0;
-            q_head<=0;q_tail<=0;q_count<=0;current<=0;
+            // Reset the command header and both scroll displacements so
+            // the idle decoder has a defined NOP and no shift. The next
+            // pop replaces all 129 bits before any other payload is used.
+            q_head<=0;q_tail<=0;q_count<=0;
+            current[128:123]<=0;
+            current[0+:X_BITS+1]<=0;
+            current[32+:Y_BITS+1]<=0;
 `ifdef SHAMA_PRIVATE_GPU_QUEUE
             // Empty pointers hide stale rows and tags. Preserve address and
             // data through reset, including when it inhibits an active pulse.
@@ -874,8 +916,8 @@ module shama_gpu #(
         end else begin
             if(clear_capacity_fault) capacity_fault<=0;
             // Register MMIO writes.
-            if(mmio_valid && mmio_we && mmio_ready && !direct_vram_window) begin
-                if(reg_addr) case(reg_index)
+            if(mmio_valid && mmio_we && reg_addr) begin
+                case(reg_index)
                     5'd1:command_reg<=mmio_wdata[7:0];
                     5'd2:arg_reg[0]<=mmio_wdata;
                     5'd3:arg_reg[1]<=mmio_wdata;
@@ -887,44 +929,39 @@ module shama_gpu #(
                     5'd9:arg_reg[7]<=mmio_wdata;
                     default:begin end
                 endcase
-                if(submit_addr && q_count>=QUEUE_DEPTH)
-                    queue_error<=1;
             end
 
 `ifdef SHAMA_PRIVATE_GPU_QUEUE
             // Edge N captures pins, N+1 asserts the registered write, N+2
             // drops it. The next address change is permitted only at N+3.
-            queue_setup<=push_event && mmio_ready;
+            queue_setup<=push_accept;
             queue_pulse<=queue_setup;
             queue_read_pending<=queue_start_read;
-            if(queue_start_read) queue_row_address<=q_head;
+            if(queue_start_read || push_accept) queue_row_address<=queue_next_addr;
 `endif
-            if(push_event && mmio_ready) begin
+            if(push_accept) begin
 `ifdef SHAMA_PRIVATE_GPU_QUEUE
-                queue_row_address<=q_tail;
                 queue_write_data<=submitted[127:0];
 `endif
-                q_tail<=(q_tail==QUEUE_DEPTH-1)?0:q_tail+1'b1;
+                q_tail<=(!WRAPS_NATURALLY && q_tail==QUEUE_DEPTH-1)?0:q_tail+1'b1;
             end
 
             if(pop_event) begin
-`ifdef SHAMA_PRIVATE_GPU_QUEUE
-                current<={read_tag,queue_selected_word};
-`else
-                current<=q_tree[1];
-`endif
-                q_head<=(q_head==QUEUE_DEPTH-1)?0:q_head+1'b1;
+                q_head<=(!WRAPS_NATURALLY && q_head==QUEUE_DEPTH-1)?0:q_head+1'b1;
                 state<=ST_DISPATCH;
             end
 
-            case({push_event&&mmio_ready,pop_event})
-                2'b10:q_count<=q_count+1'b1;
-                2'b01:q_count<=q_count-1'b1;
-                default:q_count<=q_count;
-            endcase
+            if(push_accept!=pop_event)
+                q_count<=q_count+(pop_event ? {COUNT_BITS{1'b1}} : 1'b1);
 
             case(state)
-                ST_IDLE: begin end
+                ST_IDLE: if(pop_event) begin
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+                    current<={read_tag,queue_selected_word};
+`else
+                    current<=q_tree[1];
+`endif
+                end
 
                 ST_DISPATCH: begin
                     case(cur_op)
@@ -949,7 +986,9 @@ module shama_gpu #(
                                 queue_error<=1;state<=ST_IDLE;
                             end else begin
                                 lx<=shape_x;ly<=shape_y;
-                                ldx<=dx;ldy<=neg_dy;pixel_margin[14:0]<=dx+neg_dy;
+                                current[DX_SLOT+:15]<=dx;
+                                current[DY_SLOT+:15]<=neg_dy;
+                                current[ERR_SLOT+:15]<=dx+neg_dy;
                                 state<=ST_LINE_PIXEL;
                             end
                         end
@@ -966,7 +1005,7 @@ module shama_gpu #(
                                 // original dimensions so clipped outlines remain outlines.
                                 lx<=crop_x[11:0];
                                 ly<=crop_y[11:0];
-                                ldx<=last_x;ldy<=last_y;
+                                current[DX_SLOT+:15]<=last_x;current[DY_SLOT+:15]<=last_y;
                                 state<=ST_RECT_PIXEL;
                             end
                         end
@@ -979,8 +1018,8 @@ module shama_gpu #(
                                 state<=ST_IDLE;
                             end else begin
                                 lx<=cx_start;ly<=cy_start;
-                                ldx<=last_x;ldy<=last_y;
-                                row_margin<=raster_product[19:0];circle_first<=1;
+                                current[DX_SLOT+:15]<=last_x;current[DY_SLOT+:15]<=last_y;
+                                current[ROW_SLOT+:20]<=raster_product[19:0];circle_first<=1;
                                 state<=ST_CIRCLE_PIXEL;
                             end
                         end
@@ -998,7 +1037,9 @@ module shama_gpu #(
                                 queue_error<=1;state<=ST_IDLE;
                             end else if(bw==0 || bh==0) state<=ST_IDLE;
                             else begin
-                                stage_pos<=ca[0];ldx<=blit_last_x;ldy<=blit_last_y;
+                                work_word<=ca[0];
+                                current[DX_SLOT+:15]<=blit_last_x;
+                                current[DY_SLOT+:15]<=blit_last_y;
                                 lx<=0;ly<=0;
                                 state<=ST_BLIT_READ;
                             end
@@ -1007,7 +1048,7 @@ module shama_gpu #(
                         GPU_DRAW_CHAR:begin
                             if(!valid_coord(ca[1]) || !valid_coord(ca[2])) begin queue_error<=1;state<=ST_IDLE;end
                             else begin
-                                text_char<=ca[0][7:0];ldx<=shape_y;
+                                text_char<=ca[0][7:0];current[DX_SLOT+:15]<=shape_y;
                                 text_row<=0;lx<=0;state<=ST_TEXT_PIXEL;
                             end
                         end
@@ -1022,8 +1063,8 @@ module shama_gpu #(
                                 queue_error<=1;state<=ST_IDLE;
                             end else if(text_len==0) state<=ST_IDLE;
                             else begin
-                                ldx<=line_x1;
-                                stage_pos<=ca[0];text_row<=0;lx<=0;
+                                current[DX_SLOT+:15]<=line_x1;
+                                work_word<=ca[0];text_row<=0;lx<=0;
                                 state<=ST_TEXT_CHAR_READ;
                             end
                         end
@@ -1108,7 +1149,7 @@ module shama_gpu #(
                     else begin
                         if(line_step_x) lx<=next_x;
                         if(line_step_y) ly<=next_y;
-                        pixel_margin[14:0]<=lerr+(line_step_x ? ldy : 15'sd0)+(line_step_y ? ldx : 15'sd0);
+                        current[ERR_SLOT+:15]<=lerr+(line_step_x ? ldy : 15'sd0)+(line_step_y ? ldx : 15'sd0);
                         state<=ST_LINE_PIXEL;
                     end
                 end
@@ -1126,31 +1167,16 @@ module shama_gpu #(
                         end else start_pixel(PIX_VALUE,draw_color,ST_RECT_ADV);
                     end else state<=ST_RECT_ADV;
                 end
-                ST_RECT_ADV:begin
-                    if(last_column) begin
-                        lx<=crop_x[11:0];
-                        if(last_row) state<=ST_IDLE;
-                        else begin ly<=next_y;state<=ST_RECT_PIXEL;end
-                    end else begin lx<=next_x;state<=ST_RECT_PIXEL;end
-                end
-
                 ST_CIRCLE_PIXEL:begin
                     if(circle_first) begin
-                        circle_first<=0;row_margin<=next_margin;pixel_margin<=next_margin;
+                        circle_first<=0;
+                        current[ROW_SLOT+:20]<=next_margin;
+                        current[MARGIN_SLOT+:20]<=next_margin;
                     end
                     if(!(|margin[19:11]) && margin[10:0]<ring_width && raster_visible)
                         start_pixel(PIX_VALUE,draw_color,ST_CIRCLE_ADV);
                     else state<=ST_CIRCLE_ADV;
                 end
-                ST_CIRCLE_ADV:begin
-                    pixel_margin<=next_margin;
-                    if(last_column) begin
-                        lx<=cx_start;
-                        if(last_row) state<=ST_IDLE;
-                        else begin row_margin<=next_margin;ly<=next_y;state<=ST_CIRCLE_PIXEL;end
-                    end else begin lx<=next_x;state<=ST_CIRCLE_PIXEL;end
-                end
-
                 ST_BLIT_READ:begin
                     if(bw==0 || bh==0 || stage_pos[10]) begin
                         reject_capacity();
@@ -1165,13 +1191,29 @@ module shama_gpu #(
                         start_pixel(PIX_VALUE,sprite_bit?draw_color:~draw_color,ST_BLIT_ADV);
                     else state<=ST_BLIT_ADV;
                 end
-                ST_BLIT_ADV:begin
-                    stage_pos<=stage_pos+1'b1;
+                // Clipped boxes, circular rings and sprites traverse the
+                // same inclusive grid. Only the row origin and the result
+                // consumed at a step depend on the command.
+                ST_RECT_ADV,ST_CIRCLE_ADV,ST_BLIT_ADV:begin
+                    if(state==ST_BLIT_ADV) work_word<=next_work_word;
+                    if(state==ST_CIRCLE_ADV) begin
+                        current[MARGIN_SLOT+:20]<=next_margin;
+                        if(last_column && !last_row) current[ROW_SLOT+:20]<=next_margin;
+                    end
                     if(last_column) begin
-                        lx<=0;
-                        if(last_row) state<=ST_IDLE;
-                        else begin ly<=next_y;state<=ST_BLIT_READ;end
-                    end else begin lx<=next_x;state<=ST_BLIT_READ;end
+                        case(state)
+                            ST_RECT_ADV: lx<=crop_x[11:0];
+                            ST_CIRCLE_ADV: lx<=cx_start;
+                            default: lx<=0;
+                        endcase
+                        if(!last_row) ly<=next_y;
+                    end else lx<=next_x;
+                    if(last_column && last_row) state<=ST_IDLE;
+                    else case(state)
+                        ST_RECT_ADV: state<=ST_RECT_PIXEL;
+                        ST_CIRCLE_ADV: state<=ST_CIRCLE_PIXEL;
+                        default: state<=ST_BLIT_READ;
+                    endcase
                 end
 
                 ST_TEXT_CHAR_READ:begin
@@ -1195,8 +1237,8 @@ module shama_gpu #(
                         if(text_row==6) begin
                             if(cur_op==GPU_DRAW_CHAR) state<=ST_IDLE;
                             else begin
-                                text_row<=0;stage_pos<=stage_pos+1'b1;
-                                ldx<=ldx+15'sd6;state<=ST_TEXT_CHAR_READ;
+                                text_row<=0;work_word<=next_work_word;
+                                current[DX_SLOT+:15]<=ldx+15'sd6;state<=ST_TEXT_CHAR_READ;
                             end
                         end else begin text_row<=text_row+1'b1;state<=ST_TEXT_PIXEL;end
                     end else begin lx<=next_x;state<=ST_TEXT_PIXEL;end
