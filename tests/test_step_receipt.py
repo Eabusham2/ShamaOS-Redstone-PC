@@ -37,7 +37,17 @@ def test_step_receives_actual_startup_edge_and_divider(mappings):
     assert set(step) == {"step_button", "divider_high", "core_clk_issued", "pause_switch", "power_switch", "rst", "core_gate", "issue_ticket", "delivered_ticket"}
     for pin in ("divider_high", "core_gate", "power_switch"):
         assert step[pin] == start[pin]
-    assert step["divider_high"] == control["ports"]["time_counter"]["bits"][17:18]
+    selector = control["cells"]["speed"]
+    assert selector["type"] == "CLOCK_PROFILE"
+    assert selector["connections"] == {
+        "A": control["ports"]["fast_tap"]["bits"],
+        "B": control["ports"]["phase_tap"]["bits"],
+        "S": control["ports"]["turbo_switch"]["bits"],
+        "Y": step["divider_high"],
+    }
+    assert island["fast_tap"] == island["time_counter"][17:18]
+    assert island["phase_tap"] == island["time_counter"][18:19]
+    assert island["turbo_switch"] == shell["ports"]["turbo_switch"]["bits"]
     assert step["core_clk_issued"] == start["core_clk"] == control["ports"]["core_clk"]["bits"]
     assert step["issue_ticket"] == control["ports"]["step_issue_ticket"]["bits"]
     assert step["delivered_ticket"] == control["ports"]["step_delivered_ticket"]["bits"]
@@ -53,7 +63,7 @@ def test_step_receives_actual_startup_edge_and_divider(mappings):
                                   "D": island["step_issue_ticket"], "Q": island["step_delivered_ticket"]}
     assert shell["netnames"]["step_delivered_ticket"]["attributes"]["init"] == "0"
     assert "core_clk_received" not in island
-    assert sum(len(port["bits"]) for port in control["ports"].values()) == 75
+    assert sum(len(port["bits"]) for port in control["ports"].values()) == 78
     hold = control["cells"]["reset_hold_join"]["connections"]
     request = control["cells"]["reset_request_join"]["connections"]
     qualifier = control["cells"]["reset_qualifier"]["connections"]
@@ -116,7 +126,8 @@ def test_strict_shell_rejects_disconnected_core_clock_receipt(mappings, tmp_path
         _strict_shell(mapped, "shama_soc", {"u_clock_control": None})
 
 
-@pytest.mark.parametrize("fault", ["issued-source-alias", "wrong-source-clock", "wrong-return", "divider-retap"])
+@pytest.mark.parametrize("fault", ["issued-source-alias", "wrong-source-clock", "wrong-return", "divider-retap",
+                                    "selector-swap", "turbo-bypass"])
 def test_clock_control_rejects_changed_ticket_and_clock_identities(mappings, fault):
     from copy import deepcopy
     from shamaos.hardware.clock_control import _binding
@@ -129,6 +140,11 @@ def test_clock_control_rejects_changed_ticket_and_clock_identities(mappings, fau
         step["core_clk_issued"] = control["ports"]["clk"]["bits"]
     elif fault == "wrong-return":
         step["delivered_ticket"] = step["issue_ticket"]
+    elif fault == "selector-swap":
+        speed = control["cells"]["speed"]["connections"]
+        speed["A"], speed["B"] = speed["B"], speed["A"]
+    elif fault == "turbo-bypass":
+        control["cells"]["speed"]["connections"]["S"] = ["1"]
     else:
         step["divider_high"] = control["ports"]["time_counter"]["bits"][9:10]
     with pytest.raises(ValueError, match="clock-control"):
@@ -176,10 +192,11 @@ def test_complete_controller_factory_accepts_the_qualified_ticket_layout(mapping
     controller = place_clock_control(mapped, clock_control_artifacts(mapped),
                                      surface_y=-61, maximum_y=285)
     assert set(controller.input_ports) == {"clk", "power_switch", "reset_button", "pause_switch",
-                                          "step_button", "shutdown_ready", "step_delivered_ticket"}
+                                          "step_button", "shutdown_ready", "step_delivered_ticket",
+                                          "turbo_switch", "fast_tap", "phase_tap"}
     assert set(controller.output_ports) == {"clock_hold", "core_clk", "rst", "step_issue_ticket", "time_counter"}
     assert len(controller.output_ports["time_counter"]) == 64
-    assert sum(len(pins) for pins in (controller.input_ports | controller.output_ports).values()) == 75
+    assert sum(len(pins) for pins in (controller.input_ports | controller.output_ports).values()) == 78
     assert dict(controller.children)["u_step"].graph.cell_count == 25
     assert not controller.manifest()["complete_machine_release_eligible"]
 
