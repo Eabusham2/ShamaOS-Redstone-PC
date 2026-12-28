@@ -14,8 +14,8 @@ from .hardware.memory_frame import cell_position
 from .machine_spec import BANK_BYTES, CACHE_BYTES, FLASH_BYTES
 from .memory_map import EDIT_BUF, EDIT_CTX, EDIT_NAME
 from .model import BlockState, Vec3
-from .native_console_scenario import _console_origin, _word_expect, build_program_scenario
-from .native_program_flash import (PROGRAM_BINARY, PROGRAM_SOURCE, _FlashReader, _flash_banks,
+from .native_console_scenario import _console_origin, _debug_origin, _word_expect, build_program_scenario
+from .native_program_flash import (PROGRAM_BINARY, PROGRAM_SOURCE, _FlashReader, _flash_banks, _storage_banks,
                                    _read_flash_bank, storage_turned)
 from .native_title_crop import add_boot_title_observations
 from .os_image import APP_IDS, build_default_os_image
@@ -86,7 +86,7 @@ def build_lifecycle_scenarios(world, manifest, *, shutdown_ack_ticks, **budgets)
         raise WorldWriteError("Clock origin differs from the physical console layout")
     clock = clock_ports(clock_origin)
     out.update(clock_hold=_coords(clock.hold), raw_clock=_coords(clock.clock))
-    ack_pin, = debug_ports(origin.offset(dz=-224))["shutdown_ready"]
+    ack_pin, = debug_ports(_debug_origin(manifest, origin))["shutdown_ready"]
     ack_lamp = ack_pin.offset(dz=-3)
     if (manifest["system_build"]["debug_panel"]["shutdown_ready"] != [vars(ack_pin)]
             or reader.get_block(ack_lamp).name != "minecraft:redstone_lamp"):
@@ -143,13 +143,14 @@ def build_lifecycle_scenarios(world, manifest, *, shutdown_ack_ticks, **budgets)
 
 
 def inspect_closed_storage(saved, manifest, power, initial_flash_sha):
-    """Sample all 50 flash banks and the erased cache directly from the restored Anvil save."""
+    """Read every flash and cache bank directly from the restored Anvil save."""
     reader = _FlashReader(saved)
     sw = reader.get_block(power)
     if sw.name != "minecraft:lever" or dict(sw.properties).get("powered") != "false":
         raise WorldWriteError("Snapshot power lever remains on")
-    cache = _read_flash_bank(reader, bank_at(manifest, "cache", 0), BANK,
-                             turned=storage_turned(manifest, "cache"))
+    turned = storage_turned(manifest, "cache")
+    cache = b"".join(_read_flash_bank(reader, p, BANK, turned=turned)
+                     for p in _storage_banks(manifest, "cache", CACHE_BYTES))
     if cache != bytes(CACHE_BYTES):
         raise WorldWriteError("Restored physical cache did not clear at shutdown")
     turned = storage_turned(manifest, "flash")

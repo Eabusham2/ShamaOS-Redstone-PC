@@ -26,7 +26,7 @@ def test_opt_in_reduces_regular_bounds_without_losing_hardware_or_the_operator_v
     assert not old.compact_regular_layout
     assert original.input == Vec3(900, -56, -8)
     assert original.display == Vec3(489, -54, 512)
-    assert original.cache.x == 2574 and original.flash.x == 3360
+    assert original.cache.x == 3446 and original.flash.x == 2542
     config["generator"]["compact_regular_layout"] = True
     geometry = geometry_from_config(config)
     assert geometry == _geometry_from_config(config) == replace(old, compact_regular_layout=True)
@@ -36,12 +36,14 @@ def test_opt_in_reduces_regular_bounds_without_losing_hardware_or_the_operator_v
     assert projection["logical_resolution"] == [320, 180] and projection["screen_inside_viewport"]
     assert projection["lamp_horizontal_width_px_range"][0] > 1
     assert shared_memory_tile(geometry) == shared_memory_tile(old)
-    assert origins.cache.x == origins.ram.x == origins.vram.x
-    assert origins.cache.z == origins.ram.z == origins.vram.z
-    assert [origins.cache.y, origins.vram.y, origins.ram.y] == [-56, -40, 12]
+    assert [origins.cache.y, origins.ram.y, origins.vram.y] == [-56, -4, 72]
     old_fabrics = (*memory_specs(old), vram_spec(old))
     fabrics = (*memory_specs(geometry), vram_spec(geometry))
-    assert [f.bank_count for f in fabrics] == [1, 24, 50, 4]
+    assert [f.bank_count for f in fabrics] == [2, 32, 64, 8]
+    end = fabrics[1].group_origin(origins.ram,1)
+    assert origins.cache.x == end.x == origins.vram.x
+    assert origins.cache.z == end.z == origins.vram.z
+    assert origins.ram == fabrics[2].group_origin(origins.flash,2).offset(dx=32,dy=52)
     for name, before, after in zip(("cache", "ram", "flash", "vram"), old_fabrics, fabrics):
         assert after.decoder_x_offset == before.decoder_x_offset
         for index in range(before.bank_count):
@@ -51,8 +53,8 @@ def test_opt_in_reduces_regular_bounds_without_losing_hardware_or_the_operator_v
             group, layer = divmod(index, after.layers)
             tile_origin = after.group_origin(getattr(origins,name), group)
             assert b == tile_origin.offset(dy=layer*after.layer_pitch)
-            assert tile_origin.x % 16 == 14 and tile_origin.z % 16 == 4
-    assert fabrics[2].group_stride_x == 304
+            assert tile_origin.x % 8 == 6 and tile_origin.z % 16 == 4
+    assert fabrics[2].group_stride_x == 280
     assert fabrics[2].group_origin(origins.flash,1).z == origins.flash.z + 16
 
     def regular(g, positions):
@@ -65,14 +67,15 @@ def test_opt_in_reduces_regular_bounds_without_losing_hardware_or_the_operator_v
     assert all(box.min.x >= geometry.origin.x for box in after.values())  # spawn is 16 blocks west
     assert all(geometry.minimum_build_y <= b.min.y <= b.max.y <= 319 for b in after.values())
     assert after["cache"].min.y == after["input"].min.y == after["display"].min.y == geometry.minimum_build_y
-    assert after["debug-panel"].max.z == origins.input.z - 224
+    assert after["debug-panel"].max.z == origins.input.z - 128
+    assert after["debug-panel"].min.y == origins.input.y + 148
     assert after["input"].max.z < after["display"].min.z
     assert control_interaction_descriptor(origins.input)["activation_count"] == 80
-    assert 16 <= after["flash"].min.x - after["cache"].max.x - 1 < 512
+    assert 16 <= after["cache"].min.x - after["flash"].max.x - 1 < 512
     panel = LampPanelSpec(320, 180, 3, 2, "upright")
     for p in panel_route_access(origins.display, panel):
         climb = 310 - p.y
-        assert p.x + climb + 2 * ((climb - 1) // 10) < after["cache"].min.x - 1
+        assert p.x + climb + 2 * ((climb - 1) // 10) < after["flash"].min.x - 1
 
     def area(boxes):
         return ((max(b.max.x for b in boxes.values()) - min(b.min.x for b in boxes.values()) + 1)

@@ -58,6 +58,15 @@ def _console_origin(manifest):
     return _point(sections[0]["origin"])
 
 
+def _debug_origin(manifest, origin):
+    """Restore the exact panel elevation, including older floor-level layouts."""
+    from .layout import diagnostic_origin
+    packing = manifest.get("memory_packing", {})
+    if type(packing) is not dict or type(packing.get("raised_debug_panel", False)) is not bool:
+        raise WorldWriteError("Invalid saved diagnostic wall layout")
+    return diagnostic_origin(origin, raised=packing.get("raised_debug_panel", False))
+
+
 def _console_appearance(manifest, origin):
     """Reconstruct only the declared supported color pass, never guess a color."""
     from .hardware.appearance import AppearancePlan, AppearanceRegion
@@ -124,7 +133,7 @@ def _boot_scenario_endpoints(world: Path, manifest: dict, *, program=False, all_
             actions["key:" + key] = [position.x, position.y, position.z]
         fields = {**fields, "debug_lifecycle": range(32),
                   "debug_registers": tuple(reg * 32 + bit for reg in (1, 7, 8, 9, 11) for bit in range(32))}
-    pins = debug_ports(origin.offset(dz=-224))
+    pins = debug_ports(_debug_origin(manifest, origin))
     reported = manifest["system_build"]["debug_panel"]
     outputs = {}
     for field, bits in fields.items():

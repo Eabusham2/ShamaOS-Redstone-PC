@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 
-from ..layout import MachineGeometry, default_origins
+from ..layout import MachineGeometry, debug_origin, default_origins
 from ..model import Placement
 from .controls import control_bounds, control_interaction_descriptor, control_route_access, iter_controls
 from .clock import iter_clock, system_clock_origin
@@ -27,7 +27,7 @@ def operator_obstacles(geometry: MachineGeometry, *, routed: bool = True) -> lis
     origins = default_origins(geometry)
     controls = list(iter_controls(origins.input))
     obstacles = controls + list(iter_clock(system_clock_origin(origins.input)))
-    obstacles += list(iter_debug_panel(origins.input.offset(dz=-224), display_signals=geometry.compact_regular_layout,
+    obstacles += list(iter_debug_panel(debug_origin(geometry, origins.input), display_signals=geometry.compact_regular_layout,
                                        capture_signal=geometry.compact_regular_layout))
     if routed:
         branch_y = 315 if geometry.compact_regular_layout else 314

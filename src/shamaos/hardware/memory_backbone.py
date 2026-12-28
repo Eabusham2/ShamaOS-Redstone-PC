@@ -112,7 +112,13 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
         if self.bank_gap_x < 128 or self.bank_gap_z < 32:
             raise ValueError("stacked tile gaps must reserve local decoder and return routing")
         if self.binary_rows and self.bank_gap_x < 160:
-            raise ValueError("binary row decoding needs at least 160 blocks of bank X spacing")
+            # Aligned 32-bit banks occupy [-142,131] including their
+            # ten-bit decoder. Six clear blocks suffice with staggered
+            # full-depth approaches. Keep the guard for other geometries.
+            if (self.bank != MemoryBankSpec() or self.decoder_x_offset != BINARY_ROW_X_OFFSET
+                    or self.column_stagger_z < 16 or self.bank_gap_x < 144
+                    or self.total_bytes % self.bank.bytes):
+                raise ValueError("binary row decoding needs at least 160 blocks of bank X spacing")
         if (type(self.column_stagger_z) is not int or self.column_stagger_z < 0
                 or self.column_stagger_z % 16
                 or self.column_stagger_z and (not self.binary_rows or self.group_count > self.banks_per_row)):

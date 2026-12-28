@@ -17,7 +17,7 @@ from shamaos.hardware.memory_backbone import StackedMemoryFabricSpec, fabric_til
 from shamaos.hardware.memory_frame import across, across_box, across_chunks, cell_position, longitudinal
 from shamaos.hardware.partition_placement import _literal_states
 from shamaos.hardware.pulse import rotate_block
-from shamaos.layout import default_origins, memory_approach, memory_specs, plan_machine, vram_spec
+from shamaos.layout import debug_origin, default_origins, memory_approach, memory_specs, plan_machine, vram_spec
 from shamaos.model import Vec3
 from shamaos.physical_resources import regular_fabric_resources
 from shamaos.worldio import WorldWriteError
@@ -45,7 +45,7 @@ def test_turn_preserves_each_chunk_bank_and_console_at_full_capacity():
         assert normal[k] == groups[k]
     banks = (*memory_specs(new), vram_spec(new))
     canonical = (*memory_specs(old), vram_spec(old))
-    assert [f.total_bytes//1024 for f in banks] == [4,96,200,16]
+    assert [f.total_bytes//1024 for f in banks] == [8,128,256,32]
     for name, spec, previous in zip(names, banks, canonical, strict=True):
         base = getattr(after,name)
         unturned, local = spec.local_frame(base)
@@ -60,15 +60,15 @@ def test_turn_preserves_each_chunk_bank_and_console_at_full_capacity():
             assert spec.bank_origin(base, i) == across(local.bank_origin(unturned, i))
     original = system_compaction.device_footprint(old)["devices"]
     current = system_compaction.device_footprint(new)["devices"]
-    assert original["occupied_horizontal_chunks"] == current["occupied_horizontal_chunks"] == 20627
-    assert current["chunk_depth"] == 122 < original["chunk_depth"] == 402
-    assert current["chunk_width"] == 388
+    assert original["occupied_horizontal_chunks"] == current["occupied_horizontal_chunks"] == 28725
+    assert current["chunk_depth"] == 121 < original["chunk_depth"] == 397
+    assert current["chunk_width"] == 389
     components = {c.name:c for c in plan_machine(new).components}
     assert max(components[k].box.max.z for k in names) < components["debug-panel"].box.min.z
     assert all(new.minimum_build_y <= c.box.min.y <= c.box.max.y <= 319 for c in components.values())
     document = generator.manifest(config, generator.build_plan(config))
     assert generator.validate_manifest_capacity(document)["status"] == "passed"
-    assert flash._flash_banks(document) == [banks[2].bank_origin(after.flash, i) for i in range(50)]
+    assert flash._flash_banks(document) == [banks[2].bank_origin(after.flash, i) for i in range(64)]
     corrupt = deepcopy(document)
     entries = [s for s in corrupt["physical_sections"] if s["name"].startswith("flash-tile-")]
     entries[1]["quarter_turns"] = 0
@@ -99,7 +99,7 @@ def test_all_memory_contact_prefixes_exit_with_real_stairs_at_full_scale():
             pins.update((*group.write_data, *group.selected_word, *group.bank_select,
                          *group.row_address, group.write_enable, group.read_enable))
     c = merge_interfaces(*contracts)
-    assert len(pins) == len(c.access) == 459
+    assert len(pins) == len(c.access) == 638
     escapes = _plan_escapes(pins,315,c.obstacles, access=c.access,minimum_y=c.minimum_y,
         endpoint_bounds=c.endpoint_bounds, obstacle_bounds=c.obstacle_bounds, north_lane_limit=len(pins))
     assert set(escapes) == pins
@@ -123,7 +123,7 @@ def test_all_memory_contact_prefixes_exit_with_real_stairs_at_full_scale():
     near = _plan_escapes(pins,315,c.obstacles,access=c.access,minimum_y=c.minimum_y,
         endpoint_bounds=c.endpoint_bounds,obstacle_bounds=(*c.obstacle_bounds,box),
         north_lane_limit=len(pins),folded=turns)
-    assert len(turns) == 235
+    assert len(turns) == 101
     assert near.keys() == escapes.keys() and min(e.escape_z-6 for e in near.values()) > front
     xs = sorted(e.branch_x for e in near.values())
     assert all(b-a>=3 for a,b in zip(xs,xs[1:]))
@@ -249,7 +249,7 @@ def test_nearest_memory_height_clears_the_complete_lowest_debug_stair(layers):
                for box in f.collision_bounds(getattr(origins, key))]
     # All actual wall stairs start at least six blocks south of the
     # backing pins. Higher starts can only reduce the required climb.
-    base = origins.input.offset(dy=1,dz=-224+6)
+    base = debug_origin(geometry, origins.input).offset(dy=1,dz=6)
     height = 311-base.y
     length = height+2*((height-1)//10)
     stair = _build_stair_points(base, base.offset(dy=height,dz=-length), axis="z")
@@ -262,4 +262,4 @@ def test_nearest_memory_height_clears_the_complete_lowest_debug_stair(layers):
     if layers is None:
         old = origins.input.z-224-_stair_run(geometry.minimum_build_y-1)-16
         assert max(box.max.z for box in targets) > old+176
-        assert max(box.max.z for box in targets) == -511
+        assert max(box.max.z for box in targets) == -231

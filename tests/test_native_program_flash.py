@@ -23,7 +23,7 @@ def test_installed_flash_indices_match_production_bank_origins():
     metadata = manifest(config, build_plan(config))
     g = geometry_from_config(config)
     flash = memory_specs(g)[2]
-    assert probe._flash_banks(metadata) == [flash.bank_origin(default_origins(g).flash, i) for i in range(50)]
+    assert probe._flash_banks(metadata) == [flash.bank_origin(default_origins(g).flash, i) for i in range(64)]
     bad = deepcopy(metadata)
     tiles = [entry for entry in bad["physical_sections"] if entry["name"].startswith("flash-tile-")]
     tiles[1]["origin"] = tiles[0]["origin"]
@@ -101,7 +101,7 @@ def test_compare_only_actual_parsed_flash_files(tmp_path, monkeypatch, bad):
             pass
 
     monkeypatch.setattr(probe, "_FlashReader", Reader)
-    monkeypatch.setattr(probe, "_flash_banks", lambda _: range(50))
+    monkeypatch.setattr(probe, "_flash_banks", lambda _: range(64))
     def read_bank(reader, i, bank, *, turned):
         assert not turned
         return images[reader.world][i*4096:(i+1)*4096]

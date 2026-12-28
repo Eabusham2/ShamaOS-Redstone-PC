@@ -75,13 +75,17 @@ def test_auto_stacking_preserves_surface_and_routing_canopy(surface, base, layer
         bounds = fabric.bounds(origin)
         assert bounds.min.y >= surface + 1
         assert bounds.max.y <= 307
-    assert [fabric.bank_count for fabric in fabrics] == [2, 24, 50, 4]
-    assert [fabric.layers for fabric in fabrics] == [2, min(24, layers), layers, 4]
+    assert [fabric.bank_count for fabric in fabrics] == [2, 32, 64, 8]
+    assert [fabric.layers for fabric in fabrics] == [2, min(26, layers), layers, 8]
     if surface == -61:
-        assert shared_memory_tile(geometry) == {"cache": (0, -170), "vram": (28, -154), "ram": (80, -138)}
-        assert origins.cache.x == origins.ram.x == origins.vram.x
-        assert (origins.cache.y, origins.vram.y, origins.ram.y) == (-56, -28, 24)
-        assert fabrics[1].bounds(origins.ram).max.y == 307
+        assert shared_memory_tile(geometry) == {"cache": (0, -170), "ram": (52, -154), "vram": (128, -138)}
+        end = fabrics[1].group_origin(origins.ram, 1)
+        assert origins.cache.x == end.x == origins.vram.x
+        assert origins.cache.z == end.z == origins.vram.z
+        assert (origins.cache.y, origins.ram.y, origins.vram.y) == (-56, -4, 72)
+        assert fabrics[1].bounds(origins.ram).max.y == 303
+        assert fabrics[2].tile_spec(2).banks == 4
+        assert fabrics[1].tile_spec(1).banks == 6
     else:
         assert shared_memory_tile(geometry) == {}
         assert len({origins.cache.x, origins.ram.x, origins.vram.x}) == 3
@@ -152,9 +156,9 @@ def test_production_sections_manifest_and_capacity_match_shared_placement(surfac
     assert bool(packing["shared_fabrics"]) is shared
     assert packing["horizontal_tiles"] == _storage_layout_cost(geometry)["horizontal_memory_tiles"]
     sections = [section for section in physical_sections(config) if section.metadata.get("kind") == "stacked-memory-tile"]
-    assert sum(section.metadata["banks"] for section in sections) == 79
+    assert sum(section.metadata["banks"] for section in sections) == 106
     ram_sections = [section for section in sections if section.name.startswith("ram-")]
     assert sum(section.metadata["bytes"] for section in ram_sections) == RAM_BYTES
     assert ram_sections[0].metadata["origin"] == vars(origins.ram)
-    assert exported["memory_banks"] == {"cache": 1, "ram": 24, "flash": 50, "vram": 4, "bytes_per_bank": 4096,
+    assert exported["memory_banks"] == {"cache": 2, "ram": 32, "flash": 64, "vram": 8, "bytes_per_bank": 4096,
                                         "final_bank_bytes": {"cache": 4096, "ram": 4096, "flash": 4096, "vram": 4096}}

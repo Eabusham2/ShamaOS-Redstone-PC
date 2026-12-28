@@ -87,15 +87,15 @@ def test_direct_device_rejects_a_missing_pin_wrong_join_or_exhausted_time_budget
 def test_column_table_is_bijective_and_moves_every_vector_as_declared():
     from shamaos.compact_placement import packed_front
     from shamaos.hardware.debug import debug_ports
-    from shamaos.layout import default_origins
+    from shamaos.layout import debug_origin, default_origins
     from test_transverse_storage import _compact
 
     _,g = _compact()
     origins = default_origins(g)
-    fields = debug_ports(origins.input.offset(dz=-224),display_signals=True,capture_signal=True)
+    fields = debug_ports(debug_origin(g, origins.input),display_signals=True,capture_signal=True)
     counts = {k:len(v) for k,v in fields.items()}
     counts.update(display_row_data=320,display_row_select=180,clock_hold=1,
-                  cache_address=44,ram_address=67,flash_address=97,vram_address=47)
+                  cache_address=45,ram_address=75,flash_address=111,vram_address=51)
     inputs = {}
     offset = 0
     controls = dict(clk=1,reset_button=1,power_switch=1,step_button=1,pause_switch=1,turbo_switch=1,
@@ -109,7 +109,7 @@ def test_column_table_is_bijective_and_moves_every_vector_as_declared():
         outputs[name] = tuple(Vec3(start+i*4,50,-100) for i in range(n))
         start += 4*n
     slots = device_columns(g,inputs,outputs)
-    assert len(slots) == len(set(slots.values())) == 1921
+    assert len(slots) == len(set(slots.values())) == 1948
     from shamaos.hardware.device_columns import _control_columns
     control_x = set(_control_columns(origins.input).values())
     assert all(min(control_x) <= slots[p] <= max(control_x) for k in controls for p in inputs[k])

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Iterator, Mapping
 
-from ..layout import MachineGeometry, default_origins, memory_specs, vram_spec
+from ..layout import MachineGeometry, debug_origin, default_origins, memory_specs, vram_spec
 from ..model import Box, Placement, Vec3
 from .clock import clock_ports, iter_clock
 from .controls import control_bounds, control_route_access, iter_controls
@@ -95,14 +95,14 @@ def system_routing_interfaces(
         access[pin]=("south",)
     buffered = "input_capture_busy" in outputs
     display_probes = geometry.compact_regular_layout or buffered
-    diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=display_probes,
+    diagnostics=debug_ports(debug_origin(geometry, origins.input), display_signals=display_probes,
                             capture_signal=buffered)
     for pins in diagnostics.values():
         for pin in pins:
             access[pin]=("wall-south",)
     access[constant_high]=("south",)
     obstacles=[*iter_controls(origins.input),*iter_clock(clock_origin),
-               *iter_debug_panel(origins.input.offset(0,0,-224), display_signals=display_probes,
+               *iter_debug_panel(debug_origin(geometry, origins.input), display_signals=display_probes,
                                  capture_signal=buffered),
                *iter_constant_high(constant_high)]
     control_envelope=control_bounds(origins.input)

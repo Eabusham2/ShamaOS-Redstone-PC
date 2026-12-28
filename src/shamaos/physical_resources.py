@@ -13,7 +13,7 @@ from .hardware.display import LampPanelSpec, panel_bounds
 from .hardware.memory import MemoryBankSpec, bank_ports
 from .hardware.memory_backbone import StackedMemoryTileSpec, iter_stacked_memory_tile
 from .hardware.memory_frame import across_chunks
-from .layout import MachineGeometry, PhysicalOrigins, default_origins, memory_specs, vram_spec
+from .layout import MachineGeometry, PhysicalOrigins, debug_origin, default_origins, memory_specs, vram_spec
 from .model import Box, Vec3
 
 
@@ -175,7 +175,7 @@ def _regular_fabric_resources(geometry, origins):
     regular = {
         "screen": (*panel_resources(origins.display, panel), panel_bounds(origins.display, panel)),
         "controls": _small_profile(iter_controls(origins.input), activation_points=activation_points),
-        "debug_panel": _small_profile(iter_debug_panel(origins.input.offset(0, 0, -224),
+        "debug_panel": _small_profile(iter_debug_panel(debug_origin(geometry, origins.input),
                                                        display_signals=geometry.compact_regular_layout,
                                                        capture_signal=geometry.compact_regular_layout)),
         "clock": _small_profile(iter_clock(system_clock_origin(origins.input))),

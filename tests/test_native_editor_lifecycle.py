@@ -64,7 +64,7 @@ def test_plans_wrong_capacity_and_stale_sources_cannot_start_a_runtime(spec, mon
     with pytest.raises(WorldWriteError, match="actual generated"):
         topology.check_manifest(generated, cfg, commit)
     with pytest.raises(WorldWriteError, match="capacity"):
-        topology.check_manifest(generated | {"cache_bytes": 8192}, cfg, commit)
+        topology.check_manifest(generated | {"cache_bytes": 4096}, cfg, commit)
     with pytest.raises(WorldWriteError, match="source"):
         topology.check_manifest(generated, cfg, "b"*40)
     assert _FULL_WORLD_VALIDATORS == {}
@@ -302,3 +302,53 @@ def test_initial_native_comparator_rejects_non_generated_analog_level(tmp_path):
     assert validate_native_world(world)["assigned_blocks"] == readback["assigned_blocks"]
     with pytest.raises(WorldWriteError, match="comparator"):
         topology.audit_native_contents(world, -61)
+
+
+@pytest.mark.parametrize("stale", [None, 0, 1])
+def test_shutdown_reader_checks_both_cache_banks_before_trusting_flash(monkeypatch, stale):
+    # Only the reader is substituted. Use the real bank origins and quarter
+    # turns selected by the generator without writing a world.
+    from shamaos.cli import _use_compact_geometry
+    from shamaos.layout import debug_origin, default_origins
+    from shamaos.generator import geometry_from_config
+    from shamaos.native_console_scenario import _debug_origin
+    from shamaos.machine_spec import CACHE_BYTES, FLASH_BYTES
+
+    cfg = load_config(lifecycle.ROOT/"configs/default.toml")
+    _use_compact_geometry(cfg)
+    geometry = geometry_from_config(cfg)
+    doc = manifest(cfg, build_plan(cfg))
+    console = default_origins(geometry).input
+    assert _debug_origin(doc, console) == debug_origin(geometry, console)
+    assert _debug_origin({}, console) == console.offset(dz=-224)
+    cache = [editor.bank_at(doc, "cache", i) for i in range(2)]
+    flash = editor._flash_banks(doc)
+    seen = []
+
+    class Reader:
+        def get_block(self, point):
+            return BlockState.of("minecraft:lever", powered="false")
+
+        def check_files(self):
+            assert seen == cache + flash
+
+    def read(reader, pos, spec, *, turned):
+        assert turned and pos not in seen
+        seen.append(pos)
+        data = bytearray(spec.bytes)
+        if stale is not None and pos == cache[stale]:
+            data[-1] = 0x80
+        return bytes(data)
+
+    monkeypatch.setattr(editor, "_FlashReader", lambda path: Reader())
+    monkeypatch.setattr(editor, "_read_flash_bank", read)
+    monkeypatch.setattr(editor, "check_saved_files", lambda f, sig: {"bytes":len(f)})
+    power = Vec3(0, 0, 0)
+    if stale is None:
+        assert editor.inspect_closed_storage(None, doc, power, None) == {
+            "erased_cache_bytes": CACHE_BYTES, "bytes": FLASH_BYTES}
+        assert len(seen) == 66
+    else:
+        with pytest.raises(WorldWriteError, match="did not clear"):
+            editor.inspect_closed_storage(None, doc, power, None)
+        assert seen == cache

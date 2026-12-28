@@ -82,28 +82,33 @@ def storage_turned(manifest, name):
 
 
 def _flash_banks(manifest):
+    return _storage_banks(manifest, "flash", FLASH_BYTES)
+
+
+def _storage_banks(manifest, name, capacity):
+    """Recover each physical bank once, even if a column has several owners."""
     bank = MemoryBankSpec()
-    turned = storage_turned(manifest, "flash")
+    turned = storage_turned(manifest, name)
     banks = {}
     for section in manifest["physical_sections"]:
-        if not section["name"].startswith("flash-tile-"):
+        if not section["name"].startswith(name + "-tile-"):
             continue
         count, first = section["banks"], section["first_bank_index"]
         if (section["kind"] != "stacked-memory-tile" or type(first) is not int or first < 0
                 or type(count) is not int or not 1 <= count <= 32
                 or section["bank_words"] != [bank.words] * count or section["bytes"] != count * bank.bytes):
-            raise WorldWriteError("Invalid production flash tile geometry.")
+            raise WorldWriteError(f"Invalid production {name} tile geometry.")
         tile = StackedMemoryTileSpec(bank=bank, banks=count, layer_pitch=section["layer_pitch"])
         origin = Vec3(**section["origin"])
         validate_position(origin)
         for layer in range(count):
             index = first + layer
             if index in banks:
-                raise WorldWriteError("Overlapping flash bank indices.")
+                raise WorldWriteError(f"Overlapping {name} bank indices.")
             banks[index] = stacked_bank_origin(origin, tile, layer)
-    count = FLASH_BYTES // BANK_BYTES
+    count = capacity // BANK_BYTES
     if set(banks) != set(range(count)) or len(set(banks.values())) != count:
-        raise WorldWriteError("The program check needs every distinct bank of the 200 KiB physical flash.")
+        raise WorldWriteError(f"Missing distinct banks for the {capacity // 1024} KiB physical {name}.")
     ordered = [banks[index] for index in range(count)]
     for i, left in enumerate(ordered):
         for right in ordered[i + 1:]:
@@ -112,7 +117,7 @@ def _flash_banks(manifest):
                 dx, dz = dz, dx
             if (left.y == right.y and dx % bank.bit_pitch == 0 and dz % bank.word_pitch == 0
                     and dx <= (bank.word_bits - 1) * bank.bit_pitch and dz <= (bank.words - 1) * bank.word_pitch):
-                raise WorldWriteError("Flash bank mappings alias saved storage repeaters.")
+                raise WorldWriteError(f"{name.title()} bank mappings alias saved storage repeaters.")
     return ordered
 
 

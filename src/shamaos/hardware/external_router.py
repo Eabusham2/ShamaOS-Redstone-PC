@@ -445,17 +445,16 @@ def _plan_escapes(
         if not endpoint_bounds or any(p not in endpoint_bounds for p in edge):
             raise ValueError("memory bus exits require a physical bank envelope")
         obstacle_bounds = tuple(obstacle_bounds)
-        if folded:
-            # A read enable goes north through a narrow gap between two
-            # physical banks. Reserve its flat lead and stair before the
-            # side runs, which can move farther out if they conflict.
-            owners = {endpoint_bounds[p] for p in edge}
-            reads = [p for p in points if access.get(p) == ("north",)
-                     and endpoint_bounds.get(p) in owners]
-            result.update(_plan_escapes(reads,branch_y,access=access,minimum_y=minimum_y,
-                maximum_y=maximum_y,endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
-                track_targets=track_targets,transition_run=transition_run,north_lane_limit=north_lane_limit,
-                reservations=reservations,branch_columns=branch_columns,delivery_runs=delivery_runs))
+        # The read-enable gap is fixed, even with enough room to leave
+        # every side stair unfolded. Reserve these narrow exits first,
+        # then let the longer east/west leads move around them.
+        owners = {endpoint_bounds[p] for p in edge}
+        reads = [p for p in points if access.get(p) == ("north",)
+                 and endpoint_bounds.get(p) in owners]
+        result.update(_plan_escapes(reads,branch_y,access=access,minimum_y=minimum_y,
+            maximum_y=maximum_y,endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
+            track_targets=track_targets,transition_run=transition_run,north_lane_limit=north_lane_limit,
+            reservations=reservations,branch_columns=branch_columns,delivery_runs=delivery_runs))
         faces, columns, runs = _edge_approaches(edge, access, endpoint_bounds, used_branch_x,
                                                 branch_columns, delivery_runs, folded)
         result.update(_plan_escapes(edge, branch_y, access=faces, minimum_y=minimum_y, maximum_y=maximum_y,

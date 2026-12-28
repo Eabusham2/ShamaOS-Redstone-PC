@@ -26,6 +26,7 @@ from .layout import (
     memory_specs,
     plan_machine,
     shared_memory_tile,
+    raised_wall,
 )
 from .model import BlockState, BuildPlan, ComponentPlan, Placement, Vec3
 from .machine_spec import RAM_BYTES, FLASH_BYTES, CACHE_BYTES, VRAM_BYTES
@@ -279,6 +280,7 @@ def generation_preflight(config: dict, *, world_path: str | Path | None = None, 
                                "layer_pitch": g.memory_layer_pitch, "surface_y": g.surface_y,
                                "minimum_build_y": g.minimum_build_y, "storage_base_y": g.storage_origin_y,
                                "control_ceiling_y": g.memory_control_ceiling,
+                               "raised_debug_panel": raised_wall(g),
                                "shared_fabrics": {name: {"y_offset": dy, "decoder_x_offset": dx}
                                                   for name, (dy, dx) in shared_memory_tile(g).items()},
                                "scope": "complete literal banks with above-ground local decode and shared isolated read return"},
@@ -596,6 +598,7 @@ def manifest(config: dict, plan: BuildPlan) -> dict:
             "surface_y": g.surface_y, "minimum_build_y": g.minimum_build_y,
             "storage_base_y": g.storage_origin_y, "control_ceiling_y": g.memory_control_ceiling,
             "bank_address_order": "group,layer=divmod(bank_index,layers)",
+            "raised_debug_panel": raised_wall(g),
             "row_interface": "binary-address-to-local-decoder" if g.memory_binary_rows else "one-hot-row-selection",
             "shared_fabrics": {name: {"y_offset": dy, "decoder_x_offset": dx}
                                for name, (dy, dx) in shared_memory_tile(g).items()},

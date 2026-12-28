@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 from statistics import median_low
 
-from ..layout import default_origins, memory_specs, vram_spec
+from ..layout import debug_origin, default_origins, memory_specs, vram_spec
 from .clock import clock_ports, system_clock_origin
 from .controls import control_bounds, control_route_access
 from .debug import debug_ports
@@ -68,7 +68,7 @@ def _column_template(g, spec):
     origins = default_origins(g)
     screen = panel_ports(origins.display,LampPanelSpec(g.display_width,g.display_height,
         g.pixel_pitch_x,g.pixel_pitch_y,g.display_orientation))
-    panels = debug_ports(origins.input.offset(dz=-224),display_signals=True,
+    panels = debug_ports(debug_origin(g, origins.input),display_signals=True,
                          capture_signal="input_capture_busy" in outputs)
     wall = {pin:device for name,points in panels.items()
             for pin,device in zip(outputs[name],points,strict=True)}

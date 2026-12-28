@@ -14,7 +14,7 @@ from .hardware.external_router import ExternalNet, iter_external_router
 from .hardware.interfaces import RoutingInterfaces, system_routing_interfaces
 from .hardware.memory import MemoryFabricSpec
 from .hardware.memory_backbone import fabric_tile_ports, iter_memory_backbone
-from .layout import MachineGeometry, default_origins, memory_placement_options, memory_specs, vram_spec
+from .layout import MachineGeometry, debug_origin, default_origins, memory_placement_options, memory_specs, vram_spec
 from .model import BlockState, Placement, Vec3
 from .synthesis import (
     MacroInstance,
@@ -716,7 +716,7 @@ def _device_netlist(g, inputs, outputs):
         nets.append(ExternalNet("turbo",controls.turbo,(_require_port(inputs,"turbo_switch",1)[0],)))
     nets.append(ExternalNet("manual_step",controls.step,(_require_port(inputs,"step_button",1)[0],)))
     buffered = "input_capture_busy" in outputs
-    diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout or buffered,
+    diagnostics=debug_ports(debug_origin(g, origins.input), display_signals=g.compact_regular_layout or buffered,
                             capture_signal=buffered)
     for name,pins in diagnostics.items():
         nets.extend(_vector_nets(name,_require_port(outputs,name,len(pins)),pins))
@@ -931,7 +931,7 @@ def iter_system_infrastructure(
 
     yield from iter_clock(prepared.clock_origin)
     buffered = "input_capture_busy" in prepared.logic.output_ports
-    yield from iter_debug_panel(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout or buffered,
+    yield from iter_debug_panel(debug_origin(g, origins.input), display_signals=g.compact_regular_layout or buffered,
                                 capture_signal=buffered)
 
     from .hardware.interfaces import iter_constant_high

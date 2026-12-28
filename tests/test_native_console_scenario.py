@@ -11,6 +11,7 @@ from shamaos.hardware.controls import control_actuators, iter_controls, keyboard
 from shamaos.hardware.debug import debug_ports, iter_debug_panel
 from shamaos.mchprs_import import digest, export_world
 from shamaos.model import BlockState, Placement, Vec3
+from shamaos.machine_spec import CACHE_BYTES
 from shamaos.native_console_scenario import build_console_scenario, main
 from shamaos.os_image import build_default_os_image
 from shamaos.worldio import NativeWorldReader, NativeWorldWriter, WorldWriteError
@@ -89,7 +90,7 @@ def test_boot_editor_and_home_require_executing_apps_on_visible_lamps(endpoints)
         if cache:
             assert values["debug_pc[16]"] is False
         assert _decode(values, "debug_app", 0, 4) == app_id
-        assert _decode(values, "debug_cache_used", 0, 32) == min(cache, 4096)
+        assert _decode(values, "debug_cache_used", 0, 32) == min(cache, CACHE_BYTES)
         assert _decode(values, "debug_registers", 256, 32) == r8
         assert _decode(values, "debug_registers", 352, 32) == int(app_id == 1)
         assert _decode(values, "debug_fault", 0, 8) == 0
@@ -411,7 +412,7 @@ def test_all_apps_follow_real_desktop_navigation_and_require_rendered_launch_and
         entry = ShamaFS.deserialize(image.image).stat(app + ".bin")
         size = len(entry.data)
         assert image.slot_binary_lengths[app] == size
-        prefix = entry.data[:4096]
+        prefix = entry.data[:CACHE_BYTES]
         assert scenario["shamaos_app_launch_exit"]["cache_prefixes"][app] == {
             "binary_bytes": size, "cache_used_bytes": len(prefix), "cache_prefix_sha256": sha256(prefix).hexdigest()}
 
@@ -456,7 +457,7 @@ def test_all_apps_follow_real_desktop_navigation_and_require_rendered_launch_and
         launch = steps[index]
         control(launch, "A")
         assert _decode(launch["expect"], "debug_app", 0, 4) == desktop.pending_app
-        assert _decode(launch["expect"], "debug_cache_used", 0, 32) == min(image.slot_binary_lengths[app], 4096)
+        assert _decode(launch["expect"], "debug_cache_used", 0, 32) == min(image.slot_binary_lengths[app], CACHE_BYTES)
         check_title(launch, title)
         # Even a correct debug app/cache label with a stale Desktop frame fails.
         assert title_pixels(title) != title_pixels("DESKTOP > EDITOR")
@@ -464,7 +465,7 @@ def test_all_apps_follow_real_desktop_navigation_and_require_rendered_launch_and
         control(steps[index], "EXIT")
         check_title(steps[index], "DESKTOP > EDITOR")
         assert _decode(steps[index]["expect"], "debug_registers", 8*32, 32) == 1
-        assert _decode(steps[index]["expect"], "debug_cache_used", 0, 32) == min(image.slot_binary_lengths["desktop"], 4096)
+        assert _decode(steps[index]["expect"], "debug_cache_used", 0, 32) == min(image.slot_binary_lengths["desktop"], CACHE_BYTES)
         index += 1
     assert index == len(steps)-1
     control(steps[index], "POWER")

@@ -9,7 +9,7 @@ from shamaos.generator import geometry_from_config, load_config, source_provenan
 from shamaos.hardware.clock import iter_clock, system_clock_origin
 from shamaos.hardware.controls import control_bounds, control_interaction_descriptor, iter_controls
 from shamaos.hardware.debug import iter_debug_panel
-from shamaos.layout import default_origins, plan_machine
+from shamaos.layout import debug_origin, default_origins, plan_machine
 from shamaos.model import Placement, Vec3
 from shamaos.worldio import NativeWorldReader
 
@@ -18,7 +18,7 @@ def test_compact_floorplan_preserves_surface_console_and_routing_corridors():
     geometry = geometry_from_config(load_config("configs/default.toml"))
     plan = plan_machine(geometry)
     boxes = {component.name: component.box for component in plan.components}
-    assert boxes["cache"].min.x - boxes["display"].max.x - 1 == 591
+    assert boxes["flash"].min.x - boxes["display"].max.x - 1 == 591
     assert boxes["debug-panel"].max.z == default_origins(geometry).input.z - 224
     assert boxes["input"].max.z < boxes["display"].min.z
     for name in ("cache", "ram", "flash", "vram", "input", "display", "debug-panel", "clock"):
@@ -34,7 +34,7 @@ def test_saved_compact_console_debug_clock_preserve_every_block_and_grass(tmp_pa
     geometry = geometry_from_config(load_config("configs/default.toml"))
     origins = default_origins(geometry)
     stages = [("console", list(iter_controls(origins.input))),
-              ("debug", list(iter_debug_panel(origins.input.offset(dz=-224)))),
+              ("debug", list(iter_debug_panel(debug_origin(geometry, origins.input)))),
               ("clock", list(iter_clock(system_clock_origin(origins.input))))]
     console_box = control_bounds(origins.input)
     literal = stages[0][1]

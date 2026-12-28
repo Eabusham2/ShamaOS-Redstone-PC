@@ -63,7 +63,7 @@ def test_compact_source_wiring(tmp_path):
     assert verify_stack_links(module, full=True)["private_signals"] == 379
     assert verify_panel_links(module) == InputSchedule(0)
     system.verify_flash_bus(module)
-    expected = {"u_cache": 10, "u_ram": 15, "u_flash": 16, "u_vram": 13}
+    expected = {"u_cache": 11, "u_ram": 15, "u_flash": 16, "u_vram": 13}
     assert expected == system.WORD_LINK_WIDTHS
     for name, width in expected.items():
         row = module["cells"][name]["connections"]["req_addr"]
@@ -72,13 +72,13 @@ def test_compact_source_wiring(tmp_path):
         with pytest.raises(ValueError, match="compact word address"):
             system.verify_flash_bus(module)
         row[0], row[1] = row[1], row[0]
-    assert verify_memory_links(module) == 383
+    assert verify_memory_links(module) == 410
     selected = InputSchedule(8)
     rebound = bind_panel_clocks(initial, tmp_path/"bound.json", selected)
     actual = json.loads(rebound.read_bytes())["modules"]["shama_soc"]
     assert verify_stack_links(actual, full=True)["private_signals"] == 379
     assert verify_panel_links(actual) == selected
-    assert verify_memory_links(actual) == 383
+    assert verify_memory_links(actual) == 410
     assert verify_display_links(actual) == 510
     changed = {(name, pin) for name, cell in actual["cells"].items()
                for pin, bits in cell["connections"].items() if bits != module["cells"][name]["connections"][pin]}
@@ -147,8 +147,8 @@ def test_every_declared_compact_pin_has_a_device(tmp_path, command_defaults):
         _use_compact_geometry(config)
     assert bool(config["generator"].get("compact_regular_layout")) == command_defaults
     prepared = system.prepare_system(config, build_dir=tmp_path, logic_factory=lambda **kw: labels)
-    assert system.check_device_connections(prepared) == dict(shell_bits=1921, device_contacts=1998,
-                                                            external_nets=1921, unwired_shell_bits=0)
+    assert system.check_device_connections(prepared) == dict(shell_bits=1948, device_contacts=2177,
+                                                            external_nets=1948, unwired_shell_bits=0)
     flags = prepared.metadata["debug_panel"]
     busy, = flags["input_capture_busy"]
     assert busy["x"] == flags["debug_flags"][0]["x"] + 4*17
@@ -247,7 +247,7 @@ def test_clock_receipt_all_macro_bindings_and_exact_shell_cut(tmp_path):
                                      routing_branch_y=301, routing_trunk_y=305)
     columns = packed_front(initial)
     new_shell = _front_ports(initial,-50,front_y=295,columns=columns)
-    assert len(columns) == len(set(columns.values())) == 1921
+    assert len(columns) == len(set(columns.values())) == 1948
     assert max(columns.values())-min(columns.values())+1 == (len(columns)-1)*4+1
     assert max(p.x for p in columns)-min(p.x for p in columns)+1 > (len(columns)-1)*4+1
     for before, after in ((initial.input_ports,new_shell.input_ports),

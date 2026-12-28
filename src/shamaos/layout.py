@@ -159,6 +159,48 @@ class StackedBankPacking:
         return self.stacked.bounds(origin, local_controls=local_controls)
 
 
+def shared_end_stacks(g: MachineGeometry) -> bool:
+    """Pack the RAM and flash tails in the 106-bank profile.
+
+    Two full flash columns leave four banks in a third. RAM fills its
+    upper 26 layers. Cache and VRAM flank the six-bank RAM tail in the
+    fourth column. Each vertical boundary keeps four empty blocks.
+    """
+    return (g.memory_share_small_tile and g.memory_binary_rows
+            and (g.bank_words, g.bank_word_bits, g.memory_layer_pitch) == (1024, 32, 12)
+            and (g.cache_bytes, g.ram_bytes, g.flash_bytes, g.vram_bytes)
+            == (8 << 10, 128 << 10, 256 << 10, 32 << 10)
+            and g.banks_per_row >= 3 and g.resolved_memory_layers >= 30
+            and g.storage_origin_y + 359 <= g.memory_control_ceiling
+            and g.storage_origin_y == g.origin.y and g.origin.y + 359 <= 307)
+
+
+def raised_wall(g: MachineGeometry) -> bool:
+    return (shared_end_stacks(g) and g.compact_regular_layout
+            and g.display_orientation == "upright" and g.origin.y + 359 <= 307)
+
+
+def diagnostic_origin(console: Vec3, *, raised: bool) -> Vec3:
+    """Leave the console and screen fixed while clearing the nearest bank."""
+    return console.offset(dy=148, dz=-128) if raised else console.offset(dz=-224)
+
+
+def debug_origin(g: MachineGeometry, console: Vec3) -> Vec3:
+    return diagnostic_origin(console, raised=raised_wall(g))
+
+
+def _end_origins(g, flash_origin, fabrics):
+    # Give the flash address column, RAM address column and upper RAM
+    # storage a separate approach. The 32-block inset puts the two
+    # decoders sixteen blocks apart. No read or write path is shared.
+    shared = shared_memory_tile(g)
+    ram_origin = fabrics["flash"].group_origin(flash_origin, 2).offset(dx=32, dy=shared["ram"][0])
+    end = fabrics["ram"].group_origin(ram_origin, 1)
+    return dict(flash=flash_origin, ram=ram_origin,
+                cache=replace(end, y=g.storage_origin_y),
+                vram=replace(end, y=g.storage_origin_y + shared["vram"][0]))
+
+
 def default_origins(g: MachineGeometry) -> PhysicalOrigins:
     if g.memory_across:
         return _across_origins(replace(g, memory_across=False))
@@ -172,7 +214,11 @@ def default_origins(g: MachineGeometry) -> PhysicalOrigins:
     left = ox + 2_400
     fabrics = {"cache": cache, "vram": vram_spec(g), "ram": ram, "flash": flash}
     shared = shared_memory_tile(g)
-    if shared:
+    if shared_end_stacks(g):
+        # A complete unturned layout uses the same layer ownership.
+        base = Vec3(left - flash.decoder_x_offset + 4, g.storage_origin_y, oz)
+        memory_origins = _end_origins(g, base, fabrics)
+    elif shared:
         # Independently controlled cache/VRAM/RAM share X/Z only after their
         # full native banks, four-block separators and decoder columns fit.
         x = left - min(fabrics[name].bounds(Vec3(0, g.storage_origin_y + dy, 0)).min.x
@@ -218,6 +264,10 @@ def _across_origins(longitudinal):
     # the debug stairs can pass over a shorter outer stack.
     center = (min(b.min.z for b in boxes) + max(b.max.z for b in boxes)) // 2
     dx = ((origins.input.x + center + 8) // 16) * 16
+    if raised_wall(longitudinal):
+        # Four staggered native faces use three more 16-block turns.
+        # Keep the east and west shell contacts within every memory face.
+        dx += 3 * 16
     clearance = _stair_run(longitudinal.minimum_build_y - 1) + 16
     dz = ((origins.input.z - 224 - clearance - max(b.max.x for b in boxes)) // 16) * 16
     if (longitudinal.compact_regular_layout and longitudinal.memory_binary_rows
@@ -226,8 +276,9 @@ def _across_origins(longitudinal):
         # six blocks south, then turns north on its own column. Keep two
         # blocks for the halo until it is three above the obstructing tile.
         # The real router checks all stair steps, turns and timing again.
-        y = origins.input.y+1
-        front = origins.input.z-224
+        wall = debug_origin(longitudinal, origins.input)
+        y = wall.y + 1
+        front = wall.z
         limits = []
         for name, fabric in zip(names, fabrics, strict=True):
             for box in fabric.collision_bounds(getattr(origins,name)):
@@ -303,6 +354,13 @@ def _compact_regular(g, original, fabrics, shared):
     # visible grid. Beyond their climbs the flat wires clear the Y307 canopy.
     right = max(panel_bounds(display, panel).max.x, console.x + 300 + _stair_run(console.y + 1),
                 *(pin.x + _stair_run(pin.y) for pin in panel_route_access(display, panel)))
+    if shared_end_stacks(g):
+        # The first flash decoder occupies the west edge of the group.
+        # Preserve its chunk phase when rotating behind the console.
+        edge = _first_aligned(0, right + 17)
+        base = Vec3(edge - fabrics["flash"].decoder_x_offset + 4,
+                    g.storage_origin_y, g.origin.z + (4 - g.origin.z) % 16)
+        return replace(original, input=console, display=display, **_end_origins(g, base, fabrics))
     groups = ([tuple(shared)] if shared else []) + [(key,) for key in fabrics if key not in shared]
     # Full-depth rows can send their north inputs and south read returns past
     # the neighboring faces. A short tail or extra row instead needs room for
@@ -355,6 +413,10 @@ def shared_memory_tile(g: MachineGeometry) -> dict[str, tuple[int, int]]:
     Higher grass presets or explicit lower layer limits fall back to separate
     tiles. Each fabric keeps its own bank/address/data/enable/return circuits.
     """
+    if shared_end_stacks(g):
+        # Offsets relative to the storage floor. The RAM tail sits between
+        # cache and VRAM. The first RAM group also covers the flash tail.
+        return {"cache": (0, -170), "ram": (52, -154), "vram": (128, -138)}
     if not g.memory_share_small_tile or not g.memory_binary_rows:
         return {}
     bank = MemoryBankSpec(words=g.bank_words, word_bits=g.bank_word_bits)
@@ -383,10 +445,17 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
     bank = MemoryBankSpec(words=g.bank_words, word_bits=g.bank_word_bits)
     banks = (total_bytes + bank.bytes - 1) // bank.bytes
     layers = min(g.resolved_memory_layers, banks)
+    if shared_end_stacks(g) and total_bytes == g.ram_bytes:
+        layers = 26
     fabric = StackedMemoryFabricSpec(total_bytes=total_bytes, bank=bank,
                                   banks_per_row=min(g.banks_per_row, max(1, math.ceil(banks / max(1, layers)))),
                                   layers=layers, layer_pitch=g.memory_layer_pitch, binary_rows=g.memory_binary_rows,
                                   decoder_x_offset=decoder_x_offset, across=g.memory_across)
+    if shared_end_stacks(g) and fabric.group_count > 1:
+        # Each column gets a distinct approach for the read-enable stair.
+        # The front stack includes two extra interleaved decoder lanes.
+        pitch = 280 if total_bytes == g.flash_bytes else 312
+        return replace(fabric, bank_gap_x=pitch-bank.width, column_stagger_z=16)
     if g.compact_regular_layout and fabric.banks_per_row > 1:
         if (fabric.group_count == fabric.banks_per_row == 2 and fabric.binary_rows
                 and fabric.tile_spec(1).words == bank.words and decoder_x_offset == BINARY_ROW_X_OFFSET):
@@ -524,7 +593,7 @@ def plan_machine(g: MachineGeometry, *, origins: PhysicalOrigins | None = None) 
     ))
 
     for name, origin, bounds in (
-        ("debug-panel", origins.input.offset(0, 0, -224), DEBUG_BOUNDS),
+        ("debug-panel", debug_origin(g, origins.input), DEBUG_BOUNDS),
         ("clock", system_clock_origin(origins.input), CLOCK_BOUNDS),
     ):
         plan.add(ComponentPlan(name, Box(origin.offset(*bounds[0]), origin.offset(*bounds[1])),
