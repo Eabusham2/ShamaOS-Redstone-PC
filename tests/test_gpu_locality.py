@@ -1,4 +1,11 @@
 """Check command storage reuse and the GPU's shared buses under contention."""
+from collections import Counter
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
 import pytest
 
 from shamaos.gpu import GPUOp as G
@@ -47,3 +54,55 @@ def test_vram_port_switches_streams_and_preserves_mmio_decoding(private_gpu, tmp
         for addr in (0x29, 0x60, 0x7c, 0x80, 0xbc, 0x3fc, 0xc00):
             s.read(addr, 0)
     run(private_gpu, tmp_path, s, depth=3, direct_stall=True, drain_delay=9)
+
+
+@pytest.mark.parametrize("height", [1, 5, 13, 29, 180])
+def test_private_row_groups_keep_cursor_moves_across_copy_and_reset_clip(private_gpu, tmp_path, height):
+    # Exercise an unpaired final row, group boundaries and centers outside
+    # both edges. Copy clears differences only, even with a cursor pending.
+    s = Scenario(32, height).seed_back(180)
+    s.command(G.SWAP_BUFFER).command(G.COPY_BUFFER)
+    s.command(G.SET_CLIP, 0x80000000, -1, 0x7fffffff, height - 1)
+    for y in sorted({0, height - 1, height // 2, *range(7, height, 8)}):
+        s.command(G.INVERT_PIXEL, 31, y)
+    s.command(G.SET_CURSOR, 0x7fffffff, -2, 1)
+    s.command(G.SET_CURSOR, 31, height + 1, 3).command(G.SWAP_BUFFER).check()
+    s.command(G.SET_CURSOR, 31, height - 1, 1).command(G.COPY_BUFFER)
+    s.command(G.SET_CURSOR, 1, 0x80000000, 1).command(G.RESET_CLIP)
+    s.command(G.PUSH_DIRTY).check().command(G.SWAP_BUFFER).check()
+    s.read(0x44, 0).read(0x48, 0).read(0x4c, 31).read(0x50, height - 1)
+    s.read(0x34, 1).read(0x38, 0x80000000)
+    s.command(G.CLEAR, 1).command(G.SWAP_BUFFER).command(G.FENCE).check()
+    run(private_gpu, tmp_path, s, depth=3, drain_delay=17)
+
+
+def test_native_dirty_and_register_pairs_have_local_controls(tmp_path):
+    yosys = shutil.which("yosys", path=str(Path(sys.executable).parent)) or shutil.which("yosys")
+    if not yosys:
+        pytest.skip("Yosys required to inspect the native GPU wiring")
+    root = Path(__file__).resolve().parents[1]
+    output = tmp_path / "gpu.json"
+    script = ("read_verilog -sv -defer -I rtl -DSHAMA_PRIVATE_GPU_QUEUE "
+              "rtl/shama_native_cells.svh rtl/shama_font5x7.sv rtl/shama_gpu.sv; "
+              "hierarchy -check -top shama_gpu; proc; opt -fast; check -assert; "
+              f'write_json "{output}"')
+    subprocess.run([yosys, "-Qq", "-p", script], cwd=root, check=True, timeout=30)
+    gpu = json.loads(output.read_bytes())["modules"]["shama_gpu"]
+    nets = {k: v["bits"] for k, v in gpu["netnames"].items()}
+    cells = gpu["cells"].values()
+    buffered = {c["connections"]["Y"][0] for c in cells if c["type"] == "BUF"}
+    pairs = Counter(tuple(c["connections"][pin][0] for pin in "ABCD")
+                    for c in cells if c["type"] == "AO22")
+    for signal in ("keep_dirty", "keep_center", "shift_center"):
+        assert len(set(nets[signal])) == 12
+        assert set(nets[signal]) <= buffered
+    dirty, columns = nets["buffer_diff_rows"], nets["dirty_column"]
+    for i in range(0, 180, 2):
+        assert pairs[dirty[i], columns[i % 16], dirty[i + 1], columns[i % 16 + 1]] == 1
+    for i, bit in enumerate(dirty):
+        assert pairs[bit, nets["keep_dirty"][i // 16], nets["dirty_high"][i // 16],
+                     nets["row_low"][i % 16]] == 1
+    data, select = nets["response_data"], nets["response_select"]
+    for i in range(0, 16, 2):
+        for lane in range(32):
+            assert pairs[data[32*i+lane], select[i], data[32*(i+1)+lane], select[i+1]] == 1

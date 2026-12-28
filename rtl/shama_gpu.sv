@@ -339,9 +339,9 @@ module shama_gpu #(
     wire signed [31:0] scan_y = $signed({1'b0,push_row});
     logic visible_pixel, word_has_overlay;
 
-    // SET_CURSOR, framebuffer writes and scanout never use the decoder
-    // together. Split it into short shared prefixes and suffixes. The range
-    // gate checks all 32 bits before the signed cursor can set a mask bit.
+    // Cursor and pixel writes share a decoder. Scanout reads push_row
+    // directly so its advance decision never waits on the write address.
+    // A center must pass the full signed range check before setting a bit.
     localparam integer CENTER_BITS = $clog2(HEIGHT+4);
     localparam integer LOW_BITS = CENTER_BITS/2;
     localparam integer HIGH_BITS = CENTER_BITS-LOW_BITS;
@@ -350,8 +350,7 @@ module shama_gpu #(
     wire mark_all = rst || (state==ST_DISPATCH && cur_op==GPU_SCROLL) ||
                     (state==ST_CLEAR_WRITE && vram_ready);
     wire mark_pixel = state==ST_PIXEL_WRITE && vram_ready;
-    wire [CENTER_BITS-1:0] row_key = state==ST_DISPATCH ? cursor_y[CENTER_BITS-1:0] :
-                                     state==ST_PIXEL_WRITE ? pix_y : push_row;
+    wire [CENTER_BITS-1:0] row_key = state==ST_DISPATCH ? cursor_y[CENTER_BITS-1:0] : pix_y;
     // Qualify the two write strobes once per group instead of once per
     // bit. A swap reads the same groups by reducing the selected column
     // locally, then choosing just the matching group.
@@ -364,28 +363,40 @@ module shama_gpu #(
     wire [ROW_GROUP_SIZE-1:0] row_low;
     wire [(1<<HIGH_BITS)-1:0] row_high, cursor_high;
     wire [ROW_GROUPS-1:0] dirty_high, dirty_hit;
-    wire [ROW_GROUPS*ROW_GROUP_SIZE-1:0] row_matches;
-    for(genvar lo=0;lo<(1<<LOW_BITS);lo=lo+1)
+    localparam integer PAIRS_PER_GROUP = ROW_GROUP_SIZE/2;
+    localparam integer CENTER_GROUPS = (HEIGHT+4+ROW_GROUP_SIZE-1)/ROW_GROUP_SIZE;
+    wire [ROW_GROUPS*PAIRS_PER_GROUP-1:0] row_pairs;
+    wire [ROW_GROUP_SIZE-1:0] dirty_column;
+    wire [ROW_GROUPS-1:0] dirty_select;
+    for(genvar i=0;i<ROW_GROUPS;i++)
+        assign dirty_select[i]=(push_row>>LOW_BITS)==i;
+    for(genvar lo=0;lo<ROW_GROUP_SIZE;lo++) begin : decode_row_column
+        assign dirty_column[lo] = push_row[LOW_BITS-1:0]==lo;
         assign row_low[lo] = mark_all || row_key[LOW_BITS-1:0]==lo;
-    for(genvar hi=0;hi<(1<<HIGH_BITS);hi=hi+1) begin : decode_row_group
-        assign row_high[hi] = mark_all || row_key[CENTER_BITS-1:LOW_BITS]==hi;
+    end
+    for(genvar hi=0;hi<(1<<HIGH_BITS);hi++) begin : decode_row_group
+        assign row_high[hi] = row_key[CENTER_BITS-1:LOW_BITS]==hi;
         assign cursor_high[hi] = rst || (mark_cursor && row_high[hi]);
         if(hi<ROW_GROUPS) begin
             assign dirty_high[hi] = mark_all || (mark_pixel && row_high[hi]);
-            assign dirty_hit[hi] = row_high[hi] && |row_matches[hi*ROW_GROUP_SIZE+:ROW_GROUP_SIZE];
+            assign dirty_hit[hi] = dirty_select[hi] && |row_pairs[hi*PAIRS_PER_GROUP+:PAIRS_PER_GROUP];
         end
     end
-    wire [HEIGHT-1:0] row_mask;
-    for(genvar row=0;row<ROW_GROUPS*ROW_GROUP_SIZE;row++) begin : dirty_rows
-        if(row<HEIGHT) begin
-            assign row_matches[row] = buffer_diff_rows[row] && row_low[row%ROW_GROUP_SIZE];
-            assign row_mask[row] = dirty_high[row/ROW_GROUP_SIZE] && row_low[row%ROW_GROUP_SIZE];
-        end else assign row_matches[row] = 1'b0;
-    end
-    wire [HEIGHT+3:0] center_mask;
-    for(genvar row=0;row<HEIGHT+4;row=row+1) begin: decode_center
-        localparam [CENTER_BITS-1:0] KEY = row-2;
-        assign center_mask[row] = cursor_high[KEY[CENTER_BITS-1:LOW_BITS]] && row_low[KEY[LOW_BITS-1:0]];
+    // Two neighboring rows drive a single term in their local read tree.
+    // A partial group ends with a single bit or a pair, followed by zeros.
+    for(genvar pair=0;pair<ROW_GROUPS*PAIRS_PER_GROUP;pair++) begin : dirty_pairs
+        localparam integer R=pair*2, C=R%ROW_GROUP_SIZE;
+        if(R+1<HEIGHT) begin
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+            AO22 read_two(.A(buffer_diff_rows[R]),.B(dirty_column[C]),
+                          .C(buffer_diff_rows[R+1]),.D(dirty_column[C+1]),.Y(row_pairs[pair]));
+`else
+            assign row_pairs[pair] = (buffer_diff_rows[R] && dirty_column[C]) ||
+                                     (buffer_diff_rows[R+1] && dirty_column[C+1]);
+`endif
+        end else if(R<HEIGHT)
+            assign row_pairs[pair] = buffer_diff_rows[R] && dirty_column[C];
+        else assign row_pairs[pair]=1'b0;
     end
     // Preserve all 32 bits for MMIO and off-screen rejection. Only an
     // in-range X or a center within two rows of the panel is compared
@@ -410,15 +421,49 @@ module shama_gpu #(
     // After HEIGHT shifts only the low four positions can still be
     // nonzero. Clear these on retirement, including a stalled drain.
     wire [HEIGHT+3:0] center_next = pending_centers>>1;
+    wire [HEIGHT+3:0] shift_data = {center_next[HEIGHT+3:4],scan_done ? 4'd0 : center_next[3:0]};
+    wire [HEIGHT+3:0] pending_next;
+    wire [HEIGHT-1:0] dirty_next;
+    wire [CENTER_GROUPS-1:0] keep_center, shift_center;
+    wire [ROW_GROUPS-1:0] keep_dirty;
+    // Each control drives one repeater per group. A completed copy
+    // clears the differences and preserves pending cursor moves.
+    for(genvar group=0;group<CENTER_GROUPS;group++) begin : row_controls
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+        BUF hold(.A(!rst),.Y(keep_center[group]));
+        BUF advance(.A(!rst && (advance_row || scan_done)),.Y(shift_center[group]));
+        if(group<ROW_GROUPS) BUF retain(.A(!rst && !copy_done),.Y(keep_dirty[group]));
+`else
+        assign keep_center[group]=!rst;
+        assign shift_center[group]=!rst && (advance_row || scan_done);
+        if(group<ROW_GROUPS) assign keep_dirty[group]=!rst && !copy_done;
+`endif
+    end
+    for(genvar row=0;row<HEIGHT;row++) begin : dirty_rows
+        localparam integer G=row/ROW_GROUP_SIZE, C=row%ROW_GROUP_SIZE;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+        AO22 mark(.A(buffer_diff_rows[row]),.B(keep_dirty[G]),
+                  .C(dirty_high[G]),.D(row_low[C]),.Y(dirty_next[row]));
+`else
+        assign dirty_next[row]=(buffer_diff_rows[row] && keep_dirty[G]) || (dirty_high[G] && row_low[C]);
+`endif
+    end
+    for(genvar row=0;row<HEIGHT+4;row++) begin : decode_center
+        localparam [CENTER_BITS-1:0] KEY = row-2;
+        localparam integer G=row/ROW_GROUP_SIZE;
+        wire remember;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+        AO22 mark(.A(pending_centers[row]),.B(keep_center[G]),
+                  .C(cursor_high[KEY[CENTER_BITS-1:LOW_BITS]]),.D(row_low[KEY[LOW_BITS-1:0]]),.Y(remember));
+`else
+        assign remember=(pending_centers[row] && keep_center[G]) ||
+                        (cursor_high[KEY[CENTER_BITS-1:LOW_BITS]] && row_low[KEY[LOW_BITS-1:0]]);
+`endif
+        assign pending_next[row]=shift_center[G] ? shift_data[row] : remember;
+    end
     always_ff @(posedge clk) begin
-        if(copy_done && !rst) buffer_diff_rows<='0;
-        else buffer_diff_rows<=buffer_diff_rows | row_mask;
-
-        // A cursor move marks the old center. The last new center
-        // remains available in cursor_y until the next presentation.
-        if(!rst && (advance_row || scan_done))
-            pending_centers<={center_next[HEIGHT+3:4],scan_done ? 4'd0 : center_next[3:0]};
-        else pending_centers<=pending_centers | center_mask;
+        buffer_diff_rows<=dirty_next;
+        pending_centers<=pending_next;
     end
 
     // Share one bit select and replacement path between pixel RMW and
@@ -725,41 +770,60 @@ module shama_gpu #(
     end
     wire [14:0] transfer_addr = {transfer_base[14:2]+transfer_word,2'b00};
 
-    // Decode directly onto one return bus. The low bit is only used at
-    // address 11. After a fence, registers 11 and 12 share the counter.
-    // The top two bits separate direct VRAM, inactive and register reads.
+    // The sixteen 32-bit sources share eight local read pairs. Clip
+    // bounds, cursor words, all eight arguments and the last fence
+    // retain every bit. The narrow status fields join the bus once.
     wire [7:0] response_index = {direct_vram_access, !(mmio_valid && reg_addr),
                                  reg_index, read_fence};
+    wire [511:0] response_data = {vram_rdata,fence_count,cursor_y,cursor_x,
+                                  clip_y1,clip_x1,clip_y0,clip_x0,
+                                  arg_reg[7],arg_reg[6],arg_reg[5],arg_reg[4],
+                                  arg_reg[3],arg_reg[2],arg_reg[1],arg_reg[0]};
+    wire [15:0] response_select;
+    wire reg_selected=mmio_valid && reg_addr && !direct_vram_access;
+    for(genvar n=0;n<8;n++)
+        assign response_select[n]=reg_selected && reg_index==n+2;
+    for(genvar n=0;n<4;n++)
+        assign response_select[n+8]=reg_selected && reg_index==n+17;
+    assign response_select[12]=reg_selected && reg_index==13;
+    assign response_select[13]=reg_selected && reg_index==14;
+    assign response_select[14]=reg_selected && (reg_index==12 || (reg_index==11 && read_fence));
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+    BUF direct_read(.A(direct_vram_access),.Y(response_select[15]));
+`else
+    assign response_select[15]=direct_vram_access;
+`endif
+    wire [31:0] wide_result;
+    for(genvar b=0;b<32;b++) begin : response_bit
+        wire [7:0] terms;
+        for(genvar p=0;p<8;p++) begin : sources
+            localparam integer LO=2*p, HI=LO+1;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+            AO22 select_data(.A(response_data[32*LO+b]),.B(response_select[LO]),
+                             .C(response_data[32*HI+b]),.D(response_select[HI]),.Y(terms[p]));
+`else
+            assign terms[p]=(response_data[32*LO+b] && response_select[LO]) ||
+                            (response_data[32*HI+b] && response_select[HI]);
+`endif
+        end
+        assign wide_result[b]=|terms;
+    end
+    logic [31:0] narrow_result;
     always_comb begin
         casez(response_index)
-            {2'b00,5'd0,1'b?}:mmio_rdata=(capacity_fault<<18)|(queue_error<<17)|(front_sel<<16)|(q_count<<4)|(state!=ST_IDLE);
-            {2'b00,5'd1,1'b?}:mmio_rdata={24'd0,command_reg};
-            {2'b00,5'd2,1'b?}:mmio_rdata=arg_reg[0];
-            {2'b00,5'd3,1'b?}:mmio_rdata=arg_reg[1];
-            {2'b00,5'd4,1'b?}:mmio_rdata=arg_reg[2];
-            {2'b00,5'd5,1'b?}:mmio_rdata=arg_reg[3];
-            {2'b00,5'd6,1'b?}:mmio_rdata=arg_reg[4];
-            {2'b00,5'd7,1'b?}:mmio_rdata=arg_reg[5];
-            {2'b00,5'd8,1'b?}:mmio_rdata=arg_reg[6];
-            {2'b00,5'd9,1'b?}:mmio_rdata=arg_reg[7];
-            {2'b00,5'd11,1'b0}:mmio_rdata={31'd0,read_pixel};
-            {2'b00,5'd11,1'b1},
-            {2'b00,5'd12,1'b?}:mmio_rdata=fence_count;
-            {2'b00,5'd13,1'b?}:mmio_rdata=cursor_x;
-            {2'b00,5'd14,1'b?}:mmio_rdata=cursor_y;
-            {2'b00,5'd15,1'b?}:mmio_rdata=presented_rows;
-            {2'b00,5'd16,1'b?}:mmio_rdata={30'd0,cursor_single,cursor_enabled};
-            {2'b00,5'd17,1'b?}:mmio_rdata=clip_x0;
-            {2'b00,5'd18,1'b?}:mmio_rdata=clip_y0;
-            {2'b00,5'd19,1'b?}:mmio_rdata=clip_x1;
-            {2'b00,5'd20,1'b?}:mmio_rdata=clip_y1;
-            {2'b00,5'd21,1'b?}:mmio_rdata={24'd0,font_id};
-            {2'b00,5'd22,1'b?}:mmio_rdata={31'd0,draw_color};
-            {2'b00,5'd23,1'b?}:mmio_rdata={24'd0,notice_code};
-            8'b1???????:mmio_rdata=vram_rdata;
-            default:mmio_rdata=0;
+            {2'b00,5'd0,1'b?}:narrow_result=(capacity_fault<<18)|(queue_error<<17)|
+                                             (front_sel<<16)|(q_count<<4)|(state!=ST_IDLE);
+            {2'b00,5'd1,1'b?}:narrow_result={24'd0,command_reg};
+            {2'b00,5'd11,1'b0}:narrow_result={31'd0,read_pixel};
+            {2'b00,5'd15,1'b?}:narrow_result=presented_rows;
+            {2'b00,5'd16,1'b?}:narrow_result={30'd0,cursor_single,cursor_enabled};
+            {2'b00,5'd21,1'b?}:narrow_result={24'd0,font_id};
+            {2'b00,5'd22,1'b?}:narrow_result={31'd0,draw_color};
+            {2'b00,5'd23,1'b?}:narrow_result={24'd0,notice_code};
+            default:narrow_result=0;
         endcase
     end
+    assign mmio_rdata=wide_result | narrow_result;
 
     // Independent sources drive the write bus in mutually exclusive
     // states. Preserve the direct data on reads as well as writes.
@@ -879,21 +943,70 @@ module shama_gpu #(
         end
     endtask
 
-    integer i;
+    // Cursor and clip fields are independent of the issue register after
+    // dispatch. Each 32-bit word has local hold and write lines. The clip
+    // reset defaults are nonzero only for the two far edges.
+    wire set_cursor=state==ST_DISPATCH && cur_op==GPU_SET_CURSOR;
+    wire set_clip=state==ST_DISPATCH && cur_op==GPU_SET_CLIP;
+    wire clear_clip=rst || (state==ST_DISPATCH && cur_op==GPU_RESET_CLIP);
+    wire [191:0] positions={clip_y1,clip_x1,clip_y0,clip_x0,cursor_y,cursor_x};
+    wire [191:0] new_positions={ca[3],ca[2],ca[1],ca[0],ca[1],ca[0]};
+    wire [191:0] position_next;
+    for(genvar n=0;n<6;n++) begin : position_word
+        wire update=n<2 ? set_cursor : set_clip;
+        wire clear=n<2 ? rst : clear_clip;
+        wire hold,load;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+        BUF hold_driver(.A(!clear && !update),.Y(hold));
+        BUF load_driver(.A(!clear && update),.Y(load));
+`else
+        assign hold=!clear && !update, load=!clear && update;
+`endif
+        for(genvar lane=0;lane<32;lane++) begin : store
+            localparam integer BIT=n*32+lane;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+            AO22 choose(.A(positions[BIT]),.B(hold),.C(new_positions[BIT]),
+                        .D(load),.Y(position_next[BIT]));
+`else
+            assign position_next[BIT]=(positions[BIT] && hold) || (new_positions[BIT] && load);
+`endif
+        end
+    end
+    always_ff @(posedge clk) begin
+        {clip_y0,clip_x0,cursor_y,cursor_x}<=position_next[127:0];
+        clip_x1<=position_next[159:128] | (clear_clip ? WIDTH-1 : 0);
+        clip_y1<=position_next[191:160] | (clear_clip ? HEIGHT-1 : 0);
+    end
+
+    // Suppress both products on reset. Each argument gets its own
+    // controls, so reset and MMIO selection stop at word boundaries.
+    for(genvar n=0;n<8;n++) begin : mmio_argument
+        wire selected=mmio_valid && mmio_we && reg_addr && reg_index==n+2;
+        wire keep_word=!rst && !selected;
+        wire write_word=!rst && selected;
+        wire [31:0] next_arg;
+        for(genvar lane=0;lane<32;lane++) begin : store
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+            AO22 choose(.A(arg_reg[n][lane]),.B(keep_word),
+                        .C(mmio_wdata[lane]),.D(write_word),.Y(next_arg[lane]));
+`else
+            assign next_arg[lane]=(arg_reg[n][lane] && keep_word) || (mmio_wdata[lane] && write_word);
+`endif
+        end
+        always_ff @(posedge clk) arg_reg[n]<=next_arg;
+    end
+
     always_ff @(posedge clk) begin
         if(rst) begin
             state<=ST_IDLE;
             front_sel<=0;
             draw_color<=1;
             font_id<=0;
-            cursor_x<=0;cursor_y<=0;
             cursor_enabled<=0;cursor_single<=0;
             pending_cursor<=0;
             push_row<=0;presented_rows<=0;
-            clip_x0<=0;clip_y0<=0;clip_x1<=WIDTH-1;clip_y1<=HEIGHT-1;
             read_fence<=0;read_pixel<=0;fence_count<=0;queue_error<=0;capacity_fault<=0;notice_code<=0;
             command_reg<=0;
-            for(i=0;i<8;i=i+1) arg_reg[i]<=0;
             // Reset the command header and both scroll displacements so
             // the idle decoder has a defined NOP and no shift. The next
             // pop replaces all 129 bits before any other payload is used.
@@ -915,21 +1028,8 @@ module shama_gpu #(
             push_word_index<=0;push_bit_index<=0;push_word<=0;push_word_column<=0;
         end else begin
             if(clear_capacity_fault) capacity_fault<=0;
-            // Register MMIO writes.
-            if(mmio_valid && mmio_we && reg_addr) begin
-                case(reg_index)
-                    5'd1:command_reg<=mmio_wdata[7:0];
-                    5'd2:arg_reg[0]<=mmio_wdata;
-                    5'd3:arg_reg[1]<=mmio_wdata;
-                    5'd4:arg_reg[2]<=mmio_wdata;
-                    5'd5:arg_reg[3]<=mmio_wdata;
-                    5'd6:arg_reg[4]<=mmio_wdata;
-                    5'd7:arg_reg[5]<=mmio_wdata;
-                    5'd8:arg_reg[6]<=mmio_wdata;
-                    5'd9:arg_reg[7]<=mmio_wdata;
-                    default:begin end
-                endcase
-            end
+            if(mmio_valid && mmio_we && reg_addr && reg_index==1)
+                command_reg<=mmio_wdata[7:0];
 
 `ifdef SHAMA_PRIVATE_GPU_QUEUE
             // Edge N captures pins, N+1 asserts the registered write, N+2
@@ -1086,12 +1186,7 @@ module shama_gpu #(
                             end
                         end
 
-                        GPU_SET_CLIP:begin
-                            clip_x0<=ca[0];clip_y0<=ca[1];clip_x1<=ca[2];clip_y1<=ca[3];state<=ST_IDLE;
-                        end
-                        GPU_RESET_CLIP:begin
-                            clip_x0<=0;clip_y0<=0;clip_x1<=WIDTH-1;clip_y1<=HEIGHT-1;state<=ST_IDLE;
-                        end
+                        GPU_SET_CLIP,GPU_RESET_CLIP:state<=ST_IDLE;
                         GPU_SET_FONT:begin
                             // Only the resident 5x7 font is installed. Reject
                             // unsupported IDs instead of pretending to select one.
@@ -1102,7 +1197,7 @@ module shama_gpu #(
                         GPU_SET_COLOR:begin draw_color<=ca[0][0];state<=ST_IDLE;end
                         GPU_SET_CURSOR:begin
                             pending_cursor<=ca[2][0];
-                            cursor_x<=ca[0];cursor_y<=ca[1];cursor_enabled<=ca[2][0];
+                            cursor_enabled<=ca[2][0];
                             cursor_single<=ca[2][1];
                             state<=ST_IDLE;
                         end
