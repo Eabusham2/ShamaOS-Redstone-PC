@@ -1,0 +1,819 @@
+{
+  "apps": [
+    {
+      "all_memory_pools_used_bytes": 189120,
+      "all_memory_pools_used_percent": 58.44541139240506,
+      "app": "desktop",
+      "assembly_scratch_bytes": 0,
+      "available_heap_bytes": 86016,
+      "conditional_assembly_staging_bytes": 0,
+      "executable_bytes": 384,
+      "fast_bytes": 384,
+      "fast_kib": 0.375,
+      "fast_percent": 9.375,
+      "heap_bytes_at_peak_workspace": 86016,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 86016
+        }
+      ],
+      "installed_flash_attributed_bytes": 2948,
+      "installed_flash_capacity_percent": 1.439453125,
+      "largest_initial_heap_allocation_bytes": 86016,
+      "on_demand_document_bytes": 0,
+      "peak_all_memory_pools_used_bytes_without_heap": 189120,
+      "peak_all_memory_pools_used_percent_without_heap": 58.44541139240506,
+      "peak_ram_bytes_with_all_available_heap": 88320,
+      "peak_ram_bytes_without_heap": 2304,
+      "peak_ram_percent_with_all_available_heap": 89.84375,
+      "peak_ram_percent_without_heap": 2.34375,
+      "ram_bytes": 2304,
+      "ram_kib": 2.25,
+      "ram_percent": 2.34375,
+      "uncached_code_bytes": 0,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 0
+    },
+    {
+      "all_memory_pools_used_bytes": 196732,
+      "all_memory_pools_used_percent": 60.7978144778481,
+      "app": "editor",
+      "assembly_scratch_bytes": 4096,
+      "available_heap_bytes": 86016,
+      "conditional_assembly_staging_bytes": 12,
+      "executable_bytes": 4084,
+      "fast_bytes": 4084,
+      "fast_kib": 3.98828125,
+      "fast_percent": 99.70703125,
+      "heap_bytes_at_peak_workspace": 20480,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 86016
+        }
+      ],
+      "installed_flash_attributed_bytes": 26872,
+      "installed_flash_capacity_percent": 13.12109375,
+      "largest_initial_heap_allocation_bytes": 86016,
+      "on_demand_document_bytes": 65536,
+      "peak_all_memory_pools_used_bytes_without_heap": 196744,
+      "peak_all_memory_pools_used_percent_without_heap": 60.80152294303797,
+      "peak_ram_bytes_with_all_available_heap": 92244,
+      "peak_ram_bytes_without_heap": 71764,
+      "peak_ram_percent_with_all_available_heap": 93.83544921875,
+      "peak_ram_percent_without_heap": 73.00211588541667,
+      "ram_bytes": 6216,
+      "ram_kib": 6.0703125,
+      "ram_percent": 6.3232421875,
+      "uncached_code_bytes": 0,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 212
+    },
+    {
+      "all_memory_pools_used_bytes": 194980,
+      "all_memory_pools_used_percent": 60.256378560126585,
+      "app": "files",
+      "assembly_scratch_bytes": 0,
+      "available_heap_bytes": 86016,
+      "conditional_assembly_staging_bytes": 0,
+      "executable_bytes": 3208,
+      "fast_bytes": 3208,
+      "fast_kib": 3.1328125,
+      "fast_percent": 78.3203125,
+      "heap_bytes_at_peak_workspace": 86016,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 86016
+        }
+      ],
+      "installed_flash_attributed_bytes": 21900,
+      "installed_flash_capacity_percent": 10.693359375,
+      "largest_initial_heap_allocation_bytes": 86016,
+      "on_demand_document_bytes": 0,
+      "peak_all_memory_pools_used_bytes_without_heap": 194980,
+      "peak_all_memory_pools_used_percent_without_heap": 60.256378560126585,
+      "peak_ram_bytes_with_all_available_heap": 91356,
+      "peak_ram_bytes_without_heap": 5340,
+      "peak_ram_percent_with_all_available_heap": 92.93212890625,
+      "peak_ram_percent_without_heap": 5.43212890625,
+      "ram_bytes": 5340,
+      "ram_kib": 5.21484375,
+      "ram_percent": 5.43212890625,
+      "uncached_code_bytes": 0,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 212
+    },
+    {
+      "all_memory_pools_used_bytes": 199264,
+      "all_memory_pools_used_percent": 61.580300632911396,
+      "app": "miner",
+      "assembly_scratch_bytes": 0,
+      "available_heap_bytes": 81920,
+      "conditional_assembly_staging_bytes": 0,
+      "executable_bytes": 5440,
+      "fast_bytes": 4096,
+      "fast_kib": 4.0,
+      "fast_percent": 100.0,
+      "heap_bytes_at_peak_workspace": 81920,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 4096
+        },
+        {
+          "base": 20480,
+          "bytes": 77824
+        }
+      ],
+      "installed_flash_attributed_bytes": 60160,
+      "installed_flash_capacity_percent": 29.375,
+      "largest_initial_heap_allocation_bytes": 77824,
+      "on_demand_document_bytes": 0,
+      "peak_all_memory_pools_used_bytes_without_heap": 199264,
+      "peak_all_memory_pools_used_percent_without_heap": 61.580300632911396,
+      "peak_ram_bytes_with_all_available_heap": 90656,
+      "peak_ram_bytes_without_heap": 8736,
+      "peak_ram_percent_with_all_available_heap": 92.22005208333333,
+      "peak_ram_percent_without_heap": 8.88671875,
+      "ram_bytes": 8736,
+      "ram_kib": 8.53125,
+      "ram_percent": 8.88671875,
+      "uncached_code_bytes": 1344,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 1376
+    },
+    {
+      "all_memory_pools_used_bytes": 191984,
+      "all_memory_pools_used_percent": 59.33049841772152,
+      "app": "monitor",
+      "assembly_scratch_bytes": 0,
+      "available_heap_bytes": 81920,
+      "conditional_assembly_staging_bytes": 0,
+      "executable_bytes": 1784,
+      "fast_bytes": 1784,
+      "fast_kib": 1.7421875,
+      "fast_percent": 43.5546875,
+      "heap_bytes_at_peak_workspace": 81920,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 4096
+        },
+        {
+          "base": 20480,
+          "bytes": 77824
+        }
+      ],
+      "installed_flash_attributed_bytes": 7936,
+      "installed_flash_capacity_percent": 3.875,
+      "largest_initial_heap_allocation_bytes": 77824,
+      "on_demand_document_bytes": 0,
+      "peak_all_memory_pools_used_bytes_without_heap": 191984,
+      "peak_all_memory_pools_used_percent_without_heap": 59.33049841772152,
+      "peak_ram_bytes_with_all_available_heap": 85688,
+      "peak_ram_bytes_without_heap": 3768,
+      "peak_ram_percent_with_all_available_heap": 87.16634114583333,
+      "peak_ram_percent_without_heap": 3.8330078125,
+      "ram_bytes": 3768,
+      "ram_kib": 3.6796875,
+      "ram_percent": 3.8330078125,
+      "uncached_code_bytes": 0,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 64
+    },
+    {
+      "all_memory_pools_used_bytes": 192352,
+      "all_memory_pools_used_percent": 59.444224683544306,
+      "app": "terminal",
+      "assembly_scratch_bytes": 0,
+      "available_heap_bytes": 81920,
+      "conditional_assembly_staging_bytes": 0,
+      "executable_bytes": 1488,
+      "fast_bytes": 1488,
+      "fast_kib": 1.453125,
+      "fast_percent": 36.328125,
+      "heap_bytes_at_peak_workspace": 81920,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 8192
+        },
+        {
+          "base": 24576,
+          "bytes": 73728
+        }
+      ],
+      "installed_flash_attributed_bytes": 7680,
+      "installed_flash_capacity_percent": 3.75,
+      "largest_initial_heap_allocation_bytes": 73728,
+      "on_demand_document_bytes": 0,
+      "peak_all_memory_pools_used_bytes_without_heap": 192352,
+      "peak_all_memory_pools_used_percent_without_heap": 59.444224683544306,
+      "peak_ram_bytes_with_all_available_heap": 86352,
+      "peak_ram_bytes_without_heap": 4432,
+      "peak_ram_percent_with_all_available_heap": 87.841796875,
+      "peak_ram_percent_without_heap": 4.508463541666667,
+      "ram_bytes": 4432,
+      "ram_kib": 4.328125,
+      "ram_percent": 4.508463541666667,
+      "uncached_code_bytes": 0,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 1024
+    },
+    {
+      "all_memory_pools_used_bytes": 191248,
+      "all_memory_pools_used_percent": 59.10304588607595,
+      "app": "calculator",
+      "assembly_scratch_bytes": 0,
+      "available_heap_bytes": 86016,
+      "conditional_assembly_staging_bytes": 0,
+      "executable_bytes": 1448,
+      "fast_bytes": 1448,
+      "fast_kib": 1.4140625,
+      "fast_percent": 35.3515625,
+      "heap_bytes_at_peak_workspace": 86016,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 86016
+        }
+      ],
+      "installed_flash_attributed_bytes": 8448,
+      "installed_flash_capacity_percent": 4.125,
+      "largest_initial_heap_allocation_bytes": 86016,
+      "on_demand_document_bytes": 0,
+      "peak_all_memory_pools_used_bytes_without_heap": 191248,
+      "peak_all_memory_pools_used_percent_without_heap": 59.10304588607595,
+      "peak_ram_bytes_with_all_available_heap": 89384,
+      "peak_ram_bytes_without_heap": 3368,
+      "peak_ram_percent_with_all_available_heap": 90.92610677083333,
+      "peak_ram_percent_without_heap": 3.4261067708333335,
+      "ram_bytes": 3368,
+      "ram_kib": 3.2890625,
+      "ram_percent": 3.4261067708333335,
+      "uncached_code_bytes": 0,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 0
+    },
+    {
+      "all_memory_pools_used_bytes": 190016,
+      "all_memory_pools_used_percent": 58.72231012658228,
+      "app": "paint",
+      "assembly_scratch_bytes": 0,
+      "available_heap_bytes": 81920,
+      "conditional_assembly_staging_bytes": 0,
+      "executable_bytes": 696,
+      "fast_bytes": 696,
+      "fast_kib": 0.6796875,
+      "fast_percent": 16.9921875,
+      "heap_bytes_at_peak_workspace": 81920,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 4096
+        },
+        {
+          "base": 20480,
+          "bytes": 77824
+        }
+      ],
+      "installed_flash_attributed_bytes": 3584,
+      "installed_flash_capacity_percent": 1.75,
+      "largest_initial_heap_allocation_bytes": 77824,
+      "on_demand_document_bytes": 0,
+      "peak_all_memory_pools_used_bytes_without_heap": 190016,
+      "peak_all_memory_pools_used_percent_without_heap": 58.72231012658228,
+      "peak_ram_bytes_with_all_available_heap": 84808,
+      "peak_ram_bytes_without_heap": 2888,
+      "peak_ram_percent_with_all_available_heap": 86.27115885416667,
+      "peak_ram_percent_without_heap": 2.9378255208333335,
+      "ram_bytes": 2888,
+      "ram_kib": 2.8203125,
+      "ram_percent": 2.9378255208333335,
+      "uncached_code_bytes": 0,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 272
+    },
+    {
+      "all_memory_pools_used_bytes": 189840,
+      "all_memory_pools_used_percent": 58.66791930379747,
+      "app": "settings",
+      "assembly_scratch_bytes": 0,
+      "available_heap_bytes": 81920,
+      "conditional_assembly_staging_bytes": 0,
+      "executable_bytes": 608,
+      "fast_bytes": 608,
+      "fast_kib": 0.59375,
+      "fast_percent": 14.84375,
+      "heap_bytes_at_peak_workspace": 81920,
+      "heap_spans": [
+        {
+          "base": 12288,
+          "bytes": 4096
+        },
+        {
+          "base": 20480,
+          "bytes": 77824
+        }
+      ],
+      "installed_flash_attributed_bytes": 3328,
+      "installed_flash_capacity_percent": 1.625,
+      "largest_initial_heap_allocation_bytes": 77824,
+      "on_demand_document_bytes": 0,
+      "peak_all_memory_pools_used_bytes_without_heap": 189840,
+      "peak_all_memory_pools_used_percent_without_heap": 58.66791930379747,
+      "peak_ram_bytes_with_all_available_heap": 84720,
+      "peak_ram_bytes_without_heap": 2800,
+      "peak_ram_percent_with_all_available_heap": 86.181640625,
+      "peak_ram_percent_without_heap": 2.8483072916666665,
+      "ram_bytes": 2800,
+      "ram_kib": 2.734375,
+      "ram_percent": 2.8483072916666665,
+      "uncached_code_bytes": 0,
+      "vram_shared_reserved_bytes": 15680,
+      "vram_shared_reserved_percent": 95.703125,
+      "workspace_bytes": 272
+    }
+  ],
+  "capacity_bytes": {
+    "combined": 323584,
+    "fast": 4096,
+    "flash": 204800,
+    "ram": 98304,
+    "vram": 16384
+  },
+  "flash": {
+    "bundle_bytes": 7704,
+    "bundle_padding_removed_bytes": 156136,
+    "directories": 5,
+    "entries": 33,
+    "files": 28,
+    "free_bytes": 34048,
+    "maximum_entries": 64,
+    "metadata_bytes": 4608,
+    "remaining_before_write_limit_bytes": 23808,
+    "supervisor_allocated_bytes": 20736,
+    "supervisor_bytes": 20696,
+    "used_bytes": 170752,
+    "used_percent": 83.375,
+    "write_limit_bytes": 194560,
+    "write_limit_percent": 95.0
+  },
+  "flash_details": {
+    "attribution_note": "Program shares include their complete editable source, separate executable, exact packed loader record and installed persistent data. Shared metadata, supervisor firmware, documents and final bundle block padding are counted once.",
+    "bundle_allocation_padding_bytes": 232,
+    "categories": [
+      {
+        "allocated_bytes": 4608,
+        "capacity_percent": 2.25,
+        "category": "metadata",
+        "description": "Filesystem metadata and journal",
+        "files": 0,
+        "logical_file_bytes": 0
+      },
+      {
+        "allocated_bytes": 82944,
+        "capacity_percent": 40.5,
+        "category": "sources",
+        "description": "Complete editable program sources",
+        "files": 11,
+        "logical_file_bytes": 81700
+      },
+      {
+        "allocated_bytes": 20480,
+        "capacity_percent": 10.0,
+        "category": "executables",
+        "description": "Separate program executable files",
+        "files": 11,
+        "logical_file_bytes": 19224
+      },
+      {
+        "allocated_bytes": 7936,
+        "capacity_percent": 3.875,
+        "category": "boot_bundle",
+        "description": "Recovery copies of kernel, Desktop, Editor and Files",
+        "files": 1,
+        "logical_file_bytes": 7704
+      },
+      {
+        "allocated_bytes": 20736,
+        "capacity_percent": 10.125,
+        "category": "supervisor",
+        "description": "Shared CPU firmware and read-only tables in os.sys",
+        "files": 1,
+        "logical_file_bytes": 20696
+      },
+      {
+        "allocated_bytes": 32768,
+        "capacity_percent": 16.0,
+        "category": "miner_history",
+        "description": "Miner history: 256 complete records",
+        "files": 1,
+        "logical_file_bytes": 32768
+      },
+      {
+        "allocated_bytes": 256,
+        "capacity_percent": 0.125,
+        "category": "miner_state",
+        "description": "Miner saved state",
+        "files": 1,
+        "logical_file_bytes": 256
+      },
+      {
+        "allocated_bytes": 1024,
+        "capacity_percent": 0.5,
+        "category": "documents",
+        "description": "Welcome documents",
+        "files": 2,
+        "logical_file_bytes": 752
+      }
+    ],
+    "files": [
+      {
+        "allocated_bytes": 512,
+        "capacity_percent": 0.25,
+        "logical_bytes": 427,
+        "name": "boot.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 7936,
+        "capacity_percent": 3.875,
+        "logical_bytes": 7704,
+        "name": "boot.bundle",
+        "type": "SYS"
+      },
+      {
+        "allocated_bytes": 256,
+        "capacity_percent": 0.125,
+        "logical_bytes": 72,
+        "name": "boot.sys",
+        "type": "SYS"
+      },
+      {
+        "allocated_bytes": 6912,
+        "capacity_percent": 3.375,
+        "logical_bytes": 6667,
+        "name": "calculator.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 1536,
+        "capacity_percent": 0.75,
+        "logical_bytes": 1448,
+        "name": "calculator.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 0,
+        "capacity_percent": 0.0,
+        "logical_bytes": 0,
+        "name": "config",
+        "type": "DIR"
+      },
+      {
+        "allocated_bytes": 2048,
+        "capacity_percent": 1.0,
+        "logical_bytes": 1863,
+        "name": "desktop.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 512,
+        "capacity_percent": 0.25,
+        "logical_bytes": 384,
+        "name": "desktop.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 0,
+        "capacity_percent": 0.0,
+        "logical_bytes": 0,
+        "name": "documents",
+        "type": "DIR"
+      },
+      {
+        "allocated_bytes": 512,
+        "capacity_percent": 0.25,
+        "logical_bytes": 376,
+        "name": "documents/welcome.txt",
+        "type": "TXT"
+      },
+      {
+        "allocated_bytes": 18688,
+        "capacity_percent": 9.125,
+        "logical_bytes": 18596,
+        "name": "editor.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 4096,
+        "capacity_percent": 2.0,
+        "logical_bytes": 4084,
+        "name": "editor.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 15360,
+        "capacity_percent": 7.5,
+        "logical_bytes": 15300,
+        "name": "files.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 3328,
+        "capacity_percent": 1.625,
+        "logical_bytes": 3208,
+        "name": "files.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 256,
+        "capacity_percent": 0.125,
+        "logical_bytes": 146,
+        "name": "kernel.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 256,
+        "capacity_percent": 0.125,
+        "logical_bytes": 12,
+        "name": "kernel.sys",
+        "type": "SYS"
+      },
+      {
+        "allocated_bytes": 0,
+        "capacity_percent": 0.0,
+        "logical_bytes": 0,
+        "name": "logs",
+        "type": "DIR"
+      },
+      {
+        "allocated_bytes": 32768,
+        "capacity_percent": 16.0,
+        "logical_bytes": 32768,
+        "name": "miner-history.log",
+        "type": "LOG"
+      },
+      {
+        "allocated_bytes": 256,
+        "capacity_percent": 0.125,
+        "logical_bytes": 256,
+        "name": "miner-state.cfg",
+        "type": "CFG"
+      },
+      {
+        "allocated_bytes": 21504,
+        "capacity_percent": 10.5,
+        "logical_bytes": 21409,
+        "name": "miner.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 5632,
+        "capacity_percent": 2.75,
+        "logical_bytes": 5440,
+        "name": "miner.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 6144,
+        "capacity_percent": 3.0,
+        "logical_bytes": 6016,
+        "name": "monitor.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 1792,
+        "capacity_percent": 0.875,
+        "logical_bytes": 1784,
+        "name": "monitor.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 20736,
+        "capacity_percent": 10.125,
+        "logical_bytes": 20696,
+        "name": "os.sys",
+        "type": "SYS"
+      },
+      {
+        "allocated_bytes": 2816,
+        "capacity_percent": 1.375,
+        "logical_bytes": 2653,
+        "name": "paint.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 768,
+        "capacity_percent": 0.375,
+        "logical_bytes": 696,
+        "name": "paint.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 0,
+        "capacity_percent": 0.0,
+        "logical_bytes": 0,
+        "name": "programs",
+        "type": "DIR"
+      },
+      {
+        "allocated_bytes": 0,
+        "capacity_percent": 0.0,
+        "logical_bytes": 0,
+        "name": "projects",
+        "type": "DIR"
+      },
+      {
+        "allocated_bytes": 2560,
+        "capacity_percent": 1.25,
+        "logical_bytes": 2484,
+        "name": "settings.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 768,
+        "capacity_percent": 0.375,
+        "logical_bytes": 608,
+        "name": "settings.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 6144,
+        "capacity_percent": 3.0,
+        "logical_bytes": 6139,
+        "name": "terminal.asm",
+        "type": "ASM"
+      },
+      {
+        "allocated_bytes": 1536,
+        "capacity_percent": 0.75,
+        "logical_bytes": 1488,
+        "name": "terminal.bin",
+        "type": "BIN"
+      },
+      {
+        "allocated_bytes": 512,
+        "capacity_percent": 0.25,
+        "logical_bytes": 376,
+        "name": "welcome.txt",
+        "type": "TXT"
+      }
+    ],
+    "program_attributed_bytes": 144152,
+    "programs": {
+      "boot": {
+        "attributed_bytes": 768,
+        "capacity_percent": 0.375,
+        "executable_allocated_bytes": 256,
+        "executable_logical_bytes": 72,
+        "packed_loader_record_bytes": 0,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 512,
+        "source_logical_bytes": 427
+      },
+      "calculator": {
+        "attributed_bytes": 8448,
+        "capacity_percent": 4.125,
+        "executable_allocated_bytes": 1536,
+        "executable_logical_bytes": 1448,
+        "packed_loader_record_bytes": 0,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 6912,
+        "source_logical_bytes": 6667
+      },
+      "desktop": {
+        "attributed_bytes": 2948,
+        "capacity_percent": 1.439453125,
+        "executable_allocated_bytes": 512,
+        "executable_logical_bytes": 384,
+        "packed_loader_record_bytes": 388,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 2048,
+        "source_logical_bytes": 1863
+      },
+      "editor": {
+        "attributed_bytes": 26872,
+        "capacity_percent": 13.12109375,
+        "executable_allocated_bytes": 4096,
+        "executable_logical_bytes": 4084,
+        "packed_loader_record_bytes": 4088,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 18688,
+        "source_logical_bytes": 18596
+      },
+      "files": {
+        "attributed_bytes": 21900,
+        "capacity_percent": 10.693359375,
+        "executable_allocated_bytes": 3328,
+        "executable_logical_bytes": 3208,
+        "packed_loader_record_bytes": 3212,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 15360,
+        "source_logical_bytes": 15300
+      },
+      "kernel": {
+        "attributed_bytes": 528,
+        "capacity_percent": 0.2578125,
+        "executable_allocated_bytes": 256,
+        "executable_logical_bytes": 12,
+        "packed_loader_record_bytes": 16,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 256,
+        "source_logical_bytes": 146
+      },
+      "miner": {
+        "attributed_bytes": 60160,
+        "capacity_percent": 29.375,
+        "executable_allocated_bytes": 5632,
+        "executable_logical_bytes": 5440,
+        "packed_loader_record_bytes": 0,
+        "persistent_allocated_bytes": 33024,
+        "source_allocated_bytes": 21504,
+        "source_logical_bytes": 21409
+      },
+      "monitor": {
+        "attributed_bytes": 7936,
+        "capacity_percent": 3.875,
+        "executable_allocated_bytes": 1792,
+        "executable_logical_bytes": 1784,
+        "packed_loader_record_bytes": 0,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 6144,
+        "source_logical_bytes": 6016
+      },
+      "paint": {
+        "attributed_bytes": 3584,
+        "capacity_percent": 1.75,
+        "executable_allocated_bytes": 768,
+        "executable_logical_bytes": 696,
+        "packed_loader_record_bytes": 0,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 2816,
+        "source_logical_bytes": 2653
+      },
+      "settings": {
+        "attributed_bytes": 3328,
+        "capacity_percent": 1.625,
+        "executable_allocated_bytes": 768,
+        "executable_logical_bytes": 608,
+        "packed_loader_record_bytes": 0,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 2560,
+        "source_logical_bytes": 2484
+      },
+      "terminal": {
+        "attributed_bytes": 7680,
+        "capacity_percent": 3.75,
+        "executable_allocated_bytes": 1536,
+        "executable_logical_bytes": 1488,
+        "packed_loader_record_bytes": 0,
+        "persistent_allocated_bytes": 0,
+        "source_allocated_bytes": 6144,
+        "source_logical_bytes": 6139
+      }
+    },
+    "shared_and_other_bytes": 26600
+  },
+  "heap": {
+    "availability_note": "This is the page arena before per-app workspace exclusions. Each app reports its available_heap_bytes and heap_spans.",
+    "base": 12288,
+    "bytes": 86016,
+    "end_exclusive": 98304,
+    "maximum_allocations": 16,
+    "page_bytes": 4096,
+    "pages": 21,
+    "ram_percent": 87.5
+  },
+  "kernel_bytes": 1920,
+  "scope": "Assembled initial image and fixed workspace for one foreground app. Peak values include conditional assembly scratch. VRAM reservations are shared.",
+  "software_profile": "flash-supervisor",
+  "vram": {
+    "frame_bytes": 7200,
+    "framebuffer_offsets": [
+      0,
+      7200
+    ],
+    "reserved_percent": 95.703125,
+    "scroll_scratch_bytes": 0,
+    "sprite_staging_bytes": 1024,
+    "sprite_staging_offset": 14656,
+    "text_staging_bytes": 256,
+    "text_staging_offset": 14400,
+    "total_reserved_bytes": 15680,
+    "two_frames_bytes": 14400,
+    "two_frames_percent": 87.890625,
+    "unused_bytes": 704
+  }
+}

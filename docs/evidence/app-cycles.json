@@ -1,0 +1,41 @@
+{
+  "rtl_source_digest": "8469c07cbd198c52dbbe1b502cb2874b4f43badafca4082b2262f4a98b528329",
+  "firmware_sha256": "c39eb5791ea8f1e50729f1eb36df144dc6969d4a7bf9332960064ba56b52151a",
+  "scope": "Prepared app states in RTL with real adapters, passive memory cells and a short divider",
+  "physical_runtime_verified": false,
+  "key_samples": [
+    {
+      "letter": "A",
+      "core_cycles": 3640,
+      "rows": 10
+    },
+    {
+      "letter": "B",
+      "core_cycles": 3648,
+      "rows": 10
+    },
+    {
+      "letter": "C",
+      "core_cycles": 3576,
+      "rows": 10
+    }
+  ],
+  "miner": {
+    "native": {
+      "first_attempt_cycles": 1348,
+      "interval_cycles": 325009,
+      "attempts": 194,
+      "refresh_cycles": 62725,
+      "refresh_rows": 42,
+      "cycles_per_attempt": 1675.3041237113403
+    },
+    "software": {
+      "first_attempt_cycles": 80230,
+      "interval_cycles": 384068,
+      "attempts": 4,
+      "refresh_cycles": 63136,
+      "refresh_rows": 42,
+      "cycles_per_attempt": 96017.0
+    }
+  }
+}
