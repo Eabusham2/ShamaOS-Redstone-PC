@@ -481,7 +481,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         slots = device_columns(device_geometry,provisional.input_ports,provisional.output_ports)
     for label, group in compact_rows(positioned, provisional=provisional, shell_origin=shell_origin,
                                      minimum_y=minimum_y, roof=limits["roof"],device_slots=slots):
-        if label in ("tight-counter-deck","tight-counter-shelf","tight-counter-video"):
+        if label in ("tight-counter-deck","tight-counter-shelf","tight-counter-video","tight-counter-bus"):
             # Measure this pose against the previous winner after that
             # winner has had its own data paths and clocks shortened.
             level = max(p.bounds.max.y for p in group.values()) + SHELL_BRANCH_CLEARANCE

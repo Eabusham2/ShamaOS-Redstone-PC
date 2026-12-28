@@ -255,3 +255,29 @@ def test_adjacent_video_lanes_reduce_wire_area_and_preserve_directed_paths():
     assert new[1] < old[1]
     assert max(new[2]) <= max(old[2])
     assert len(new[2]) == len(old[2]) == 2*width
+
+
+def test_signal_order_compacts_interleaved_south_returns_without_moving_the_clock():
+    from shamaos.hardware.bundle_routes import _busy_columns, _ticks, bundled_rows
+    from shamaos.placement_footprint import ChunkFootprint
+
+    ends = [(-21,74),(-30,161),(-60,98),(-66,86),(-87,131),
+            (-90,116),(-75,158),(-36,53),(-72,83),(-51,89)]
+    points = [[(x,-380),(y,540)] for x,y in ends]
+    original = [-217+3*i for i in range(len(ends))]
+    prior = [-501+3*i for i in range(len(ends))]
+    def measure(rows):
+        fp = ChunkFootprint()
+        for (x,y),z in zip(ends,rows,strict=True):
+            fp.vertical(x,-380,z)
+            fp.vertical(y,z,540)
+            fp.horizontal(z,x,y)
+        return sum(mask.bit_count() for mask in fp.regions.values())
+    old = _busy_columns(points,original,{0},3,prior)
+    chosen = bundled_rows(points,original,{0},pitch=3,prior=prior)
+    assert measure(chosen) == 422 < measure(old) == 427
+    assert chosen[0] == original[0]
+    assert len(set(chosen)) == len(ends)
+    for before,after in zip(prior,chosen,strict=True):
+        assert -368 <= after <= 528 and (after-original[0])%3 == 0
+        assert _ticks((-380,540),after) <= _ticks((-380,540),before)

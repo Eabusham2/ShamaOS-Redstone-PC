@@ -20,7 +20,7 @@ from shamaos.cli import _use_compact_geometry
 from shamaos.band_placement import band_offsets
 from shamaos.cluster_placement import pack_columns, tighten_columns
 from shamaos.clock_placement import counter_offsets
-from shamaos.compact_placement import _stacks, video_bus_offsets
+from shamaos.compact_placement import _stacks, video_trials
 from shamaos.generator import geometry_from_config, load_config
 from shamaos.hardware.fabric_routes import _assign
 from shamaos.hardware.bundle_routes import bundled_rows
@@ -397,9 +397,8 @@ def _layouts(names, nets, sizes, port_x=None):
             taps = _contacts(sizes,packed,nets,3,port_x)
             links = [tuple((k,point[0]) for k,point in zip(net,terminals,strict=True))
                      for net,terminals in zip(nets,taps,strict=True)]
-            offsets = video_bus_offsets(bounds, links)
-            if offsets:
-                yield "counter-video", {k:(x+round(offsets.get(k,0)/16),z)
+            for name,offsets in video_trials(bounds,links):
+                yield "counter-"+name, {k:(x+round(offsets.get(k,0)/16),z)
                                         for k,(x,z) in packed.items()}, raised
 
 
@@ -539,7 +538,7 @@ def _choose_layout(names,nets,sizes,leads,pin_orders):
 
     chosen, decks = None, []
     for layout,placement,elevated in _layouts(names,nets,sizes,pin_orders[3]):
-        if layout in ("counter-deck","counter-shelf","counter-video"):
+        if layout in ("counter-deck","counter-shelf","counter-video","counter-bus"):
             decks.append((layout,placement,elevated))
             continue
         for interior in (False,True):

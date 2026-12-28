@@ -240,12 +240,11 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof, device_sl
             if raised is not None:
                 yield "tight-counter-"+suffix, raised
                 if shelf:
-                    aligned = _align_video(raised, provisional, shell_origin)
-                    if aligned is not None:
-                        yield "tight-counter-video", aligned
+                    for label, aligned in _video_candidates(raised, provisional, shell_origin):
+                        yield "tight-counter-"+label, aligned
 
 
-def video_bus_offsets(boxes, links):
+def video_bus_offsets(boxes, links, *, shared_bus=False):
     """Center the long GPU runs and the display inputs over the CPU outlets.
 
     `links` lists (owner, contact X) pairs with the driver first. Each
@@ -261,10 +260,14 @@ def video_bus_offsets(boxes, links):
     if "u_display_bridge" not in front or boxes["u_gpu"][3] >= cpu[2]:
         return {}
     external, video, bridge = [], [], []
+    shared = 0
     for link in links:
         pins = dict(link)
         if len(link) == 2 and link[0][0] == "u_cpu" and None in pins:
             external.append(pins["u_cpu"])
+        if (link[0][0] == "u_cpu" and "u_gpu" in pins and "u_flash" in pins
+                and "u_flash" in front):
+            shared += 1
         if "u_gpu" in pins and not front.isdisjoint(pins):
             video.append(pins["u_gpu"])
             if "u_display_bridge" in pins:
@@ -277,6 +280,13 @@ def video_bus_offsets(boxes, links):
     # Give the two ends of a parallel video transfer neighboring strips
     # instead of forcing the router to untangle coincident landings.
     separation = ((3*len(bridge)+15)//16)*16 if len(bridge)>1 else 0
+    if shared_bus:
+        # The GPU and flash also listen to the CPU request bus. Keep
+        # these landing columns together instead of threading the front
+        # video inputs through them. No width is added to the outer box.
+        if not shared:
+            return {}
+        separation += ((3*shared+15)//16)*16
     west = min(b[0] for b in boxes.values())
     east = max(b[1] for b in boxes.values())
     shifts = {}
@@ -303,17 +313,31 @@ def video_bus_offsets(boxes, links):
     return shifts
 
 
-def _align_video(parts, provisional, shell):
+def _video_candidates(parts, provisional, shell):
     bounds = {n:(p.bounds.min.x, p.bounds.max.x, p.bounds.min.z, p.bounds.max.z)
               for n,p in parts.items()}
     spans = _spans(provisional, parts, {n:n for n in parts}, shell)
     links = [tuple((None if k == -1 else k, (a+b)//2) for k,a,b,_,_,_ in net)
              for net in spans]
-    shifts = video_bus_offsets(bounds, links)
-    if not shifts:
-        return None
-    return {n:part.translated(Vec3(shifts[n], 0, 0)) if n in shifts else part
-            for n,part in parts.items()}
+    for label,shifts in video_trials(bounds,links):
+        yield label, {n:part.translated(Vec3(shifts[n],0,0)) if n in shifts else part
+                      for n,part in parts.items()}
+
+
+def video_trials(bounds, links):
+    """Share the two real port alignments with the source-only estimate."""
+    links = tuple(links)
+    standard = video_bus_offsets(bounds, links)
+    if standard:
+        yield "video", standard
+    split = video_bus_offsets(bounds, links, shared_bus=True)
+    if split and split != standard:
+        yield "bus", split
+
+
+def _align_video(parts, provisional, shell):
+    return next((candidate for name,candidate in _video_candidates(parts,provisional,shell)
+                 if name == "video"), None)
 
 
 def tier_order(logic):

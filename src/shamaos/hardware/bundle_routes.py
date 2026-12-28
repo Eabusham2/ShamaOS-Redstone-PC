@@ -124,7 +124,7 @@ def _slide_bends(points, original, fixed, *, pitch, prior, by_face=False):
     return tuple(result)
 
 
-def _busy_columns(points, original, fixed, pitch, prior):
+def _busy_columns(points, original, fixed, pitch, prior, *, signal_order=False):
     """Route the long leg through the end with the most nearby contacts.
 
     Release movable pairs together, so a whole group can change sides
@@ -142,7 +142,10 @@ def _busy_columns(points, original, fixed, pitch, prior):
         (north,a),(south,b) = sorted(arms,key=lambda p:p[1])
         pairs.append((a-b,left,i,right,a,b,density[north//16]>=density[south//16]))
     output = list(original)
-    for _,left,i,right,a,b,near_south in sorted(pairs):
+    # On an interleaved bank the physical left ends and the logical
+    # bus order disagree. Try both, keeping long pairs first either way.
+    order = (lambda p:(p[0],p[2])) if signal_order else None
+    for _,left,i,right,a,b,near_south in sorted(pairs,key=order):
         low,high = a+12,b-12
         low += (original[i]-low)%pitch
         high -= (high-original[i])%pitch
@@ -181,6 +184,7 @@ def bundled_rows(points, original, fixed, *, pitch, prior):
         tuple(original),
         _slide_bends(points,original,fixed,pitch=pitch,prior=prior),
         _busy_columns(points,original,fixed,pitch,prior),
+        _busy_columns(points,original,fixed,pitch,prior,signal_order=True),
         _slide_bends(points,original,fixed,pitch=pitch,prior=prior,by_face=True),
     ))
     if len(candidates) == 1:

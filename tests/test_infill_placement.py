@@ -175,3 +175,25 @@ def test_video_candidate_uses_real_macro_bit_indices_and_keeps_originals():
     assert trial["u_display_bridge"].input_ports["accept"][0] == Vec3(76,23,-8)
     assert (gpu.output_ports["word"][1].x,bridge.input_ports["accept"][0].x) == (22,34)
     assert all(trial[n].bounds.size == old.bounds.size for n,old in original.items())
+
+
+def test_shared_processor_bus_offers_one_more_whole_row_alignment():
+    from shamaos.compact_placement import video_trials
+    boxes = {"u_cpu":(-600,599,-500,-200), "u_gpu":(-300,299,-900,-600),
+             "u_display_bridge":(-10,100,-150,-1), "u_flash":(120,360,-160,-1),
+             "u_call_stack":(-125,-30,-125,-12), "u_data_stack":(-125,-30,-125,-12)}
+    ordinary = [(("u_cpu",200),(None,60))] + [
+        (("u_gpu",x),("u_display_bridge",x-10)) for x in (27,29,31)]
+    shared = [(("u_cpu",x),("u_gpu",x),("u_flash",x+135)) for x in range(42)]
+    moves = dict(video_trials(boxes,iter(ordinary+shared)))
+    assert moves.keys() == {"video","bus"}
+    assert dict(video_trials(boxes,reversed(ordinary+shared))) == moves
+    for name in ("u_display_bridge","u_flash","u_call_stack","u_data_stack"):
+        assert moves["video"][name]-moves["bus"][name] == 128
+        assert moves["bus"][name] == moves["bus"]["u_display_bridge"]
+        assert moves["bus"][name]+boxes[name][0] >= boxes["u_cpu"][0]
+    assert moves["video"]["u_gpu"] == moves["bus"]["u_gpu"]
+    assert [label for label,_ in video_trials(boxes,ordinary)] == ["video"]
+    # With no sideways room both candidates hit the same board edge.
+    limited = dict(boxes,u_flash=(105,599,-160,-1))
+    assert len(list(video_trials(limited,ordinary+shared))) == 1
