@@ -19,6 +19,160 @@ WRAPPER_RESERVE = 9_819
 STEP_HIGH = 2_100
 
 
+def local_clock_limits(parts):
+    """Extract immutable timing floors before choosing a shell tap.
+
+    The panel sampler uses the raw clock. The capture producer is selected
+    separately. The FIFO, CPU, GPU, adapters, bridge and optional connecting
+    logic use matched branches of the core clock and exchange words every
+    eligible edge. Private banks are checked later with their owner's paths.
+    """
+    from .system_build import PARTITION_SPECS
+    from .shell_partition import SHELL_LOGIC_INSTANCE
+
+    required = {name for name, _ in PARTITION_SPECS} - {"u_clock_control", "u_input"}
+    if not required.issubset(parts):
+        raise ValueError("incomplete local clock inventory")
+    if SHELL_LOGIC_INSTANCE in parts:
+        required.add(SHELL_LOGIC_INSTANCE)
+    bounds = {}
+    for name in sorted(required):
+        report = parts[name].register_timing()
+        if (not report or report.get("complete") is not True or report.get("hold_ok") is False
+                or report.get("unsupported_cells") or report.get("generated_clock_domains")):
+            raise ValueError(f"unresolved local clock or hold on {name}")
+        if name == SHELL_LOGIC_INSTANCE and report.get("registers")==0:
+            continue
+        limit = report.get("minimum_clock_period_ticks")
+        if (not report.get("registers") or type(limit) is not int or limit < 1
+                or report.get("clock_period_ok") is not True):
+            raise ValueError(f"missing local period for {name}")
+        setup = report.get("minimum_period_ticks")
+        if setup is not None and (type(setup) is not int or setup<0 or report.get("hold_ok") is not True):
+            raise ValueError(f"missing local setup or hold report on {name}")
+        bounds[name] = max(limit, setup or 0)
+    return bounds
+
+
+def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0):
+    """Try the first period which can fit every measured local circuit.
+
+    Do not use the far-end phase, STEP or external storage margins as
+    fixed estimates. Those require a real connection for the chosen tap.
+    """
+    from .input_schedule import choose_schedule
+
+    sampler = choose_schedule(capture, fifo, feedback=feedback, delivery=delivery)
+    needs = dict(limits)
+    needs.update(u_input=fifo["minimum_period_ticks"],
+                 u_input_capture=capture["minimum_period_ticks"]["queue_clk"])
+    needs["capture reserve"] = 4*sampler.capture
+    needs["input delivery"] = delivery
+    needs["selector guard"] = 2*(PUBLICATION_RESERVE+lead_delays()[0]+12)
+    if any(type(n) is not int or n < 0 for n in needs.values()):
+        raise ValueError("invalid local clock requirement")
+    earliest = {}
+    for name, ticks in needs.items():
+        for bit in range(sampler.capture_bit+2,18):
+            if InputSchedule(sampler.capture_bit, bit).queue >= ticks:
+                earliest[name] = bit
+                break
+        else:
+            raise ValueError(f"{name} cannot settle at any supported tap")
+    chosen = InputSchedule(sampler.capture_bit, max(earliest.values()))
+    return chosen, dict(local_ticks=needs, earliest_taps=earliest, requested=chosen.report(),
+                        critical=max(needs,key=needs.get), native_runtime_verified=False)
+
+
+def connect_local_clock(bridge, fifo, parts, connect):
+    """Bind real receiver periods first. Widen only when routes require it."""
+    from .hardware.partition_placement import PlacementError
+
+    fixed = local_clock_limits(parts)
+    feedback = delivery = 0
+    tried = set()
+    history = []
+    while True:
+        requested, report = first_local_schedule(bridge,fifo,fixed,delivery=delivery,feedback=feedback)
+        for k in dict.fromkeys((requested.core_bit,17)):
+            schedule = InputSchedule(requested.capture_bit,k)
+            if schedule in tried:
+                raise ValueError("local clock search made no progress")
+            tried.add(schedule)
+            try:
+                logic, minimum, bound = connect(schedule)
+            except PlacementError as error:
+                if k == 17:
+                    raise
+                # The fast local tap may not survive connection. One ceiling
+                # pass can establish a rigid placement. Intermediate taps then
+                # reuse that placement rather than repeating the entire search.
+                history.append(dict(core_bit=k,capture_bit=schedule.capture_bit,
+                                    rejected=str(error)[:300]))
+                continue
+            if type(minimum) is not int or type(bound) is not int or min(minimum,bound)<=0:
+                raise ValueError("missing mailbox timing after connecting local clocks")
+            feedback,delivery = max(feedback,bound),max(delivery,minimum)
+            history.append(dict(core_bit=k, capture_bit=schedule.capture_bit,
+                                delivery_minimum_ticks=minimum,feedback_minimum_ticks=bound))
+            if bound<=schedule.capture and minimum<=schedule.queue:
+                report.update(initial=schedule.report(), connection_trials=history)
+                return schedule,logic,minimum,bound,report
+            break
+
+
+def restore_compact_routes(logic):
+    """A tap change replaces the shell. Refit data and clock wires on it.
+
+    The old tap's wire coordinates cannot be reused. The added timer
+    endpoints may already occupy them. Recheck the repeater delays on
+    the new shell and keep all physical child placements fixed.
+    """
+    from dataclasses import replace
+    from .hardware.shell_clock import shorten_data_trunks
+    from .hardware.short_clock import reclaim_clock_rows
+    from .machine_timing import qualify_interconnect
+
+    shell = logic.shell
+    initial = shell.wiring
+    suffixes = [("routed", initial)]
+    for method in ("interior","bundled"):
+        option = shorten_data_trunks(initial, shell.routing, maximum_y=shell.maximum_y,
+                                     bundle=method=="bundled")
+        if option is not initial:
+            suffixes.append((method,option))
+    for label, wiring in tuple(suffixes):
+        compact = reclaim_clock_rows(wiring, shell.routing)
+        if compact is not wiring:
+            suffixes.append((label+"-clock", compact))
+
+    def size(wiring):
+        r = wiring.resources
+        return (r["exact_chunk_count"],r["emitted_route_placements"],r["maximum_single_net_repeater_ticks"])
+
+    baseline = size(initial)
+    rejected = []
+    for label,wiring in sorted(suffixes, key=lambda pair:size(pair[1])):
+        if wiring is initial:
+            break
+        if any(x>y for x,y in zip(size(wiring),baseline,strict=True)):
+            continue
+        source = dict(shell.source)
+        trial = replace(logic,shell=replace(shell,source=source,wiring=wiring))
+        try:
+            qualify_interconnect(trial)
+        except ValueError as error:
+            rejected.append(dict(method=label,reason=str(error)[:300]))
+            continue
+        source["clock_wire_refit"] = dict(selected=label, rejected=rejected,
+            prior_chunks=baseline[0], wire_chunks=size(wiring)[0],
+            prior_placements=baseline[1], wire_placements=size(wiring)[1])
+        return trial
+    shell.source["clock_wire_refit"] = dict(selected="routed",rejected=rejected,
+                                           wire_chunks=baseline[0],wire_placements=baseline[1])
+    return logic
+
+
 def selector_paths(logic, reports):
     """Follow both tap wires and every variable timestamp bit to its receiver."""
     parts = dict(logic.partitions)
@@ -172,41 +326,77 @@ def faster_candidates(timing):
         if schedule.queue >= fixed:
             yield schedule
 
-def select_routed_profile(original, reconnect):
-    """Return the fastest verified candidate or retain the original routing.
+def _require_profile(report, schedule):
+    """Both the first choice and any replacement need the full timing receipt."""
+    row = report.get("clock_profile", {})
+    minimum = row.get("minimum_period_ticks")
+    if (report.get("static_violations") != [] or
+            any(row.get(k) != v for k,v in schedule.report().items())
+            or report.get("nominal_core_period_ticks") != schedule.queue
+            or row.get("statically_eligible") is not True
+            or type(minimum) is not int or not 0 < minimum <= schedule.queue
+            or row.get("turbo_margin_ticks") != schedule.queue-minimum
+            or row.get("normal_margin_ticks") != 2*schedule.queue-minimum
+            or row.get("local_minimum_ticks") != limits(report)):
+        raise ValueError("physical clock report refers to an unsafe or different tap")
 
-    Never publish a candidate based on a divided estimate alone. Every
-    attempt must have a rebuilt bus, fully matched branches, freshly checked
-    storage phases, and its own committed footprint and timing record.
-    """
+
+def select_routed_profile(original, reconnect):
+    """Return a fully checked tap. Never emit an unsafe fast first attempt."""
     from .worldio import WorldWriteError
+
     _, footprint, timing = original
-    if not timing or not timing.get("clock_profile") or timing.get("static_violations"):
+    if not timing:
         return original
-    speed = timing["clock_profile"]
-    trials = []
+    speed = timing.get("clock_profile")
+    plan = timing.get("local_clock_plan")
+    if not speed and not plan:
+        return original
+    rejected = timing.get("static_violations", [])
+    recovery = bool(rejected)
+    if recovery:
+        # Only the locally seeded route may need a slower exterior
+        # connection. Without its exact binding a retap is ineligible.
+        if not plan:
+            return original
+        binding = plan["initial"]
+        current = InputSchedule(binding["capture_bit"],binding["core_bit"])
+        if timing["nominal_core_period_ticks"] != current.queue:
+            raise ValueError("clock plan does not describe the failed connection")
+        candidates = (InputSchedule(current.capture_bit,k) for k in range(current.core_bit+1,18))
+        trials = [dict(core_bit=current.core_bit,rejected=", ".join(rejected))]
+    else:
+        if not speed or speed.get("statically_eligible") is not True:
+            raise ValueError("a routed clock needs an eligible timing profile")
+        current = InputSchedule(speed["capture_bit"], speed["core_bit"])
+        _require_profile(timing, current)
+        candidates = faster_candidates(timing)
+        trials = []
+
     before = footprint["computer"]
-    for schedule in faster_candidates(timing):
+    for schedule in candidates:
         try:
             option = reconnect(schedule)
             _, measured, report = option
-            if not report or report.get("static_violations"):
+            if not report or report.get("static_violations") != []:
                 raise ValueError("static timing failure: " + str((report or {}).get("static_violations")))
-            profile = report["clock_profile"]
-            if (profile["core_bit"] != schedule.core_bit or profile["capture_bit"] != schedule.capture_bit
-                    or profile["turbo_period_ticks"] != schedule.queue
-                    or not profile["statically_eligible"] or profile["turbo_margin_ticks"] < 0):
-                raise ValueError("physical clock report refers to an unsafe or different tap")
-            # A few additional high timer wires must not undo compaction.
+            profile = report.get("clock_profile",{})
+            _require_profile(report, schedule)
             after = measured["computer"]
-            if any(100*after[k] > 101*before[k] for k in
-                   ("occupied_horizontal_chunks","chunk_width","chunk_depth")):
+            # Keep a working reference compact. If the original failed
+            # timing it cannot be used to veto a safe route on size alone.
+            if not recovery and any(100*after[k] > 101*before[k] for k in
+                    ("occupied_horizontal_chunks","chunk_width","chunk_depth")):
                 raise ValueError("retimed layout increases a footprint dimension by over one percent")
         except (ValueError, WorldWriteError) as error:
             trials.append({"core_bit":schedule.core_bit,"rejected":str(error)[:300]})
             continue
         trials.append({"core_bit":schedule.core_bit,"selected":True})
-        profile.update(trials=trials, previous_turbo_ticks=speed["turbo_period_ticks"])
+        profile.update(trials=trials, previous_turbo_ticks=current.queue)
         return option
-    speed.update(trials=trials+[{"core_bit":speed["core_bit"],"selected":True}])
+    if recovery:
+        # The generator's existing static-violation gate blocks emission.
+        timing["clock_search_failures"] = trials
+    else:
+        speed.update(trials=trials+[{"core_bit":current.core_bit,"selected":True}])
     return original

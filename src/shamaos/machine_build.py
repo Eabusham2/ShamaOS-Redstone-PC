@@ -599,42 +599,43 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
             # The global alignment pass will set the precise horizontal origin
             # using the completed shell's real ports and device contacts.
             if buffered:
-                from .input_schedule import bind_panel_clocks, choose_schedule, delivery_period
+                from .input_schedule import bind_panel_clocks, delivery_period
+                from .clock_profile import connect_local_clock, restore_compact_routes
                 from .hardware.input_latch_bank import place_input_latch_bank
                 bridge = parts["u_input_capture"].register_timing()["mailboxes"]
                 fifo = parts["u_input"].register_timing()["input_fifo"]
-                schedule = choose_schedule(bridge, fifo)
-                # Keep all new connections internal to the input cluster.
                 for key in ("u_panel_sample", "u_input_capture", "u_input"):
                     parts[key] = parts.pop(key)
-                while True:
-                    parts["u_panel_pulse"] = place_input_latch_bank(period_ticks=schedule.capture,
+
+                def initial(candidate):
+                    parts["u_panel_pulse"] = place_input_latch_bank(period_ticks=candidate.capture,
                         surface_y=surface,maximum_y=PARTITION_ROOF)
-                    path = work / "shell" / f"input-{schedule.capture_bit}-core.json"
-                    bind_panel_clocks(shell, path, schedule)
-                    connected = connect_components(parts, path, origin=base_origin, minimum_y=minimum_build_y,
-                                                   device_geometry=device_geometry)
-                    minimum = delivery_period(connected)
-                    bound = connected.shell.wiring.panel_report["feedback_minimum_ticks"]
-                    if bound <= schedule.capture and minimum <= schedule.queue:
-                        break
-                    # Retap only the producer and recompute its actual route.
-                    schedule = choose_schedule(bridge, fifo, delivery=minimum, feedback=bound)
-                    del connected
+                    path = work / "shell" / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
+                    bind_panel_clocks(shell, path, candidate)
+                    result = connect_components(parts,path,origin=base_origin,minimum_y=minimum_build_y,
+                                                device_geometry=device_geometry)
+                    if result.shell.wiring.panel_schedule != candidate:
+                        raise ValueError("initial routing did not retain the selected local clocks")
+                    return (result, delivery_period(result),
+                            result.shell.wiring.panel_report["feedback_minimum_ticks"])
+
+                schedule, connected, minimum, bound, local_plan = connect_local_clock(
+                    bridge, fifo, parts, initial)
+                connected.shell.source["local_clock_plan"] = local_plan
                 connected.shell.source["input_schedule"] = dict(schedule.report(),
-                    delivery_minimum_ticks=minimum,feedback_minimum_ticks=bound, raw_controls=26,
+                    delivery_minimum_ticks=minimum, feedback_minimum_ticks=bound, raw_controls=26,
                     directed_clock_sinks=1)
                 restart._save_json(work / "shell" / "input-timing.json",
                                    connected.shell.source["input_schedule"], reserve_bytes)
 
-                def retap(faster):
-                    # Keep the measured internal placements and their exact
-                    # order. Only the shell and exterior need new routes.
-                    if faster.capture_bit != schedule.capture_bit or faster.core_bit >= schedule.core_bit:
-                        raise ValueError("unexpected change to the raw input clock")
-                    progress("retiming", name="shell", core_bit=faster.core_bit)
-                    path = work / "shell" / f"input-{faster.capture_bit}-core-{faster.core_bit}.json"
-                    bind_panel_clocks(shell, path, faster)
+                def retap(candidate):
+                    # Keep all physical child placements and their exact
+                    # order. Refit only the shell and exterior connections.
+                    if candidate.capture_bit != schedule.capture_bit or candidate.core_bit == schedule.core_bit:
+                        raise ValueError("unexpected clock retap request")
+                    progress("retiming", name="shell", core_bit=candidate.core_bit)
+                    path = work / "shell" / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
+                    bind_panel_clocks(shell, path, candidate)
                     frame = connected.shell.physical
                     source = connected.shell.source
                     trial = prepare_bounded_logic(path, shell_top="shama_soc", partitions=dict(connected.partitions),
@@ -642,13 +643,15 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                         front_clearance=source["front_clearance_blocks"], compact_routes=True,
                         compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
                         device_geometry=device_geometry)
+                    trial = restore_compact_routes(trial)
                     minimum = delivery_period(trial)
                     bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]
-                    if (trial.shell.wiring.panel_schedule != faster or minimum>faster.queue or bound>faster.capture):
+                    if (trial.shell.wiring.panel_schedule != candidate or minimum>candidate.queue
+                            or bound>candidate.capture):
                         raise ValueError("new profile leaves insufficient mailbox time")
-                    trial.shell.source.update(layout=source["layout"], input_schedule=dict(faster.report(),
-                        delivery_minimum_ticks=minimum, feedback_minimum_ticks=bound,
-                        raw_controls=26, directed_clock_sinks=1))
+                    trial.shell.source.update(layout=source["layout"], local_clock_plan=local_plan,
+                        input_schedule=dict(candidate.report(), delivery_minimum_ticks=minimum,
+                            feedback_minimum_ticks=bound, raw_controls=26, directed_clock_sinks=1))
                     if extracted is not None:
                         trial.shell.source["shell_partition"] = extracted
                     return trial

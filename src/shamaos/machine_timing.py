@@ -327,6 +327,10 @@ def machine_timing(prepared, *, geometry=None):
                 complete_machine_timing_verified=False, runtime_verified=False,
                 scope="Register paths, synchronous handoffs through routed gates, memory sequencing and device skew. "
                       "Asynchronous crossings, pulse integrity and native transactions require runtime qualification.")
+    source = getattr(prepared.logic.shell, "source", {})
+    for key in ("local_clock_plan", "clock_wire_refit"):
+        if key in source:
+            result[key] = source[key]
     if wiring.panel_schedule and not violations:
         from .clock_profile import identify, limits, selector_paths
         from .input_schedule import delivery_period
