@@ -703,73 +703,97 @@ module shama_cpu (
         assign bit_choice[lane] = ra_value[lane] ? rb_value[lane] : rd_value[lane];
     wire [31:0] bit_majority = bit_and | (bit_xor & rd_value);
     logic scalar_op, write_zn;
-    always @* begin
-        result = 0;
-        scalar_op = 1;
-        write_zn = 0;
-        case (opcode)
-            // One zero operand makes OR a pass-through for loads and moves.
-            OP_MOV,OP_NOT,OP_LDI,OP_LDIS,OP_LUI,OP_OR,OP_ORI,OP_ORIS,OP_NOR: begin
-                result = bit_or;
-                write_zn = opcode==OP_NOT || opcode==OP_OR || opcode==OP_ORI ||
-                           opcode==OP_ORIS || opcode==OP_NOR;
-            end
-            OP_LEA,OP_CMP,OP_ADDI,OP_ADDIS,OP_SUBI,OP_SUBIS,OP_ADD,OP_ADC,OP_SUB,OP_SBC,
-            OP_NEG,OP_INC,OP_DEC: begin
-                result = alu_value;
-                scalar_op = opcode!=OP_CMP;
-                write_zn = opcode!=OP_LEA;
-            end
-`ifndef SHAMA_COMPACT_ARITHMETIC
-            OP_MUL: begin result = ra_value*rb_value; write_zn = 1; end
-            OP_DIV: begin result = rb_value==0 ? 32'hffffffff : ra_value/rb_value; write_zn = 1; end
-            OP_MOD: begin result = rb_value==0 ? ra_value : ra_value%rb_value; write_zn = 1; end
-`endif
-            OP_AND,OP_ANDI,OP_ANDIS,OP_NAND,OP_TEST: begin
-                result = bit_and;
-                scalar_op = opcode!=OP_TEST;
-                write_zn = 1;
-            end
-            OP_XOR,OP_XORI,OP_XORIS,OP_XNOR: begin result = bit_xor; write_zn = 1; end
-            OP_SHL,OP_SHR,OP_SAR,OP_ROL,OP_ROR,OP_RSH1: begin result = shift_value; write_zn = 1; end
-            // RDTIME and counter 4 return the same word and snapshot.
-            OP_RDTIME, OP_RDPMC: case (opcode==OP_RDTIME ? 12'd4 : ir[11:0])
-                12'd0: result = cycle_counter[31:0];
-                12'd1: result = retired_counter[31:0];
-                12'd2: result = cycle_snapshot_hi;
-                12'd3: result = retired_snapshot_hi;
-                12'd4: result = time_counter[31:0];
-                12'd5: result = time_snapshot_hi;
-                12'd32: result = pc;
-                12'd33: result = {OP_RDPMC,ir[23:12],12'd33};
-                12'd34: result = {27'd0,debug_flags};
-                12'd35: result = {24'd0,fault_code};
-                12'd36: result = {26'd0,round_counter};
-                default: result = (ir[11:4]==8'd1) ? rd_value : 0;
-            endcase
-            OP_CH: result = bit_choice;
-            OP_MAJ: result = bit_majority;
-            OP_BSIG0: result = f_bsig0(ra_value);
-            OP_BSIG1: result = f_bsig1(ra_value);
-            OP_SSIG0: result = f_ssig0(ra_value);
-            OP_SSIG1: result = f_ssig1(ra_value);
-            OP_POP: begin
+
+    // Decode adjacent encodings together. MOV/LDI and LUI/LDIS pass
+    // through OR with a zero operand, leaving the flags untouched.
+    wire move_op = opcode[7:1]==OP_MOV[7:1] || opcode[7:1]==OP_LUI[7:1];
+    wire use_or = move_op || opcode==OP_NOT || opcode==OP_OR || opcode==OP_ORI ||
+                  opcode==OP_ORIS || opcode==OP_NOR;
+    wire use_and = opcode==OP_AND || opcode==OP_ANDI || opcode==OP_ANDIS ||
+                   opcode==OP_NAND || opcode==OP_TEST;
+    wire use_xor = opcode==OP_XOR || opcode==OP_XORI || opcode==OP_XORIS || opcode==OP_XNOR;
+    wire invert_result = opcode==OP_NOR || opcode[7:1]==OP_NAND[7:1] || opcode==OP_NOT;
+    // The adder covers 10-13, 17, 18-1b and 1c-1d in addition to LEA
+    // and CMP. The middle four shift opcodes occupy 28-2b.
+    wire use_sum = opcode==OP_LEA || opcode==OP_CMP ||
+                   opcode[7:2]==OP_ADD[7:2] || opcode==OP_NEG || opcode[7:2]==OP_INC[7:2] ||
+                   opcode[7:1]==OP_ADDIS[7:1];
+    wire use_shift = opcode==OP_SHL || opcode[7:2]==OP_SHR[7:2] || opcode==OP_RSH1;
+    wire use_pop = opcode==OP_POP;
 `ifdef SHAMA_PRIVATE_STACKS
-                result = data_selected_word;
+    wire [31:0] popped = data_selected_word;
 `else
-                result = data_stack[(data_sp-1'b1)&8'hff];
+    wire [31:0] popped = data_stack[(data_sp-1'b1)&8'hff];
 `endif
-                scalar_op = data_sp != 0;
 `ifdef SHAMA_FLASH_OS
-                if (supervisor) scalar_op = 0;
+    wire pop_ready = !supervisor && data_sp!=0;
+`else
+    wire pop_ready = data_sp!=0;
 `endif
-            end
-            default: scalar_op = 0;
+
+    // RDTIME and counter four share the same low word. The bank selects
+    // include all upper bits so unassigned counter numbers still read zero.
+    wire read_pmc_word = opcode==OP_RDPMC;
+    wire read_counts = read_pmc_word && ir[11:3]==0;
+    wire read_debug = read_pmc_word && ir[11:3]==4;
+    wire use_register = read_pmc_word && ir[11:4]==1;
+    wire use_cycles = read_counts && ir[2:0]==0;
+    wire use_retired = read_counts && ir[2:0]==1;
+    wire use_cycles_hi = read_counts && ir[2:0]==2;
+    wire use_retired_hi = read_counts && ir[2:0]==3;
+    wire use_time = opcode==OP_RDTIME || (read_counts && ir[2:0]==4);
+    wire use_time_hi = read_counts && ir[2:0]==5;
+    wire use_pc = read_debug && ir[2:0]==0;
+    wire [7:0] status_byte =
+        ({8{read_debug && ir[2:0]==2}} & {3'd0,debug_flags}) |
+        ({8{read_debug && ir[2:0]==3}} & fault_code) |
+        ({8{read_debug && ir[2:0]==4}} & {2'd0,round_counter});
+    wire [31:0] status_word = {24'd0,status_byte} |
+        ({32{read_debug && ir[2:0]==1}} & {OP_RDPMC,ir[23:12],12'd33});
+
+    wire [31:0] big0 = f_bsig0(ra_value), big1 = f_bsig1(ra_value);
+    wire [31:0] small0 = f_ssig0(ra_value), small1 = f_ssig1(ra_value);
+    wire [31:0] selected;
+    wire choose_op = opcode==OP_CH, majority_op = opcode==OP_MAJ;
+    wire big0_op = opcode==OP_BSIG0, big1_op = opcode==OP_BSIG1;
+    wire small0_op = opcode==OP_SSIG0, small1_op = opcode==OP_SSIG1;
+    // An inactive pair contributes zero. Join only ten full-width
+    // terms and the sparse monitor word on each result bit.
+    for (genvar lane=0; lane<32; lane++) begin : scalar_lanes
+        wire [9:0] terms;
+        AO22 arithmetic(.A(alu_value[lane]),.B(use_sum),.C(shift_value[lane]),.D(use_shift),.Y(terms[0]));
+        AO22 boolean_pair(.A(bit_or[lane]),.B(use_or),.C(bit_and[lane]),.D(use_and),.Y(terms[1]));
+        AO22 logic_stack(.A(bit_xor[lane]),.B(use_xor),.C(popped[lane]),.D(use_pop),.Y(terms[2]));
+        AO22 functions(.A(bit_choice[lane]),.B(choose_op),
+                       .C(bit_majority[lane]),.D(majority_op),.Y(terms[3]));
+        AO22 big(.A(big0[lane]),.B(big0_op),.C(big1[lane]),.D(big1_op),.Y(terms[4]));
+        AO22 small_pair(.A(small0[lane]),.B(small0_op),
+                        .C(small1[lane]),.D(small1_op),.Y(terms[5]));
+        AO22 lower(.A(cycle_counter[lane]),.B(use_cycles),
+                   .C(retired_counter[lane]),.D(use_retired),.Y(terms[6]));
+        AO22 upper(.A(cycle_snapshot_hi[lane]),.B(use_cycles_hi),
+                   .C(retired_snapshot_hi[lane]),.D(use_retired_hi),.Y(terms[7]));
+        AO22 timer(.A(time_counter[lane]),.B(use_time),.C(time_snapshot_hi[lane]),.D(use_time_hi),.Y(terms[8]));
+        AO22 monitor(.A(pc[lane]),.B(use_pc),.C(rd_value[lane]),.D(use_register),.Y(terms[9]));
+        assign selected[lane] = |{status_word[lane],terms};
+    end
+    always @* begin
+        result = selected ^ {32{invert_result}};
+        write_zn = (use_or && !move_op) || use_and || use_xor || use_shift || (use_sum && opcode!=OP_LEA);
+        // CMP and TEST update flags only. CH through SSIG1 write a
+        // register without disturbing the integer flags.
+        scalar_op = use_or || (use_and && opcode!=OP_TEST) || use_xor || use_shift ||
+                    (use_sum && opcode!=OP_CMP) || (use_pop && pop_ready) ||
+                    opcode[7:2]==OP_CH[7:2] || opcode[7:1]==OP_SSIG0[7:1] ||
+                    opcode==OP_RDTIME || read_pmc_word;
+`ifndef SHAMA_COMPACT_ARITHMETIC
+        case (opcode)
+            OP_MUL: begin result = ra_value*rb_value; scalar_op=1; write_zn=1; end
+            OP_DIV: begin result = rb_value==0 ? 32'hffffffff : ra_value/rb_value; scalar_op=1; write_zn=1; end
+            OP_MOD: begin result = rb_value==0 ? ra_value : ra_value%rb_value; scalar_op=1; write_zn=1; end
+            default: begin end
         endcase
-        // Complementary variants use the same selector and a single
-        // optional inversion at the end of the result bus.
-        if (opcode==OP_NOR || opcode==OP_NAND || opcode==OP_XNOR || opcode==OP_NOT)
-            result = ~result;
+`endif
     end
 
 `ifdef SHAMA_FLASH_OS
@@ -786,8 +810,20 @@ module shama_cpu (
 `endif
 `ifdef SHAMA_COMPACT_ARITHMETIC
     wire arithmetic_write = state==S_ARITHMETIC && arithmetic_pair==4'd15;
-    wire [31:0] arithmetic_result = opcode==OP_DIV ? next_pair[31:0] : next_pair[63:32];
-    wire [31:0] write_data = arithmetic_write ? arithmetic_result : load_register ? loaded : result;
+    // Select the retiring half of the arithmetic pair in parallel
+    // with the load/scalar choice, keeping arithmetic priority.
+    wire take_div = arithmetic_write && opcode==OP_DIV;
+    wire take_high = arithmetic_write && opcode!=OP_DIV;
+    wire take_load = !arithmetic_write && load_register;
+    wire take_scalar = !arithmetic_write && !load_register;
+    wire [31:0] write_data;
+    for (genvar lane=0; lane<32; lane++) begin : writeback_lanes
+        wire arithmetic, scalar;
+        AO22 choose_arithmetic(.A(next_pair[lane]), .B(take_div),
+                               .C(next_pair[32+lane]), .D(take_high), .Y(arithmetic));
+        AO22 choose_scalar(.A(loaded[lane]), .B(take_load), .C(result[lane]), .D(take_scalar), .Y(scalar));
+        assign write_data[lane] = arithmetic | scalar;
+    end
 `else
     wire arithmetic_write = 0;
     wire [31:0] write_data = load_register ? loaded : result;
