@@ -32,8 +32,17 @@ module shama_input #(
     localparam integer RECORD_BITS = 17;
     logic [16:0] compact_fifo [0:FIFO_DEPTH-1];
     function automatic [15:0] expand_symbol(input [6:0] symbol);
-        if (symbol>=7'h10 && symbol<=7'h19) expand_symbol={9'd0,symbol};
+        // All ten controller codes have the same high nibble. Only
+        // the low four bits need to pass from storage onto the bus.
+        if (symbol[6:4]==3'b001 && (!symbol[3] || symbol[2:1]==0))
+            expand_symbol={8'd0,4'h1,symbol[3:0]};
         else expand_symbol={symbol[6:2]==0,symbol,EVT_KEY};
+    endfunction
+    function automatic universal_symbol(input [6:0] symbol);
+        // The four universal buttons are two adjacent code pairs,
+        // 0x16/17 and 0x18/19. Bit zero chooses within a pair.
+        universal_symbol=symbol[6:4]==3'b001 &&
+            (symbol[3:1]==3'b011 || symbol[3:1]==3'b100);
     endfunction
 `ifndef SYNTHESIS
     // Comparison traces observe the complete logical record in every slot.
@@ -205,8 +214,7 @@ module shama_input #(
         assign fifo[slot]=occupied[slot] ?
             {compact_fifo[slot][16:7],expand_symbol(compact_fifo[slot][6:0])} : 26'd0;
 `endif
-        assign universal[slot]=occupied[slot] &&
-            compact_fifo[slot][6:0]>=EVT_HOME && compact_fifo[slot][6:0]<=EVT_FILES;
+        assign universal[slot]=occupied[slot] && universal_symbol(compact_fifo[slot][6:0]);
         if(slot==0) assign present[slot]=universal[slot] || !(|universal);
         else assign present[slot]=universal[slot] && !(|universal[slot-1:0]);
     end

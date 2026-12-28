@@ -89,6 +89,14 @@ module symbols;
         if (!$value$plusargs("matrix=%s",file)) $fatal(1,"missing key legend");
         $readmemh(file,expected);
         rst=1;tick();rst=0;
+        // Exhaust the internal code space, including values a real key
+        // cannot produce. The ACK validator also calls this decoder.
+        for(i=0;i<128;i=i+1) begin
+            if(dut.expand_symbol(i[6:0]) !== ((i>=16 && i<=25) ? i[15:0] :
+                    {i<4,i[6:0],8'h01})) $fatal(1,"incorrect expansion of symbol %h",i);
+            if(dut.universal_symbol(i[6:0]) !== (i>=22 && i<=25))
+                $fatal(1,"incorrect priority of symbol %h",i);
+        end
         // Every possible row mask and every possible column mask.
         for(i=0;i<256;i=i+1) begin
             sample(i[7:0],1,0);
