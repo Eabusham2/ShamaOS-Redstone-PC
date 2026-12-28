@@ -26,8 +26,9 @@ from test_register_timing import _model
     ("AOI3",lambda a,b,c:1-((a&b)|c)), ("OAI3",lambda a,b,c:1-((a|b)&c)),
     ("AOI4",lambda a,b,c,d:1-((a&b)|(c&d))), ("OAI4",lambda a,b,c,d:1-((a|b)&(c|d))),
 ])
-def test_every_transition_matches_the_declared_tick_and_has_no_backfeed(name,operation):
-    template = template_for("$_"+name+"_", narrow=True)
+@pytest.mark.parametrize("packed",[False,True])
+def test_every_transition_matches_the_declared_tick_and_has_no_backfeed(name,operation,packed):
+    template = template_for("$_"+name+"_", narrow=True,packed=packed)
     origin = Vec3(0,0,0)
     pins = [template.pins[key] for key in "ABCDS" if key in template.pins]
     out = template.pins["Y"]

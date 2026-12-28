@@ -89,9 +89,11 @@ def _physical(record):
     expected = {field.name for field in fields(PhysicalNetlist)}
     # The original retained pipeline predates all three cell variants.
     # Preserve its exact pin layout. Partial declarations are ambiguous.
-    if set(record) == expected - layout:
+    if set(record) == expected - layout - {"packed_cells"}:
         record = {**record, **dict.fromkeys(layout, False)}
-    if set(record) != expected or any(type(record[k]) is not bool for k in layout):
+    if set(record) == expected - {"packed_cells"}:
+        record = {**record,"packed_cells":False}
+    if set(record) != expected or any(type(record[k]) is not bool for k in layout | {"packed_cells"}):
         raise ValueError("manifest does not preserve the complete physical netlist")
     value = dict(record)
     value["origin"] = _vector(value["origin"])
@@ -131,8 +133,10 @@ def _state(record):
 def _tile(record):
     expected = {"key", "physical", "escapes", "tracks", "track_base_z", "branch_y", "trunk_y",
                 "overrides", "clock_delays", "balanced_positions"}
+    if "packed_cells" in record.get("physical",{}):
+        expected.add("row_offsets")
     if set(record) != expected:
-        raise ValueError("manifest does not preserve every local tile field")
+        raise ValueError("manifest does not preserve every local tile field or complete physical netlist")
     physical = _physical(record["physical"])
     escapes = {}
     for encoded in record["escapes"]:
@@ -177,8 +181,12 @@ def _tile(record):
         raise ValueError("retained clock data refers to an absent net")
     if not set().union(*balanced.values()).issubset(overrides):
         raise ValueError("balanced clock positions are missing their exact state overrides")
+    offsets = {bit:_integer(delta) for bit,delta in _indices(record.get("row_offsets",{})).items()}
+    if any(bit not in tracks or bit in balanced or bit in delays or delta<=0 for bit,delta in offsets.items()):
+        raise ValueError("invalid data row offset")
     tile = LocalTile(physical, escapes, tracks, _integer(record["track_base_z"]),
-                     _integer(record["branch_y"]), _integer(record["trunk_y"]), overrides, delays, balanced)
+                     _integer(record["branch_y"]), _integer(record["trunk_y"]), overrides, delays, balanced,
+                     offsets)
     for net in physical.nets:
         if net.bit in tracks:
             if any(escapes[e.pos].branch_direction not in (-1, 1) for e in (net.source, *net.sinks)):

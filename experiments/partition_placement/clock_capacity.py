@@ -120,7 +120,7 @@ def diagnose_clock_capacity(plan, placed):
             for sink, arrival in arrivals.items():
                 trunk, blocks = leaves[sink]
                 escape = tile.escapes[sink.pos]
-                track_z = tile.track_base_z + tile.tracks[bit] * 4
+                track_z = tile.track_z(bit)
                 lo, hi = sorted((track_z + 4, escape.escape_z - 6))
                 candidates = [block for block in blocks if block.pos.y == tile.branch_y and lo < block.pos.z < hi
                               and (block.block == DUST or block.block.name == "minecraft:repeater")]

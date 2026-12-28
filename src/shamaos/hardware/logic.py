@@ -162,13 +162,14 @@ def emit_narrow_and(origin: Vec3, component: str) -> Iterator[Placement]:
     yield from _dust(origin, 8, 0, component)
 
 
-def _parity(origin: Vec3, component: str, *, invert: bool):
+def _parity(origin: Vec3, component: str, *, invert: bool, pitch=4):
     """Join NOR and AND after five ticks on either input path.
 
     The inner pair of diodes isolates the OR from both input inverters.
     The output crosses above the right input at a three-block separation.
     """
-    for x, direction, dx in ((0, "east", 1), (8, "west", -1)):
+    center, right, out = (2,6,9) if pitch==3 else (4,8,12)
+    for x, direction, dx in ((0, "east", 1), (right, "west", -1)):
         yield from _dust(origin, x, 0, component)
         yield from _repeater(origin, x, -1, "north", component)
         yield from _dust(origin, x, -2, component)
@@ -178,30 +179,30 @@ def _parity(origin: Vec3, component: str, *, invert: bool):
         yield _place(origin, x, 1, -5, WALL_TORCH_N, component)
         for z in range(-6, -10, -1):
             yield from _dust(origin, x, z, component)
-    for x in range(2,7):
+    for x in range(2,right-1):
         yield from _dust(origin, x, -2, component)
-    yield from _repeater(origin, 4, -3, "north", component, delay=2)
-    yield _place(origin, 4, 1, -4, SUPPORT, component)
-    yield _place(origin, 4, 1, -5, WALL_TORCH_N, component)
-    for x in range(9):
+    yield from _repeater(origin, center, -3, "north", component, delay=2)
+    yield _place(origin, center, 1, -4, SUPPORT, component)
+    yield _place(origin, center, 1, -5, WALL_TORCH_N, component)
+    for x in range(right+1):
         yield from _dust(origin, x, -10, component)
-    yield from _repeater(origin, 4, -9, "south", component)
-    yield _place(origin, 4, 1, -8, SUPPORT, component)
-    yield _place(origin, 4, 1, -7, WALL_TORCH_S, component)
+    yield from _repeater(origin, center, -9, "south", component)
+    yield _place(origin, center, 1, -8, SUPPORT, component)
+    yield _place(origin, center, 1, -7, WALL_TORCH_S, component)
 
-    yield from _dust(origin, 4, -6, component)
-    yield from _repeater(origin, 5, -6, "east", component)
-    yield _place(origin, 6, 1, -6, SUPPORT, component)
-    yield _place(origin, 6, 2, -6, TORCH, component)
-    yield _place(origin, 6, 3, -6, SUPPORT, component)
-    yield _place(origin, 6, 4, -6, TORCH if invert else DUST, component)
-    for x in range(7,12):
+    yield from _dust(origin, center, -6, component)
+    yield from _repeater(origin, center+1, -6, "east", component)
+    yield _place(origin, center+2, 1, -6, SUPPORT, component)
+    yield _place(origin, center+2, 2, -6, TORCH, component)
+    yield _place(origin, center+2, 3, -6, SUPPORT, component)
+    yield _place(origin, center+2, 4, -6, TORCH if invert else DUST, component)
+    for x in range(center+3,out):
         yield from _dust(origin, x, -6, component, y=4)
-    yield from iter_stair(origin.offset(12,4,-6), origin.offset(12,1,-3), axis="z",
+    yield from iter_stair(origin.offset(out,4,-6), origin.offset(out,1,-3), axis="z",
                           signal_forward=True, component=component)
-    yield from _dust(origin, 12, -2, component)
-    yield from _repeater(origin, 12, -1, "south", component)
-    yield from _dust(origin, 12, 0, component)
+    yield from _dust(origin, out, -2, component)
+    yield from _repeater(origin, out, -1, "south", component)
+    yield from _dust(origin, out, 0, component)
 
 
 def emit_xor(origin: Vec3, component: str) -> Iterator[Placement]:
@@ -254,10 +255,10 @@ def emit_ornot(origin, component):
     yield from _one_inverted(origin, component, conjunction=False)
 
 
-def _compound(origin, component, *, pairs, conjunction):
+def _compound(origin, component, *, pairs, conjunction, pitch=4):
     """Compute one or two products, or their duals, on separate short lines."""
-    for left in range(0, 8*pairs, 8):
-        for x in (left,left+4):
+    for left in range(0, 2*pitch*pairs, 2*pitch):
+        for x in (left,left+pitch):
             if conjunction:
                 yield from _inverted_input(origin, component, x, invert=True)
             else:
@@ -265,7 +266,7 @@ def _compound(origin, component, *, pairs, conjunction):
                 yield from _repeater(origin, x, -1, "north", component)
                 for z in (-2,-3):
                     yield from _dust(origin, x, z, component)
-        for x in range(left,left+5):
+        for x in range(left,left+pitch+1):
             yield from _dust(origin, x, -4, component)
         yield from _repeater(origin, left+2, -5, "north", component)
         yield _place(origin, left+2, 1, -6, SUPPORT, component)
@@ -273,49 +274,54 @@ def _compound(origin, component, *, pairs, conjunction):
     if pairs == 1:
         # Delay the lone C input to match the first term. The dual
         # requires !C at tick three, the product form needs C at four.
-        yield from _dust(origin, 8, 0, component)
-        yield from _repeater(origin, 8, -1, "north", component, delay=4 if conjunction else 2)
+        yield from _dust(origin, 2*pitch, 0, component)
+        yield from _repeater(origin, 2*pitch, -1, "north", component, delay=4 if conjunction else 2)
         if not conjunction:
-            yield _place(origin, 8, 1, -2, SUPPORT, component)
-            yield _place(origin, 8, 1, -3, WALL_TORCH_N, component)
+            yield _place(origin, 2*pitch, 1, -2, SUPPORT, component)
+            yield _place(origin, 2*pitch, 1, -3, WALL_TORCH_N, component)
         for z in range(-2 if conjunction else -4,-8,-1):
-            yield from _dust(origin, 8, z, component)
-    output = 12 if pairs == 1 else 16
+            yield from _dust(origin, 2*pitch, z, component)
+    output = 2*pitch+4 if pairs == 1 else 4*pitch
     for x in range(2,output-3):
         yield from _dust(origin, x, -8, component)
     yield from _return_bus(origin, component, output, -8, invert=conjunction)
 
 
-def _select(origin: Vec3, component: str, *, invert: bool):
+def _select(origin: Vec3, component: str, *, invert: bool, pitch=4):
     """Select A for S=0 or B for S=1. Balance all three paths."""
     # Invert A and B at tick three. The select wire forks through two
     # diodes, delivering S and its inverse at that same tick.
-    for x in (0,8):
+    for x in (0,2*pitch):
         yield from _dust(origin, x, 0, component)
         yield from _repeater(origin, x, -1, "north", component, delay=2)
         yield _place(origin, x, 1, -2, SUPPORT, component)
         yield _place(origin, x, 1, -3, WALL_TORCH_N, component)
-    yield from _dust(origin, 4, 0, component)
-    yield from _repeater(origin, 4, -1, "north", component)
-    yield from _dust(origin, 4, -2, component)
-    yield from _repeater(origin, 3, -2, "west", component, delay=2)
-    yield from _dust(origin, 2, -2, component)
-    yield from _dust(origin, 2, -3, component)
-    yield from _repeater(origin, 5, -2, "east", component)
-    yield _place(origin, 6, 1, -2, SUPPORT, component)
-    yield _place(origin, 6, 1, -3, WALL_TORCH_N, component)
+    yield from _dust(origin, pitch, 0, component)
+    yield from _repeater(origin, pitch, -1, "north", component)
+    yield from _dust(origin, pitch, -2, component)
+    yield from _repeater(origin, pitch-1, -2, "west", component, delay=2)
+    if pitch==3:
+        # This block keeps select dust off the side of the A driver.
+        # Only the two product terms meet at the rear bus.
+        yield _place(origin,1,1,-2,SUPPORT,component)
+    else:
+        yield from _dust(origin,pitch-2,-2,component)
+    yield from _dust(origin,pitch-2,-3,component)
+    yield from _repeater(origin, pitch+1, -2, "east", component)
+    yield _place(origin, pitch+2, 1, -2, SUPPORT, component)
+    yield _place(origin, pitch+2, 1, -3, WALL_TORCH_N, component)
 
     # The two NOR outputs are A & !S and B & S. Join them on the rear
     # bus and restore signal strength before returning to the front.
-    for x in (1,7):
-        for p in range(x-1, x+2):
+    for x,low,high in ((1,0,pitch-2),(2*pitch-1,pitch+2,2*pitch)):
+        for p in range(low,high+1):
             yield from _dust(origin, p, -4, component)
         yield from _repeater(origin, x, -5, "north", component)
         yield _place(origin, x, 1, -6, SUPPORT, component)
         yield _place(origin, x, 1, -7, WALL_TORCH_N, component)
-    for x in range(1,9):
+    for x in range(1,3*pitch-3):
         yield from _dust(origin, x, -8, component)
-    yield from _return_bus(origin, component, 12, -8, invert=invert)
+    yield from _return_bus(origin, component, 3*pitch, -8, invert=invert)
 
 
 def emit_mux(origin, component):
@@ -353,7 +359,7 @@ def emit_write_guard(origin: Vec3, component: str) -> Iterator[Placement]:
         yield from _dust(origin, 14, z, component)
 
 
-def emit_narrow_write_guard(origin: Vec3, component: str) -> Iterator[Placement]:
+def emit_narrow_write_guard(origin: Vec3, component: str, *, pitch=4) -> Iterator[Placement]:
     """Two full-strength inputs drive a subtract comparator from cold zero."""
     yield from _dust(origin,0,0,component)
     yield from _dust(origin,1,0,component)
@@ -361,14 +367,15 @@ def emit_narrow_write_guard(origin: Vec3, component: str) -> Iterator[Placement]
     yield _place(origin,1,0,-2,SUPPORT,component)
     yield _place(origin,1,1,-2,comparator("north"),component)
     for z in (0,-1,-2):
-        yield from _dust(origin,4,z,component)
-    yield from _dust(origin,3,-2,component)
+        yield from _dust(origin,pitch,z,component)
+    if pitch==4:
+        yield from _dust(origin,3,-2,component)
     yield from _repeater(origin,2,-2,"west",component)
     yield from _dust(origin,1,-3,component)
-    for x in range(1,9):
+    for x in range(1,2*pitch+1):
         yield from _dust(origin,x,-4,component)
     for z in range(-3,1):
-        yield from _dust(origin,8,z,component)
+        yield from _dust(origin,2*pitch,z,component)
 
 
 def emit_clock_guard(origin: Vec3, component: str) -> Iterator[Placement]:
@@ -543,8 +550,71 @@ NARROW_TEMPLATES["DFF"] = replace(
 )
 
 
-def template_for(cell_type: str, *, narrow: bool = False) -> LogicTemplate:
+def _short_pair(origin,component,*,kind):
+    """Two input lanes and one output lane, three blocks apart."""
+    for x in (0,3):
+        if kind in ("OR","NOR","CLOCK_OR"):
+            yield from _dust(origin,x,0,component)
+            yield from _repeater(origin,x,-1,"north",component)
+            if kind=="NOR":
+                for z in (-2,-3):
+                    yield from _dust(origin,x,z,component)
+        else:
+            negative = (kind in ("AND","NAND") or (kind=="ANDNOT" and x==0)
+                        or (kind=="ORNOT" and x==3))
+            yield from _inverted_input(origin,component,x,invert=negative)
+    z = -2 if kind in ("OR","CLOCK_OR") else -4
+    for x in range(7):
+        if x==4 and kind not in ("NOR","ANDNOT"):
+            yield from _repeater(origin,x,z,"east",component)
+        else:
+            yield from _dust(origin,x,z,component)
+    if kind in ("AND","NOR","ANDNOT"):
+        yield from _repeater(origin,6,-3,"south",component)
+        yield _place(origin,6,1,-2,SUPPORT,component)
+        yield _place(origin,6,1,-1,WALL_TORCH_S,component)
+        yield from _dust(origin,6,0,component)
+    else:
+        for row in range(z+1,1):
+            yield from _dust(origin,6,row,component)
+
+
+# Actual names and input order are identical across the three footprints.
+# Older netlists and the timing-pinned startup cells retain their geometry.
+def _short_template(kind,pins,emitter):
+    source = NARROW_TEMPLATES.get(kind,TEMPLATES[kind])
+    # The packed NOR turns its output toward the front two rows later.
+    return replace(source,width=max(pins.values())+1,depth=5 if kind=="NOR" else source.depth,
+                   pins={k:Vec3(x,1,0) for k,x in pins.items()},emitter=emitter)
+
+
+PACKED_TEMPLATES = {
+    key:_short_template(key,{"A":0,"B":3,"Y":6},partial(_short_pair,kind=key))
+    for key in ("NOR","NAND","AND","OR","CLOCK_OR","ANDNOT","ORNOT")
+}
+PACKED_TEMPLATES["DFF"] = _short_template("DFF",{"D":0,"C":3,"Q":6},
+                                          partial(_register,clock=3,output=6,back=8))
+PACKED_TEMPLATES["WRITE_GUARD"] = _short_template("WRITE_GUARD",{"A":0,"B":3,"Y":6},
+                                                  partial(emit_narrow_write_guard,pitch=3))
+for _kind in ("MUX","NMUX"):
+    PACKED_TEMPLATES[_kind] = _short_template(_kind,{"A":0,"S":3,"B":6,"Y":9},
+                                              partial(_select,invert=_kind=="NMUX",pitch=3))
+for _kind in ("XOR","XNOR"):
+    PACKED_TEMPLATES[_kind] = _short_template(_kind,{"A":0,"B":6,"Y":9},
+                                              partial(_parity,invert=_kind=="XNOR",pitch=3))
+for _size in (3,4):
+    for _prefix in ("AOI","OAI"):
+        _kind = _prefix+str(_size)
+        _pins = {k:3*i for i,k in enumerate("ABCD"[:_size])}
+        _pins["Y"] = 10 if _size==3 else 12
+        PACKED_TEMPLATES[_kind] = _short_template(_kind,_pins,
+            partial(_compound,pairs=_size-2,conjunction=_prefix=="AOI",pitch=3))
+
+
+def template_for(cell_type: str, *, narrow: bool = False, packed: bool = False) -> LogicTemplate:
     key = normalize_cell_type(cell_type)
+    if packed and key in PACKED_TEMPLATES:
+        return PACKED_TEMPLATES[key]
     if narrow and key in NARROW_TEMPLATES:
         return NARROW_TEMPLATES[key]
     try:

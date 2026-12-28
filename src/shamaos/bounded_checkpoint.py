@@ -226,7 +226,7 @@ def checked_dataclass(value, exact):
     if exact is PhysicalNetlist:
         # Older archives had only the original gate shapes. An absent
         # selector means precisely that shape, never the current default.
-        for field in ("narrow_gates","narrow_registers","narrow_drivers"):
+        for field in ("narrow_gates","narrow_registers","narrow_drivers","packed_cells"):
             if field not in vars(value):
                 setattr(value,field,False)
             if type(getattr(value,field)) is not bool:
@@ -638,7 +638,7 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                     for name, point in tile.physical.cell_origins.items():
                         kind = tile.physical.cell_types[name]
                         database.execute("INSERT INTO cells VALUES (?,?,?,?,?,?)", (count, name, kind, point.x, point.y, point.z))
-                        kinds[kind,tile.physical.uses_narrow_cell(name)] += 1
+                        kinds[kind,tile.physical.uses_narrow_cell(name),tile.physical.packed_cells] += 1
                         count += 1
             database.close()
             if count != part.graph.cell_count:

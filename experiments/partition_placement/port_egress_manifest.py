@@ -105,6 +105,7 @@ def _tile_record(key, tile):
             "escapes": [{"point": asdict(point), **asdict(escape)}
                         for point, escape in sorted(tile.escapes.items())],
             "tracks": {str(bit): track for bit, track in sorted(tile.tracks.items())},
+            "row_offsets": {str(bit): step for bit,step in sorted(tile.row_offsets.items())},
             "track_base_z": tile.track_base_z, "branch_y": tile.branch_y, "trunk_y": tile.trunk_y,
             "overrides": [{"point": asdict(point), "state": asdict(state)}
                           for point, state in sorted(tile.overrides.items())],

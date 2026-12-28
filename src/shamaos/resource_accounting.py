@@ -163,8 +163,8 @@ def router_resource_lower_bound(
 
 
 @lru_cache(maxsize=64)
-def _cell_counts(cell_type: str, narrow=False) -> tuple[int, int]:
-    blocks = list(template_for(cell_type,narrow=narrow).emitter(Vec3(0, 64, 0), "resource-profile"))
+def _cell_counts(cell_type: str, narrow=False, packed=False) -> tuple[int, int]:
+    blocks = list(template_for(cell_type,narrow=narrow,packed=packed).emitter(Vec3(0, 64, 0), "resource-profile"))
     return len(blocks), len({block.pos for block in blocks})
 
 
@@ -172,8 +172,8 @@ def native_cell_inventory(variants):
     """Count actual leaf choices, including mixed compact and fallback rows."""
     kinds = Counter()
     literal = unique = compact = registers = 0
-    for (kind, narrow), count in variants.items():
-        total, distinct = _cell_counts(kind, narrow)
+    for (kind, narrow, packed), count in variants.items():
+        total, distinct = _cell_counts(kind,narrow,packed)
         if narrow and template_for(kind,narrow=True) is not template_for(kind):
             if template_for(kind).edge_triggered:
                 registers += count
@@ -210,7 +210,7 @@ def physical_netlist_resource_lower_bound(physical) -> dict[str, object]:
     shell = physical if isinstance(physical, BoundedShell) else None
     physical = shell.physical if shell else physical
     cell_types = Counter(physical.cell_types.values())
-    variants = Counter((kind,physical.uses_narrow_cell(name)) for name,kind in physical.cell_types.items())
+    variants = Counter((kind,physical.uses_narrow_cell(name),physical.packed_cells) for name,kind in physical.cell_types.items())
     counts = native_cell_inventory(variants)
     emitted_cells = counts["literal_cell_placements"]
     unique_cell_blocks = counts["literal_unique_cell_blocks"]

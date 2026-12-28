@@ -22,6 +22,7 @@ def test_old_archives_cannot_switch_to_the_new_cell_pins():
     del physical.narrow_gates  # No field in historical archived instances.
     del physical.narrow_registers
     del physical.narrow_drivers
+    del physical.packed_cells
     checked_dataclass(physical,PhysicalNetlist)
     assert physical.cell_template("gate").pins["Y"].x == 21
     assert list(physical._iter_local_placements("test")) == list(logic.emit_and(origin,"test:gate"))
@@ -31,11 +32,12 @@ def test_old_archives_cannot_switch_to_the_new_cell_pins():
 
 
 @pytest.mark.parametrize("name", ("NAND", "AND", "NOR","CLOCK_OR"))
-def test_narrow_cells_keep_delays_and_isolate_all_inputs(name):
+@pytest.mark.parametrize("packed",[False,True])
+def test_narrow_cells_keep_delays_and_isolate_all_inputs(name,packed):
     original = logic.template_for(name)
-    narrow = logic.template_for(name, narrow=True)
+    narrow = logic.template_for(name, narrow=True,packed=packed)
     origin = Vec3(0, 0, 0)
-    assert original.width > narrow.width == 9
+    assert original.width > narrow.width == (7 if packed else 9)
     assert set(original.pins) == set(narrow.pins)
     assert len(list(narrow.emitter(origin,"n"))) < len(list(original.emitter(origin,"o")))
     for first in product((0,1),repeat=2):
@@ -107,12 +109,14 @@ def test_complete_timed_chain_uses_smaller_real_cell_geometry(tmp_path, monkeypa
         part.audit()
 
 
-def test_register_storage_and_delay_on_both_edges_with_live_neighbors():
+@pytest.mark.parametrize("packed",[False,True])
+def test_register_storage_and_delay_on_both_edges_with_live_neighbors(packed):
     wide = logic.template_for("DFF")
-    tight = logic.template_for("$_DFF_P_",narrow=True)
-    assert tight.width==9 and tight.depth==9 and tight.edge_triggered
+    tight = logic.template_for("$_DFF_P_",narrow=True,packed=packed)
+    assert tight.width==(7 if packed else 9) and tight.depth==9 and tight.edge_triggered
     assert (tight.setup_ticks,tight.hold_ticks,tight.minimum_clock_half_period)==(8,2,12)
-    offsets = (0,12,24)
+    stride = tight.width+2
+    offsets = (0,stride,2*stride)
     compact = BoundedRedstone(p for x in offsets for p in tight.emitter(Vec3(x,0,0),"tight"))
     standard = BoundedRedstone(wide.emitter(Vec3(0,0,0),"standard"))
     d,c,q = (tight.pins[pin] for pin in ("D","C","Q"))
@@ -120,12 +124,12 @@ def test_register_storage_and_delay_on_both_edges_with_live_neighbors():
     def step(data,clock,ticks,neighbors):
         for dx,adjacent in zip(offsets,(neighbors,data,1-neighbors),strict=True):
             compact.set_pin(d.offset(dx=dx),adjacent)
-            compact.set_pin(c.offset(dx=dx),clock if dx==12 else 1-clock)
+            compact.set_pin(c.offset(dx=dx),clock if dx==stride else 1-clock)
         standard.set_pin(wide.pins["D"],data)
         standard.set_pin(wide.pins["C"],clock)
         def wave(model,p):
             return [int(bool(row[p.x,p.y,p.z])) for row in model.advance(ticks)]
-        narrow_trace = wave(compact,q.offset(dx=12))
+        narrow_trace = wave(compact,q.offset(dx=stride))
         assert narrow_trace==wave(standard,wide.pins["Q"])
         return narrow_trace
     step(0,0,24,0)
@@ -142,8 +146,8 @@ def test_write_guard_blocks_cold_and_uses_both_actual_drive_repeaters():
     initial = [(0,0,12)]
     changes = [(a,b,7) for a,b in ((1,1),(1,0),(0,0),(1,0),(1,1),(0,1),(0,0))]
     results = []
-    for narrow in (False,True):
-        cell = logic.template_for("WRITE_GUARD",narrow=narrow)
+    for narrow,packed in ((False,False),(True,False),(True,True)):
+        cell = logic.template_for("WRITE_GUARD",narrow=narrow,packed=packed)
         states = _literal_states(cell.emitter(Vec3(0,0,0),"guard"))
         pins = tuple(cell.pins[k] for k in ("A","B","Y"))
         trace = _trace(states,pins,initial+changes)
@@ -154,4 +158,24 @@ def test_write_guard_blocks_cold_and_uses_both_actual_drive_repeaters():
             assert segment==[before]*2+[after]*(n-2)
             before = after
         results.append((len(states),trace))
-    assert results[1][0] < results[0][0] and results[1][1]==results[0][1]
+    assert results[2][0] < results[1][0] < results[0][0]
+    assert results[0][1]==results[1][1]==results[2][1]
+
+
+@pytest.mark.parametrize("kind",sorted(logic.PACKED_TEMPLATES))
+def test_packed_template_is_inside_its_advertised_outline(kind):
+    from shamaos.hardware.memory import DUST
+    from shamaos.resource_accounting import native_cell_inventory
+    t = logic.template_for(kind,narrow=True,packed=True)
+    base = logic.template_for(kind,narrow=True)
+    origin = Vec3(-129,-60,43)
+    blocks = list(t.emitter(origin,"example"))
+    states = _literal_states(iter(blocks))
+    assert t.width < base.width and t.pins.keys() == base.pins.keys()
+    assert all(origin.x<=p.x<origin.x+t.width and origin.z-t.depth<p.z<=origin.z for p in states)
+    for pin in t.pins.values():
+        point = origin.offset(pin.x,pin.y,pin.z)
+        assert states[point] == DUST
+    counts = native_cell_inventory({(kind,True,True):1})
+    assert len(blocks)==counts["literal_cell_placements"]
+    assert len(states)==counts["literal_unique_cell_blocks"]

@@ -235,7 +235,10 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
         else:
             tight.packing["low_profile"] = True
             if dense:
-                return _dense_leaf(context, cluster_id, finalize_tracks, tight)
+                normal = _dense_leaf(context, cluster_id, finalize_tracks, tight)
+                if getattr(context,"dense_logic",False) and context.clusters[cluster_id]["cell_ids"]:
+                    return _dense_leaf(context, cluster_id, finalize_tracks, normal, packed=True)
+                return normal
             return tight
     if getattr(context, "group_port_nets", False) and not context.clusters[cluster_id]["cell_ids"]:
         try:
@@ -257,7 +260,7 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
 
 
 def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
-                baseline: PlacedCluster) -> PlacedCluster:
+                baseline: PlacedCluster, *, packed=False) -> PlacedCluster:
     """Bound both longest and total directed delay on a smaller gate row."""
     from ..placement_footprint import ChunkFootprint
     from .route_timing import delay_reader
@@ -269,7 +272,7 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
     try:
         trial = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True,
                            group_port_nets=getattr(context, "group_port_nets", False),
-                           low_profile=True, dense_leaf=True)
+                           low_profile=True, dense_leaf=True, packed_cells=packed)
     except ValueError:
         return baseline
     a, b = baseline.bounds.size, trial.bounds.size
@@ -297,14 +300,15 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
     # component must still meet setup and hold after all clocks are matched.
     if new_max > old_max or added_ticks > 0:
         return baseline
-    trial.packing.update(low_profile=True, dense_leaf=True, previous_blocks=baseline.unique_blocks,
+    trial.packing.update(low_profile=True, dense_leaf=True, packed_cells=packed,
+                         previous_blocks=baseline.unique_blocks,
                          previous_chunks=footprints[0], occupied_chunks=footprints[1])
     return trial
 
 
 def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool,
                 group_port_nets: bool = False, low_profile: bool = False,
-                dense_leaf: bool = False) -> PlacedCluster:
+                dense_leaf: bool = False, packed_cells: bool = False) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -334,7 +338,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
             return port(f"entity{entity['id']}", entity["direction"])
         if record["index"] != 0:
             raise PlacementError("expanded native cell pins must be scalar")
-        offset = template_for(entity["cell_type"], narrow=low_profile).pins[record["pin"]]
+        offset = template_for(entity["cell_type"], narrow=low_profile,packed=packed_cells).pins[record["pin"]]
         return Endpoint(entity["name"], record["pin"],
                         _translate(origins[entity["name"]], offset), source)
 
@@ -375,7 +379,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
     physical = PhysicalNetlist(f"leaf-{cluster_id}", origin, origins, kinds, inputs, outputs,
         tuple(nets), tuple(constants), minimum_build_y=context.minimum_y,
         north_constant_high=tuple(north_constants), narrow_gates=low_profile, narrow_registers=low_profile,
-        narrow_drivers=low_profile)
+        narrow_drivers=low_profile, packed_cells=packed_cells)
     if nets or compact_cell_pitch:
         options = dict(max_cells=context.plan["budgets"]["native_cells_per_leaf"],
                        compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,

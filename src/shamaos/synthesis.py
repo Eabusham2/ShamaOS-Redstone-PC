@@ -65,6 +65,7 @@ class PhysicalNetlist:
     narrow_gates: bool = False
     narrow_registers: bool = False
     narrow_drivers: bool = False
+    packed_cells: bool = False
 
     def uses_narrow_cell(self, name):
         kind = normalize_cell_type(self.cell_types[name])
@@ -75,7 +76,7 @@ class PhysicalNetlist:
         return self.narrow_gates
 
     def cell_template(self, name):
-        return template_for(self.cell_types[name], narrow=self.uses_narrow_cell(name))
+        return template_for(self.cell_types[name], narrow=self.uses_narrow_cell(name), packed=self.packed_cells)
 
     @property
     def track_count(self) -> int:

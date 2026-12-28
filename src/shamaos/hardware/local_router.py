@@ -463,7 +463,7 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
         raise ValueError("compact_tile accepts native cells; use stack_tiles for boundary routing")
     order=connected_order(physical)
     origin = physical.origin
-    dense = low_profile and any(physical.cell_template(name).width == 9 for name in order)
+    dense = low_profile and any(physical.cell_template(name).width in (7,9) for name in order)
     all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
     # Leave two air columns at the outline of each gate. Boundary
     # contacts below follow their real pin X instead of a uniform grid.

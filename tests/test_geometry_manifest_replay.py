@@ -212,3 +212,39 @@ def test_manifest_accepts_only_complete_cell_layouts_and_preserves_direct_turns(
     direct["branch_x"] += 1
     with pytest.raises(ValueError, match="direct data"):
         REPLAY.restore_manifest(document)
+
+
+def test_fine_gate_pins_and_nonuniform_rows_round_trip_together(tmp_path):
+    from collections import Counter
+    from shamaos.hardware.route_timing import iter_net_delays
+    from test_low_profile_wiring import _routed
+    from test_narrow_logic import _chain
+
+    graph = _chain(tmp_path,8,"mixed")
+    part,_ = _routed(graph,low=True,dense=True,budget=64,port_budget=120,domain_budget=128)
+    node, = [child for child in part.placed.children if any(t.physical.cell_types for t in child.modules.values())]
+    original, = node.modules.values()
+    assert original.physical.packed_cells and original.row_offsets and original.clock_delays
+    leaf = PlacedCluster(**{k:getattr(node,k) for k in PlacedCluster.__dataclass_fields__})
+    path = tmp_path/"packed.json.gz"
+    write_manifest(path,leaf,provenance={"scope":"test-only"})
+    document = REPLAY.read_manifest(path,hashlib.sha256(path.read_bytes()).hexdigest())
+    restored = REPLAY.restore_manifest(document)
+    tile, = restored.modules.values()
+    assert tile.row_offsets == original.row_offsets
+    assert tile.physical.packed_cells
+    assert Counter(restored.iter_placements()) == Counter(leaf.iter_placements())
+    assert tile.physical.nets == original.physical.nets
+    for net in original.physical.nets:
+        assert tuple(iter_net_delays(tile,net)) == tuple(iter_net_delays(original,net))
+    for field in ("packed_cells","row_offsets"):
+        invalid = deepcopy(document)
+        module, = invalid["modules"]
+        del (module["physical"] if field=="packed_cells" else module)[field]
+        with pytest.raises(ValueError,match="complete physical netlist"):
+            REPLAY.restore_manifest(invalid)
+    bad = deepcopy(document)
+    record, = bad["modules"]
+    record["row_offsets"][str(next(iter(original.clock_delays)))] = 1
+    with pytest.raises(ValueError,match="invalid data row offset"):
+        REPLAY.restore_manifest(bad)
