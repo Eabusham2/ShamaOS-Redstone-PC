@@ -24,7 +24,7 @@ APP_WORKSPACE_BYTES = {
     "editor": EDIT_NAME_BYTES + EDIT_CTX_BYTES,
     "files": EDIT_NAME_BYTES + EDIT_CTX_BYTES,
     "miner": MINER_WORKSPACE_BYTES,
-    "monitor": 0,
+    "monitor": 64,
     "terminal": 1024,
     "calculator": 0,
     "paint": 272,

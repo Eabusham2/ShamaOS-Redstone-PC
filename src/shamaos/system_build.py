@@ -292,6 +292,8 @@ def verify_flash_bus(module):
             or gpu["mmio_we"] != pins["mem_we"]):
         raise ValueError("CPU/GPU firmware bus mismatch")
     if "u_panel_pulse" in cells:
+        if pins.get("sha_busy") != module["ports"].get("debug_sha_busy", {}).get("bits"):
+            raise ValueError("dedicated SHA lamp is not attached to the live compressor")
         for name, width in WORD_LINK_WIDTHS.items():
             row = cells[name]["connections"]["req_addr"]
             source = gpu["vram_addr"] if name == "u_vram" else pins["mem_addr"]

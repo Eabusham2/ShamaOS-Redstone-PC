@@ -13,6 +13,7 @@ module shama_soc #(
     output logic         input_overflow,
 `ifdef SHAMA_BUFFERED_INPUT
     output wire          input_capture_busy,
+    output wire          debug_sha_busy,
 `endif
     output logic [31:0]  debug_pc,debug_instruction,
     output logic [4:0]   debug_flags,
@@ -98,6 +99,9 @@ module shama_soc #(
     logic [31:0] cpu_mem_addr,cpu_mem_wdata,cpu_mem_rdata;
     logic [3:0] cpu_mem_wstrb;
     logic sha_busy;
+`ifdef SHAMA_BUFFERED_INPUT
+    assign debug_sha_busy = sha_busy;
+`endif
     logic [2:0] bus_owner;
     logic event_valid,event_ack;
     logic [25:0] event_ack_data;

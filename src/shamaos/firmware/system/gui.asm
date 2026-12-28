@@ -161,7 +161,7 @@ RET
 LDIS r12 GUI_DESKTOP
 LDIS r13 GUI_DESKTOP_HELP
 ANDIS r1 15
-LDIS r9 9
+LDIS r9 10
 CMP r1 r9
 BRS.C .gui_full
 MOV r10 r1
@@ -363,23 +363,6 @@ BRS.EQ .gui_present
 MOV r3 r13
 LDIS r4 128
 CALLS .gui_line
-LDIS r9 SYS_UI_MONITOR_VIEW
-CMP r15 r9
-BRS.NE .gui_help
-; The CPU is running this call and cannot be executing SHA concurrently.
-; Show GPU activity sampled on entry, before our own drawing commands.
-ANDIS r14 GUI_BUSY_MASK
-BRS.EQ .gui_monitor_counts
-LDIS r9 66
-STB r5 r9 31
-.gui_monitor_counts
-MOV r3 r1
-ADDIS r5 4
-CALLS .gui_hex
-MOV r3 r2
-ADDIS r5 6
-CALLS .gui_hex
-.gui_help
 LDIS r3 28
 CALLS .gui_draw_line
 .gui_present

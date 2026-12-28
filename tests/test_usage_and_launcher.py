@@ -1,0 +1,102 @@
+"""Check the linked services, CPU-driven Desktop, GPU and actual initial image."""
+import struct
+
+import pytest
+
+from shamaos.assembler import assemble
+from shamaos.flashfs import FileType, ShamaFS
+from shamaos.isa import SYSCALLS
+from shamaos.simulator import CPUReference
+from test_app_departure import GraphicsSession
+from test_flash_supervisor import firmware, cpu, Launch, ERROR
+
+
+def test_read_only_monitor_has_no_device_or_unaligned_access(cpu):
+    peek = "SYS_PEEK_WORD"
+    assert cpu.service(peek,0)==(ERROR,ERROR)
+    cpu.switch("monitor")
+    cpu.memory[0:4]=b"LIVE"
+    cpu.backing[0:4]=b"RAM!"
+    cpu.controls.append(0x14)
+    for addr,expected in [(0,b"LIVE"),(0x20000,b"RAM!"),(98300,bytes(4)),
+                          (0x01000000,b"SHAM"),(0x01031ffc,cpu.flash[-4:])]:
+        assert cpu.service(peek, addr)==(int.from_bytes(expected,"little"),0)
+    for addr in (3,98304,0x21000,0x1032000,0x2000000,0x2001018,0xffff_fffc):
+        assert cpu.service(peek, addr)==(ERROR,ERROR)
+    assert list(cpu.controls)==[0x14]
+
+
+def test_history_retains_eight_complete_deltas_and_per_app_occupancy(cpu):
+    sample="SYS_MONITOR_SAMPLE"
+    assert cpu.service(sample,0,0)==(ERROR,ERROR)
+    expected=[]
+    cpu.telemetry[:]=[0xfffffffe]*4
+    cpu.switch("paint")
+    for n in range(11):
+        delta=[1000+n,300+n,65+n,100+n]
+        expected.append([cpu.state(0),*delta,cpu.state(12),cpu.state(16),cpu.state(4)])
+        cpu.telemetry[:]=[(a+b)&0xffffffff for a,b in zip(cpu.telemetry,delta)]
+        cpu.switch("terminal" if n%2==0 else "calculator")
+    for i,row in enumerate(reversed(expected[-8:])):
+        assert [cpu.service(sample,i,k) for k in range(8)]==[(value,0) for value in row]
+    assert cpu.service(sample,0,8)==cpu.service(sample,8,1)==(ERROR,ERROR)
+
+
+class AppCPU(CPUReference):
+    def __init__(self,os):
+        super().__init__()
+        self.os=os
+        self.memory=os.memory
+        self.load_program(struct.unpack("<2048I",self.memory[:8192]))
+
+    def syscall(self,number):
+        self.regs[1:3]=self.os.service(number,*self.regs[1:7])
+        if number==SYSCALLS["SYS_YIELD"]:
+            self.idle=True
+
+    def write_memory(self,addr,size,value):
+        self.os.write_memory(addr,size,value)
+
+    def read_memory(self,addr,size):
+        return self.os.read_memory(addr,size)
+
+    def event(self,code=None):
+        if code is not None:
+            self.os.controls.append(code)
+        self.idle=False
+        for _ in range(10000):
+            self.step()
+            if self.idle:
+                return
+        raise AssertionError("desktop did not return to polling")
+
+
+def test_desktop_discovers_real_programs_and_launches_after_reboot(firmware):
+    system=GraphicsSession(firmware)
+    fs=ShamaFS.deserialize(bytes(system.flash))
+    fs.create_file("invalid.BIN", b"abc", FileType.BIN)
+    fs.create_file("notes.TXT", b"test", FileType.TXT)
+    programs=["projects/MY.BIN","Y.BIN"]
+    for i,name in enumerate(programs):
+        fs.create_file(name,assemble(f"LDI r1 {42+i}\nHLT").to_bytes(),FileType.BIN)
+    system.flash[:]=fs.serialize()
+    system.boot()
+    app=AppCPU(system)
+    app.event()
+    start=system.display.frame_count
+    app.event()
+    assert system.display.frame_count==start  # no redraw for an idle poll
+    for _ in range(8):
+        app.event(0x11)
+    assert app.regs[8]==9
+    assert system.display.lines[48]==programs[0]
+    app.event(0x11)
+    assert system.display.lines[48]==programs[1]
+    app.event(0x10)
+    assert system.display.lines[48]==programs[0]
+    with pytest.raises(Launch):
+        app.event(0x14)
+    assert system.state(0)==15 and system.memory[:12]==fs.read_file(programs[0])
+    launched=AppCPU(system)
+    launched.run(5)
+    assert launched.halted and launched.regs[1]==42

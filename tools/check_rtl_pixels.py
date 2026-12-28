@@ -56,7 +56,7 @@ def verify_session(folder):
             68:"H "+header_digest[32:], 80:"T 00"+"F"*30, 92:"T "+"F"*32,
             104:"S00000000 M00000000 D00000008", 116:"N", 128:"E00000000 X00000000",
         }),
-        "monitor":("monitor",before_apps,{4:"SYSTEM MONITOR",28:"CYC "}),
+        "monitor":("monitor",before_apps,{4:"SYSTEM MONITOR",28:"L/R PAGE  U/D SCROLL  A SAMPLE"}),
         "terminal":("terminal",before_apps,{4:"TERMINAL",48:"CALC"}),
         "calculator":("calculator",before_apps,{4:"CALCULATOR > RESULT",48:" "*14+"42"}),
         "settings":("settings",before_apps+1,{4:"SETTINGS > CURSOR SHAPE"}),
@@ -74,6 +74,9 @@ def verify_session(folder):
             raise ValueError(f"incorrect app or repeated frame for {name}")
         app = apps[key]
         ram,cache,flash = app["ram_bytes"],app["fast_bytes"],boot+allocated*256
+        # A named short document owns one newly reserved text page.
+        if name in ("typed", "reopened", "source", "assemble"):
+            ram += 4096
         lines = {**labels,
                  144:f"RAM     {ram:08X}/00018000 B HEX",
                  156:f"FAST    {cache:08X}/00001000 B HEX",

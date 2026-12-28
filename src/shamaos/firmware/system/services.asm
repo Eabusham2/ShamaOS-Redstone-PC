@@ -38,6 +38,13 @@ define OS_FORCE 60
 define OS_MASK 68
 define OS_SPACE 72
 define OS_EDIT_BYTES 76
+define OS_LAST_TOTAL 80
+define OS_LAST_CPU 84
+define OS_LAST_SHA 88
+define OS_LAST_GPU 92
+define OS_INTERVAL_HEAD 96
+define OS_INTERVAL_COUNT 100
+define OS_SAMPLES 0x2200
 define OS_ALLOCATIONS 128
 
 .os_boot
@@ -125,6 +132,15 @@ BRS.EQ .os_time
 LDIS r12 SYS_GET_COUNTER
 CMP r15 r12
 BRS.EQ .os_time
+LDIS r12 SYS_PEEK_WORD
+CMP r15 r12
+BRS.EQ .os_peek
+LDIS r12 SYS_MONITOR_SAMPLE
+CMP r15 r12
+BRS.EQ .os_monitor_sample
+LDIS r12 SYS_NEXT_PROGRAM
+CMP r15 r12
+BRS.EQ .os_next_program
 LDIS r12 SYS_EDITOR_RESIZE
 CMP r15 r12
 BRS.EQ .os_resize_editor
@@ -437,6 +453,175 @@ LDW r13 r15 48
 LDW r14 r15 52
 IRET
 
+; Read-only diagnostic windows. MMIO reads could acknowledge keys or
+; touch a device, so the browser can never issue them, even on wraparound.
+.os_peek
+LDW r4 r14 OS_APP
+SUBIS r4 4
+BRS.NE .os_bad_call
+MOV r4 r1
+ANDIS r4 3
+BRS.NE .os_bad_call
+LDIS r4 OS_RAM
+CMP r1 r4
+BRS.NC .os_peek_read
+LDIS r4 OS_BACKING
+CMP r1 r4
+BRS.NC .os_bad_call
+ADDIS r4 OS_CACHE
+CMP r1 r4
+BRS.NC .os_peek_read
+LDI r4 OS_FLASH
+CMP r1 r4
+BRS.NC .os_bad_call
+LDI r4 OS_FLASH_END
+CMP r1 r4
+BRS.C .os_bad_call
+.os_peek_read
+LDW r1 r1 0
+MOV r2 r0
+JMPS .os_return
+
+; Eight complete app intervals live in the existing protected 0x2200 page.
+; Counter differences are modulo 2^32. Reading TOTAL latches all three
+; concurrent hardware activity counters on the same admitted core edge.
+.os_monitor_sample
+LDW r3 r14 OS_INTERVAL_COUNT
+CMP r1 r3
+BRS.C .os_bad_call
+LDIS r3 8
+CMP r2 r3
+BRS.C .os_bad_call
+LDW r3 r14 OS_INTERVAL_HEAD
+DEC r3
+SUB r3 r3 r1
+ANDIS r3 7
+LDIS r4 5
+SHL r3 r3 r4
+LDIS r4 2
+SHL r2 r2 r4
+ADD r3 r3 r2
+ADDIS r3 OS_SAMPLES
+LDW r1 r3 0
+MOV r2 r0
+JMPS .os_return
+
+.os_begin_interval
+LDI r3 OS_INPUT
+LDW r4 r3 64
+STW r14 r4 OS_LAST_TOTAL
+LDW r4 r3 52
+STW r14 r4 OS_LAST_CPU
+LDW r4 r3 56
+STW r14 r4 OS_LAST_SHA
+LDW r4 r3 60
+STW r14 r4 OS_LAST_GPU
+RET
+
+.os_end_interval
+LDIS r14 OS_STATE
+LDW r4 r14 OS_INTERVAL_HEAD
+LDIS r3 5
+SHL r5 r4 r3
+ADDIS r5 OS_SAMPLES
+INC r4
+ANDIS r4 7
+STW r14 r4 OS_INTERVAL_HEAD
+LDW r4 r14 OS_INTERVAL_COUNT
+LDIS r3 8
+CMP r4 r3
+BRS.C .os_interval_full
+INC r4
+STW r14 r4 OS_INTERVAL_COUNT
+.os_interval_full
+LDW r4 r14 OS_APP
+STW r5 r4 0
+LDI r3 OS_INPUT
+LDW r4 r3 64
+LDW r6 r14 OS_LAST_TOTAL
+SUB r4 r4 r6
+STW r5 r4 4
+LDW r4 r3 52
+LDW r6 r14 OS_LAST_CPU
+SUB r4 r4 r6
+STW r5 r4 8
+LDW r4 r3 56
+LDW r6 r14 OS_LAST_SHA
+SUB r4 r4 r6
+STW r5 r4 12
+LDW r4 r3 60
+LDW r6 r14 OS_LAST_GPU
+SUB r4 r4 r6
+STW r5 r4 16
+LDW r4 r14 OS_RAM_USED
+STW r5 r4 20
+LDW r4 r14 OS_CACHE_USED
+STW r5 r4 24
+LDW r4 r14 OS_FLASH_USED
+STW r5 r4 28
+RET
+
+; Desktop walks only executable records. Keep the selected table slot
+; one-based, with zero for the position before the first user program.
+; The returned read-only flash address is valid until a file mutation.
+.os_next_program
+LDW r3 r14 OS_APP
+CMP r3 r0
+BRS.NE .os_bad_call
+LDIS r3 64
+CMP r3 r1
+BRS.NC .os_bad_call
+MOV r13 r2
+LDIS r3 1
+CMP r2 r3
+BRS.EQ .os_program_index
+INC r2
+BRS.NE .os_bad_call
+.os_program_index
+MOV r11 r1
+.os_program_next
+ADD r11 r11 r13
+LEA r3 r11 -1
+LDIS r4 64
+CMP r3 r4
+BRS.C .os_zero_result
+LDIS r4 2
+SHL r3 r3 r4
+ADDIS r3 0x2900
+LDW r12 r3 0
+CMP r12 r0
+BRS.EQ .os_program_next
+LDB r4 r12 1
+SUBIS r4 3
+BRS.NE .os_program_next
+LDW r4 r12 4
+CMP r4 r0
+BRS.EQ .os_program_next
+LDIS r5 OS_EXEC
+CMP r5 r4
+BRS.NC .os_program_next
+ANDIS r4 3
+BRS.NE .os_program_next
+LDB r7 r12 20
+LDIS r8 OS_APP_RECORDS
+LDIS r9 9
+.os_program_filter
+LDB r3 r8 16
+CMP r3 r7
+BRS.NE .os_program_more
+LEA r1 r12 21
+LEA r2 r8 17
+CALLS .fs_equal
+CMP r1 r0
+BRS.NE .os_program_next
+.os_program_more
+ADDIS r8 32
+DEC r9
+BRS.NE .os_program_filter
+MOV r1 r11
+MOV r2 r12
+JMPS .os_return
+
 ; Editor owns a contiguous prefix of its document arena only while in use.
 ; Bit 0 of the arena bitmap is 0x3000, so Editor starts at bit 1. Both
 ; masks are built before touching state or a page owned by SYS_ALLOC.
@@ -747,6 +932,7 @@ LDIS r2 -1
 JMPS .os_return
 
 .os_release_app
+CALLS .os_end_interval
 CALLS .gui_leave
 LDIS r14 OS_STATE
 LDW r1 r14 OS_APP
@@ -894,6 +1080,10 @@ CALLS .os_clear
 JMPS .os_staging
 .os_check_miner
 LDIS r1 OS_TEXT
+LDIS r2 64
+LDIS r3 4
+CMP r10 r3
+BRS.EQ .os_clear_app
 LDIS r2 1376
 LDIS r3 3
 CMP r10 r3
@@ -968,6 +1158,8 @@ STW r14 r1 OS_NOTICED
 MOV r2 r0
 CALLS .gui_notice
 .os_execute
+LDIS r14 OS_STATE
+CALLS .os_begin_interval
 ; A privileged launch resets the user register file, flags and stack
 ; pointers and fetches the first instruction from the physical cache.
 SYS 0xfff

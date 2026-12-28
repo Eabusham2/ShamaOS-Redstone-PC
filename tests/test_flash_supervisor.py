@@ -49,6 +49,7 @@ class System(FirmwareCPU):
         self.gpu_registers = {}
         self.stopped = False
         self.fault = 0
+        self.telemetry = [0,0,0,0]
 
     def syscall(self, ident):
         assert ident == 0xfff and not self.data_stack
@@ -61,6 +62,8 @@ class System(FirmwareCPU):
             return self.notices[-1] if self.notices else 0
         if addr == GPU+48:
             return self.counter
+        if addr in (IO+64, IO+52, IO+56, IO+60):
+            return self.telemetry[(addr-IO-48)//4%4]
         if addr == IO+12:
             return len(self.controls)
         if addr == IO+44:
@@ -329,7 +332,7 @@ def test_faults_recover_to_clean_desktop(cpu,name,args,code):
     with pytest.raises(Launch):
         cpu.service(name,*args)
     assert cpu.state(0)==0 and cpu.notices[-2:]==[code,0]
-    assert cpu.service("SYS_CACHE_USAGE")== (184,4096)
+    assert cpu.service("SYS_CACHE_USAGE") == (cpu.os_image.slot_binary_lengths["desktop"],4096)
 
 
 def test_staged_flash_launch_and_invalid_boundaries(cpu):

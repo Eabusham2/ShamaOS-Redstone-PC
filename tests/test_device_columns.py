@@ -109,7 +109,7 @@ def test_column_table_is_bijective_and_moves_every_vector_as_declared():
         outputs[name] = tuple(Vec3(start+i*4,50,-100) for i in range(n))
         start += 4*n
     slots = device_columns(g,inputs,outputs)
-    assert len(slots) == len(set(slots.values())) == 1919
+    assert len(slots) == len(set(slots.values())) == 1920
     from shamaos.hardware.device_columns import _control_columns
     control_x = set(_control_columns(origins.input).values())
     assert all(min(control_x) <= slots[p] <= max(control_x) for k in controls for p in inputs[k])

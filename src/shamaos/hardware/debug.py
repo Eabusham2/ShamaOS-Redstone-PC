@@ -33,6 +33,7 @@ def debug_ports(origin: Vec3, *, fields=DEBUG_FIELDS, columns: int = DEBUG_COLUM
         ports["display_row_commit"] = (flag.offset(4*16),)
     if capture_signal:
         ports["input_capture_busy"] = (ports["debug_flags"][0].offset(4*17),)
+        ports["debug_sha_busy"] = (ports["debug_flags"][0].offset(4*18),)
     return ports
 
 

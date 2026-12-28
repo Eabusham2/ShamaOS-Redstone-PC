@@ -52,6 +52,41 @@ assign gpu_mmio_addr = cpu_mem_addr[11:0];
 assign gpu_mmio_wdata = cpu_mem_wdata;
 assign gpu_mmio_wstrb = cpu_mem_wstrb;
 
+// Usage is measured over intervals, including time while the Monitor
+// is not on screen. The total read latches the three activity counts on
+// exactly the edge that produced its value. Subtract readings modulo 2^32.
+logic [31:0] total_ticks, executing_ticks, hashing_ticks, drawing_ticks;
+logic [31:0] executing_sample, hashing_sample, drawing_sample;
+wire sample_total = is_input && cpu_mem_addr[11:0] == 12'd64;
+wire sample_cpu   = is_input && cpu_mem_addr[11:0] == 12'd52;
+wire sample_sha   = is_input && cpu_mem_addr[11:0] == 12'd56;
+wire sample_gpu   = is_input && cpu_mem_addr[11:0] == 12'd60;
+wire [31:0] activity_data = ({32{sample_total}} & total_ticks)
+                         | ({32{sample_cpu}}   & executing_sample)
+                         | ({32{sample_sha}}   & hashing_sample)
+                         | ({32{sample_gpu}}   & drawing_sample);
+always_ff @(posedge core_clk) begin
+    if (rst) begin
+        total_ticks <= 0;
+        executing_ticks <= 0;
+        hashing_ticks <= 0;
+        drawing_ticks <= 0;
+        executing_sample <= 0;
+        hashing_sample <= 0;
+        drawing_sample <= 0;
+    end else begin
+        total_ticks <= total_ticks + 1'b1;
+        if (!halted && !debug_stall) executing_ticks <= executing_ticks + 1'b1;
+        if (sha_busy) hashing_ticks <= hashing_ticks + 1'b1;
+        if (gpu_busy) drawing_ticks <= drawing_ticks + 1'b1;
+        if (sample_total && cpu_mem_ready && !cpu_mem_we) begin
+            executing_sample <= executing_ticks;
+            hashing_sample <= hashing_ticks;
+            drawing_sample <= drawing_ticks;
+        end
+    end
+end
+
 // All selects are mutually exclusive. Parallel responses avoid a priority
 // chain through every device, including for ordinary instruction fetches.
 wire flash_selected = is_kernel || is_flash;
@@ -64,7 +99,7 @@ wire adapters_wait = (is_cache && !cache_req_ready) || (is_ram && !ram_req_ready
 assign cpu_mem_ready = cpu_active && !adapters_wait;
 assign cpu_mem_rdata = (({32{is_cache}} & cache_req_rdata) | ({32{is_ram}} & ram_req_rdata)) |
                        (({32{flash_selected}} & flash_req_rdata) | ({32{is_gpu}} & gpu_mmio_rdata)) |
-                       ({32{lifecycle_read}} & debug_lifecycle) | {28'd0,{4{status_read}} & status_word};
+                       activity_data | ({32{lifecycle_read}} & debug_lifecycle) | {28'd0,{4{status_read}} & status_word};
 
 // Preserve the real remote STEP receipt, now sampling whether the sole
 // master owns a transaction that must not be interrupted by a guard.

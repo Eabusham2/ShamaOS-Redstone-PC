@@ -44,6 +44,7 @@ HEAP_PAGES = (RAM_BYTES - HEAP_BASE) // HEAP_PAGE_BYTES
 # Files maps its selected file directly from flash.
 APP_HEAP_RESERVED_SPANS = {
     "miner": ((MINER_BASE, MINER_WORKSPACE_BYTES),),
+    "monitor": ((0x4000, 64),),
     "terminal": ((TERMINAL_BUF, 1024),),
     "settings": ((SETTINGS_BASE, 272),),
     "paint": ((PAINT_BASE, 272),),

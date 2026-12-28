@@ -19,7 +19,7 @@ def gui_tables() -> dict[str, bytes]:
         "GUI_DESKTOP": _lines("SHAMAOS DESKTOP", "DESKTOP > EDITOR", "DESKTOP > FILE EXPLORER",
                               "DESKTOP > BITCOIN MINER", "DESKTOP > SYSTEM MONITOR",
                               "DESKTOP > TERMINAL", "DESKTOP > CALCULATOR", "DESKTOP > PAINT",
-                              "DESKTOP > SETTINGS"),
+                              "DESKTOP > SETTINGS", "DESKTOP > INSTALLED PROGRAM"),
         "GUI_FILE_TITLES": _lines("FILE EXPLORER", "DELETE > CANCEL   A SELECT",
                                   "TEXT VIEW  UP/DOWN SCROLL", "RENAME  TYPE NAME ENTER",
                                   "ERROR - A/B BACK; FILE PRESERVED", "NEW FOLDER - TYPE PATH ENTER"),
@@ -51,7 +51,7 @@ def gui_tables() -> dict[str, bytes]:
                                 "OVERFLOW - BACKSPACE OR B CLEAR"),
         # Entries 0..3 correspond to SYS_UI_MINER_VIEW through SYS_UI_PAINT_VIEW.
         "GUI_SIMPLE": _lines("BITCOIN MINER", "SYSTEM MONITOR", "TERMINAL", "PAINT"),
-        "GUI_SIMPLE_HELP": _lines("A START  B STOP  RUNS  EXIT", "CYC 00000000 INST 00000000 CRIGI",
+        "GUI_SIMPLE_HELP": _lines("A START  B STOP  RUNS  EXIT", "L/R PAGE  U/D SCROLL  A SAMPLE",
                                   "TYPE COMMAND  ENTER  EXIT", "DPAD MOVE  A DRAW  B ERASE",
                                   "UNKNOWN COMMAND - LS EDIT MEM"),
         "GUI_DESKTOP_HELP": _lines("A OPEN  EDITOR  FILES  EXIT"),

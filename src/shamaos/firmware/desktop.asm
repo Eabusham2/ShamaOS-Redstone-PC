@@ -10,11 +10,13 @@ define EVT_RIGHT 0x13
 define EVT_A 0x14
 
 LEA r8 r0 1
+MOV r6 r0
 
 .redraw
 MOV r1 r8
 SYS SYS_UI_REDRAW
-SYS SYS_UI_STATUSBAR
+CMP r6 r0
+BRS.NE .program_title
 
 .loop
 SYS SYS_GET_EVENT
@@ -49,6 +51,15 @@ SYS SYS_APP_EVENT
 JMPS .redraw
 
 .prev
+CMP r6 r0
+BRS.EQ .prev_menu
+MOV r1 r6
+LDIS r2 -1
+SYS SYS_NEXT_PROGRAM
+CMP r1 r0
+BRS.GT .select_program
+MOV r6 r0
+.prev_menu
 LEA r10 r0 1
 CMP r8 r10
 BRS.LE .redraw
@@ -58,18 +69,64 @@ JMPS .redraw
 .next
 LEA r10 r0 8
 CMP r8 r10
-BRS.GE .redraw
+BRS.GE .next_program
 INC r8
 JMPS .redraw
 
+.next_program
+MOV r1 r6
+LDIS r2 1
+SYS SYS_NEXT_PROGRAM
+CMP r1 r0
+BRS.LE .loop
+.select_program
+MOV r6 r1
+MOV r7 r2
+LDIS r8 9
+JMPS .redraw
+
+.program_title
+LDIS r1 19
+SYS SYS_GPU_SUBMIT
+LDB r3 r7 20
+LEA r4 r7 21
+LDI r5 0x02000400
+MOV r12 r3
+.title_char
+LDB r13 r4 0
+STB r5 r13 0
+INC r4
+INC r5
+DEC r12
+BRS.NE .title_char
+MOV r2 r0
+LDIS r1 12
+LDIS r4 4
+LDIS r5 48
+SYS SYS_GPU_SUBMIT
+LDIS r1 20
+SYS SYS_GPU_SUBMIT
+SYS SYS_GPU_FENCE
+JMPS .loop
+
 .open
+CMP r6 r0
+BRS.EQ .open_app
+; The directory cannot change underneath the only foreground application.
+LDW r1 r7 8
+LDIS r3 8
+SHL r1 r1 r3
+ORI r1 0x01000000
+LDW r2 r7 4
+SYS SYS_RUN_BUFFER
+JMPS .loop
+.open_app
 MOV r1 r8
+MOV r2 r0
 SYS SYS_APP_LAUNCH
 HLT
 
 .idle
-; Keep RAM/cache/flash indicators live even without controller input.
-MOV r1 r8
-SYS SYS_UI_STATUSBAR
+; Every view publishes the allocation meters. Idle polls change none.
 SYS SYS_YIELD
 JMPS .loop
