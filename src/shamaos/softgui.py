@@ -1,7 +1,9 @@
 """Word-aligned screen resources for the CPU's flash-resident GUI routines."""
 from __future__ import annotations
 
-from .machine_spec import CACHE_BYTES, FLASH_BYTES, RAM_BYTES
+from struct import pack
+
+from .machine_spec import CACHE_BYTES, FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES, RAM_BYTES, VRAM_BYTES
 
 
 def _lines(*text: str) -> bytes:
@@ -12,7 +14,21 @@ def _lines(*text: str) -> bytes:
 
 def gui_tables() -> dict[str, bytes]:
     """Encode each 32-byte display row as four indices into shared 8-byte runs."""
+    from .flash_os import RESIDENT_BYTES
+    from .flashfs import DEFAULT_BLOCK_SIZE, ENTRY_SIZE, FileType
+
+    def pair(a, b):
+        return f"{a:<8}00000000 {b:<7}00000000"
+
     groups = {
+        "GUI_ALLOC_TITLE": _lines("SYSTEM MONITOR > ALLOCATIONS"),
+        "GUI_ALLOC_HELP": _lines("L/R PAGE    A REFRESH    B EXIT"),
+        "GUI_ALLOC_ROWS": _lines(
+            "RAM AND VIDEO          BYTES HEX", pair("OS", "CODE"), pair("DATA", "R FREE"),
+            pair("FAST", "C FREE"), pair("VIDEO", "V FREE"),
+            "FLASH ALLOCATION       BYTES HEX", pair("META", "SYSTEM"),
+            pair("PROGRAM", "SOURCE"), pair("FILES", "STATE"), pair("F FREE", "TO CAP")),
+
         "GUI_STATUS": _lines(*(f"{label:<8}00000000/{capacity:08X} B HEX"
                                for label, capacity in (("RAM", RAM_BYTES), ("FAST", CACHE_BYTES),
                                                        ("FLASH", FLASH_BYTES)))),
@@ -68,5 +84,14 @@ def gui_tables() -> dict[str, bytes]:
                 raise ValueError("GUI text exceeds the one-byte run index")
             indices.append(index)
         tables[name] = bytes(indices)
+    # The live supervisor subtracts measured usage and sums mounted extents.
+    video = 2 * ((320 * 180 + 7) // 8) + 256 + 1024
+    metadata = 2 * DEFAULT_BLOCK_SIZE + 64 * ENTRY_SIZE
+    tables["GUI_ALLOC_INITIAL"] = pack("<16I", RESIDENT_BYTES, 0, 0, RAM_BYTES,
+        0, CACHE_BYTES, video, VRAM_BYTES-video, metadata, 0, 0, 0, 0, 0,
+        FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES)
+    offsets = {FileType.DATA:48, FileType.TXT:48, FileType.ASM:44, FileType.BIN:40,
+               FileType.SYS:36, FileType.LOG:52, FileType.CFG:52, FileType.DIR:48}
+    tables["GUI_ALLOC_KINDS"] = bytes(offsets[FileType(i)] for i in range(8))
     tables["GUI_RUNS"] = b"".join(runs)
     return tables

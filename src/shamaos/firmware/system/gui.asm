@@ -132,7 +132,24 @@ LDIS r9 SYS_UI_CALCULATOR_VIEW
 CMP r15 r9
 BRS.EQ .gui_calculator
 
+LDIS r9 SYS_UI_MONITOR_VIEW
+CMP r15 r9
+BRS.NE .gui_simple_view
+LDIS r9 6
+CMP r1 r9
+BRS.NE .gui_simple_view
+LDIS r9 GUI_METERS
+LDW r9 r9 0
+SUBIS r9 4
+BRS.NE .gui_simple_view
+; A private view ID preserves the normal title/help cache on other pages.
+LDIS r15 -1
+LDIS r12 GUI_ALLOC_TITLE
+LDIS r13 GUI_ALLOC_HELP
+JMPS .gui_full
+
 ; Miner, Monitor, Terminal and Paint use consecutive title/help records.
+.gui_simple_view
 MOV r10 r15
 SUBIS r10 SYS_UI_MINER_VIEW
 LDIS r9 4
@@ -496,9 +513,111 @@ CALLS .gui_line
 LDIS r3 28
 CALLS .gui_draw_line
 .gui_present
+CMP r15 r0
+BRS.NEG .gui_allocations
+.gui_swap
 LDIS r9 20
 CALLS .gui_submit
 JMPS .gui_fence_wait
+
+; Only the allocation view uses this gap between the 32 supervisor
+; return words (0x2040..0x20bf) and control state (0x2100).
+define GUI_LEDGER 0x20c0
+.gui_allocations
+LDIS r1 GUI_LEDGER
+LDIS r2 GUI_ALLOC_INITIAL
+LDIS r3 16
+.gui_alloc_init
+LDW r4 r2 0
+STW r1 r4 0
+ADDIS r1 4
+ADDIS r2 4
+DEC r3
+BRS.NE .gui_alloc_init
+
+LDIS r1 GUI_LEDGER
+LDIS r2 GUI_METERS
+LDW r3 r2 12
+LDW r4 r2 28
+STW r1 r4 4
+LDW r5 r1 12
+SUB r5 r5 r3
+STW r1 r5 12
+SUB r3 r3 r4
+LDW r5 r1 0
+SUB r3 r3 r5
+STW r1 r3 8
+LDW r3 r2 16
+STW r1 r3 16
+LDW r4 r1 20
+SUB r4 r4 r3
+STW r1 r4 20
+LDW r3 r2 4
+LDW r4 r1 56
+SUB r4 r4 r3
+STW r1 r4 56
+LDW r4 r1 60
+SUB r4 r4 r3
+BRS.C .gui_alloc_limit
+MOV r4 r0
+.gui_alloc_limit
+STW r1 r4 60
+
+; Read all mounted entries only when requested. Count allocated blocks
+; including padding. An untrusted type cannot select a scratch address.
+LDI r2 0x01000200
+LDIS r3 64
+LDIS r4 GUI_ALLOC_KINDS
+LDIS r5 8
+.gui_alloc_slot
+LDB r6 r2 0
+CMP r6 r0
+BRS.EQ .gui_alloc_next
+LDB r6 r2 1
+CMP r6 r5
+BRS.C .gui_alloc_next
+ADD r6 r4 r6
+LDB r6 r6 0
+ADD r6 r1 r6
+LDW r9 r2 12
+SHL r9 r9 r5
+LDW r10 r6 0
+ADD r10 r10 r9
+STW r6 r10 0
+.gui_alloc_next
+ADDIS r2 64
+DEC r3
+BRS.NE .gui_alloc_slot
+
+LDIS r12 GUI_ALLOC_ROWS
+MOV r13 r1
+LDIS r14 40
+.gui_alloc_row
+MOV r3 r12
+LDIS r4 160
+CALLS .gui_line
+LDIS r9 40
+CMP r14 r9
+BRS.EQ .gui_alloc_draw
+LDIS r9 90
+CMP r14 r9
+BRS.EQ .gui_alloc_draw
+LDW r3 r13 0
+ADDIS r5 8
+CALLS .gui_hex
+LDW r3 r13 4
+ADDIS r5 8
+CALLS .gui_hex
+ADDIS r13 8
+.gui_alloc_draw
+MOV r3 r14
+CALLS .gui_draw_line
+ADDIS r12 4
+ADDIS r14 10
+LDIS r9 140
+CMP r14 r9
+BRS.NE .gui_alloc_row
+JMPS .gui_swap
 
 ; Each four-byte row in flash selects four shared eight-byte text runs.
 ; Expand them directly into the GPU slot at r4, with no RAM buffer.

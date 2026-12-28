@@ -1,5 +1,5 @@
 ; Monitor. Left/right pages, up/down 128 B, +/- 4 KiB, A refresh, B exit.
-; r13 page, r12 offset, r11 y, r10 record, r9 field, r8 elapsed.
+; Page 6 shows allocations.
 ; r15 prior counters then deltas, free RAM/FAST/flash, key, clock, limit.
 LDIS r15 0x4000
 LDI r14 0x020004a0
@@ -8,7 +8,11 @@ CALLS .take
 .page
 MOV r12 r0
 .view
+MOV r1 r13
 SYS SYS_UI_MONITOR_VIEW
+LDIS r1 6
+CMP r13 r1
+BRS.EQ .schedule
 LDIS r1 19
 SYS SYS_GPU_SUBMIT
 LDIS r11 40
@@ -202,11 +206,11 @@ JMPS .loop
 .left
 DEC r13
 BRS.GE .page
-LDIS r13 5
+LDIS r13 6
 JMPS .page
 .right
 INC r13
-LDIS r1 6
+LDIS r1 7
 CMP r13 r1
 BRS.NE .page
 MOV r13 r0
@@ -214,9 +218,10 @@ JMPS .page
 .up
 NEG r4 r4
 .scroll
-LDIS r1 2
-CMP r13 r1
-BRS.LT .loop
+LEA r1 r13 -2
+LDIS r2 4
+CMP r1 r2
+BRS.C .loop
 ADD r1 r12 r4
 BRS.GE .max
 MOV r1 r0
@@ -404,19 +409,16 @@ DIV r5 r5 r3
 BRS.NE .digit
 LDIS r3 3
 SHL r5 r1 r3
-LDIS r3 100
-DIV r5 r5 r3
 .marks
 LDIS r4 8
 .mark
 LDIS r3 '.'
-CMP r5 r0
-BRS.LE .dot
+SUBIS r5 100
+BRS.NEG .dot
 LDIS r3 '#'
 .dot
 STB r6 r3 5
 INC r6
-DEC r5
 DEC r4
 BRS.NE .mark
 JMPS .pack
@@ -442,12 +444,11 @@ LDIS r4 4
 ROL r1 r1 r4
 MOV r2 r1
 ANDIS r2 15
-LDIS r5 10
-CMP r2 r5
-BRS.LT .digit0
+SUBIS r2 10
+BRS.NEG .digit0
 ADDIS r2 7
 .digit0
-ADDIS r2 48
+ADDIS r2 58
 STB r6 r2 0
 INC r6
 DEC r3

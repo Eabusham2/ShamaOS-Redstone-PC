@@ -304,3 +304,65 @@ def test_monitor_reaches_linked_history_and_read_only_browser(firmware):
     assert lines[130].startswith("CYC ") and "INST " in lines[130]
     assert lines[144].startswith("RAM") and lines[156].startswith("FAST")
     assert lines[168].startswith("FLASH") and not system.display.queue
+
+
+def test_live_memory_breakdown_reads_changed_heap_and_directory_without_touching_stacks(firmware):
+    from shamaos.flashfs import ShamaFS, FileType
+    from shamaos.flash_os import RESIDENT_BYTES
+    from shamaos.machine_spec import FLASH_WRITE_LIMIT_BYTES, VRAM_BYTES
+    from shamaos.software_resources import software_resource_usage
+
+    os = GraphicsSession(firmware)
+    os.switch("monitor")
+    app = AppCPU(os)
+    app.event()
+    original = bytes(os.memory[0x2200:0x2400])
+    guard = bytes(os.memory[0x2040:0x20c0])
+    start = os.state(12)
+    used = os.state(4)
+    app.event(LEFT)
+
+    def fields(y):
+        line = os.display.lines[y]
+        return int(line[8:16],16), int(line[24:32],16)
+
+    def inspect():
+        assert os.display.lines[4].strip() == "SYSTEM MONITOR > ALLOCATIONS"
+        assert os.display.lines[40].startswith("RAM AND VIDEO")
+        assert os.display.lines[90].startswith("FLASH ALLOCATION")
+        assert fields(50) == (RESIDENT_BYTES, os.state(28))
+        assert fields(60) == (os.state(12)-sum(fields(50)), RAM_BYTES-os.state(12))
+        assert fields(70) == (os.state(16), CACHE_BYTES-os.state(16))
+        video = software_resource_usage(os.os_image)["vram"]["total_reserved_bytes"]
+        assert fields(80) == (video, VRAM_BYTES-video)
+        fs = ShamaFS.deserialize(os.flash)
+        def allocated(*kinds):
+            return sum(f.block_count*fs.block_size for f in fs.list_files() if f.file_type in kinds)
+        assert fields(100) == (18*256, allocated(FileType.SYS))
+        assert fields(110) == (allocated(FileType.BIN), allocated(FileType.ASM))
+        assert fields(120) == (allocated(FileType.TXT,FileType.DATA,FileType.DIR),
+                               allocated(FileType.LOG,FileType.CFG))
+        assert sum(sum(fields(y)) for y in (100,110,120)) == fs.used_bytes
+        assert fields(130) == (FLASH_BYTES-fs.used_bytes,max(0,FLASH_WRITE_LIMIT_BYTES-fs.used_bytes))
+        assert bytes(os.memory[0x2200:0x2400]) == original
+        assert bytes(os.memory[0x2040:0x20c0]) == guard
+
+    inspect()
+    for y in range(40,140,10):
+        del os.display.lines[y]  # The unchanged title and help stay on screen.
+    block, status = os.service("SYS_ALLOC", 1)
+    assert status == 0 and os.state(12) == start+4096
+    os.memory[block:block+13] = b"SAMPLES.TXT\0\0"
+    fd,status = os.service("SYS_FILE_CREATE", block, int(FileType.TXT))
+    assert status == 0 and fd>0
+    assert os.service("SYS_FILE_WRITE",fd,block,257)[0] == 257
+    assert os.state(4)==used+512
+    app.event(A)
+    inspect()
+    app.event(DOWN)
+    app.event(UP)
+    assert app.regs[13]==6 and app.regs[12]==0
+    app.event(RIGHT)
+    assert os.display.lines[4].strip()=="SYSTEM MONITOR"
+    app.event(LEFT)
+    inspect()
