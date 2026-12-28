@@ -191,6 +191,95 @@ def _busy_columns(points, original, fixed, pitch, prior, *, signal_order=False, 
     return tuple(output)
 
 
+def _refine_bends(points, rows, fixed, pitch, prior):
+    """Revisit pairs after placing the complete bus, including later neighbors.
+
+    For each bend, temporarily remove just its own copies of the three
+    runs. A branch already covered by a different wire is now free in the
+    projection, even if that other wire was routed last. Keep the original
+    exit directions and compare the final union, including crossings.
+    """
+    used = defaultdict(list)
+    vertical, horizontal = defaultdict(dict), defaultdict(dict)
+
+    def occupy(i, left, right, row):
+        insort(used[row], (left, right))
+        horizontal[row//16][i] = (left//16, right//16)
+        for lane, (x, z) in enumerate(points[i]):
+            vertical[x//16][i,lane] = (min(row,z)//16, max(row,z)//16)
+
+    pairs = []
+    for i, (ends, row) in enumerate(zip(points, rows, strict=True)):
+        xs, zs = zip(*ends)
+        left, right = min(xs), max(xs)
+        occupy(i, left, right, row)
+        if i in fixed or len(zs)!=2 or not min(zs)+12 <= row <= max(zs)-12:
+            continue
+        (x, north), (y, south) = sorted(ends, key=lambda point:point[1])
+        if x//16 != y//16:
+            pairs.append((left-right, north-south, i, left, right, x//16, north, y//16, south))
+
+    result = list(rows)
+    # A late move may make a corridor available to an earlier wire.
+    # Two bounded passes avoid iterating to a local minimum indefinitely.
+    pairs.sort()
+    for _ in range(2):
+        changed = False
+        for _, _, i, left, right, u, north, v, south in pairs:
+            start = result[i]
+            low = north+12+(start-north-12)%pitch
+            high = south-12-(south-12-start)%pitch
+            limit = min(_ticks((north,south), prior[i]), _ticks((north,south), start))
+            used[start].remove((left,right))
+            del horizontal[start//16][i]
+            for lane, (x, _) in enumerate(points[i]):
+                del vertical[x//16][i,lane]
+            other = _Runs()
+            for column in (u,v):
+                for a,b in vertical[column].values():
+                    other.cover(column,a,b)
+
+            def available(row):
+                line = used.get(row, ())
+                k = bisect_left(line, (left,))
+                return ((not k or line[k-1][1]+4 <= left) and
+                        (k == len(line) or right+4 <= line[k][0]) and
+                        _ticks((north,south), row) <= limit)
+
+            choices = {start}
+            for scan in (range(low,high+1,pitch), range(high,low-1,-pitch)):
+                for row in scan:
+                    if available(row):
+                        choices.add(row)
+                        break
+            # The cost of a leg changes where another column run ends.
+            anchors = {z for x in (u,v) for run in other.lines[x] for z in run}
+            anchors.update(z//16 for z in choices)
+            for block in {z+d for z in anchors for d in (-1,0,1)}:
+                base = max(low,16*block)
+                for row in range(base+(start-base)%pitch, min(high+1,16*block+16), pitch):
+                    if available(row):
+                        choices.add(row)
+                        break
+
+            def cost(row):
+                h = row//16
+                spans = _Runs()
+                for a,b in horizontal.get(h,{}).values():
+                    spans.cover(h,a,b)
+                extra = (other.extra(u,north//16,h) + other.extra(v,h,south//16)
+                         + spans.extra(h,left//16,right//16))
+                return extra, abs(row-start), row
+
+            best = min(choices, key=cost)
+            occupy(i, left, right, best)
+            result[i] = best
+            changed |= best != start
+        if not changed:
+            break
+    return tuple(result)
+
+
 def bundled_rows(points, original, fixed, *, pitch, prior):
     """Compare the occupied union of all candidates without expanding wires."""
     from ..placement_footprint import ChunkFootprint
@@ -214,4 +303,9 @@ def bundled_rows(points, original, fixed, *, pitch, prior):
     ))
     if len(candidates) == 1:
         return tuple(original)
-    return min(candidates, key=cost)
+    ranked = {rows:cost(rows) for rows in candidates}
+    winner = min(ranked, key=ranked.get)
+    refined = _refine_bends(points, winner, fixed, pitch, prior)
+    if refined != winner and cost(refined) < ranked[winner]:
+        return refined
+    return winner

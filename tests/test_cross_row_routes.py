@@ -284,3 +284,30 @@ def test_signal_order_compacts_interleaved_south_returns_without_moving_the_cloc
     for before,after in zip(prior,chosen,strict=True):
         assert -368 <= after <= 528 and (after-original[0])%3 == 0
         assert _ticks((-380,540),after) <= _ticks((-380,540),before)
+
+
+def test_late_bus_neighbors_release_old_bends_without_moving_protected_legs():
+    from shamaos.hardware.bundle_routes import bundled_rows, _ticks
+    ends = [(-128,28), (-112,132), (-52,112), (-48,48), (-56,156), (-160,76),
+            (-40,108), (-104,92), (-140,136), (-68,88), (-72,140), (-152,120)]
+    points = [[(a,-512), (b,0)] for a,b in ends]
+    # The first pass cannot see coverage by the wires at the end of this list.
+    previous = (-498,-492,-27,-30,-24,-12,-33,-18,-495,-21,-489,-15)
+    straight = tuple(-523-3*i for i in range(len(ends)))
+    interior = tuple(-498+3*i for i in range(len(ends)))
+    final = bundled_rows(points, interior, {0}, pitch=3, prior=straight)
+
+    def chunks(rows):
+        fp = ChunkFootprint()
+        for (a,b),z in zip(ends,rows,strict=True):
+            fp.vertical(a,-512,z)
+            fp.vertical(b,z,0)
+            fp.horizontal(z,a,b)
+        return sum(bits.bit_count() for bits in fp.regions.values())
+
+    assert chunks(final) <= 249 < chunks(previous) == 281
+    assert final[0] == previous[0] == interior[0]
+    assert len(set(final)) == len(ends)
+    for old, new in zip(previous,final,strict=True):
+        assert -500 <= new <= -12 and (new-old)%3 == 0
+        assert _ticks((-512,0),new) <= _ticks((-512,0),old)
