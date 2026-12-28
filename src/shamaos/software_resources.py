@@ -9,9 +9,10 @@ from __future__ import annotations
 from .flashfs import MAX_FILES, FileType, ShamaFS
 from .machine_spec import CACHE_BYTES, FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES, RAM_BYTES, VRAM_BYTES
 from .memory_map import (
-    APP_BACKING_BYTES, EDIT_NAME_BYTES, EDIT_CTX_BYTES, EDIT_BUFFER_BYTES,
+    APP_BACKING_BYTES, ASSEMBLER_SCRATCH_BYTES, EDIT_NAME_BYTES, EDIT_CTX_BYTES, EDIT_BUFFER_BYTES,
     HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES, MINER_WORKSPACE_BYTES, TERMINAL_WORKSPACE_BYTES,
-    app_heap_spans,
+    FRAME_BYTES, SPRITE_EXTENSION_BASE, SPRITE_EXTENSION_PAGES, SPRITE_PAGE_BYTES,
+    TEXT_STAGING_BYTES, VIDEO_RESERVED_BYTES, app_heap_spans,
 )
 from .os_image import APP_IDS, APP_SLOT_BYTES, REFERENCE_BUNDLE_ORDER, FIRMWARE, OSImage
 
@@ -118,8 +119,8 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
 
     RAM counts resident supervisor data, app executable backing and app
     workspace, with no extra SYS_ALLOC pages. The software-managed
-    fast memory holds its prefix and is counted in its separate pool. Any tail
-    executes directly from the already counted RAM backing.
+    fast memory holds the executable and is counted in its separate pool.
+    Its RAM backing remains part of the foreground RAM allocation.
     A custom image must still match the owner's current physical flash size.
     """
     from .flash_os import OS_FILE, RESIDENT_BYTES, build_flash_os_image
@@ -130,8 +131,8 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
     fs = ShamaFS.deserialize(image.image)
     flash_details = flash_resource_usage(image)
     entries = fs.list_files()
-    frame_bytes = (320 * 180 + 7) // 8
-    vram_reserved = 2 * frame_bytes + 256 + 1024
+    frame_bytes = FRAME_BYTES
+    vram_reserved = VIDEO_RESERVED_BYTES
     combined_capacity = RAM_BYTES + FLASH_BYTES + CACHE_BYTES + VRAM_BYTES
     supervisor = next((entry for entry in entries if entry.name == OS_FILE), None)
     if supervisor is not None and (supervisor.file_type != FileType.SYS or not supervisor.data):
@@ -152,7 +153,7 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
         # symbol table occupies the first 4 KiB of physical RAM. The live
         # code prefix still executes in cache, so subtract the part of
         # this same RAM page already attributed to the program backing.
-        scratch = CACHE_BYTES if supervisor and app == "editor" else 0
+        scratch = ASSEMBLER_SCRATCH_BYTES if supervisor and app == "editor" else 0
         additional = max(0, scratch - cached)
         on_demand = arena if supervisor else 0
         peak_ram = ram_used + additional + on_demand
@@ -225,9 +226,13 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
             "scroll_scratch_bytes": 0,
             "framebuffer_offsets": [0, frame_bytes],
             "text_staging_offset": 2 * frame_bytes,
-            "sprite_staging_offset": 2 * frame_bytes + 256,
-            "text_staging_bytes": 256,
-            "sprite_staging_bytes": 1024,
+            "sprite_staging_offset": 2 * frame_bytes + TEXT_STAGING_BYTES,
+            "text_staging_bytes": TEXT_STAGING_BYTES,
+            "sprite_staging_bytes": SPRITE_PAGE_BYTES,
+            "sprite_extension_offset": SPRITE_EXTENSION_BASE,
+            "sprite_extension_pages": SPRITE_EXTENSION_PAGES,
+            "sprite_extension_bytes": SPRITE_EXTENSION_PAGES * SPRITE_PAGE_BYTES,
+            "total_sprite_bytes": (1 + SPRITE_EXTENSION_PAGES) * SPRITE_PAGE_BYTES,
             "total_reserved_bytes": vram_reserved,
             "reserved_percent": 100 * vram_reserved / VRAM_BYTES,
             "unused_bytes": VRAM_BYTES - vram_reserved,

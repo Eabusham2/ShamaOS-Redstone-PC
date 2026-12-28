@@ -4,6 +4,7 @@ from __future__ import annotations
 from struct import pack
 
 from .machine_spec import CACHE_BYTES, FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES, RAM_BYTES, VRAM_BYTES
+from .memory_map import VIDEO_RESERVED_BYTES
 
 
 def _lines(*text: str) -> bytes:
@@ -87,7 +88,7 @@ def gui_tables() -> dict[str, bytes]:
             indices.append(index)
         tables[name] = bytes(indices)
     # The live supervisor subtracts measured usage and sums mounted extents.
-    video = 2 * ((320 * 180 + 7) // 8) + 256 + 1024
+    video = VIDEO_RESERVED_BYTES
     metadata = 2 * DEFAULT_BLOCK_SIZE + 64 * ENTRY_SIZE
     tables["GUI_ALLOC_INITIAL"] = pack("<16I", RESIDENT_BYTES, 0, 0, RAM_BYTES,
         0, CACHE_BYTES, video, VRAM_BYTES-video, metadata, 0, 0, 0, 0, 0,

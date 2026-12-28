@@ -35,10 +35,6 @@ define FS_BUCKETS 768
 define FS_PARENT 384
 define FS_BUCKET_MASK 127
 define FS_SCRATCH_BYTES 896
-define FS_BLOCK_COUNT 800
-define FS_FLASH_BYTES 204800
-define FS_THRESHOLD 194560
-define FS_RAM_END 98304
 define FS_JRN1 0x314e524a
 define FS_JRN2 0x324e524a
 define FS_JRN3 0x334e524a
@@ -959,7 +955,7 @@ CMP r4 r1
 BRS.NE .fs_bad_media
 
 .fs_rebuild
-; Blocks 0..17 are always owned. The 800-bit map is exactly 25 words.
+; Blocks 0..17 are always owned. FS_BITMAP holds up to 32 full words.
 LDIS r4 0x3ffff
 STW r14 r4 FS_BITMAP
 LDIS r10 18
@@ -1141,7 +1137,7 @@ LDIS r3 1
 STW r14 r3 FS_PROTECTED
 LEA r1 r14 FS_BITMAP
 LEA r2 r13 256
-LDIS r3 100
+LDIS r3 FS_BITMAP_BYTES
 JMPS .fs_copy
 
 ; Return the first contiguous run of r1 free blocks. Skip fully allocated
@@ -1483,7 +1479,7 @@ RET
 ; The user's buffers may address cache and application RAM, but not
 ; supervisor scratch, saved register frames, device space or mapped flash.
 .fs_range
-LDIS r3 FS_RAM_END
+LDIS r3 OS_RAM
 CMP r3 r1
 BRS.NC .fs_bad_range
 SUB r3 r3 r1

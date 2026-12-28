@@ -6,11 +6,11 @@ from hashlib import sha256
 from importlib.resources import files
 from struct import pack
 
-from .flash_link import FLASH_ADDRESS, KERNEL_WORD, link
-from .flashfs import FileType, ShamaFS
-from .machine_spec import FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES
+from .flash_link import BACKING_ADDRESS, FLASH_ADDRESS, KERNEL_WORD, link
+from .flashfs import DEFAULT_BLOCK_SIZE, FileType, ShamaFS
+from .machine_spec import CACHE_BYTES, FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES, RAM_BYTES
 from .memory_map import (
-    APP_HEAP_RESERVED_SPANS, HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES,
+    APP_BACKING_BYTES, APP_HEAP_RESERVED_SPANS, ASSEMBLER_SCRATCH_BYTES, HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES,
     MINER_WORKSPACE_BYTES, TERMINAL_WORKSPACE_BYTES,
 )
 from .os_image import APP_IDS, OSImage, _factory_files
@@ -22,6 +22,22 @@ OS_FILE = "os.sys"
 # Frame, both stacks and control state, eight Monitor records, ShamaFS scratch.
 RESIDENT_BYTES = 0x300 + 0x100 + 0x380
 SOURCES = ("services.asm", "filesystem.asm", "assembler.asm", "gui.asm")
+
+
+def memory_constants():
+    """Bind the OS, ShamaFS and assembler to the physical memory decoder."""
+    blocks = FLASH_BYTES // DEFAULT_BLOCK_SIZE
+    if blocks % 32 or blocks > 1024:
+        raise ValueError("ShamaFS needs complete bitmap words within the 128-byte workspace")
+    if not 0 < HEAP_PAGES < 32 or RAM_BYTES > BACKING_ADDRESS:
+        raise ValueError("RAM exceeds the heap bitmap or aliases the supervisor backing window")
+    if CACHE_BYTES != APP_BACKING_BYTES or ASSEMBLER_SCRATCH_BYTES > CACHE_BYTES:
+        raise ValueError("the executable cache must cover the program window and assembler scratch")
+    return dict(OS_CACHE=CACHE_BYTES, OS_EXEC=APP_BACKING_BYTES, OS_BACKING=BACKING_ADDRESS,
+                OS_RAM=RAM_BYTES, OS_HEAP_BYTES=HEAP_PAGES*HEAP_PAGE_BYTES,
+                OS_HEAP_LIMIT=1 << HEAP_PAGES, OS_FLASH_END=FLASH_ADDRESS+FLASH_BYTES,
+                FS_BLOCK_COUNT=blocks, FS_BITMAP_BYTES=blocks//8, FS_FLASH_BYTES=FLASH_BYTES,
+                FS_THRESHOLD=FLASH_WRITE_LIMIT_BYTES, ASM_SCRATCH=ASSEMBLER_SCRATCH_BYTES)
 
 
 def service_source():
@@ -56,7 +72,7 @@ def system_inputs(base: OSImage):
     # The distribution image is allocated in one run. Verify the actual
     # start and length after inserting the linked payload.
     indices = {name:i for i,name in enumerate(sorted((*base.files, OS_FILE),key=str.lower))}
-    constants = dict(OS_BUNDLE_BYTES=base.bundle_bytes, OS_SYS_INDEX=indices[OS_FILE],
+    constants = dict(**memory_constants(), OS_BUNDLE_BYTES=base.bundle_bytes, OS_SYS_INDEX=indices[OS_FILE],
                      OS_SYS_BLOCK=fs.used_bytes//fs.block_size, OS_SYS_BYTES=0, OS_SYS_BLOCKS=0,
                      OS_HISTORY_INDEX=indices["miner-history.log"], OS_STATE_INDEX=indices["miner-state.cfg"],
                      OS_RESIDENT=RESIDENT_BYTES, OS_MINER_SPACE=MINER_WORKSPACE_BYTES,
@@ -76,7 +92,7 @@ def system_inputs(base: OSImage):
 def build_flash_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
     """Install executable system code in an immutable ShamaFS file."""
     if flash_bytes != FLASH_BYTES:
-        raise ValueError("CPU firmware requires the 200 KiB ShamaFS layout")
+        raise ValueError(f"CPU firmware requires the {FLASH_BYTES // 1024} KiB ShamaFS layout")
     fs, base = _factory_files(flash_bytes)
     source, tables, constants = system_inputs(base)
     linked = link(source, tables=tables, constants=constants)

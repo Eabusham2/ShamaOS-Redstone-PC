@@ -9,6 +9,7 @@ import pytest
 from shamaos.assembler import assemble
 from shamaos.firmware_cpu import FirmwareCPU
 from shamaos.flash_link import FLASH_ADDRESS, link
+from shamaos.flash_os import memory_constants
 from shamaos.isa import ALIASES, BY_NAME, CONDITION_ALIASES, Format, SYSCALLS
 from shamaos.machine_spec import CACHE_BYTES, FLASH_BYTES, RAM_BYTES
 from shamaos.softasm import assembler_tables, _index
@@ -22,7 +23,7 @@ SYS_ASSEMBLE = SYSCALLS["SYS_ASSEMBLE"]
 
 @pytest.fixture(scope="module")
 def cpu():
-    core = FirmwareCPU(SOURCE, tables=assembler_tables())
+    core = FirmwareCPU(SOURCE, tables=assembler_tables(), constants=memory_constants())
     assert len(core.binary) <= 11 * 1024
     return core
 
@@ -162,7 +163,7 @@ LDIS r4 0x3ffc
 CALLS .asm_entry
 HLT
 """
-    kernel = link(wrapper+SOURCE, tables=assembler_tables()).binary
+    kernel = link(wrapper+SOURCE, tables=assembler_tables(), constants=memory_constants()).binary
     reference = assemble(text.decode()).to_bytes()
 
     def words(filename, data):

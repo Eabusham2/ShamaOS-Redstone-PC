@@ -103,3 +103,19 @@ def test_readme_current_app_byte_and_cache_table_matches_image(image):
         assert expected in readme
     flash = report["flash"]
     assert f"{flash['used_bytes']/1024:.1f} KiB ({flash['used_percent']:.2f}%)" in readme
+
+
+def test_full_cache_preserves_the_single_symbol_page_and_all_sprite_windows(image):
+    report = software_resource_usage(image)
+    assert all(app["uncached_code_bytes"] == 0 for app in report["apps"])
+    editor = next(app for app in report["apps"] if app["app"] == "editor")
+    assert editor["assembly_scratch_bytes"] == 4096
+    assert editor["conditional_assembly_staging_bytes"] == 4096 - editor["executable_bytes"]
+    assert editor["peak_ram_percent_without_heap"] < 70
+    assert report["flash"]["remaining_before_write_limit_bytes"] >= 65536
+    video = report["vram"]
+    assert video["sprite_extension_offset"] == 16384
+    assert video["sprite_extension_pages"] == 16
+    assert video["sprite_extension_offset"] + video["sprite_extension_bytes"] == VRAM_BYTES
+    assert video["total_sprite_bytes"] == 17 * video["sprite_staging_bytes"]
+    assert video["total_reserved_bytes"] == 32064 and video["unused_bytes"] == 704

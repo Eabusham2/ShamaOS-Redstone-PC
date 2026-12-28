@@ -1,19 +1,28 @@
 """Physical RAM ownership shared by the image, services and resource reports.
 
-The CPU maps addresses below CACHE_BYTES to its separate executable cache.
-The CPU supervisor can still address the underlying RAM there. The complete original
-8 KiB executable window keeps its RAM backing: the prefix is cached and the
-tail executes directly from RAM, without allocating another code slot.
+The full 8 KiB executable window maps to the physical cache. The CPU
+supervisor can also address the underlying RAM through a private alias.
+The assembler borrows only the first 4 KiB of that alias for symbols.
 Foreground workspaces may overlap only because app replacement drains saves,
 frees allocations and clears the outgoing workspace before starting its peer.
 """
 
-from .machine_spec import CACHE_BYTES, RAM_BYTES
+from .machine_spec import CACHE_BYTES, RAM_BYTES, VRAM_BYTES
 
+
+# The original text and sprite windows follow the two full 320x180 frames.
+# The upper half of VRAM supplies 16 independently addressable sprite pages.
+FRAME_BYTES = (320 * 180 + 7) // 8
+TEXT_STAGING_BYTES = 256
+SPRITE_PAGE_BYTES = 1024
+SPRITE_EXTENSION_BASE = 16 << 10
+SPRITE_EXTENSION_PAGES = (VRAM_BYTES - SPRITE_EXTENSION_BASE) // SPRITE_PAGE_BYTES
+VIDEO_RESERVED_BYTES = 2 * FRAME_BYTES + TEXT_STAGING_BYTES + (1 + SPRITE_EXTENSION_PAGES) * SPRITE_PAGE_BYTES
 
 APP_SLOT_BYTES = 16 << 10  # assembly/save capacity; execution is limited below
 APP_RAM_BASE = 0
 APP_BACKING_BYTES = 8 << 10
+ASSEMBLER_SCRATCH_BYTES = 4 << 10
 KERNEL_RAM_BASE = 0x2000
 KERNEL_SLOT_BYTES = 0x400
 EDIT_NAME = 0x2400

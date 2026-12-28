@@ -62,6 +62,8 @@ RET
 LDI r7 GUI_DEVICE
 LDIS r8 1
 CALLS .gui_drain
+; Return to the original sprite window after all outstanding draws.
+STW r7 r0 96
 STW r7 r0 8
 STW r7 r0 12
 STW r7 r0 16

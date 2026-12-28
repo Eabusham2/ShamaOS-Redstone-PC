@@ -65,7 +65,7 @@ APP_IDS = {
 
 
 def app_pc_word(_app: str) -> int:
-    """Foreground app uses the 8 KiB RAM window with a cached prefix."""
+    """All foreground code runs in the cache with an 8 KiB RAM backing."""
     return 0
 
 

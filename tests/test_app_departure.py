@@ -35,6 +35,8 @@ def test_program_cannot_leave_desktop_clipped_or_covered(firmware, home):
     session.memory[0x14000:0x14004] = assemble("HLT").to_bytes()
     with pytest.raises(Launch):
         session.service("SYS_RUN_BUFFER", 0x14000, 4)
+    session.write_memory(GPU+96,4,0x1f)
+    assert session.read_memory(GPU+96,4) == 0x1f
     for op, args in [(GPUOp.SET_COLOR, (0,)), (GPUOp.SET_CLIP, (0,0,0,0)),
                      (GPUOp.SET_CURSOR, (35,11,3)), (GPUOp.NOTICE, (1,))]:
         assert session.service("SYS_GPU_SUBMIT", op, *args) == (0,0)
@@ -46,6 +48,6 @@ def test_program_cannot_leave_desktop_clipped_or_covered(firmware, home):
     assert not session.display.queue
     assert gpu.clip == (0,0,319,179)
     assert gpu.cursor == (0,0,0) and gpu.notice_code == 0
-    assert gpu.color == 1 and gpu.font == 0
+    assert gpu.color == 1 and gpu.font == 0 and gpu.sprite_page == 0
     session.service("SYS_UI_REDRAW", 1)
     assert gpu.display.packed() == original

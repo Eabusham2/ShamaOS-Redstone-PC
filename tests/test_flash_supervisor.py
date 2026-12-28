@@ -10,9 +10,9 @@ from shamaos.firmware_cpu import FirmwareCPU
 from shamaos.flash_link import link, KERNEL_ADDRESS, KERNEL_WORD, FLASH_ADDRESS
 from shamaos.flash_os import (OS_FILE, RESIDENT_BYTES, build_flash_os_image,
                               render_flash_parameters, supervisor_manifest, system_inputs)
-from shamaos.flashfs import BootBundleReadOnlyError, ShamaFS
+from shamaos.flashfs import BootBundleReadOnlyError, FileType, ShamaFS
 from shamaos.os_image import APP_IDS, build_default_os_image, _factory_files
-from shamaos.machine_spec import FLASH_BYTES
+from shamaos.machine_spec import CACHE_BYTES, FLASH_BYTES, RAM_BYTES
 from shamaos.software_resources import software_resource_usage
 from shamaos.isa import SYSCALLS
 
@@ -190,11 +190,11 @@ def test_cpu_loads_every_app_and_releases_previous_workspace(cpu):
         code = fs.read_file(f"{app}.bin")
         size = len(code)
         assert cpu.memory[:size] == code
-        assert cpu.backing == code[:4096].ljust(4096,b"\0")
+        assert cpu.backing == code.ljust(CACHE_BYTES,b"\0")
         assert not any(cpu.memory[size:8192])
-        assert cpu.service("SYS_RAM_USAGE") == (row["ram_bytes"], 98304)
-        assert cpu.service("SYS_CACHE_USAGE") == (row["fast_bytes"],4096)
-        assert cpu.service("SYS_FLASH_USAGE") == (expected["flash"]["used_bytes"],204800)
+        assert cpu.service("SYS_RAM_USAGE") == (row["ram_bytes"], RAM_BYTES)
+        assert cpu.service("SYS_CACHE_USAGE") == (row["fast_bytes"],CACHE_BYTES)
+        assert cpu.service("SYS_FLASH_USAGE") == (expected["flash"]["used_bytes"],FLASH_BYTES)
         if app == "editor":
             assert cpu.service("SYS_EDITOR_RESIZE",65536)==(65536,0)
             cpu.memory[0x4000:0x14000]=b"q"*65536
@@ -212,13 +212,13 @@ def test_switch_and_cache_coherence_survive_use_of_assembler_scratch(cpu):
         cpu.memory[0x4000:0x4000+len(text)] = text
         result = cpu.service("SYS_ASSEMBLE",0x4000,len(text),0x8000,16380)
         assert (result == (12,0)) == success
-        assert cpu.backing == cpu.memory[:4096]
+        assert cpu.backing == cpu.memory[:CACHE_BYTES]
     assert cpu.memory[0x8000:0x800c] == assemble(raw.decode()).to_bytes()
     with pytest.raises(Launch):
         cpu.service("SYS_RUN_BUFFER",0x8000,12)
     assert cpu.state(0)==15
     assert cpu.memory[:12] == assemble(raw.decode()).to_bytes()
-    assert cpu.backing == cpu.memory[:4096]
+    assert cpu.backing == cpu.memory[:CACHE_BYTES]
     assert not any(cpu.memory[0x4000:0x14000])
     assert cpu.state(12)==RESIDENT_BYTES+12
 
@@ -239,7 +239,7 @@ def test_first_fit_ownership_zeroing_and_staged_aliased_launch(cpu):
     with pytest.raises(Launch):
         cpu.service("SYS_RUN_BUFFER",base,8192)
     assert cpu.memory[:8192] == binary
-    assert cpu.backing == binary[:4096]
+    assert cpu.backing == binary
     assert not any(cpu.memory[base:base+16384])
     assert cpu.service("SYS_ALLOC",4096)==(0x3000,0)
 
@@ -324,15 +324,15 @@ def test_poweroff_saves_dirty_file_then_clears_cache(cpu):
 
 
 @pytest.mark.parametrize("name,args,code", [
-    ("SYS_ALLOC",(100000,),2),("SYS_RUN_BUFFER",(0x14000,8196),3),
-    ("SYS_RUN_BUFFER",(0x18000,4),2),(0x1002,(),4),(0x1003,(),5)])
+    ("SYS_ALLOC",(RAM_BYTES,),2),("SYS_RUN_BUFFER",(0x14000,8196),3),
+    ("SYS_RUN_BUFFER",(RAM_BYTES,4),2),(0x1002,(),4),(0x1003,(),5)])
 def test_faults_recover_to_clean_desktop(cpu,name,args,code):
     cpu.switch("paint")
     cpu.controls.append(0x14)
     with pytest.raises(Launch):
         cpu.service(name,*args)
     assert cpu.state(0)==0 and cpu.notices[-2:]==[code,0]
-    assert cpu.service("SYS_CACHE_USAGE") == (cpu.os_image.slot_binary_lengths["desktop"],4096)
+    assert cpu.service("SYS_CACHE_USAGE") == (cpu.os_image.slot_binary_lengths["desktop"],CACHE_BYTES)
 
 
 def test_staged_flash_launch_and_invalid_boundaries(cpu):
@@ -410,20 +410,21 @@ def test_launch_overwrites_each_executable_word_once_and_zeroes_every_tail(cpu,s
     image=bytes((i*31+15)&255 for i in range(size))
     cpu.memory[0x14000:0x14000+size]=image
     cpu.memory[:8192]=b"x"*8192
-    cpu.backing[:]=b"y"*4096
+    cpu.backing[:]=b"y"*CACHE_BYTES
     writes=[]
     original=cpu.write_memory
     def trace(address,n,value):
-        if address<8192 or 0x20000<=address<0x21000:
+        if address<CACHE_BYTES or 0x20000<=address<0x20000+CACHE_BYTES:
             writes.append(address)
             assert n==4
         original(address,n,value)
     cpu.write_memory=trace
     with pytest.raises(Launch):
         cpu.service("SYS_RUN_BUFFER",0x14000,size)
-    assert sorted(writes)==[*range(0,8192,4),*range(0x20000,0x21000,4)]
+    # Full-word supervisor writes hit both memories in one transaction.
+    assert sorted(writes)==list(range(0,CACHE_BYTES,4))
     assert cpu.memory[:8192]==image.ljust(8192,b"\0")
-    assert cpu.backing==image[:4096].ljust(4096,b"\0")
+    assert cpu.backing==image.ljust(CACHE_BYTES,b"\0")
 
 
 def test_register_only_ack_handles_controls_and_dispatches_the_captured_record(cpu):
@@ -443,3 +444,112 @@ def test_register_only_ack_handles_controls_and_dispatches_the_captured_record(c
     assert list(cpu.controls) == [1 | (65 << 8)]
     assert cpu.service("SYS_GET_EVENT") == ((1 | (65 << 8)) << 10, 0)
     assert not cpu.controls
+
+
+def test_new_heap_pages_remain_distinct_from_the_backing_alias(cpu):
+    from shamaos.memory_map import HEAP_BASE, HEAP_PAGES, HEAP_PAGE_BYTES
+
+    assert HEAP_PAGES == 29 and RAM_BYTES == 0x20000
+    arena = RAM_BYTES - HEAP_BASE
+    shadow = bytes(cpu.backing)
+    # Fill the original 21 pages, then the eight high pages. The last
+    # byte in page 29 is immediately before the privileged cache alias.
+    assert cpu.service("SYS_ALLOC", 21*HEAP_PAGE_BYTES) == (HEAP_BASE, 0)
+    last, status = cpu.service("SYS_ALLOC", 8*HEAP_PAGE_BYTES)
+    assert (last, status) == (0x18000, 0)
+    assert cpu.state(32) == (1 << HEAP_PAGES)-1
+    cpu.memory[-4:] = b"HIGH"
+    assert cpu.service("SYS_FREE", last) == (0, 0)
+    assert not any(cpu.memory[last:]) and cpu.state(32) == (1 << 21)-1
+    assert cpu.service("SYS_FREE", HEAP_BASE) == (0, 0)
+    assert cpu.service("SYS_ALLOC", arena) == (HEAP_BASE, 0)
+    assert cpu.state(32) == (1 << HEAP_PAGES)-1
+    assert cpu.service("SYS_FREE", HEAP_BASE) == (0, 0)
+    assert not cpu.state(32) and cpu.backing == shadow
+
+
+@pytest.mark.parametrize("start", [0x17ffc, 0x18000, RAM_BYTES - 12])
+def test_staged_launch_cleans_high_memory_through_last_word(cpu, start):
+    payload = assemble("LDI r1 42\nHLT").to_bytes()
+    cpu.memory[start:start+len(payload)] = payload
+    with pytest.raises(Launch):
+        cpu.service("SYS_RUN_BUFFER", start, len(payload))
+    assert cpu.memory[:len(payload)] == payload
+    assert cpu.backing == cpu.memory[:CACHE_BYTES]
+    assert not any(cpu.memory[start:start+len(payload)])
+
+
+def test_user_stores_need_flush_and_upper_cache_keeps_its_own_backing(cpu):
+    cpu.switch("miner")
+    size = cpu.os_image.slot_binary_lengths["miner"]
+    assert 4096 < size <= CACHE_BYTES and cpu.state(16) == size
+    before = bytes(cpu.backing)
+    addr = size-4
+    value = int.from_bytes(before[addr:size], "little") ^ 0xffffffff
+    # An ordinary user access occurs outside a supervisor invocation.
+    cpu.write_memory(addr, 4, value)
+    assert cpu.backing == before and cpu.read_memory(addr,4) == value
+    assert cpu.service("SYS_CACHE_FLUSH_APP") == (size,0)
+    assert cpu.backing == cpu.memory[:CACHE_BYTES]
+    assert cpu.read_memory(0x20000 + addr, 4) == value
+
+
+@pytest.mark.parametrize("dest", [0, 4, 512, 1024, 4092, 4096, CACHE_BYTES-24])
+def test_assembly_output_can_overlap_hidden_symbol_addresses_without_corruption(cpu, dest):
+    # The assembler uses backing offsets 0..4095 for its request, token
+    # slices, bucket heads and symbol table. Cache outputs there must
+    # preserve the live symbols until the last forward/backward reference.
+    text = "start: LDI r1 42\nJMPS last\nJMPS start\nlast: HLT\n"
+    expected = assemble(text).to_bytes()
+    source = RAM_BYTES - len(text)
+    cpu.memory[source:] = text.encode()
+    assert cpu.service("SYS_ASSEMBLE", source, len(text), dest, len(expected)) == (len(expected),0)
+    assert cpu.memory[dest:dest+len(expected)] == expected
+    assert cpu.memory[source:] == text.encode()
+    assert cpu.backing == cpu.memory[:CACHE_BYTES]
+
+
+def test_partial_supervisor_cache_stores_do_not_overwrite_live_backing():
+    # Halfword stores directed to executable memory never clobber the
+    # opposite half of the word or the live assembler page underneath.
+    machine = FirmwareCPU("""
+.start
+LDI r1 0x01234567
+LDI r2 0x89abcdef
+STW r0 r1 0
+STH r0 r2 2
+STB r0 r2 0
+RET
+""")
+    machine.call(".start")
+    assert machine.read_memory(0,4) == 0xcdef45ef
+    assert machine.read_memory(0x20000,4) == 0x01234567
+
+
+def test_installed_editor_can_save_and_reopen_maximum_file_with_all_apps_present(cpu):
+    cpu.switch("editor")
+    assert cpu.service("SYS_EDITOR_RESIZE", 65535) == (65536,0)
+    name = b"documents/FULL.TXT\0"
+    cpu.memory[0x2400:0x2400+len(name)] = name
+    handle, status = cpu.service("SYS_FILE_CREATE", 0x2400, int(FileType.TXT))
+    assert handle and not status
+    text = (b"0123456789abcdef"*4096)[:-1]
+    cpu.memory[0x4000:0x4000+len(text)] = text
+    for offset, value in ((0,handle), (8,len(text)), (20,1)):
+        cpu.write_memory(0x2600+offset,4,value)
+    with pytest.raises(Launch):
+        cpu.service("SYS_EXIT")
+    assert cpu.state(0) == APP_IDS["desktop"]
+    assert not any(cpu.memory[0x4000:0x14000])
+    mounted = ShamaFS.deserialize(cpu.flash)
+    assert mounted.read_file("documents/FULL.TXT") == text
+    assert all(mounted.exists(f"{name}.bin") for name in APP_IDS)
+    assert mounted.used_bytes < mounted.write_limit_bytes
+    cpu.boot()
+    cpu.switch("editor")
+    assert cpu.service("SYS_EDITOR_RESIZE", 65535) == (65536,0)
+    cpu.memory[0x2400:0x2400+len(name)] = name
+    handle,status = cpu.service("SYS_FILE_OPEN",0x2400)
+    assert handle and not status
+    assert cpu.service("SYS_FILE_READ", handle, 0x4000, 65536) == (65535,0)
+    assert cpu.memory[0x4000:0x13fff] == text and cpu.memory[0x13fff] == 0

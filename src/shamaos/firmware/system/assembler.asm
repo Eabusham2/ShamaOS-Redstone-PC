@@ -5,9 +5,9 @@
 ; 512..1023 bucket heads, 1024..4095 all 256 twelve-byte symbols.
 ; Every slice points into the disjoint, immutable RAM or flash source.
 .asm_entry
-LDIS r15 0x20000
+LDIS r15 OS_BACKING
 LEA r12 r0 1
-LDIS r5 0x18000
+LDIS r5 OS_RAM
 CMP r3 r5
 BRS.C .asm_range
 SUB r6 r5 r3
@@ -52,7 +52,7 @@ JMPS .asm_buffers_ok
 LDI r6 0x01000000
 CMP r1 r6
 BRS.NC .asm_range
-ADDIS r6 0x32000
+ADDIS r6 FS_FLASH_BYTES
 CMP r6 r13
 BRS.NC .asm_range
 .asm_buffers_ok
@@ -524,11 +524,31 @@ CMP r5 r4
 BRS.NC .asm_full
 LDW r5 r15 4
 ADD r5 r5 r11
-STW r5 r8 0
 MOV r11 r4
+; A privileged STW to cache also writes the RAM backing. While the
+; symbol page underneath is live, use cache-only halves in that page.
+LDIS r3 ASM_SCRATCH
+CMP r5 r3
+BRS.NC .asm_cache_word
+STW r5 r8 0
 SUBIS r2 4
 BRS.EQ .asm_next
+.asm_last_word
 STW r5 r1 4
+JMPS .asm_next
+.asm_cache_word
+LDIS r7 16
+STH r5 r8 0
+SHR r8 r8 r7
+STH r5 r8 2
+SUBIS r2 4
+BRS.EQ .asm_next
+LEA r4 r5 4
+CMP r4 r3
+BRS.C .asm_last_word
+STH r5 r1 4
+SHR r1 r1 r7
+STH r5 r1 6
 .asm_next
 INC r12
 CMP r14 r13
@@ -703,7 +723,7 @@ LDH r8 r8 512
 .asm_probe_dynamic
 CMP r8 r0
 BRS.EQ .asm_miss
-ORIS r8 0x20000
+ORIS r8 OS_BACKING
 LDB r4 r8 10
 CMP r4 r3
 BRS.NE .asm_follow

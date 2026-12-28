@@ -6,6 +6,7 @@ import pytest
 from shamaos.assembler import assemble
 from shamaos.flashfs import FileType, ShamaFS
 from shamaos.isa import SYSCALLS
+from shamaos.machine_spec import CACHE_BYTES, FLASH_BYTES, RAM_BYTES
 from shamaos.simulator import CPUReference
 from test_app_departure import GraphicsSession
 from test_flash_supervisor import firmware, cpu, Launch, ERROR
@@ -18,10 +19,11 @@ def test_read_only_monitor_has_no_device_or_unaligned_access(cpu):
     cpu.memory[0:4]=b"LIVE"
     cpu.backing[0:4]=b"RAM!"
     cpu.controls.append(0x14)
-    for addr,expected in [(0,b"LIVE"),(0x20000,b"RAM!"),(98300,bytes(4)),
-                          (0x01000000,b"SHAM"),(0x01031ffc,cpu.flash[-4:])]:
+    for addr,expected in [(0,b"LIVE"),(0x20000,b"RAM!"),(RAM_BYTES-4,bytes(4)),
+                          (0x20000+CACHE_BYTES-4,cpu.backing[-4:]),
+                          (0x01000000,b"SHAM"),(0x01000000+FLASH_BYTES-4,cpu.flash[-4:])]:
         assert cpu.service(peek, addr)==(int.from_bytes(expected,"little"),0)
-    for addr in (3,98304,0x21000,0x1032000,0x2000000,0x2001018,0xffff_fffc):
+    for addr in (3,0x20000+CACHE_BYTES,0x1000000+FLASH_BYTES,0x2000000,0x2001018,0xffff_fffc):
         assert cpu.service(peek, addr)==(ERROR,ERROR)
     assert list(cpu.controls)==[0x14]
 
@@ -106,7 +108,7 @@ def test_ram_command_list_is_snapshotted_before_return(firmware):
     screen=session.display
     commands=[(2,31,14),(2,190,107),(16,1),(20,)]
     data=b"".join(struct.pack("<6I", *item, *([0]*(6-len(item)))) for item in commands)
-    src=98304-len(data)
+    src=RAM_BYTES-len(data)
     session.memory[src:]=data
     assert session.service("SYS_GPU_BATCH",src,len(commands))==(4,0)
     assert screen.queue and screen.queue[-1].op == 20

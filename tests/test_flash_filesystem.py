@@ -9,6 +9,7 @@ import struct
 import pytest
 
 from shamaos.flash_link import FLASH_ADDRESS
+from shamaos.flash_os import memory_constants
 from shamaos.flashfs import (
     ENTRY_SIZE, JOURNAL_MAGIC, HISTORY_JOURNAL_MAGIC, ShamaFS, FileType,
 )
@@ -42,7 +43,7 @@ class FilesystemCPU(FirmwareCPU):
             fs.create_file("fill", bytes(fill - fs.used_bytes))
         self.slots = {f.name:i for i,f in enumerate(fs.list_files())}
         system = fs.stat("os.sys")
-        constants = dict(OS_BUNDLE_BYTES=len(fs.read_file("boot.bundle")),
+        constants = dict(**memory_constants(), OS_BUNDLE_BYTES=len(fs.read_file("boot.bundle")),
                          OS_SYS_INDEX=self.slots["os.sys"],
                          OS_SYS_BLOCKS=system.block_count, OS_SYS_BLOCK=system.start_block,
                          OS_SYS_BYTES=len(system.data), OS_HISTORY_INDEX=self.slots["miner-history.log"],
@@ -82,7 +83,7 @@ class FilesystemCPU(FirmwareCPU):
         assert self.enter("FLASH_USAGE") == (decoded.used_bytes, FLASH_BYTES)
         assert self.read_memory(USED,4) == decoded.used_bytes
         assert self.read_memory(PROTECTED,4) == int(decoded.write_protected)
-        assert self.flash[256:356] == decoded.serialize()[256:356]
+        assert self.flash[256:384] == decoded.serialize()[256:384]
         assert self.flash[64:68] == bytes(4)
         return decoded
 
@@ -91,7 +92,7 @@ def test_assembly_only_mount_rebuild_ownership_and_app_cleanup():
     cpu = FilesystemCPU()
     assert len(cpu.binary) < 12 * 1024
     assert cpu.enter("FILE_LIST",0,NAME) == error(5)
-    cpu.flash[256:356] = b"\xff"*100
+    cpu.flash[256:384] = b"\xff"*128
     expected = ShamaFS.deserialize(cpu.flash)
     assert cpu.mount() == (expected.used_bytes,0)
     assert cpu.enter("FS_SYNC") == (0,0)
@@ -483,7 +484,7 @@ HLT
     fs = ShamaFS()
     fs.create_file("boot.bundle", b"abcd", FileType.SYS)
     start = fs.used_bytes//256
-    constants = dict(OS_SYS_INDEX=1, OS_SYS_BLOCK=start, OS_SYS_BYTES=0, OS_SYS_BLOCKS=0,
+    constants = dict(**memory_constants(), OS_SYS_INDEX=1, OS_SYS_BLOCK=start, OS_SYS_BYTES=0, OS_SYS_BLOCKS=0,
                      OS_BUNDLE_BYTES=4, OS_HISTORY_INDEX=2, OS_STATE_INDEX=3)
     def kernel():
         return link(program + SOURCE, tables=filesystem_tables(), constants=constants).binary
@@ -504,11 +505,11 @@ module flash_fs #(parameter integer OFFSET=0);
     wire [7:0] fault;
     wire [511:0] regs;
     wire [3:0] strobe;
-    reg [31:0] ram[0:24575], flash[0:51199];
+    reg [31:0] ram[0:32767], flash[0:65535];
     wire ready = valid && cycles%7!=3 && cycles%7!=4;
-    wire is_flash = addr>=32'h01000000 && addr<32'h01032000;
+    wire is_flash = addr>=32'h01000000 && addr<32'h01040000;
     wire [31:0] value =
-        addr<32'h18000 ? ram[addr>>2] :
+        addr<32'h20000 ? ram[addr>>2] :
         addr>=32'h40000 && addr<32'h50000 ? flash[(OFFSET+addr-32'h40000)>>2] :
         is_flash ? flash[(addr-32'h01000000)>>2] : 32'hxxxxxxxx;
     shama_cpu cpu(
@@ -525,7 +526,7 @@ module flash_fs #(parameter integer OFFSET=0);
     always @(posedge clk) begin
         cycles<=cycles+1;
         if (rst) begin
-            for(lane=0;lane<24576;lane=lane+1) ram[lane]<=0;
+            for(lane=0;lane<32768;lane=lane+1) ram[lane]<=0;
             rst<=0;
         end else begin
             if (cycles>300000 || fault!==0 || supervisor!==1 || commit_call!==0 || commit_data!==0)
@@ -538,7 +539,7 @@ module flash_fs #(parameter integer OFFSET=0);
                         commits<=commits+1;
                         if(commits==1) rst<=1;
                     end
-                end else if(addr<32'h18000) begin
+                end else if(addr<32'h20000) begin
                     for(lane=0;lane<4;lane=lane+1)
                         if(strobe[lane]) ram[addr>>2][lane*8+:8]<=wdata[lane*8+:8];
                 end else $fatal(1,"invalid store to %h",addr);
@@ -572,3 +573,22 @@ endmodule
     assert saved.read_file("cpu") == b"ABCD!"
     assert saved.read_file("os.sys") == fs.read_file("os.sys")
     assert saved.read_file("boot.bundle") == b"abcd"
+
+
+def test_last_flash_block_is_rebuilt_and_read_on_import():
+    cpu = FilesystemCPU()
+    entry = cpu.entry("docs/hi")
+    # Firmware may mount an existing extent in the reserved top 5%.
+    # Only new reservations must obey the write guard.
+    struct.pack_into("<I", cpu.flash, entry+8, 1023)
+    cpu.flash[-256:] = b"final".ljust(256,b"\0")
+    cpu.flash[256:384] = bytes(128)
+    assert cpu.mount()[1] == 0
+    assert cpu.flash[383] & 0x80
+    handle = cpu.open("docs/hi")
+    assert cpu.enter("FILE_READ",handle,RAM_BYTES-5,5) == (5,0)
+    assert cpu.memory[-5:] == b"final"
+    assert cpu.check().read_file("docs/hi") == b"final"
+    assert cpu.enter("FILE_DELETE",handle) == (0,0)
+    assert not cpu.flash[383] & 0x80
+    assert not cpu.check().exists("docs/hi")

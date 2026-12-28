@@ -8,17 +8,12 @@ JMPS .os_enter
 define OS_FRAME 0x2000
 define OS_STATE 0x2100
 define OS_INPUT 0x02001000
-define OS_BACKING 0x20000
-define OS_CACHE 4096
-define OS_EXEC 8192
-define OS_RAM 98304
 define OS_NAME 0x2400
 define OS_CTX 0x2600
 define OS_TEXT 0x4000
 define OS_STAGE 0x14000
 define OS_RECORD 0x40b0
 define OS_FLASH 0x01000000
-define OS_FLASH_END 0x01032000
 define OS_APP 0
 define OS_FLASH_USED 4
 define OS_PROTECT 8
@@ -304,11 +299,11 @@ POP r1
 JMPS .os_return
 .os_assemble
 CALLS .asm_entry
-; Symbol tables temporarily used the hidden RAM copy under the cache.
-; Flush the complete prefix, including any emitted cached words.
+; Restore the one borrowed symbol page, including any output there.
+; Full-word writes in the upper cache bank already updated both copies.
 PUSH r1
 PUSH r2
-LDIS r3 OS_CACHE
+LDIS r3 ASM_SCRATCH
 CALLS .os_flush
 POP r2
 POP r1
@@ -451,6 +446,26 @@ JMPS .os_return
 MOV r1 r0
 LDIS r2 OS_BACKING
 .os_copy
+; Word-aligned executable loads and cache flushes share one loop. Read
+; independent words together, then issue their stores without RAW stalls.
+LDIS r6 16
+.os_copy_block
+CMP r3 r6
+BRS.NC .os_copy_tail
+LDW r4 r1 0
+LDW r5 r1 4
+STW r2 r4 0
+STW r2 r5 4
+LDW r4 r1 8
+LDW r5 r1 12
+STW r2 r4 8
+STW r2 r5 12
+ADDIS r1 16
+ADDIS r2 16
+SUBIS r3 16
+BRS.NE .os_copy_block
+RET
+.os_copy_tail
 CMP r3 r0
 BRS.EQ .os_copy_done
 .os_copy_word
@@ -769,12 +784,12 @@ LDIS r1 -7
 LDIS r2 -1
 JMPS .os_return
 
-; RAM allocation is first-fit within 21 pages. Each of the 16 ownership
+; RAM allocation is first-fit across all heap pages. Each of the 16 ownership
 ; records holds its address and length. The mask also reserves app pages.
 .os_allocate
 CMP r1 r0
 BRS.EQ .os_bad_call
-LDIS r3 86016
+LDIS r3 OS_HEAP_BYTES
 CMP r3 r1
 BRS.NC .os_ram_fault
 ADDIS r1 4095
@@ -785,7 +800,7 @@ SHL r3 r3 r5
 DEC r3
 LDW r6 r14 OS_PAGE_MAP
 LDIS r7 0x3000
-LDI r8 0x200000
+LDI r8 OS_HEAP_LIMIT
 .os_find_run
 CMP r3 r8
 BRS.C .os_ram_fault
@@ -1100,30 +1115,13 @@ STW r14 r0 OS_SPACE
 STW r14 r0 OS_MASK
 .os_install_copy
 STW r14 r2 OS_LOADED
-MOV r3 r0
-LDIS r5 OS_CACHE
-LDIS r6 OS_BACKING
-.os_install_word
-LDW r4 r1 0
-STW r3 r4 0
-CMP r3 r5
-BRS.C .os_install_tail
-STW r6 r4 0
-ADDIS r6 4
-.os_install_tail
-ADDIS r1 4
-ADDIS r3 4
-CMP r3 r2
-BRS.NC .os_install_word
-; The copied prefix has replaced every outgoing byte there. Wipe only
-; the two remaining tails before granting execution to the new program.
-MOV r1 r3
+; Each aligned supervisor word fills cache and its physical RAM backing
+; in parallel. Wipe only the unused suffix before granting execution.
+MOV r3 r2
+MOV r2 r0
+CALLS .os_copy
+MOV r1 r2
 LDIS r2 OS_EXEC
-SUB r2 r2 r1
-CALLS .os_clear
-MOV r1 r6
-LDIS r2 OS_BACKING
-ADDIS r2 OS_CACHE
 SUB r2 r2 r1
 CALLS .os_clear
 JMPS .os_purge
@@ -1221,7 +1219,21 @@ BRS.C .os_publish
 LDIS r1 OS_STAGE
 LDIS r2 16384
 CMP r4 r1
+BRS.NC .os_editor_stage
+; Preserve cleanup of the dedicated staging area. A caller can also
+; launch from high RAM, including a span crossing the old stage end.
+ADD r5 r1 r2
+LDW r6 r14 OS_LENGTH
+ADD r6 r6 r4
+CMP r5 r6
 BRS.C .os_stage_clear
+CMP r4 r5
+BRS.NC .os_stage_extended
+MOV r1 r4
+.os_stage_extended
+SUB r2 r6 r1
+JMPS .os_stage_clear
+.os_editor_stage
 ; If Editor owned it, the purge already cleared this whole text range.
 LDIS r3 1
 CMP r10 r3
@@ -1242,11 +1254,7 @@ LDW r2 r14 OS_SPACE
 ADD r2 r2 r1
 ADDIS r2 OS_RESIDENT
 STW r14 r2 OS_RAM_USED
-LDIS r3 OS_CACHE
-CMP r1 r3
-BRS.NC .os_small
-MOV r1 r3
-.os_small
+; Every executable admitted by the loader fits the complete cache.
 STW r14 r1 OS_CACHE_USED
 LDW r1 r14 OS_TARGET
 STW r14 r1 OS_APP
@@ -1283,9 +1291,6 @@ HLT
 .os_clear_code
 MOV r1 r0
 LDIS r2 OS_EXEC
-CALLS .os_clear
-LDIS r1 OS_BACKING
-LDIS r2 OS_CACHE
 .os_clear
 ; r1 base, r2 number of bytes (word aligned), destroys r3 only.
 LDIS r3 32

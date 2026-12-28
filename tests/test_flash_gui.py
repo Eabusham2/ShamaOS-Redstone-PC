@@ -66,6 +66,8 @@ class Screen(FirmwareCPU):
             return status
         if addr == GPU + 92:
             return self.gpu.notice_code
+        if addr == GPU + 96:
+            return self.gpu.sprite_page
         if addr == GPU + 48:
             self.retire()
             return self.gpu.fence_count
@@ -80,6 +82,9 @@ class Screen(FirmwareCPU):
             assert size in (1, 2, 4) and offset % size == 0 and offset+size <= 256
             self.text_writes.append((offset, size))
             self.gpu.text[offset:offset+size] = value.to_bytes(size, "little")
+        elif addr == GPU + 96:
+            assert size == 4 and not self.queue
+            self.gpu.select_sprite_page(value)
         elif GPU <= addr < GPU+4096:
             assert size == 4
             if addr == GPU + 40:
@@ -134,9 +139,9 @@ def test_full_views_are_chosen_by_the_cpu(name, args, title, help_line):
     before = bytes(cpu.memory)
     assert cpu.invoke(name, *args) == (1,0)
     assert cpu.lines == {4:title.ljust(32), 28:help_line.ljust(32),
-                         144:"RAM     00012345/00018000 B HEX ",
-                         156:"FAST    00000C00/00001000 B HEX ",
-                         168:"FLASH   00030123/00032000 B HEX "}
+                         144:"RAM     00012345/00020000 B HEX ",
+                         156:"FAST    00000C00/00002000 B HEX ",
+                         168:"FLASH   00030123/00040000 B HEX "}
     assert cpu.frame_count == 1 and not cpu.queue
     assert cpu.memory[:0x2168] == before[:0x2168] and cpu.memory[0x2180:] == before[0x2180:]
     assert cpu.commands[-1].op == GPUOp.FENCE
@@ -172,7 +177,7 @@ def test_status_refresh_keeps_all_canvas_pixels_and_updates_meters():
     assert cpu.gpu.display._rows[:140] == original
     assert not cpu.gpu.front.get(200,145)
     assert [c.op for c in cpu.commands[:3]] == [GPUOp.COPY_BUFFER,GPUOp.SET_COLOR,GPUOp.FILL_RECT]
-    assert cpu.lines[144] == "RAM     00000ABC/00018000 B HEX "
+    assert cpu.lines[144] == "RAM     00000ABC/00020000 B HEX "
 
 
 def test_raw_submit_text_rectangle_and_fence_wrap_with_an_older_fence():
@@ -290,7 +295,7 @@ RTL_BENCH = r"""
 module flash_gui;
     logic clk=0, rst=1;
     always #5 clk=~clk;
-    logic [31:0] flash[0:WORD_COUNT-1], ram[0:255], vram[0:4095];
+    logic [31:0] flash[0:WORD_COUNT-1], ram[0:255], vram[0:8191];
     logic [319:0] desktop[0:179],editor[0:179];
     logic [31:0] scan[0:1799];
     wire [31:0] addr, data, rd, pc;
@@ -348,7 +353,7 @@ module flash_gui;
                 end
             end else $fatal(1,"out-of-range access at %h, PC=%h",addr,pc);
         end
-        if(vvalid && vaddr>=16384) $fatal(1,"out-of-range VRAM access");
+        if(vvalid && vaddr>=15680) $fatal(1,"unexpected access beyond default sprite page");
         if(vready && vwe) begin
             if(gpu.fence_count>=1 && gpu.fence_count<=3) $fatal(1,"modal VRAM write");
             for(integer lane=0;lane<4;lane=lane+1)
@@ -371,7 +376,7 @@ module flash_gui;
         $readmemh("flash.hex",flash);
         $readmemh("desktop.hex",desktop);
         $readmemh("editor.hex",editor);
-        for(integer i=0;i<4096;i=i+1) vram[i]=0;
+        for(integer i=0;i<8192;i=i+1) vram[i]=0;
         repeat (4) @(negedge clk);
         rst=0;
     end
