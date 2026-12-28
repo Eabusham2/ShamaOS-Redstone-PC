@@ -305,6 +305,7 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
         apron = min(apron, required)
     attempts = []
     remaining = 8
+    alternate = None
     while remaining:
         # If measured landings have just overrun the strip, use their
         # actual extent once more before losing every direct handoff.
@@ -312,11 +313,15 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
         if dense and len(attempts) >= (5 if measured else 3):
             raise base.PlacementError(f"compact front row obstructed: {attempts[-1]}")
         try:
-            placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron,
+            attempt = packing if alternate is None else dict(packing)
+            placed = _connect_attempt(context, cluster_id, children, maximum_y, attempt, apron,
                                       clock_padding, dense=dense)
         except _NoLevelRun:
             raise
         except base.PlacementError as error:
+            if alternate is not None:
+                apron, alternate = alternate, None
+                continue
             if apron >= conservative_apron:
                 raise
             attempts.append({"apron": apron, "error": str(error)})
@@ -330,14 +335,26 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
             placed.packing.update(export_apron=apron, export_apron_attempts=attempts,
                                   original_io_egress_ports=port_count)
             return placed
+        if alternate is not None:
+            apron, alternate = alternate, None
+            continue
         front = min(point.z for point in own)
         if any(point.z != front for point in own):
             raise base.PlacementError("original-I/O and graph exports lost their common South face")
         attempts.append({"apron": apron, "export_z": front, "actual_maximum_z": placed.bounds.max.z})
         if getattr(context, "low_profile", False) and apron < conservative_apron:
             margin = 12 if dense == "levels" else 8
-            apron = min(conservative_apron, max(apron + margin, placed.bounds.max.z - max(
-                child.bounds.max.z for child in children) + margin))
+            reach = placed.bounds.max.z - max(child.bounds.max.z for child in children)
+            standard = min(conservative_apron, max(apron, reach) + margin)
+            # On a shallow overrun (up to two approach pairs), try
+            # just one extra landing. Deeper stair banks or a rejected
+            # trial still receive the standard two-approach reserve.
+            if (dense == "levels" and not banked and len(attempts) == 1
+                    and 0 < reach-apron <= 2*margin and reach+3 < standard):
+                alternate = standard
+                apron = reach+3
+            else:
+                apron = standard
             remaining = 8
         elif apron < conservative_apron:
             apron, remaining = conservative_apron, 8

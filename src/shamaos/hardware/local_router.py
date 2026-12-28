@@ -236,6 +236,73 @@ def data_order(physical: PhysicalNetlist, initial: list[str]) -> list[str]:
     return min(candidates, key=cost)
 
 
+def frontier_order(physical: PhysicalNetlist, initial: list[str]) -> list[str]:
+    """Find a low-congestion walk of a bounded native row.
+
+    Each multi-drop net occupies one track at a cut until its final local
+    endpoint is placed. A boundary input can drive several gates and must
+    be counted as well. Keep sixteen alternate prefixes, merging those that
+    placed the same gates. This estimate only selects a routing trial.
+    """
+    count = len(initial)
+    if count > 64 or count < 3:
+        return initial
+    index = {name: i for i, name in enumerate(initial)}
+    touches = [0] * count
+    incident = [[] for _ in initial]
+    adjacent = [0] * count
+    turns = set()
+    for number, net in enumerate(physical.nets):
+        cells = {index[end.name] for end in (net.source, *net.sinks) if end.name in index}
+        if len(cells) < 2:
+            continue
+        signal = 1 << number
+        members = sum(1 << i for i in cells)
+        for i in cells:
+            touches[i] |= signal
+            incident[i].append((signal, members))
+            if len(cells) <= 8:
+                adjacent[i] |= members
+        if len(cells) == 2 and len(net.sinks) == 1:
+            driver, sink = net.source, net.sinks[0]
+            left = physical.cell_template(driver.name)
+            right = physical.cell_template(sink.name)
+            # Count one clear column between gates. Pins at most four
+            # blocks apart can sometimes avoid both stairs.
+            if left.width - left.pins[driver.pin].x + right.pins[sink.pin].x <= 3:
+                turns.add((index[driver.name], index[sink.name]))
+
+    if not any(adjacent):
+        return initial
+    full = (1 << count) - 1
+    prefixes = [(0, 0, (), 0, 0, 0)]
+    for _ in range(count):
+        following = {}
+        for peak, cost, row, neighbors, placed, active in prefixes:
+            pending = neighbors & ~placed or full ^ placed
+            while pending:
+                bit = pending & -pending
+                i = bit.bit_length() - 1
+                pending -= bit
+                occupied = placed | bit
+                opened = active | touches[i]
+                for signal, members in incident[i]:
+                    if not members & ~occupied:
+                        opened &= ~signal
+                load = opened.bit_count()
+                # Penalize a crowded cut quadratically. Favor a local turn
+                # by roughly the length of the two omitted approaches.
+                score = cost + load * (load + 8)
+                if row and (row[-1], i) in turns:
+                    score -= 15
+                entry = (max(peak, load), score, row + (i,),
+                         neighbors | adjacent[i], occupied, opened)
+                if occupied not in following or entry < following[occupied]:
+                    following[occupied] = entry
+        prefixes = sorted(following.values(), key=lambda entry: (entry[1] + 45 * entry[0], entry))[:16]
+    return [initial[i] for i in prefixes[0][2]]
+
+
 def _direct_escapes(a, b, *, cells=False):
     if a.z == b.z:
         return {p: _Escape(p, p.z + (2 if cells else -2), q.x, branch_direction=0)
