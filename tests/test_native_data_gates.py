@@ -24,6 +24,7 @@ from test_register_timing import _model
     ("NMUX",lambda a,b,s: 1-(b if s else a)),
     ("ANDNOT",lambda a,b:a & (1-b)), ("ORNOT",lambda a,b:a | (1-b)),
     ("AOI3",lambda a,b,c:1-((a&b)|c)), ("OAI3",lambda a,b,c:1-((a|b)&c)),
+    ("AO21",lambda a,b,c:(a&b)|c),
     ("AO22",lambda a,b,c,d:(a&b)|(c&d)),
     ("AOI4",lambda a,b,c,d:1-((a&b)|(c&d))), ("OAI4",lambda a,b,c,d:1-((a|b)&(c|d))),
 ])

@@ -342,10 +342,21 @@ module sha256_datapath #(
             BUF seed_enable(.A(!rst && start && !busy && chained), .Y(use_seed));
             BUF iv_enable(.A(!rst && start && !busy && !chained), .Y(use_iv));
             for (genvar j=32*w; j<32*(w+1); j=j+1) begin : data
-                wire prior_or_moved, seed_bit;
-                AO22 move(.A(current[j]), .B(retain), .C(shifted[j]), .D(step_word), .Y(prior_or_moved));
-                WRITE_GUARD pick_seed(.A(state_out[j]), .B(!use_seed), .Y(seed_bit));
-                assign updated[j] = prior_or_moved | seed_bit | (INITIAL[j] && use_iv);
+                // Start, chain, step and hold are one-hot. A zero IV bit
+                // needs only two gates. For a one, put the IV on the hold
+                // path so the two products reach the join together.
+                if (INITIAL[j]) begin : set_bit
+                    wire prior, next_bit;
+                    AO21 keep_or_set(.A(current[j]), .B(retain), .C(use_iv), .Y(prior));
+                    AO22 step_or_seed(.A(shifted[j]), .B(step_word),
+                                      .C(state_out[j]), .D(use_seed), .Y(next_bit));
+                    assign updated[j] = prior | next_bit;
+                end else begin : clear_bit
+                    wire moved;
+                    AO22 keep_or_step(.A(current[j]), .B(retain),
+                                      .C(shifted[j]), .D(step_word), .Y(moved));
+                    AO21 apply_seed(.A(state_out[j]), .B(use_seed), .C(moved), .Y(updated[j]));
+                end
             end
 `else
             assign updated[32*w +: 32] = rst ? 0 :

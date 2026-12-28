@@ -22,6 +22,17 @@ module WRITE_GUARD(input wire A, B, output wire Y);
 `endif
 endmodule
 
+// Combine a locally enabled bit with an existing product. The C path
+// reaches the output bus on the same tick as A and B.
+`ifdef SYNTHESIS
+(* blackbox *)
+`endif
+module AO21(input wire A, B, C, output wire Y);
+`ifndef SYNTHESIS
+    assign Y = (A & B) | C;
+`endif
+endmodule
+
 // A positive sum of two independent products. Both enables low gives
 // zero, so the same gate handles a cleared lane without an extra mux.
 `ifdef SYNTHESIS

@@ -7,7 +7,7 @@ pin before merging. The regular routed setup and hold checks still apply.
 from __future__ import annotations
 
 from .compact_aig import _finish, _graph, _inputs
-from .hardware.logic import REDUCTION_LAYOUTS, reduction_kind
+from .hardware.logic import REDUCTION_INPUTS, REDUCTION_LAYOUTS, reduction_kind
 from .hardware.register_timing import _GATE
 
 
@@ -19,10 +19,11 @@ _POLARITY = {
 }
 
 
-# Pack the sixteen truth-table rows into one small integer. A constant
+# Pack up to 256 truth-table rows into one integer. A constant
 # may stand for either input here, which is stronger than testing its
 # one tied level. Repeated boundary bits must retain all their loads.
-_INPUT_COLUMNS = (0xaaaa, 0xcccc, 0xf0f0, 0xff00)
+_INPUT_COLUMNS = tuple(sum(1 << row for row in range(1 << len(REDUCTION_INPUTS)) if row & (1 << i))
+                       for i in range(len(REDUCTION_INPUTS)))
 _ORIGINAL = {
     "OR": lambda a, b: a | b, "NOR": lambda a, b: ~(a | b),
     "AND": lambda a, b: a & b, "NAND": lambda a, b: ~(a & b),
@@ -34,7 +35,7 @@ _ORIGINAL = {
 def _verify_fold(root, drop, kind, links, cells, kinds, drivers):
     """Check the actual rewired pins independently of the matching rules."""
     size, negative, invert = REDUCTION_LAYOUTS[kind]
-    pins = [links[p][0] for p in "ABCD"[:size]]
+    pins = [links[p][0] for p in REDUCTION_INPUTS[:size]]
     columns = dict(zip(dict.fromkeys(pins), _INPUT_COLUMNS))
     remaining = list(pins)
     private = set(drop)
@@ -62,16 +63,18 @@ def _verify_fold(root, drop, kind, links, cells, kinds, drivers):
     if invert:
         bus = ~bus
     if (remaining or private or links["Y"] != cells[root]["connections"]["Y"]
-            or (prior ^ bus) & 0xffff):
+            or (prior ^ bus) & ((1 << (1 << len(columns))) - 1)):
         raise ValueError("data reduction does not reproduce the original truth table and boundary")
     return 1 << len(columns)
 
 
-def compact_data(module: dict) -> tuple[dict, dict[str, int]]:
+def compact_data(module: dict, *, wide=False) -> tuple[dict, dict[str, int]]:
     order, kinds, drivers, frozen = _graph(module, data=True)
     cells = module["cells"].copy()
     removed = set()
-    counts = dict(cells_before=len(cells), reductions_3=0, reductions_4=0, verified_assignments=0)
+    limit = len(REDUCTION_INPUTS) if wide else 4
+    counts = dict(cells_before=len(cells), verified_assignments=0)
+    counts.update({f"reductions_{size}":0 for size in range(3,limit+1)})
 
     def choices(bit, invert, delay, depth):
         # Stop at this boundary, or absorb a private driver with the
@@ -96,7 +99,7 @@ def compact_data(module: dict) -> tuple[dict, dict[str, int]]:
         ticks = delay + _GATE[kind]
         for left, x in choices(a, ia, ticks, depth):
             for right, y in choices(b, ib, ticks, depth):
-                if len(x) + len(y) <= 4:
+                if len(x) + len(y) <= limit:
                     yield left + right, x + y
 
     for name in reversed(order):
@@ -120,7 +123,7 @@ def compact_data(module: dict) -> tuple[dict, dict[str, int]]:
         _, drop, pins, kind = best
         # Physical input inverters are on the first lanes of the bus.
         ordered = sorted(pins, key=lambda term: not term[1])
-        links = {p: [v[0]] for p, v in zip("ABCD"[:len(pins)], ordered, strict=True)}
+        links = {p: [v[0]] for p, v in zip(REDUCTION_INPUTS[:len(pins)], ordered, strict=True)}
         links["Y"] = cells[name]["connections"]["Y"]
         counts["verified_assignments"] += _verify_fold(name, drop, kind, links, cells, kinds, drivers)
         cells[name] = dict(cells[name], type=kind, connections=links,

@@ -213,6 +213,26 @@ def data_order(physical: PhysicalNetlist, initial: list[str]) -> list[str]:
     for sequence in (roots, roots[::-1]):
         for right in (True, False):
             candidates.append(visit(sequence, right))
+    # A wide reduction returns from its center. Keep the supplying
+    # cones in pin order, with half on either side of that return.
+    # Sending every input in from the west stacks unnecessary tracks.
+    if any(len(pins) >= 5 for pins in inputs.values()):
+        for sequence in (roots, roots[::-1]):
+            wave = visit(sequence, False)
+            for n in initial:
+                if len(inputs[n]) < 5 or "Y" not in templates[n].pins:
+                    continue
+                center = templates[n].pins["Y"].x
+                left = {src for pin,src in inputs[n] if pin < center}
+                right = {src for pin,src in inputs[n] if pin > center}
+                if not left or not right or left & right:
+                    continue
+                west = max(wave.index(src) for src in left)
+                east = min(wave.index(src) for src in right)
+                if west < east:
+                    wave.remove(n)
+                    wave.insert(min(wave.index(src) for src in right), n)
+            candidates.append(wave)
     return min(candidates, key=cost)
 
 

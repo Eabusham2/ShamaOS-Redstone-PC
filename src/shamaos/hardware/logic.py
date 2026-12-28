@@ -530,18 +530,22 @@ for _size in (3, 4):
             partial(_compound, pairs=_size-2, conjunction=_prefix=="AOI"))
 
 
-# Two independently enabled data lanes. Both diodes drive the same
-# output bus after four ticks. The return repeater adds the fifth.
-TEMPLATES["AO22"] = replace(TEMPLATES["AOI4"], cell_type="AO22",
-    emitter=partial(_compound, pairs=2, conjunction=True, positive=True))
+# A gated word may be paired with an already selected bit or another
+# gated word. Both terms reach the OR bus at tick four, its output at five.
+for _n, _pairs in (("AO21",1),("AO22",2)):
+    TEMPLATES[_n] = replace(TEMPLATES["AOI"+str(_pairs+2)], cell_type=_n,
+        emitter=partial(_compound, pairs=_pairs, conjunction=True, positive=True))
 
 
-def _reduction(origin, component, *, size, negative, invert):
+def _reduction(origin, component, *, size, negative, invert, pitch=3):
     """One isolated OR bus. Inverted input lanes precede positive lanes."""
-    out = 3*size
+    out = pitch*size
+    # Past four inputs, tap the center rather than the far end. Even
+    # with the ordinary pitch the longest arm is four gaps (12 dust).
+    center = size//2 if size > 4 else size
     row = -4 if negative or invert else -2
     for i in range(size):
-        x = 3*i
+        x = pitch*(i + int(i >= center))
         if negative:
             yield from _inverted_input(origin, component, x, invert=i < negative)
         else:
@@ -549,13 +553,12 @@ def _reduction(origin, component, *, size, negative, invert):
             yield from _repeater(origin, x, -1, "north", component)
             for z in range(-2, row, -1):
                 yield from _dust(origin, x, z, component)
-    # Worst case for four inputs is 3 dust at the first lane plus
-    # 12 across the bus. The south repeater still sees strength one.
     for x in range(out+1):
-        if x == out-2 and not invert:
+        if center == size and x == out-pitch+1 and not invert:
             yield from _repeater(origin, x, row, "east", component)
         else:
             yield from _dust(origin, x, row, component)
+    out = center*pitch
     if invert:
         yield from _repeater(origin, out, -3, "south", component)
         yield _place(origin, out, 1, -2, SUPPORT, component)
@@ -563,7 +566,10 @@ def _reduction(origin, component, *, size, negative, invert):
         yield from _dust(origin, out, 0, component)
     else:
         for z in range(row+1, 1):
-            yield from _dust(origin, out, z, component)
+            if center != size and z == row+1:
+                yield from _repeater(origin,out,z,"south",component)
+            else:
+                yield from _dust(origin, out, z, component)
 
 
 def reduction_kind(size: int, negative: int, invert: bool) -> str:
@@ -574,16 +580,24 @@ def reduction_kind(size: int, negative: int, invert: bool) -> str:
     return prefix + str(size) + (f"_INV{negative}" if negative else "")
 
 
+REDUCTION_INPUTS = "ABCDEFGH"
 REDUCTION_LAYOUTS = {}
 REDUCTION_DELAYS = {}
-for _size in (3, 4):
+
+
+def _reduction_template(name,size,negative,invert,pitch):
+    lanes = list(REDUCTION_INPUTS[:size])
+    lanes.insert(size//2 if size > 4 else size, "Y")
+    pins = {p:Vec3(pitch*i,1,0) for i,p in enumerate(lanes)}
+    return LogicTemplate(name, pitch*size+1, 5 if negative or invert else 3, pins,
+        partial(_reduction,size=size,negative=negative,invert=invert,pitch=pitch))
+
+
+for _size in range(3, len(REDUCTION_INPUTS)+1):
     for _negative in range(_size+1):
         for _invert in (False, True):
             _kind = reduction_kind(_size, _negative, _invert)
-            _pins = {p: Vec3(3*i, 1, 0) for i, p in enumerate("ABCD"[:_size]+"Y")}
-            TEMPLATES[_kind] = LogicTemplate(
-                _kind, 3*_size+1, 5 if _negative or _invert else 3, _pins,
-                partial(_reduction, size=_size, negative=_negative, invert=_invert))
+            TEMPLATES[_kind] = _reduction_template(_kind,_size,_negative,_invert,3)
             REDUCTION_LAYOUTS[_kind] = _size, _negative, _invert
             REDUCTION_DELAYS[_kind] = 2 + int(_negative > 0) + _invert
 
@@ -595,7 +609,8 @@ def normalize_cell_type(cell_type: str) -> str:
         "$_NOR_": "NOR", "$_AND_": "AND", "$_DFF_P_": "DFF",
         "$_OR_": "OR", "$_XOR_": "XOR", "$_XNOR_": "XNOR", "$_MUX_": "MUX",
         "$_NMUX_": "NMUX", "$_ANDNOT_": "ANDNOT", "$_ORNOT_": "ORNOT",
-        "$_AOI3_": "AOI3", "$_OAI3_": "OAI3", "$_AOI4_": "AOI4", "$_OAI4_": "OAI4", "$_AO22_": "AO22",
+        "$_AOI3_": "AOI3", "$_OAI3_": "OAI3", "$_AOI4_": "AOI4", "$_OAI4_": "OAI4",
+        "$_AO21_": "AO21", "$_AO22_": "AO22",
     }
     # Negative clocks/resets/enables must be semantically lowered before use.
     return aliases.get(key, key)
@@ -657,6 +672,8 @@ PACKED_TEMPLATES = {
     key:_short_template(key,{"A":0,"B":2,"Y":4},partial(_short_pair,kind=key))
     for key in ("NOR","NAND","AND","OR","CLOCK_OR","ANDNOT","ORNOT")
 }
+for _kind, _shape in REDUCTION_LAYOUTS.items():
+    PACKED_TEMPLATES[_kind] = _reduction_template(_kind,*_shape,2)
 PACKED_TEMPLATES["DFF"] = _short_template("DFF",{"D":0,"C":3,"Q":5},
                                           partial(_register,clock=3,output=5,back=8))
 PACKED_TEMPLATES["WRITE_GUARD"] = _short_template("WRITE_GUARD",{"A":0,"B":3,"Y":5},
@@ -676,8 +693,9 @@ for _size in (3,4):
             partial(_compound,pairs=_size-2,conjunction=_prefix=="AOI",pitch=2))
 
 
-PACKED_TEMPLATES["AO22"] = replace(PACKED_TEMPLATES["AOI4"], cell_type="AO22",
-    emitter=partial(_compound, pairs=2, conjunction=True, pitch=2, positive=True))
+for _n, _pairs in (("AO21",1),("AO22",2)):
+    PACKED_TEMPLATES[_n] = replace(PACKED_TEMPLATES["AOI"+str(_pairs+2)], cell_type=_n,
+        emitter=partial(_compound, pairs=_pairs, conjunction=True, pitch=2, positive=True))
 
 
 def template_for(cell_type: str, *, narrow: bool = False, packed: bool = False) -> LogicTemplate:
