@@ -15,11 +15,12 @@ RAW = CLOCK_HALF_PERIOD * 2
 @dataclass(frozen=True)
 class InputSchedule:
     capture_bit: int
+    core_bit: int = 17
 
     def __post_init__(self):
-        # Reserve at least four producer samples per normal core cycle. The
-        # 64-bit timer and the core admission midpoint at bit 17 stay intact.
-        if type(self.capture_bit) is not int or not 0 <= self.capture_bit <= 15:
+        # Leave at least four producer samples in the fastest core cycle.
+        if (type(self.core_bit) is not int or not 2 <= self.core_bit <= 17 or
+                type(self.capture_bit) is not int or not 0 <= self.capture_bit <= self.core_bit-2):
             raise ValueError("unsafe input counter taps")
 
     @property
@@ -28,11 +29,11 @@ class InputSchedule:
 
     @property
     def queue(self):
-        from .machine_timing import CORE_PERIOD
-        return CORE_PERIOD
+        return RAW << (self.core_bit + 1)
 
     def report(self):
         return {**asdict(self), "raw_period_ticks":RAW, "capture_period_ticks":self.capture,
+                "normal_period_ticks":2*self.queue, "turbo_period_ticks":self.queue,
                 "queue_clock":"core_clk", "queue_period_ticks":self.queue, "transition_slots":32, "event_slots":16,
                 "electrical_timing_verified":False}
 
@@ -60,7 +61,7 @@ def _verify_core_controls(cells, public, controller):
     """Tie each core consumer to the real controller, including power and STEP."""
     from .system_build import PARTITION_SPECS
 
-    controls = ("clk", "power_switch", "reset_button", "pause_switch", "step_button",
+    controls = ("clk", "power_switch", "reset_button", "pause_switch", "step_button", "turbo_switch",
                 "clock_hold", "shutdown_ready")
     seen = set(controller["time_counter"])
     for pin in (*controls, "core_clk", "rst"):
@@ -144,7 +145,13 @@ def verify_panel_links(module):
         event_wires.update(bits)
     if cpu.get("input_overflow") != public["input_overflow"]["bits"]:
         raise ValueError("CPU cannot observe both input overflow sources")
-    schedule = InputSchedule(timer.index(bridge["clk"][0]))
+    if any(len(controller.get(name,()))!=1 for name in ("fast_tap","phase_tap")):
+        raise ValueError("missing clock profile contact")
+    schedule = InputSchedule(timer.index(bridge["clk"][0]), timer.index(controller["fast_tap"][0]))
+    k = schedule.core_bit
+    if (controller["phase_tap"] != [timer[k+1]] or
+            cpu.get("time_counter") != ["0"]*k + ["1"] + timer[k+1:]):
+        raise ValueError("wrong divider phase or unstable low timer bits")
     allowed = {("u_input_capture","clk"), ("u_clock_control","time_counter")}
     selected = {timer[schedule.capture_bit]}
     if (any(selected.intersection(port["bits"]) for port in public.values()) or
@@ -166,7 +173,7 @@ def verify_panel_links(module):
 
 
 def bind_panel_clocks(original, target, schedule):
-    """Only the producer clock sink can change in this physical pass."""
+    """Retap the producer, phase-held selector and timestamp as a unit."""
     from .placement_restart import _save_json
     source = Path(original)
     target = Path(target)
@@ -179,6 +186,16 @@ def bind_panel_clocks(original, target, schedule):
     cells = {key.lstrip("\\"): cell["connections"] for key, cell in module["cells"].items()}
     timer = cells["u_clock_control"]["time_counter"]
     cells["u_input_capture"]["clk"] = [timer[schedule.capture_bit]]
+    k = schedule.core_bit
+    cells["u_clock_control"]["fast_tap"] = [timer[k]]
+    cells["u_clock_control"]["phase_tap"] = [timer[k+1]]
+    # At a rising edge of tap k, the low k+1 bits are exactly 1 << k.
+    # Upper bits only change on its falling edge. Use the same physical
+    # midpoint on both modes, including the first edge after a pause.
+    stamp = ["0"]*k + ["1"] + timer[k+1:]
+    cells["u_cpu"]["time_counter"] = stamp
+    if "core_time" in module.get("netnames", {}):
+        module["netnames"]["core_time"]["bits"] = stamp.copy()
     if verify_panel_links(module) != schedule:
         raise ValueError("input divider wiring disagrees with selected physical taps")
     target.parent.mkdir(parents=True, exist_ok=True)

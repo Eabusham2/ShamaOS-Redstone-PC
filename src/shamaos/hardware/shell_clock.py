@@ -453,7 +453,7 @@ def shorten_data_trunks(wiring, routing, *, maximum_y, bundle=False):
     fixed = set()
     for i, net in enumerate(tile.physical.nets):
         if net.bit in fixed_bits or any(
-                end.pin in ("clk", "rst", "reset_button", "shutdown_ready", "power_switch", "step_button")
+                end.pin in ("clk", "rst", "reset_button", "shutdown_ready", "power_switch", "step_button", "turbo_switch", "fast_tap", "phase_tap")
                 or end.name.removeprefix("macro:").lstrip("\\").split("[")[0] in special
                 or tile.physical.cell_types.get(end.name) == "DFF_CLOCK_RECEIPT"
                 for end in (net.source, *net.sinks)):

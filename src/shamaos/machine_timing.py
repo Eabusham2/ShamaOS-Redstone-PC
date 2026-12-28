@@ -11,7 +11,7 @@ from .hardware.route_timing import delay_reader
 
 
 RAW_PERIOD = 2 * CLOCK_HALF_PERIOD
-# The clock island verifies CORE_DIV_BIT=17 against both its layout and shell.
+# Maximum placement budget. The final routed profile sets the actual period.
 CORE_PERIOD = RAW_PERIOD * (1 << 18)
 
 
@@ -247,7 +247,10 @@ def interconnect_timing(logic):
         reports[name] = report
     wiring = logic.shell.wiring
     schedule = wiring.panel_schedule
+    core_period = schedule.queue if schedule else CORE_PERIOD
     if schedule:
+        from .clock_profile import retime_reports
+        retime_reports(reports, schedule)
         _apply_input_periods(reports, schedule)
     _check_clock_coverage(wiring, reports)
     handoffs, through, exterior = _across_shell(wiring, reports, transfers=True)
@@ -259,12 +262,12 @@ def interconnect_timing(logic):
         from .system_build import PRIVATE_BANKS
         for owner, pins in PRIVATE_BANKS.items():
             if any(pin in reports for pin in pins):
-                stacks.update(stack_timing(logic, reports[owner], period=CORE_PERIOD, owner=owner))
+                stacks.update(stack_timing(logic, reports[owner], period=core_period, owner=owner))
     violations = [name for name, r in reports.items()
                   if any(r.get(k) is False for k in ("clock_period_ok", "setup_ok", "hold_ok"))]
     for group in (*handoffs["domains"], *through["domains"]):
         source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
-        period = {"clk": RAW_PERIOD, "core_clk": CORE_PERIOD}.get(source["pin"])
+        period = {"clk": RAW_PERIOD, "core_clk": core_period}.get(source["pin"])
         if schedule and source["pin"] == "time_counter":
             period = {f"macro:u_clock_control[{schedule.capture_bit}]":schedule.capture}.get(
                           source["source"].replace("\\", ""))
@@ -303,6 +306,7 @@ def machine_timing(prepared, *, geometry=None):
     violations = internal["static_violations"]
     adapters = {}
     screen = None
+    core_period = wiring.panel_schedule.queue if wiring.panel_schedule else CORE_PERIOD
     if wiring.panel_schedule:
         from .memory_timing import memory_timing
         from .display_timing import display_timing
@@ -310,16 +314,26 @@ def machine_timing(prepared, *, geometry=None):
             violations.append("input-latch-feedback")
         if geometry is None:
             raise ValueError("the compact machine requires its physical memory geometry")
-        adapters = memory_timing(prepared, geometry, internal["components"], period=CORE_PERIOD)
+        adapters = memory_timing(prepared, geometry, internal["components"], period=core_period)
         violations.extend(f"memory-{key}" for key,row in adapters.items() if not row["phase_ok"])
-        screen = display_timing(prepared, geometry, exterior, period=CORE_PERIOD)
+        screen = display_timing(prepared, geometry, exterior, period=core_period)
         if not screen["phase_ok"]:
             violations.append("display-latches")
-    return dict(**internal, memory_transactions=adapters, display_latches=screen,
+    result = dict(**internal, memory_transactions=adapters, display_latches=screen,
                 shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
                 panel_transport=wiring.panel_report,
                 device_buses=prepared.fabric_routes.bus_timing,
-                nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=CORE_PERIOD,
+                nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=core_period,
                 complete_machine_timing_verified=False, runtime_verified=False,
                 scope="Register paths, synchronous handoffs through routed gates, memory sequencing and device skew. "
                       "Asynchronous crossings, pulse integrity and native transactions require runtime qualification.")
+    if wiring.panel_schedule and not violations:
+        from .clock_profile import identify, limits, selector_paths
+        from .input_schedule import delivery_period
+        result["selector_paths"] = selector_paths(prepared.logic, internal["components"])
+        result["delivery_minimum_ticks"] = delivery_period(prepared.logic)
+        profile = identify(wiring.panel_schedule, limits(result))
+        result["clock_profile"] = profile
+        if not profile["statically_eligible"]:
+            violations.append("unsafe-clock-profile")
+    return result

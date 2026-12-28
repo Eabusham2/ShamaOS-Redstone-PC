@@ -626,6 +626,34 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                     directed_clock_sinks=1)
                 restart._save_json(work / "shell" / "input-timing.json",
                                    connected.shell.source["input_schedule"], reserve_bytes)
+
+                def retap(faster):
+                    # Keep the measured internal placements and their exact
+                    # order. Only the shell and exterior need new routes.
+                    if faster.capture_bit != schedule.capture_bit or faster.core_bit >= schedule.core_bit:
+                        raise ValueError("unexpected change to the raw input clock")
+                    progress("retiming", name="shell", core_bit=faster.core_bit)
+                    path = work / "shell" / f"input-{faster.capture_bit}-core-{faster.core_bit}.json"
+                    bind_panel_clocks(shell, path, faster)
+                    frame = connected.shell.physical
+                    source = connected.shell.source
+                    trial = prepare_bounded_logic(path, shell_top="shama_soc", partitions=dict(connected.partitions),
+                        shell_origin=frame.origin, branch_y=frame.routing_branch_y, trunk_y=frame.routing_trunk_y,
+                        front_clearance=source["front_clearance_blocks"], compact_routes=True,
+                        compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
+                        device_geometry=device_geometry)
+                    minimum = delivery_period(trial)
+                    bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]
+                    if (trial.shell.wiring.panel_schedule != faster or minimum>faster.queue or bound>faster.capture):
+                        raise ValueError("new profile leaves insufficient mailbox time")
+                    trial.shell.source.update(layout=source["layout"], input_schedule=dict(faster.report(),
+                        delivery_minimum_ticks=minimum, feedback_minimum_ticks=bound,
+                        raw_controls=26, directed_clock_sinks=1))
+                    if extracted is not None:
+                        trial.shell.source["shell_partition"] = extracted
+                    return trial
+
+                prepare.retap = retap
             else:
                 connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y,
                                                device_geometry=device_geometry)

@@ -787,7 +787,17 @@ def _connect_devices(config, build_dir, logic_factory):
         prepared = prepare_system(current, build_dir=build_dir, **extra)
         if getattr(prepared, "fabric_routes", None) is None:
             return prepared, None, None
-        return choose_timed_alignment(prepared, geometry_from_config(current))
+        geometry = geometry_from_config(current)
+        original = choose_timed_alignment(prepared, geometry)
+        if not hasattr(logic_factory, "retap"):
+            return original
+        from .clock_profile import select_routed_profile
+        def reconnect(schedule):
+            trial = logic_factory.retap(schedule)
+            extra["logic_factory"] = lambda **kwargs: trial
+            attempt = prepare_system(current, build_dir=build_dir, **extra)
+            return choose_timed_alignment(attempt, geometry)
+        return select_routed_profile(original, reconnect)
 
     if not settings.get("memory_across") or logic_factory is None:
         return config, *route(config)

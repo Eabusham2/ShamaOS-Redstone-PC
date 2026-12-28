@@ -8,6 +8,7 @@ module shama_soc #(
     input  logic         reset_button,
     input  logic         pause_switch,
     input  logic         step_button,
+    input  wire          turbo_switch,
     output logic         clock_hold,
     output logic         shutdown_ready,
     output logic         input_overflow,
@@ -84,6 +85,8 @@ module shama_soc #(
     wire [63:0] time_counter;
     shama_clock_control #(.CORE_DIV_BIT(CORE_DIV_BIT)) u_clock_control(
         .clk, .power_switch, .reset_button, .pause_switch, .step_button,
+        .fast_tap(time_counter[CORE_DIV_BIT]), .phase_tap(time_counter[CORE_DIV_BIT+1]),
+        .turbo_switch,
         .shutdown_ready, .step_delivered_ticket, .step_issue_ticket,
         .clock_hold, .core_clk, .rst, .time_counter
     );

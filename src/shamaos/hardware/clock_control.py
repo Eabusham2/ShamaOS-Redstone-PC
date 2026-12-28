@@ -18,7 +18,7 @@ from .interfaces import RoutingInterfaces
 from .logic import template_for
 from .partition_planner import load_mapped_module
 from .pulse import rotate_point
-from . import raw_counter
+from . import raw_counter, speed_selector
 from .raw_counter import LITERAL_BLOCKS as COUNTER_BLOCKS, RawCounterPartition, _identity, place_counter_release
 
 
@@ -201,7 +201,7 @@ def _binding(module):
     expected_ports = {
         **{name: ("input", 1) for name in (
             "clk", "power_switch", "reset_button", "pause_switch", "step_button",
-            "shutdown_ready", "step_delivered_ticket")},
+            "shutdown_ready", "step_delivered_ticket", *speed_selector.INPUTS)},
         **{name: ("output", 1) for name in ("clock_hold", "core_clk", "rst", "step_issue_ticket")},
         "time_counter": ("output", 64),
     }
@@ -209,12 +209,13 @@ def _binding(module):
     if {name: (port["direction"], len(port["bits"])) for name, port in ports.items()} != expected_ports:
         raise ValueError("clock-control needs its complete original interface")
     terminals = [bit for port in ports.values() for bit in port["bits"]]
-    if any(type(bit) is not int or bit < 0 for bit in terminals) or len(set(terminals)) != 75:
-        raise ValueError("clock-control needs 75 distinct connected public terminals")
+    if any(type(bit) is not int or bit < 0 for bit in terminals) or len(set(terminals)) != 78:
+        raise ValueError("clock-control needs 78 distinct connected public terminals")
     if module.get("parameter_default_values") != {"CORE_DIV_BIT": "00000000000000000000000000010001"}:
         raise ValueError("the native clock-control island requires divider bit 17")
     cells = module["cells"]
     kinds = CHILD_TOPS | {
+        "speed": "CLOCK_PROFILE",
         "reset_qualifier": "CLOCK_GUARD_ACK",
         "counter_reset_qualifier": "CLOCK_GUARD_ACK",
         "reset_request_join": "CLOCK_OR",
@@ -241,13 +242,14 @@ def _binding(module):
     returned = scalar("u_raw_counter", "cleared_ticket")
     released = scalar("u_counter_release", "released")
     core_gate = scalar("u_step", "core_gate")
-    internal = (request, held, qualified, phase, counter_rst, counter_phase,
+    divider = scalar("speed", "Y")
+    internal = (divider, request, held, qualified, phase, counter_rst, counter_phase,
                 startup_rst, ticket, valid, returned, released, core_gate)
     if len(set(internal)) != len(internal) or set(internal).intersection(terminals):
         raise ValueError("clock-control internal signals alias another receiver or public terminal")
     public = {name: port["bits"][0] for name, port in ports.items() if len(port["bits"]) == 1}
-    divider = ports["time_counter"]["bits"][17]
     expected = {
+        "speed": {"A": public["fast_tap"], "B": public["phase_tap"], "S": public["turbo_switch"], "Y": divider},
         "reset_request_join": {"A": startup_rst, "B": public["reset_button"], "Y": request},
         "reset_hold_join": {"A": request, "B": held, "Y": public["rst"]},
         "reset_qualifier": {"A": public["clk"], "B": public["reset_button"], "Y": phase, "Q": qualified},
@@ -422,14 +424,14 @@ class ClockControlPartition:
 
     @property
     def input_ports(self):
-        return {name: (self.point(point),) for name, point in self.metadata["inputs"].items()}
+        return {name: (self.point(point),) for name, point in (self.metadata["inputs"] | speed_selector.INPUTS).items()}
 
     @property
     def output_ports(self):
         result = {name: tuple(self.point(point) for point in points) for name, points in self.metadata["outputs"].items()}
         if getattr(self, "folded", False):
-            # Eastern publications move with their digits. The divider
-            # tap remains directly attached to the existing clock island.
+            # Eastern publications move with their digits. The original
+            # tap is disconnected inside the pinned selector corridor.
             pins = dict(self.children)["u_raw_counter"].output_ports["value"]
             if pins[17] != result["time_counter"][17]:
                 raise ValueError("counter divider tap moved off the clock island")
@@ -440,12 +442,14 @@ class ClockControlPartition:
     def cell_types(self):
         result = {f"{name}/{cell}": kind for name, child in self.children for cell, kind in child.cell_types.items()}
         result.update({name: cell["type"] for name, cell in self.metadata["wrapper_cells"].items()})
+        result.update({key:kind for key,(kind,_) in speed_selector.CELLS.items()})
         return result
 
     @property
     def cell_origins(self):
         result = {f"{name}/{cell}": point for name, child in self.children for cell, point in child.cell_origins.items()}
         result.update({name: self.point(cell["origin"]) for name, cell in self.metadata["wrapper_cells"].items()})
+        result.update({key:self.point(origin) for key,(_,origin) in speed_selector.CELLS.items()})
         return result
 
     def translated(self, offset):
@@ -480,10 +484,10 @@ class ClockControlPartition:
         if not -64 <= self.surface_y < box.min.y <= box.max.y <= self.maximum_y <= 319:
             raise ValueError("clock-control leaves its above-grass routing envelope")
         points = [point for ports in (self.input_ports, self.output_ports) for vector in ports.values() for point in vector]
-        if len(set(points)) != 75 or any(not (
+        if len(set(points)) != 78 or any(not (
                 box.min.x <= p.x <= box.max.x and box.min.y <= p.y <= box.max.y
                 and box.min.z <= p.z <= box.max.z) for p in points):
-            raise ValueError("clock-control requires its 75 distinct exterior contacts")
+            raise ValueError("clock-control requires its 78 distinct exterior contacts")
 
     def _additional_placements(self, component):
         palette = [BlockState.of(entry["name"], **entry["properties"]) for entry in self.metadata["palette"]]
@@ -498,10 +502,14 @@ class ClockControlPartition:
                     if not (box.min.x <= point.x <= box.max.x and box.min.z <= point.z <= box.max.z
                             and self.surface_y < point.y <= self.maximum_y):
                         raise ValueError("clock-control block leaves its recorded envelope")
-                    yield Placement(point, palette[pid], component)
+                    # The support below each old contact remains, so the packed
+                    # X/Z projection still accounts for that exact position.
+                    if (x,y,z) not in speed_selector.CUT:
+                        yield Placement(point, palette[pid], component)
                     count += 1
         if count != self.metadata["assigned"]:
             raise ValueError("clock-control layout stream ended early")
+        yield from speed_selector.extra_blocks(self.translation, component)
 
     def routing_interfaces(self):
         from ..bounded_system import merge_interfaces
@@ -510,7 +518,7 @@ class ClockControlPartition:
                                     else child.routing_interfaces() for name, child in self.children))
         access = {}
         for name, (point,) in self.input_ports.items():
-            access[point] = tuple(self.metadata["access"][name])
+            access[point] = tuple(self.metadata["access"].get(name, ("south",)))
         for name, points in self.output_ports.items():
             access.update((point, tuple(faces)) for point, faces in zip(points, self.metadata["access"][name]))
         return RoutingInterfaces(access, (*nested.obstacles, *self._additional_placements("clock-control-port")),
@@ -522,6 +530,8 @@ class ClockControlPartition:
         for _,child in self.children:
             footprint.add_component(child)
         footprint.add_packed(self.layout,self.metadata,self.translation,RECORD)
+        for p,_ in speed_selector.states():
+            footprint.point(self.translation.x+p.x,self.translation.z+p.z)
 
     def iter_placements(self, *, component="clock-control"):
         self.audit()
@@ -564,6 +574,11 @@ class ClockControlPartition:
                 point = rotate_point(block.pos, cell["rotation"])
                 positions.add(origin.offset(point.x, point.y, point.z))
                 literal += 1
+        for kind,origin in speed_selector.CELLS.values():
+            kinds[kind] += 1
+            for block in template_for(kind).emitter(self.point(origin), "clock-control-cell"):
+                positions.add(block.pos)
+                literal += 1
         return positions, kinds, literal
 
     def native_cell_counts(self):
@@ -585,13 +600,16 @@ class ClockControlPartition:
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
                 "mapped_source_sha256": self.source_digest, "layout_sha256": FOLDED_SHA if self.folded else TEMPLATE_SHA,
-                "literal_blocks": sum(child_blocks.values())+self.metadata["assigned"],
+                "literal_blocks": sum(child_blocks.values())+self.metadata["assigned"]+speed_selector.NET_BLOCKS,
                 "child_blocks": child_blocks,
-                "additional_interface_blocks": self.metadata["assigned"], "partitions": children,
+                "additional_interface_blocks": self.metadata["assigned"]+speed_selector.NET_BLOCKS,
+                "speed_selector": {"output": asdict(self.point(speed_selector.OUTPUT)),
+                    "inputs": {k:asdict(self.point(p)) for k,p in speed_selector.INPUTS.items()},
+                    "lead_ticks": list(speed_selector.lead_delays()), "runtime_verified": False}, "partitions": children,
                 "input_ports": {name: [asdict(p) for p in points] for name, points in self.input_ports.items()},
                 "output_ports": {name: [asdict(p) for p in points] for name, points in self.output_ports.items()},
                 "wrapper_external_routes": {
-                    name: {"source": list(vars(self.point(route["source"])).values()),
+                    name: {"source": list(vars(self.point(speed_selector.OUTPUT if name=="divider" else route["source"])).values()),
                            "sinks": [list(vars(self.point(p)).values()) for p in route["sinks"]]}
                     for name, route in self.metadata["external_routes"].items()},
                 "reset_interface": {"minimum_console_pulse_rt": 94, "native_stretcher_taps": 160,
@@ -625,7 +643,7 @@ class ClockControlPartition:
             if block.pos not in positions:
                 routes += 1
                 chunks.add((block.pos.x//16, block.pos.z//16))
-        expected = LITERAL_BLOCKS - COUNTER_BLOCKS + dict(self.children)["u_raw_counter"].literal_blocks
+        expected = LITERAL_BLOCKS + speed_selector.NET_BLOCKS - COUNTER_BLOCKS + dict(self.children)["u_raw_counter"].literal_blocks
         if self.folded:
             expected -= FOLDED_BLOCKS_SAVED
         if total != expected or routes+len(positions) != total:
@@ -652,6 +670,8 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
         raise ValueError("clock-control layout differs from its recorded placement")
     with lzma.open(BytesIO(layout), "rb") as stream:
         metadata = json.loads(stream.readline())
+        palette = [BlockState.of(p["name"],**p["properties"]) for p in metadata["palette"]]
+        speed_selector.audit_template(RECORD.iter_unpack(stream.read()), palette)
     if ((metadata["format"], metadata["top"], metadata["core_div_bit"]) != (2, TOP, 17)
             or metadata.get("ticket_contract") != "source-issued-D/actual-receipt-Q-v1"
             or metadata.get("step_native_geometry_sha256")

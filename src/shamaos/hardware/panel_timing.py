@@ -20,7 +20,14 @@ def _schedule(tile, parts):
     drivers = {sink.pos: n.source.pos for n in tile.physical.nets for sink in n.sinks}
     a = taps.index(drivers[inputs["clk"][0]])
     core, = parts["u_clock_control"].output_ports["core_clk"]
-    schedule = InputSchedule(a)
+    island = parts["u_clock_control"].input_ports
+    if "fast_tap" in island:
+        k = taps.index(drivers[island["fast_tap"][0]])
+        if drivers[island["phase_tap"][0]] != taps[k+1]:
+            raise ValueError("the controller needs two adjacent clock publications")
+    else:
+        k = 17  # Standalone raw panel fixtures have no speed selector.
+    schedule = InputSchedule(a,k)
     if (drivers[parts["u_input"].input_ports["clk"][0]] != core
             or drivers[inputs["queue_clk"][0]] != core
             or schedule.capture != parts["u_panel_pulse"].period_ticks):

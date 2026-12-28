@@ -90,7 +90,7 @@ def _column_template(g, spec):
     # Return data enters from the west. Keep clock, key and switch
     # handoffs by the controls and use the available eastern edge for
     # outgoing writes. All vector indices retain their original roles.
-    panel = {"clk","power_switch","reset_button","pause_switch","step_button",
+    panel = {"clk","power_switch","reset_button","pause_switch","step_button","turbo_switch",
              "controller","kb_rows","kb_cols","display_row_ready"}
     left = [p for name in sorted(inputs) if name not in panel for p in inputs[name]]
     operator = [p for name in sorted(inputs) if name in panel for p in inputs[name]]

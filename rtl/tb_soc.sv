@@ -33,6 +33,7 @@ module tb_soc;
     wire [31:0] cache_write_data,ram_write_data,flash_write_data,vram_write_data;
     shama_soc #(.CORE_DIV_BIT(0)) dut(
         .clk,.power_switch,.reset_button,.pause_switch,.step_button,
+        .turbo_switch(1'b1),
         .clock_hold,.shutdown_ready,.input_overflow,.debug_pc,.debug_instruction,
         .debug_flags,.debug_sha_round,.debug_fault,.debug_app,.debug_lifecycle,
         .kb_rows,.kb_cols,.controller,.halted,

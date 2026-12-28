@@ -712,6 +712,8 @@ def _device_netlist(g, inputs, outputs):
     nets.append(ExternalNet("clock", clock.clock, (clk,)))
     nets.append(ExternalNet("clock_hold", _require_port(outputs,"clock_hold",1)[0],(clock.hold,)))
     nets.append(ExternalNet("pause",controls.pause,(_require_port(inputs,"pause_switch",1)[0],)))
+    if "turbo_switch" in inputs:
+        nets.append(ExternalNet("turbo",controls.turbo,(_require_port(inputs,"turbo_switch",1)[0],)))
     nets.append(ExternalNet("manual_step",controls.step,(_require_port(inputs,"step_button",1)[0],)))
     buffered = "input_capture_busy" in outputs
     diagnostics=debug_ports(origins.input.offset(0,0,-224), display_signals=g.compact_regular_layout or buffered,
@@ -819,7 +821,7 @@ def _device_netlist(g, inputs, outputs):
 
 _SHELL_ALIASES = {
     "power": "power_switch", "reset": "reset_button", "clock": "clk",
-    "pause": "pause_switch", "manual_step": "step_button", "display_ready": "display_row_ready",
+    "pause": "pause_switch", "turbo": "turbo_switch", "manual_step": "step_button", "display_ready": "display_row_ready",
 }
 
 

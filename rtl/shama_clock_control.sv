@@ -6,6 +6,7 @@ module shama_clock_control #(
     parameter integer CORE_DIV_BIT = 17
 )(
     input wire clk, power_switch, reset_button, pause_switch, step_button,
+    input wire fast_tap, phase_tap, turbo_switch,
     input wire shutdown_ready, step_delivered_ticket,
     output wire clock_hold, core_clk, rst, step_issue_ticket,
     output wire [63:0] time_counter
@@ -13,7 +14,7 @@ module shama_clock_control #(
     wire startup_rst, counter_reset, reset_request, qualified_reset, counter_rst;
     wire reset_phase, counter_reset_phase, core_gate, counter_ticket, counter_valid, returned_ticket;
     (* keep *) wire counter_released;
-    wire [CORE_DIV_BIT:0] core_div_counter;
+    wire admitted;
 
     // The console's physical Reset input is extended locally through the
     // measured startup receipt path before this phase-held receiver.
@@ -38,19 +39,14 @@ module shama_clock_control #(
         .clk, .rst(counter_rst), .request_ticket(counter_ticket), .value(time_counter),
         .cleared_valid(counter_valid), .cleared_ticket(returned_ticket)
     );
-    generate if (CORE_DIV_BIT < 64) begin : native_divider
-        assign core_div_counter = time_counter[CORE_DIV_BIT:0];
-    end else begin : extended_divider
-        logic [CORE_DIV_BIT-64:0] upper = '0;
-        always_ff @(posedge clk)
-            if (rst) upper <= '0;
-            else if (&time_counter) upper <= upper + 1'b1;
-        assign core_div_counter = {upper,time_counter};
-    end endgenerate
+    // Both modes use the same pulse source. Normal admits every other
+    // pulse. The phase bit toggles during the falling edge of the faster
+    // counter bit. The inhibit latch cannot split an active high phase.
+    CLOCK_PROFILE speed(.A(fast_tap), .B(phase_tap), .S(turbo_switch), .Y(admitted));
 
     shama_startup_control u_startup(
         .clk, .power_switch, .reset_button(qualified_reset), .shutdown_ready,
-        .divider_high(core_div_counter[CORE_DIV_BIT]), .core_gate,
+        .divider_high(admitted), .core_gate,
         .clock_hold, .core_clk, .rst(startup_rst)
     );
     shama_counter_release u_counter_release(
@@ -59,8 +55,17 @@ module shama_clock_control #(
         .request_ticket(counter_ticket), .released(counter_released)
     );
     shama_step_control u_step(
-        .step_button, .divider_high(core_div_counter[CORE_DIV_BIT]),
+        .step_button, .divider_high(admitted),
         .core_clk_issued(core_clk), .delivered_ticket(step_delivered_ticket),
         .issue_ticket(step_issue_ticket), .pause_switch, .power_switch, .rst, .core_gate
     );
+endmodule
+
+`ifdef SYNTHESIS
+(* blackbox *)
+`endif
+module CLOCK_PROFILE(input wire A, B, S, output wire Y);
+`ifndef SYNTHESIS
+    CLOCK_GUARD gate(.A(A), .B(~(S | B)), .Y(Y));
+`endif
 endmodule

@@ -50,7 +50,9 @@ def test_packed_clock_rejects_corruption_and_applies_receipt_overlay(monkeypatch
     parent = NS(layout=mock.layout,metadata=header,translation=offset,audit=lambda:None,
                 children=(("child",NS(add_footprint=lambda f:f.point(10,120))),))
     clock_control.ClockControlPartition.add_footprint(parent,fp)
-    assert fp.report()["occupied_horizontal_chunks"]==4
+    from shamaos.hardware.speed_selector import states
+    added = {(p.x//16,p.z//16) for p,_ in states()}
+    assert fp.report()["occupied_horizontal_chunks"]==4+len(added)
 
 
 def test_clear_corner_accounts_for_every_retained_wire_and_child():

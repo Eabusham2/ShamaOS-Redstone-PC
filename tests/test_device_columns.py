@@ -98,7 +98,7 @@ def test_column_table_is_bijective_and_moves_every_vector_as_declared():
                   cache_address=44,ram_address=67,flash_address=97,vram_address=47)
     inputs = {}
     offset = 0
-    controls = dict(clk=1,reset_button=1,power_switch=1,step_button=1,pause_switch=1,
+    controls = dict(clk=1,reset_button=1,power_switch=1,step_button=1,pause_switch=1,turbo_switch=1,
                     controller=10,kb_rows=8,kb_cols=8,display_row_ready=1)
     for k,n in dict(controls,**{f"{name}_selected_word":32 for name in ("ram","cache","flash","vram")}).items():
         inputs[k] = tuple(Vec3(4*(offset+i),50,-100) for i in range(n))
@@ -109,7 +109,7 @@ def test_column_table_is_bijective_and_moves_every_vector_as_declared():
         outputs[name] = tuple(Vec3(start+i*4,50,-100) for i in range(n))
         start += 4*n
     slots = device_columns(g,inputs,outputs)
-    assert len(slots) == len(set(slots.values())) == 1920
+    assert len(slots) == len(set(slots.values())) == 1921
     from shamaos.hardware.device_columns import _control_columns
     control_x = set(_control_columns(origins.input).values())
     assert all(min(control_x) <= slots[p] <= max(control_x) for k in controls for p in inputs[k])

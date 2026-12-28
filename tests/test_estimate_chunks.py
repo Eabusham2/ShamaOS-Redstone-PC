@@ -161,8 +161,8 @@ def test_recorded_device_handoff_and_routing_savings_have_distinct_scopes():
     demo = estimate["device_fixture"]
     assert demo["full_logic_present"] is False and demo["native_timing_verified"] is False
     assert demo["connections"]["unwired_shell_bits"] == 0
-    assert demo["connections"]["external_nets"] == demo["connections"]["shell_bits"] == 1920
-    assert demo["connections"]["device_contacts"] + 1920 == demo["endpoints"] == 3917
+    assert demo["connections"]["external_nets"] == demo["connections"]["shell_bits"] == 1921
+    assert demo["connections"]["device_contacts"] + 1921 == demo["endpoints"] == 3919
     assert demo["direct_columns"] == 1503 and demo["matched_groups"] == 23
     assert demo["approach_blocks"] == 16 and demo["folded_memory_stairs"] > 0
     assert demo["selected"]["steps"] < demo["reference"]["steps"]

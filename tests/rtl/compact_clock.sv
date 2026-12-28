@@ -9,6 +9,8 @@ module compact_clock;
     wire [63:0] time_counter;
     integer edges = 0, raw_edges = 0;
 
+    wire turbo_switch=1;
+    wire fast_tap=time_counter[17], phase_tap=time_counter[18];
     shama_clock_control dut(.*);
     DFF_CLOCK_RECEIPT bus_owner_receipt(.C(core_clk), .D(1'b0), .Q(owner), .Y(received));
     always @(posedge received) step_delivered_ticket <= step_issue_ticket;
