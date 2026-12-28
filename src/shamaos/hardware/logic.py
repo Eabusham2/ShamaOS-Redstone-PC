@@ -168,7 +168,7 @@ def _parity(origin: Vec3, component: str, *, invert: bool, pitch=4):
     The inner pair of diodes isolates the OR from both input inverters.
     The output crosses above the right input at a three-block separation.
     """
-    center, right, out = (2,6,9) if pitch==3 else (4,8,12)
+    center, right, out = (2,6,8) if pitch==3 else (4,8,12)
     for x, direction, dx in ((0, "east", 1), (right, "west", -1)):
         yield from _dust(origin, x, 0, component)
         yield from _repeater(origin, x, -1, "north", component)
@@ -225,16 +225,19 @@ def _inverted_input(origin, component, x, *, invert):
         yield from _dust(origin, x, -3, component)
 
 
-def _return_bus(origin, component, x, z, *, invert):
+def _return_bus(origin, component, x, z, *, invert, tight=False):
     """Restore the output before turning back to the public south face."""
-    yield from _repeater(origin, x-3, z, "east", component)
+    # The inverter can occupy the corner itself. An active output
+    # turns directly south from the wall torch into its first dust.
+    diode = x - (2 if tight else 3)
+    yield from _repeater(origin, diode, z, "east", component)
     if invert:
-        yield _place(origin, x-2, 1, z, SUPPORT, component)
-        yield _place(origin, x-1, 1, z, WALL_TORCH_E, component)
+        yield _place(origin, diode+1, 1, z, SUPPORT, component)
+        yield _place(origin, diode+2, 1, z, WALL_TORCH_E, component)
     else:
-        yield from _dust(origin, x-2, z, component)
-        yield from _dust(origin, x-1, z, component)
-    for j in range(z,1):
+        for column in range(diode+1,x):
+            yield from _dust(origin, column, z, component)
+    for j in range(z + int(invert and tight),1):
         yield from _dust(origin, x, j, component)
 
 
@@ -257,6 +260,7 @@ def emit_ornot(origin, component):
 
 def _compound(origin, component, *, pairs, conjunction, pitch=4, positive=False):
     """Compute one or two products, or their duals, on separate short lines."""
+    mid = 1 if pitch == 2 else 2
     for left in range(0, 2*pitch*pairs, 2*pitch):
         for x in (left,left+pitch):
             if conjunction:
@@ -268,9 +272,9 @@ def _compound(origin, component, *, pairs, conjunction, pitch=4, positive=False)
                     yield from _dust(origin, x, z, component)
         for x in range(left,left+pitch+1):
             yield from _dust(origin, x, -4, component)
-        yield from _repeater(origin, left+2, -5, "north", component)
-        yield _place(origin, left+2, 1, -6, SUPPORT, component)
-        yield _place(origin, left+2, 1, -7, WALL_TORCH_N, component)
+        yield from _repeater(origin, left+mid, -5, "north", component)
+        yield _place(origin, left+mid, 1, -6, SUPPORT, component)
+        yield _place(origin, left+mid, 1, -7, WALL_TORCH_N, component)
     if pairs == 1:
         # Delay the lone C input to match the first term. The dual
         # requires !C at tick three, the product form needs C at four.
@@ -281,10 +285,11 @@ def _compound(origin, component, *, pairs, conjunction, pitch=4, positive=False)
             yield _place(origin, 2*pitch, 1, -3, WALL_TORCH_N, component)
         for z in range(-2 if conjunction else -4,-8,-1):
             yield from _dust(origin, 2*pitch, z, component)
-    output = 2*pitch+4 if pairs == 1 else 4*pitch
-    for x in range(2,output-3):
+    tight = pitch == 2
+    output = (2*pitch + (3 if tight else 4)) if pairs == 1 else 4*pitch
+    for x in range(mid,output-(2 if tight else 3)):
         yield from _dust(origin, x, -8, component)
-    yield from _return_bus(origin, component, output, -8, invert=conjunction and not positive)
+    yield from _return_bus(origin, component, output, -8, invert=conjunction and not positive, tight=tight)
 
 
 def _select(origin: Vec3, component: str, *, invert: bool, pitch=4):
@@ -321,7 +326,8 @@ def _select(origin: Vec3, component: str, *, invert: bool, pitch=4):
         yield _place(origin, x, 1, -7, WALL_TORCH_N, component)
     for x in range(1,3*pitch-3):
         yield from _dust(origin, x, -8, component)
-    yield from _return_bus(origin, component, 3*pitch, -8, invert=invert)
+    output = 8 if pitch == 3 else 3*pitch
+    yield from _return_bus(origin, component, output, -8, invert=invert, tight=pitch == 3)
 
 
 def emit_mux(origin, component):
@@ -372,10 +378,11 @@ def emit_narrow_write_guard(origin: Vec3, component: str, *, pitch=4) -> Iterato
         yield from _dust(origin,3,-2,component)
     yield from _repeater(origin,2,-2,"west",component)
     yield from _dust(origin,1,-3,component)
-    for x in range(1,2*pitch+1):
+    output = 5 if pitch == 3 else 2*pitch
+    for x in range(1,output+1):
         yield from _dust(origin,x,-4,component)
     for z in range(-3,1):
-        yield from _dust(origin,2*pitch,z,component)
+        yield from _dust(origin,output,z,component)
 
 
 def emit_clock_guard(origin: Vec3, component: str) -> Iterator[Placement]:
@@ -609,8 +616,8 @@ NARROW_TEMPLATES["DFF"] = replace(
 
 
 def _short_pair(origin,component,*,kind):
-    """Two input lanes and one output lane, three blocks apart."""
-    for x in (0,3):
+    """Two input lanes and one output lane, one empty block apart."""
+    for x in (0,2):
         if kind in ("OR","NOR","CLOCK_OR"):
             yield from _dust(origin,x,0,component)
             yield from _repeater(origin,x,-1,"north",component)
@@ -619,22 +626,22 @@ def _short_pair(origin,component,*,kind):
                     yield from _dust(origin,x,z,component)
         else:
             negative = (kind in ("AND","NAND") or (kind=="ANDNOT" and x==0)
-                        or (kind=="ORNOT" and x==3))
+                        or (kind=="ORNOT" and x==2))
             yield from _inverted_input(origin,component,x,invert=negative)
     z = -2 if kind in ("OR","CLOCK_OR") else -4
-    for x in range(7):
-        if x==4 and kind not in ("NOR","ANDNOT"):
+    for x in range(5):
+        if x==3 and kind not in ("NOR","ANDNOT"):
             yield from _repeater(origin,x,z,"east",component)
         else:
             yield from _dust(origin,x,z,component)
     if kind in ("AND","NOR","ANDNOT"):
-        yield from _repeater(origin,6,-3,"south",component)
-        yield _place(origin,6,1,-2,SUPPORT,component)
-        yield _place(origin,6,1,-1,WALL_TORCH_S,component)
-        yield from _dust(origin,6,0,component)
+        yield from _repeater(origin,4,-3,"south",component)
+        yield _place(origin,4,1,-2,SUPPORT,component)
+        yield _place(origin,4,1,-1,WALL_TORCH_S,component)
+        yield from _dust(origin,4,0,component)
     else:
         for row in range(z+1,1):
-            yield from _dust(origin,6,row,component)
+            yield from _dust(origin,4,row,component)
 
 
 # Actual names and input order are identical across the three footprints.
@@ -647,30 +654,30 @@ def _short_template(kind,pins,emitter):
 
 
 PACKED_TEMPLATES = {
-    key:_short_template(key,{"A":0,"B":3,"Y":6},partial(_short_pair,kind=key))
+    key:_short_template(key,{"A":0,"B":2,"Y":4},partial(_short_pair,kind=key))
     for key in ("NOR","NAND","AND","OR","CLOCK_OR","ANDNOT","ORNOT")
 }
-PACKED_TEMPLATES["DFF"] = _short_template("DFF",{"D":0,"C":3,"Q":6},
-                                          partial(_register,clock=3,output=6,back=8))
-PACKED_TEMPLATES["WRITE_GUARD"] = _short_template("WRITE_GUARD",{"A":0,"B":3,"Y":6},
+PACKED_TEMPLATES["DFF"] = _short_template("DFF",{"D":0,"C":3,"Q":5},
+                                          partial(_register,clock=3,output=5,back=8))
+PACKED_TEMPLATES["WRITE_GUARD"] = _short_template("WRITE_GUARD",{"A":0,"B":3,"Y":5},
                                                   partial(emit_narrow_write_guard,pitch=3))
 for _kind in ("MUX","NMUX"):
-    PACKED_TEMPLATES[_kind] = _short_template(_kind,{"A":0,"S":3,"B":6,"Y":9},
+    PACKED_TEMPLATES[_kind] = _short_template(_kind,{"A":0,"S":3,"B":6,"Y":8},
                                               partial(_select,invert=_kind=="NMUX",pitch=3))
 for _kind in ("XOR","XNOR"):
-    PACKED_TEMPLATES[_kind] = _short_template(_kind,{"A":0,"B":6,"Y":9},
+    PACKED_TEMPLATES[_kind] = _short_template(_kind,{"A":0,"B":6,"Y":8},
                                               partial(_parity,invert=_kind=="XNOR",pitch=3))
 for _size in (3,4):
     for _prefix in ("AOI","OAI"):
         _kind = _prefix+str(_size)
-        _pins = {k:3*i for i,k in enumerate("ABCD"[:_size])}
-        _pins["Y"] = 10 if _size==3 else 12
+        _pins = {k:2*i for i,k in enumerate("ABCD"[:_size])}
+        _pins["Y"] = 7 if _size==3 else 8
         PACKED_TEMPLATES[_kind] = _short_template(_kind,_pins,
-            partial(_compound,pairs=_size-2,conjunction=_prefix=="AOI",pitch=3))
+            partial(_compound,pairs=_size-2,conjunction=_prefix=="AOI",pitch=2))
 
 
 PACKED_TEMPLATES["AO22"] = replace(PACKED_TEMPLATES["AOI4"], cell_type="AO22",
-    emitter=partial(_compound, pairs=2, conjunction=True, pitch=3, positive=True))
+    emitter=partial(_compound, pairs=2, conjunction=True, pitch=2, positive=True))
 
 
 def template_for(cell_type: str, *, narrow: bool = False, packed: bool = False) -> LogicTemplate:

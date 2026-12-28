@@ -223,6 +223,12 @@ def checked_dataclass(value, exact):
                 or bit in value.clock_delays or bit in value._balanced_positions
                 for bit,d in shifts.items())):
             raise ValueError("invalid local row adjustments")
+    if exact is _Escape:
+        if "early_rise" not in vars(value):
+            object.__setattr__(value, "early_rise", False)
+        if type(value.early_rise) is not bool or (value.early_rise and (
+                value.escape_x is not None or value.wall_lead_z is not None or value.branch_direction != -1)):
+            raise ValueError("invalid rising gate approach")
     if exact is PhysicalNetlist:
         # Older archives had only the original gate shapes. An absent
         # selector means precisely that shape, never the current default.

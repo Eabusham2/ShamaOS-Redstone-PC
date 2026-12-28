@@ -56,7 +56,7 @@ def translate_tile(tile: LocalTile, delta: Vec3) -> LocalTile:
         north_constant_high=tuple(map(move, old.north_constant_high)))
     escapes = {move(point): _Escape(move(value.endpoint), value.escape_z + delta.z,
         value.branch_x + delta.x, None if value.escape_x is None else value.escape_x + delta.x,
-        None if value.wall_lead_z is None else value.wall_lead_z + delta.z, value.branch_direction)
+        None if value.wall_lead_z is None else value.wall_lead_z + delta.z, value.branch_direction, value.early_rise)
         for point, value in tile.escapes.items()}
     return LocalTile(physical, escapes, dict(tile.tracks), tile.track_base_z + delta.z,
         tile.branch_y + delta.y, tile.trunk_y + delta.y,
@@ -267,8 +267,19 @@ def _pack_gate_row(context, cluster_id, finalize_tracks, normal):
     order = sorted(physical.cell_origins, key=lambda n: physical.cell_origins[n].x)
     trial = data_order(replace(physical, packed_cells=True), order)
     if trial != order:
-        packed = _dense_leaf(context, cluster_id, finalize_tracks, packed,
-                             packed=True, cell_order=trial)
+        # Compare both walks with the same routed reference. A single
+        # misplaced chunk boundary in the unshifted leaf should not veto
+        # a shorter row before its stack can translate it.
+        alternative = _dense_leaf(context, cluster_id, finalize_tracks, normal,
+                                  packed=True, cell_order=trial)
+        if packed is normal:
+            packed = alternative
+        elif alternative is not normal:
+            def cost(node):
+                size = node.bounds.size
+                chunks = node.packing["occupied_chunks"]
+                return chunks*size.x*size.z, chunks, node.unique_blocks
+            packed = min((packed, alternative), key=cost)
     # Opposite-handed stairs can fit where neither forward walk could.
     if not packed.modules[("leaf",cluster_id)].physical.packed_cells and order[::-1] != trial:
         packed = _dense_leaf(context, cluster_id, finalize_tracks, packed,
@@ -426,7 +437,10 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                     raise
                 # Leave additional landing rows for the opposing input
                 # stairs without spreading the entire gate row apart.
-                tile = compact_tile(physical, **options, front_clearance=38)
+                try:
+                    tile = compact_tile(physical, **options, front_clearance=26)
+                except ValueError:
+                    tile = compact_tile(physical, **options, front_clearance=38)
             # A crowded array can push a stair past the intended face.
             # Measure its last landing before giving it to the next tier.
             if packed_cells and tile.escapes:

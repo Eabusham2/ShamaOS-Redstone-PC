@@ -13,13 +13,13 @@ from ..model import Box, Vec3
 
 
 @lru_cache(maxsize=256)
-def _endpoint_pattern(dx, dy, dz, track_z, trunk_y, source):
+def _endpoint_pattern(dx, dy, dz, track_z, trunk_y, source, early_rise=False):
     """Build a normal north escape relative to its terminal, without overrides."""
     origin = Vec3(0, 0, 0)
     branch = Vec3(dx, dy, track_z + 4)
     trunk = Vec3(dx, trunk_y, track_z)
     first, last = (branch, trunk) if source else (trunk, branch)
-    path = _endpoint_inventory(origin, dz, dx, dy, branch.z, source=source, component="")
+    path = _endpoint_inventory(origin, dz, dx, dy, branch.z, source=source, component="", early_rise=early_rise)
     transition = iter_stair(first, last, axis="z", signal_forward=True, component="")
     stairs, wires = [], []
     for op in chain(path, transition):
@@ -69,7 +69,7 @@ def leaf_summary(tile: LocalTile) -> tuple[Box, int]:
             if not source:
                 sinks.append(Vec3(escape.branch_x, tile.trunk_y, track_z))
             stairs, wires = _endpoint_pattern(escape.branch_x - p.x, tile.branch_y - p.y,
-                escape.escape_z - p.z, track_z - p.z, tile.trunk_y - p.y, source)
+                escape.escape_z - p.z, track_z - p.z, tile.trunk_y - p.y, source, escape.early_rise)
             inventory._operations += len(stairs)
             for dx, dy, dz, state in stairs:
                 x, y, z = p.x + dx, p.y + dy, p.z + dz

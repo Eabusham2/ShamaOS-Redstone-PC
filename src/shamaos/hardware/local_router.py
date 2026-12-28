@@ -304,7 +304,8 @@ class LocalTile:
         component = f"local-tile:net-{net.bit}"
         blocks = path(endpoint.pos, escape.escape_z, escape.branch_x,
             self.branch_y, branch.z, source=source, component=component,
-            escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z, branch_direction=escape.branch_direction)
+            escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z, branch_direction=escape.branch_direction,
+            early_rise=escape.early_rise)
         start, end = (branch, trunk) if source else (trunk, branch)
         return trunk, chain(blocks, iter_stair(start, end, axis="z", signal_forward=True, component=component))
 
@@ -435,7 +436,8 @@ class LocalTile:
                 trunk=Vec3(escape.branch_x,self.trunk_y,track_z)
                 yield from _endpoint_path(endpoint.pos,escape.escape_z,escape.branch_x,
                     self.branch_y,branch.z,source=source,component=comp,
-                    escape_x=escape.escape_x,wall_lead_z=escape.wall_lead_z,branch_direction=escape.branch_direction)
+                    escape_x=escape.escape_x,wall_lead_z=escape.wall_lead_z,branch_direction=escape.branch_direction,
+                    early_rise=escape.early_rise)
                 if source:
                     yield from iter_stair(branch,trunk,axis="z",signal_forward=True,component=comp)
                 else:
@@ -546,7 +548,7 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     if len(order) != len(physical.cell_types) or set(order) != physical.cell_types.keys():
         raise ValueError("a gate row must contain every native cell exactly once")
     origin = physical.origin
-    dense = low_profile and any(physical.cell_template(name).width in (7,9) for name in order)
+    dense = low_profile and (physical.packed_cells or any(physical.cell_template(name).width in (7,9) for name in order))
     all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
     # Leave two air columns at the outline of each gate. Boundary
     # contacts below follow their real pin X instead of a uniform grid.
@@ -692,18 +694,25 @@ def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: i
         raise ValueError("net identifiers must be unique within a tile")
     points=[e.pos for net in physical.nets for e in (net.source,*net.sinks)]
     columns = None
+    close_columns = dense_columns and physical.packed_cells and bool(physical.cell_types)
     if dense_columns:
-        # Preserve an empty block on each side of each landing. A short
+        # Preserve an empty block between independent landings. A short
         # overshoot can then decay in the spaces between following pins
         # instead of forcing every later stair another four blocks east.
+        if close_columns:
+            access = {p:access.get(p, ("south",)) for p in points}
+        pitch = 2 if close_columns else 3
         columns, last = {}, None
         for point in sorted(points):
             rise = abs(branch_y - 4 - point.y)
-            landing = point.x + rise + 2*max(0, (rise+9)//10 - 1)
-            last = columns[point] = landing if last is None else max(landing, last+3)
+            # Two steps of a packed pin's rise lie on the incoming Z leg.
+            run = max(2, rise-2) if close_columns else rise
+            landing = point.x + run + 2*max(0, (run+9)//10 - 1)
+            last = columns[point] = landing if last is None else max(landing, last+pitch)
     escapes=_plan_escapes(points,branch_y,obstacles,access=access,minimum_y=physical.minimum_build_y,
         endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
-        reserved_branch_x=reserved_branch_x, branch_columns=columns, half_pitch=dense_columns)
+        reserved_branch_x=reserved_branch_x, branch_columns=columns, half_pitch=dense_columns,
+        close_columns=close_columns)
     return _tile_from_escapes(physical,escapes,branch_y=branch_y,trunk_y=trunk_y,
                               maximum_track_z=maximum_track_z)
 

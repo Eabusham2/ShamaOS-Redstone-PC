@@ -37,7 +37,7 @@ def test_narrow_cells_keep_delays_and_isolate_all_inputs(name,packed):
     original = logic.template_for(name)
     narrow = logic.template_for(name, narrow=True,packed=packed)
     origin = Vec3(0, 0, 0)
-    assert original.width > narrow.width == (7 if packed else 9)
+    assert original.width > narrow.width == (5 if packed else 9)
     assert set(original.pins) == set(narrow.pins)
     assert len(list(narrow.emitter(origin,"n"))) < len(list(original.emitter(origin,"o")))
     for first in product((0,1),repeat=2):
@@ -113,7 +113,7 @@ def test_complete_timed_chain_uses_smaller_real_cell_geometry(tmp_path, monkeypa
 def test_register_storage_and_delay_on_both_edges_with_live_neighbors(packed):
     wide = logic.template_for("DFF")
     tight = logic.template_for("$_DFF_P_",narrow=True,packed=packed)
-    assert tight.width==(7 if packed else 9) and tight.depth==9 and tight.edge_triggered
+    assert tight.width==(6 if packed else 9) and tight.depth==9 and tight.edge_triggered
     assert (tight.setup_ticks,tight.hold_ticks,tight.minimum_clock_half_period)==(8,2,12)
     stride = tight.width+2
     offsets = (0,stride,2*stride)

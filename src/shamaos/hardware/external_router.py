@@ -26,14 +26,47 @@ class _Escape:
     escape_x: int | None = None
     wall_lead_z: int | None = None
     branch_direction: int = -1
+    early_rise: bool = False
 
 
-def _escape_points(endpoint: Vec3, escape_z: int, branch_x: int, branch_y: int, escape_x: int | None = None, wall_lead_z: int | None = None, branch_direction: int = -1, *, omit_middle=False) -> list[Vec3]:
+def _corner_stair(endpoint, landing):
+    """Climb twice on Z before turning toward the branch column.
+
+    The first wire beside a parallel gate pin is now two blocks higher.
+    The two inclines and the corner share a single strength budget.
+    """
+    if (abs(landing.z-endpoint.z) < 6 or landing.y-endpoint.y < 2
+            or abs(landing.x-endpoint.x) < 2):
+        raise ValueError("insufficient approach for a rising gate turn")
+    dz = 1 if landing.z > endpoint.z else -1
+    bottom = Vec3(endpoint.x, endpoint.y, landing.z-2*dz)
+    turn = bottom.offset(dy=2, dz=2*dz)
+    return [bottom, bottom.offset(dy=1, dz=dz), *_build_stair_points(turn, landing, axis="x")]
+
+
+def _gate_turn(points, forward, component):
+    """Emit exactly the same geometry for a direct render and a packed tile."""
+    from .routing import _repeater_indices, _wire_for_point
+
+    # The first two steps climb, so only the straight X segment
+    # can hold a repeater. Either end has a diode one position away.
+    refresh = _repeater_indices(points, signal_forward=forward)
+    facing = "east" if (points[-1].x > points[0].x) == forward else "west"
+    for j, p in enumerate(points):
+        yield Placement(p.offset(dy=-1), SUPPORT, component)
+        yield Placement(p, repeater(facing) if j in refresh else _wire_for_point(points,j), component)
+
+
+def _escape_points(endpoint: Vec3, escape_z: int, branch_x: int, branch_y: int, escape_x: int | None = None, wall_lead_z: int | None = None, branch_direction: int = -1, *, omit_middle=False, early_rise=False) -> list[Vec3]:
     """Geometry shared by input/output routes; only diode flow differs."""
     landing=Vec3(branch_x,branch_y-4,escape_z)
     plateau=landing.offset(dz=branch_direction*2)
     high=Vec3(branch_x,branch_y,escape_z+branch_direction*6)
-    if wall_lead_z is not None:
+    if early_rise:
+        turn = _corner_stair(endpoint, landing)
+        step = 1 if escape_z > endpoint.z else -1
+        prefix = [endpoint.offset(dz=i) for i in range(0, turn[0].z-endpoint.z, step)] + turn
+    elif wall_lead_z is not None:
         corner=Vec3(branch_x,endpoint.y,wall_lead_z)
         direction=1 if wall_lead_z >= endpoint.z else -1
         across = 1 if branch_x >= endpoint.x else -1
@@ -371,10 +404,18 @@ def _plan_escapes(
     delivery_runs: Mapping[Vec3,int] | None = None,
     compact_faces: bool = False,
     half_pitch: bool = False,
+    close_columns: bool = False,
     folded=frozenset(),
 ) -> dict[Vec3,_Escape]:
     if isinstance(north_lane_limit,bool) or not isinstance(north_lane_limit,int) or north_lane_limit<1:
         raise ValueError("North escape search budget must be a positive integer")
+    if close_columns and (branch_columns is None or not half_pitch or reserved_branch_x
+                          or folded or delivery_runs or track_targets):
+        raise ValueError("close columns require a local bank with dedicated landings")
+    # Local parallel legs run in Z with one clear X between them.
+    # The X climbs still pass the full block, neighbor and headroom
+    # checks. Exterior routes retain the wider pitch.
+    neighbors = range(-1, 2) if close_columns else range(-2, 3)
     # Upper terminals escape first. A lower stair can then pass behind their
     # short escape legs instead of cutting through a higher pin's future leg.
     is_wall=lambda p:(access or {}).get(p) in (("wall-south",),("wall-north",))
@@ -457,6 +498,8 @@ def _plan_escapes(
         # before advancing to the next lane. Keep the same first landing,
         # search distance, wire halo, stair headroom and branch clearance.
         paired = half_pitch and modes in (("north",), ("south",))
+        if close_columns and not paired:
+            raise ValueError("close columns require a fixed north or south face")
         pitch = 3 if paired else 6
         lanes = 2 if paired else 1
         if not modes or any(mode not in ("south","north","west","east","wall-south","wall-north") for mode in modes):
@@ -472,7 +515,7 @@ def _plan_escapes(
             # beyond the whole backend. Literal obstacles validate both
             # flat legs; the envelope forbids a riser through higher rows.
             candidate=max(candidate,own.max.x+3)
-        while any(candidate+dx in used_branch_x for dx in range(-2,3)):
+        while any(candidate+dx in used_branch_x for dx in neighbors):
             if branch_columns is not None:
                 raise ValueError("physical prefix-bank columns overlap")
             candidate+=4
@@ -546,7 +589,8 @@ def _plan_escapes(
                     continue
                 span = anchor,lo,hi
             args = start,escape_z,candidate,branch_y,escape_x,wall_lead_z,branch_direction
-            geometry = _escape_points(*args,omit_middle=True) if span else _escape_points(*args)
+            early = close_columns and not compact_faces and escape_x is None and wall_lead_z is None
+            geometry = _escape_points(*args,omit_middle=bool(span),early_rise=early)
             heads=_climb_headroom(geometry)
             conflict=False
             # Nearby local tracks can reverse the final turn. Reject a
@@ -604,7 +648,7 @@ def _plan_escapes(
                     conflict=True
                     break
             if not conflict:
-                result[p]=_Escape(p,escape_z,candidate,escape_x,wall_lead_z,branch_direction)
+                result[p]=_Escape(p,escape_z,candidate,escape_x,wall_lead_z,branch_direction,early)
                 if start != p:
                     lo, hi = sorted((p.z, checked_z))
                     reserved.update_z(p, lo, hi)
@@ -698,6 +742,7 @@ def _endpoint_path(
     escape_x: int | None = None,
     wall_lead_z: int | None = None,
     branch_direction: int = -1,
+    early_rise: bool = False,
 ) -> Iterator[Placement]:
     """Source: endpoint -> branch plane -> track. Sink: reverse direction."""
     landing = Vec3(branch_x, branch_y-4, escape_z)
@@ -706,7 +751,11 @@ def _endpoint_path(
     track = Vec3(branch_x, branch_y, track_z)
 
     def lower_path(forward: bool):
-        if wall_lead_z is not None:
+        if early_rise:
+            points = _corner_stair(endpoint, landing)
+            yield from _wire_z(endpoint, points[0], signal_forward=forward, component=component, include_end=False)
+            yield from _gate_turn(points, forward, component)
+        elif wall_lead_z is not None:
             local=Vec3(endpoint.x,endpoint.y,wall_lead_z)
             corner=Vec3(branch_x,endpoint.y,wall_lead_z)
             yield from _wire_z(endpoint,local,signal_forward=forward,component=component,include_end=False)

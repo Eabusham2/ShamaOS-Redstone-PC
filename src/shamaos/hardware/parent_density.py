@@ -10,7 +10,8 @@ from .memory import SUPPORT
 class _Columns:
     """Nearest legal column in either direction, including off-grid pins."""
 
-    def __init__(self):
+    def __init__(self, pitch=3):
+        self.pitch = pitch
         self.left, self.right = {}, {}
 
     @staticmethod
@@ -23,11 +24,12 @@ class _Columns:
         return x
 
     def reserve(self, x):
-        # The shared allocator requires two clear X positions. Compress
-        # runs of occupied slots so tall stacks do not scan a bus per pin.
-        for i in range(x - 2, x + 3):
-            self.left[i] = x - 3
-            self.right[i] = x + 3
+        # Compress runs of occupied slots so tall stacks do not scan
+        # a bus per pin. Public contacts keep their wider landing strip.
+        gap = self.pitch
+        for i in range(x-gap+1, x+gap):
+            self.left[i] = x-gap
+            self.right[i] = x+gap
         return x
 
     def take(self, x, reach=0, target=None):
@@ -214,7 +216,8 @@ def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits,
             for point in pins:
                 targets[point] = center
                 banks[point] = bank
-    slots = _Columns()
+    close = stair_sides is not None
+    slots = _Columns(2 if close else 3)
     escapes = dict(direct)
     columns, groups = {}, {}
     for point in sorted(targets, key=lambda p: (-p.y, p.x, p.z)):
@@ -232,7 +235,7 @@ def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits,
         escapes.update(_plan_escapes(points, branch_y, access=access, minimum_y=minimum_y,
             endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
             north_lane_limit=max(128, len(points)) if north_lane_limit is None else north_lane_limit,
-            reservations=reservations, branch_columns=columns, compact_faces=True, half_pitch=True))
+            reservations=reservations, branch_columns=columns, compact_faces=True, half_pitch=True, close_columns=close))
     return escapes, direct
 
 

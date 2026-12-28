@@ -215,14 +215,19 @@ def _axis_inventory(start, end, axis, signal_forward, component, include_start=T
 
 
 def _endpoint_inventory(endpoint, escape_z, branch_x, branch_y, track_z, *, source,
-                        component, escape_x=None, wall_lead_z=None, branch_direction=-1):
+                        component, escape_x=None, wall_lead_z=None, branch_direction=-1, early_rise=False):
     landing = Vec3(branch_x, branch_y - 4, escape_z)
     plateau = Vec3(branch_x, branch_y - 4, escape_z + branch_direction * 2)
     high = Vec3(branch_x, branch_y, escape_z + branch_direction * 6)
     track = Vec3(branch_x, branch_y, track_z)
 
     def lower(forward):
-        if wall_lead_z is not None:
+        if early_rise:
+            from .external_router import _corner_stair, _gate_turn
+            points = _corner_stair(endpoint, landing)
+            yield from _axis_inventory(endpoint, points[0], "z", forward, component, include_end=False)
+            yield from _gate_turn(points, forward, component)
+        elif wall_lead_z is not None:
             local = Vec3(endpoint.x, endpoint.y, wall_lead_z)
             corner = Vec3(branch_x, endpoint.y, wall_lead_z)
             yield from _axis_inventory(endpoint, local, 'z', forward, component, include_end=False)
@@ -272,7 +277,7 @@ def _tile_inventory(tile: LocalTile):
             for operation in _endpoint_inventory(endpoint.pos, escape.escape_z, escape.branch_x,
                     tile.branch_y, branch.z, source=source, component=component,
                     escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z,
-                    branch_direction=escape.branch_direction):
+                    branch_direction=escape.branch_direction, early_rise=escape.early_rise):
                 if isinstance(operation, _AxisWire):
                     operation.overrides = overrides
                     yield operation

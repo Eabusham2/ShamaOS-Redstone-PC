@@ -49,7 +49,10 @@ def pack_bank(tiles, clock_bits, clock_ports=(), *, maximum_z=None):
     if rows == limits:
         return tiles
     columns.sort()
-    if any(b-a<3 for a,b in zip(columns,columns[1:])):
+    # The landing columns only carry parallel Z runs or a Z stair.
+    # Their one-block X gap is independent of the three-block pitch
+    # between perpendicular X trunks. Keep rejecting shared columns.
+    if any(b-a<2 for a,b in zip(columns,columns[1:])):
         return tiles
 
     def ceiling(i, end):

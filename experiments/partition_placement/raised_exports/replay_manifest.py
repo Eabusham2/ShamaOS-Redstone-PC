@@ -144,7 +144,13 @@ def _tile(record):
         point = _vector(escape.pop("point"))
         if point in escapes:
             raise ValueError("duplicate endpoint escape in retained geometry")
-        if set(escape) != {field.name for field in fields(_Escape)}:
+        # Earlier archives have an ordinary flat approach at each pin.
+        escape.setdefault("early_rise", False)
+        if (set(escape) != {field.name for field in fields(_Escape)}
+                or type(escape["early_rise"]) is not bool or
+                (escape["early_rise"] and (not physical.packed_cells or
+                 escape["escape_x"] is not None or escape["wall_lead_z"] is not None or
+                 escape["branch_direction"] != -1))):
             raise ValueError("invalid retained escape fields")
         escape["endpoint"] = _vector(escape["endpoint"])
         if point != escape["endpoint"]:

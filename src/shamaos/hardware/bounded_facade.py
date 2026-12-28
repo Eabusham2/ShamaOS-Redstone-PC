@@ -306,7 +306,10 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
     attempts = []
     remaining = 8
     while remaining:
-        if dense and len(attempts) >= 3:
+        # If measured landings have just overrun the strip, use their
+        # actual extent once more before losing every direct handoff.
+        measured = dense == "levels" and attempts and "actual_maximum_z" in attempts[-1]
+        if dense and len(attempts) >= (5 if measured else 3):
             raise base.PlacementError(f"compact front row obstructed: {attempts[-1]}")
         try:
             placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron,
@@ -332,8 +335,9 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
             raise base.PlacementError("original-I/O and graph exports lost their common South face")
         attempts.append({"apron": apron, "export_z": front, "actual_maximum_z": placed.bounds.max.z})
         if getattr(context, "low_profile", False) and apron < conservative_apron:
-            apron = min(conservative_apron, max(apron + 8, placed.bounds.max.z - max(
-                child.bounds.max.z for child in children) + 8))
+            margin = 12 if dense == "levels" else 8
+            apron = min(conservative_apron, max(apron + margin, placed.bounds.max.z - max(
+                child.bounds.max.z for child in children) + margin))
             remaining = 8
         elif apron < conservative_apron:
             apron, remaining = conservative_apron, 8
@@ -398,7 +402,7 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
     child_ports = {entity: (child, point) for child in children for entity, point in child.exposed_ports.items()}
     if len(child_ports) != sum(len(child.exposed_ports) for child in children):
         raise base.PlacementError("different children claim the same original I/O entity")
-    export_x, levels, stair_sides = {}, {}, {}
+    export_x, levels, stair_sides = {}, {}, None
     if context.compact_routes:
         connected = defaultdict(list)
         for link in links:
