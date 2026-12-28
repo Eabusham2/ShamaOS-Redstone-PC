@@ -92,6 +92,11 @@ coverage also runs the shipped software routine on CPU RTL against the native
 unit and `hashlib`. Reference-model instruction counts validate firmware control
 flow; they are not used as a claim about native hardware cycle performance.
 
+[A live dashboard capture](evidence/miner-live/live.png) shows a scheduled
+refresh after 194 attempts. The separate comparison screen records both
+digest paths, before a timed run has started. Its `R-` indicates that a
+run has yet to publish its first interval.
+
 ## Workspaces and record ABI
 
 | RAM address | Use |

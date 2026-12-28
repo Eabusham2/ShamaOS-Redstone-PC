@@ -1,0 +1,16 @@
+{
+  "scope": "Prepared native Miner loop with a short test divider and a zero target. No world.",
+  "firmware_sha256": "89904ac4225cc2165d14d19b9802982e75f8038f98cfe517aac260f0dc6bea96",
+  "rtl_source_digest": "2ce17cd144239d8aa35ee526ca1d474e587f31142f9948d13df0908399ef40d1",
+  "physical_runtime_verified": false,
+  "nonce": 193,
+  "native_cycles": 450,
+  "last_raw_periods": 1092,
+  "total_raw_periods": 211848,
+  "interval_cycles": 325009,
+  "attempts": 194,
+  "refresh_cycles": 62725,
+  "refresh_rows": 42,
+  "rows_sha256": "df0c6016fadf60a42a90e5fbaebd22319fe7d94e8b71fd3ab24ae7522bfdeb71",
+  "checked_pixels": 10500
+}

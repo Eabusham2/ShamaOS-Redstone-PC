@@ -43,3 +43,26 @@ def test_installed_usage_accounts_for_editor_growth_and_actual_free_pages():
     free=report["flash"]["remaining_before_write_limit_bytes"]
     for item in report["flash_details"]["programs"].values():
         assert item["source_allocated_bytes"]<=free
+
+
+def test_live_miner_frame_matches_the_last_attempt_and_full_period_count(tmp_path):
+    from tools.measure_app_cycles import check_dashboard
+    from tools.compact_screen import screen_data, write_png
+    import pytest
+
+    folder=EVIDENCE/"miner-live"
+    log=json.loads((folder/"live.json").read_text())
+    sample=json.loads((EVIDENCE/"app-cycles.json").read_text())
+    for key in ("firmware_sha256","rtl_source_digest","physical_runtime_verified"):
+        assert log[key] == sample[key]
+    for key in ("attempts","interval_cycles","refresh_cycles","refresh_rows"):
+        assert log[key] == sample["miner"]["native"][key]
+    path=folder/"live.hex"
+    assert sha256(path.read_bytes()).hexdigest()==log["rows_sha256"]
+    assert check_dashboard(path,log) == log["checked_pixels"] == 10500
+    write_png(screen_data(path), tmp_path/"panel.png", scale=3)
+    assert (tmp_path/"panel.png").read_bytes() == (folder/"live.png").read_bytes()
+    with pytest.raises(ValueError, match="invalid nonce"):
+        check_dashboard(path, {**log, "last_raw_periods":0})
+    with pytest.raises(ValueError, match="changed pixel"):
+        check_dashboard(path, {**log, "last_raw_periods":log["last_raw_periods"]+1})
