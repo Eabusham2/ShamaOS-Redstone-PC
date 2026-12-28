@@ -1,9 +1,9 @@
 ﻿Group,Component,X chunks,Z chunks,Occupied chunks,Basis,Previous X,Previous Z,Previous occupied,Key
-Processing and display,CPU and shared hash engine,3751,1094,2475628,Model,3751,1094,2475628,u_cpu
-Processing and display,GPU,3686,1075,2390142,Model,3686,1075,2390142,u_gpu
+Processing and display,CPU and shared hash engine,3431,1001,2071976,Model,3751,1094,2475628,u_cpu
+Processing and display,GPU,3171,925,1769301,Model,3686,1075,2390142,u_gpu
 Processing and display,Display bridge,808,236,114895,Model,808,236,114895,u_display_bridge
 Processing and display,Clock controller,1495,429,30000,Clock allowance,1495,429,30000,u_clock_control
-Input,Input queue,1492,435,391573,Model,1492,435,391573,u_input
+Input,Input queue,1465,427,377664,Model,1492,435,391573,u_input
 Input,Input capture,1395,407,342203,Model,1395,407,342203,u_input_capture
 Input,Control sampler,58,30,951,Model,58,30,951,u_panel_sample
 Input,Input latches,1,1,1,Aligned template,1,1,1,u_panel_pulse
@@ -26,10 +26,10 @@ Storage and devices,Keyboard and controller,14,9,47,Geometry,14,9,47,controls
 Storage and devices,Debug lamps,9,1,9,Geometry,9,1,9,debug_panel
 Storage and devices,Oscillator,7,4,17,Geometry,7,4,17,clock
 Connections,Connecting logic,667,195,78340,Model,667,195,78340,u_shell_logic
-Connections,Between hardware modules,2450,1777,415133,Model,2055,1963,453857,internal_routes
-Connections,To fixed devices,477,183,46598,Connector fixture,480,402,69711,external_routes
+Connections,Between hardware modules,2426,1677,384325,Model,2450,1777,415133,internal_routes
+Connections,To fixed devices,477,183,46598,Connector fixture,477,183,46598,external_routes
 Combined footprints,"Cache, RAM and VRAM together",386,20,7330,Geometry,386,20,7330,shared_memory
 Combined footprints,All four memory fabrics,388,58,20446,Geometry,388,58,20446,all_memory
 Combined footprints,All fixed devices,388,134,20627,Geometry,388,134,20627,union
-Combined footprints,Logic with internal routes,3751,2843,6131194,Model,3751,3036,6171521,logic_with_routes
-Combined footprints,Whole PC,3751,2981,6183886,Model,3751,3201,6258959,whole_pc
+Combined footprints,Logic with internal routes,3431,2593,5081025,Model,3751,2843,6131194,logic_with_routes
+Combined footprints,Whole PC,3431,2731,5133717,Model,3751,2981,6183886,whole_pc

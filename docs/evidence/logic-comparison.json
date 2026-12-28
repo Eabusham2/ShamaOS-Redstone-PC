@@ -1,0 +1,586 @@
+{
+  "comparison_base": "4d05d233fef8b519ba41ba5afde83e744b5d627c",
+  "current": {
+    "hierarchy": "b5c3276c9e6528ce044fd74ae07bb45677fbd4f1d88545702aa363eedc677490",
+    "inter_module": {
+      "occupied": 384325,
+      "x": 2426,
+      "z": 1677
+    },
+    "operator_weight": {
+      "u_cpu": 44333.1,
+      "u_gpu": 37856.9,
+      "u_input": 8080.7
+    },
+    "planning_digest": "66eafb304039d987b973d22f445892cf52eb1531ca0fd2a34eeddfa5da6bc95f",
+    "register_bits": {
+      "u_cpu": 2120,
+      "u_display_bridge": 331,
+      "u_gpu": 1802,
+      "u_input": 344,
+      "u_input_capture": 1234
+    },
+    "space": {
+      "bounding_rectangle": 9370061,
+      "component_bodies_with_internal_wiring": 4909967,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 30569,
+      "extra_inter_component_routes": 171058,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 604389,
+      "unused_in_device_and_clearance_rows": 420786,
+      "unused_inside_component_envelopes": 3211169
+    },
+    "whole_pc": {
+      "occupied": 5133717,
+      "x": 3431,
+      "z": 2731
+    },
+    "wire_steps": 32423324,
+    "wires_outside_envelopes": 9865
+  },
+  "differential_simulations": {
+    "cpu_edges": 100000,
+    "distinct_cpu_opcode_values": 256,
+    "gpu_by_width_height_depth": {
+      "320x180x256": 64957,
+      "37x23x7": 22220,
+      "64x9x1": 3764
+    },
+    "gpu_edges": 90941
+  },
+  "flash_image_sha256": "8884fae8c9daf33bb2a2ee5268898e6b1bcaadbe9eb80e079f958fa1e215705d",
+  "full_placement": false,
+  "hardware_revision": "491776afd92776613d6a58c4cc5a8c3bd081d146",
+  "in_game_verified": false,
+  "isolated_maps": {
+    "cpu_sample_reference": "42b3a9bc6734e2587435ffc31e3a64a74f49b12a",
+    "paths": {
+      "CPU address checks": {
+        "after_reductions": {
+          "cells": 260,
+          "data_pin_loads": 655,
+          "longest_logic_ticks": 49,
+          "peak_fanout": 7
+        },
+        "merged_gates": {
+          "cells_after": 260,
+          "cells_before": 344,
+          "reductions_3": 26,
+          "reductions_4": 29,
+          "removed_cells": 84,
+          "removed_netnames": 84
+        },
+        "previous": {
+          "cells": 413,
+          "data_pin_loads": 918,
+          "longest_logic_ticks": 57,
+          "peak_fanout": 9
+        },
+        "revised_rtl": {
+          "cells": 344,
+          "data_pin_loads": 739,
+          "longest_logic_ticks": 54,
+          "peak_fanout": 7
+        }
+      },
+      "CPU arithmetic and writeback": {
+        "after_reductions": {
+          "cells": 3069,
+          "data_pin_loads": 7779,
+          "longest_logic_ticks": 163,
+          "peak_fanout": 65
+        },
+        "merged_gates": {
+          "cells_after": 3069,
+          "cells_before": 3366,
+          "reductions_3": 86,
+          "reductions_4": 105,
+          "removed_cells": 297,
+          "removed_netnames": 297
+        },
+        "previous": {
+          "cells": 4435,
+          "data_pin_loads": 10435,
+          "longest_logic_ticks": 216,
+          "peak_fanout": 74
+        },
+        "revised_rtl": {
+          "cells": 3366,
+          "data_pin_loads": 8076,
+          "longest_logic_ticks": 171,
+          "peak_fanout": 65
+        }
+      },
+      "CPU register bank": {
+        "after_reductions": {
+          "cells": 1658,
+          "data_pin_loads": 3670,
+          "longest_logic_ticks": 39,
+          "peak_fanout": 264
+        },
+        "merged_gates": {
+          "cells_after": 1658,
+          "cells_before": 1665,
+          "reductions_3": 1,
+          "reductions_4": 3,
+          "removed_cells": 7,
+          "removed_netnames": 7
+        },
+        "previous": {
+          "cells": 2351,
+          "data_pin_loads": 4778,
+          "longest_logic_ticks": 34,
+          "peak_fanout": 480
+        },
+        "revised_rtl": {
+          "cells": 1665,
+          "data_pin_loads": 3677,
+          "longest_logic_ticks": 39,
+          "peak_fanout": 264
+        }
+      },
+      "CPU result selection": {
+        "after_reductions": {
+          "cells": 1679,
+          "data_pin_loads": 4469,
+          "longest_logic_ticks": 65,
+          "peak_fanout": 35
+        },
+        "merged_gates": {
+          "cells_after": 1679,
+          "cells_before": 1929,
+          "reductions_3": 63,
+          "reductions_4": 93,
+          "removed_cells": 250,
+          "removed_netnames": 250
+        },
+        "previous": {
+          "cells": 2227,
+          "data_pin_loads": 5467,
+          "longest_logic_ticks": 58,
+          "peak_fanout": 65
+        },
+        "revised_rtl": {
+          "cells": 1929,
+          "data_pin_loads": 4719,
+          "longest_logic_ticks": 71,
+          "peak_fanout": 35
+        }
+      },
+      "CPU wide operation": {
+        "after_reductions": {
+          "cells": 1726,
+          "data_pin_loads": 3990,
+          "longest_logic_ticks": 151,
+          "peak_fanout": 61
+        },
+        "merged_gates": {
+          "cells_after": 1726,
+          "cells_before": 1796,
+          "reductions_3": 30,
+          "reductions_4": 20,
+          "removed_cells": 70,
+          "removed_netnames": 70
+        },
+        "previous": {
+          "cells": 2630,
+          "data_pin_loads": 5949,
+          "longest_logic_ticks": 204,
+          "peak_fanout": 74
+        },
+        "revised_rtl": {
+          "cells": 1796,
+          "data_pin_loads": 4060,
+          "longest_logic_ticks": 159,
+          "peak_fanout": 61
+        }
+      },
+      "Event priority": {
+        "previous": {
+          "cells": 413,
+          "data_pin_loads": 877,
+          "longest_logic_ticks": 38,
+          "peak_fanout": 9
+        },
+        "revised_rtl": {
+          "cells": 174,
+          "data_pin_loads": 365,
+          "longest_logic_ticks": 27,
+          "peak_fanout": 9
+        }
+      },
+      "GPU font": {
+        "after_reductions": {
+          "cells": 579,
+          "data_pin_loads": 1579,
+          "longest_logic_ticks": 57,
+          "peak_fanout": 99
+        },
+        "merged_gates": {
+          "cells_after": 579,
+          "cells_before": 585,
+          "reductions_3": 4,
+          "reductions_4": 1,
+          "removed_cells": 6,
+          "removed_netnames": 6
+        },
+        "previous": {
+          "cells": 787,
+          "data_pin_loads": 2054,
+          "longest_logic_ticks": 91,
+          "peak_fanout": 90
+        },
+        "revised_rtl": {
+          "cells": 585,
+          "data_pin_loads": 1585,
+          "longest_logic_ticks": 57,
+          "peak_fanout": 99
+        }
+      },
+      "GPU memory address": {
+        "after_reductions": {
+          "cells": 118,
+          "data_pin_loads": 300,
+          "longest_logic_ticks": 58,
+          "peak_fanout": 15
+        },
+        "merged_gates": {
+          "cells_after": 118,
+          "cells_before": 125,
+          "reductions_3": 3,
+          "reductions_4": 2,
+          "removed_cells": 7,
+          "removed_netnames": 7
+        },
+        "previous": {
+          "cells": 247,
+          "data_pin_loads": 597,
+          "longest_logic_ticks": 46,
+          "peak_fanout": 38
+        },
+        "revised_rtl": {
+          "cells": 125,
+          "data_pin_loads": 307,
+          "longest_logic_ticks": 61,
+          "peak_fanout": 15
+        }
+      },
+      "GPU notification text": {
+        "after_reductions": {
+          "cells": 421,
+          "data_pin_loads": 1141,
+          "longest_logic_ticks": 33,
+          "peak_fanout": 37
+        },
+        "merged_gates": {
+          "cells_after": 421,
+          "cells_before": 616,
+          "reductions_3": 37,
+          "reductions_4": 79,
+          "removed_cells": 195,
+          "removed_netnames": 195
+        },
+        "previous": {
+          "cells": 676,
+          "data_pin_loads": 1696,
+          "longest_logic_ticks": 48,
+          "peak_fanout": 104
+        },
+        "revised_rtl": {
+          "cells": 616,
+          "data_pin_loads": 1336,
+          "longest_logic_ticks": 39,
+          "peak_fanout": 37
+        }
+      },
+      "GPU rectangle and clip": {
+        "after_reductions": {
+          "cells": 595,
+          "data_pin_loads": 1362,
+          "longest_logic_ticks": 71,
+          "peak_fanout": 13
+        },
+        "merged_gates": {
+          "cells_after": 595,
+          "cells_before": 719,
+          "reductions_3": 36,
+          "reductions_4": 44,
+          "removed_cells": 124,
+          "removed_netnames": 124
+        },
+        "previous": {
+          "cells": 815,
+          "data_pin_loads": 1701,
+          "longest_logic_ticks": 74,
+          "peak_fanout": 12
+        },
+        "revised_rtl": {
+          "cells": 719,
+          "data_pin_loads": 1486,
+          "longest_logic_ticks": 71,
+          "peak_fanout": 13
+        }
+      },
+      "GPU scroll": {
+        "after_reductions": {
+          "cells": 272,
+          "data_pin_loads": 761,
+          "longest_logic_ticks": 30,
+          "peak_fanout": 66
+        },
+        "merged_gates": {
+          "cells_after": 272,
+          "cells_before": 273,
+          "reductions_3": 1,
+          "reductions_4": 0,
+          "removed_cells": 1,
+          "removed_netnames": 1
+        },
+        "previous": {
+          "cells": 344,
+          "data_pin_loads": 977,
+          "longest_logic_ticks": 30,
+          "peak_fanout": 67
+        },
+        "revised_rtl": {
+          "cells": 273,
+          "data_pin_loads": 762,
+          "longest_logic_ticks": 30,
+          "peak_fanout": 66
+        }
+      },
+      "Symbol expansion": {
+        "previous": {
+          "cells": 41,
+          "data_pin_loads": 85,
+          "longest_logic_ticks": 25,
+          "peak_fanout": 8
+        },
+        "revised_rtl": {
+          "cells": 22,
+          "data_pin_loads": 44,
+          "longest_logic_ticks": 16,
+          "peak_fanout": 6
+        }
+      }
+    },
+    "scope": "Logic only, no routes. These functions overlap and cannot be summed. CPU samples start after the SHA stream refactor. The input queue does not use processor map reductions."
+  },
+  "isolated_reductions": {
+    "functions": {
+      "conjunction": {
+        "after": {
+          "height_blocks": 12,
+          "minimum_hold_margin_ticks": 26,
+          "minimum_period_ticks": 53,
+          "occupied_chunks": 24,
+          "registers": 9,
+          "unique_blocks": 3608,
+          "x": 8,
+          "z": 3
+        },
+        "before": {
+          "height_blocks": 12,
+          "minimum_hold_margin_ticks": 26,
+          "minimum_period_ticks": 66,
+          "occupied_chunks": 30,
+          "registers": 9,
+          "unique_blocks": 3192,
+          "x": 10,
+          "z": 3
+        },
+        "counts": {
+          "cells_after": 12,
+          "cells_before": 16,
+          "reductions_3": 0,
+          "reductions_4": 2,
+          "removed_cells": 4,
+          "removed_netnames": 4
+        },
+        "expression": "&x"
+      },
+      "disjunction": {
+        "after": {
+          "height_blocks": 12,
+          "minimum_hold_margin_ticks": 21,
+          "minimum_period_ticks": 49,
+          "occupied_chunks": 24,
+          "registers": 9,
+          "unique_blocks": 3402,
+          "x": 8,
+          "z": 3
+        },
+        "before": {
+          "height_blocks": 12,
+          "minimum_hold_margin_ticks": 19,
+          "minimum_period_ticks": 63,
+          "occupied_chunks": 30,
+          "registers": 9,
+          "unique_blocks": 3146,
+          "x": 10,
+          "z": 3
+        },
+        "counts": {
+          "cells_after": 12,
+          "cells_before": 16,
+          "reductions_3": 0,
+          "reductions_4": 2,
+          "removed_cells": 4,
+          "removed_netnames": 4
+        },
+        "expression": "|x"
+      },
+      "match": {
+        "after": {
+          "height_blocks": 12,
+          "minimum_hold_margin_ticks": 23,
+          "minimum_period_ticks": 53,
+          "occupied_chunks": 24,
+          "registers": 9,
+          "unique_blocks": 3440,
+          "x": 8,
+          "z": 3
+        },
+        "before": {
+          "height_blocks": 12,
+          "minimum_hold_margin_ticks": 25,
+          "minimum_period_ticks": 65,
+          "occupied_chunks": 30,
+          "registers": 9,
+          "unique_blocks": 3188,
+          "x": 10,
+          "z": 3
+        },
+        "counts": {
+          "cells_after": 12,
+          "cells_before": 16,
+          "reductions_3": 0,
+          "reductions_4": 2,
+          "removed_cells": 4,
+          "removed_netnames": 4
+        },
+        "expression": "x==8'hc5"
+      },
+      "mixed": {
+        "after": {
+          "height_blocks": 12,
+          "minimum_hold_margin_ticks": 37,
+          "minimum_period_ticks": 81,
+          "occupied_chunks": 31,
+          "registers": 9,
+          "unique_blocks": 4206,
+          "x": 8,
+          "z": 4
+        },
+        "before": {
+          "height_blocks": 12,
+          "minimum_hold_margin_ticks": 35,
+          "minimum_period_ticks": 91,
+          "occupied_chunks": 35,
+          "registers": 9,
+          "unique_blocks": 4418,
+          "x": 9,
+          "z": 4
+        },
+        "counts": {
+          "cells_after": 12,
+          "cells_before": 14,
+          "reductions_3": 0,
+          "reductions_4": 1,
+          "removed_cells": 2,
+          "removed_netnames": 2
+        },
+        "expression": "~((x[0]&x[1])|(x[2]&x[3])|x[4]|x[5]|x[6]|x[7])"
+      },
+      "multilevel": {
+        "after": {
+          "height_blocks": 28,
+          "minimum_hold_margin_ticks": 21,
+          "minimum_period_ticks": 45,
+          "occupied_chunks": 26,
+          "registers": 6,
+          "unique_blocks": 2986,
+          "x": 6,
+          "z": 5
+        },
+        "before": {
+          "height_blocks": 28,
+          "minimum_hold_margin_ticks": 21,
+          "minimum_period_ticks": 62,
+          "occupied_chunks": 26,
+          "registers": 6,
+          "unique_blocks": 3178,
+          "x": 7,
+          "z": 4
+        },
+        "counts": {
+          "cells_after": 8,
+          "cells_before": 10,
+          "reductions_3": 0,
+          "reductions_4": 1,
+          "removed_cells": 2,
+          "removed_netnames": 2
+        },
+        "expression": "|(x&8'h2f)"
+      }
+    },
+    "scope": "Optional merge within identical eight-bit registered test functions. Both sides use the revised dense placer. The model does not extrapolate these savings to a full processor."
+  },
+  "previous": {
+    "hierarchy": "7e274e2d4993433dd07a38c5181ccef63994842f5b1a9a28b15e6a9f47dda688",
+    "inter_module": {
+      "occupied": 415133,
+      "x": 2450,
+      "z": 1777
+    },
+    "operator_weight": {
+      "u_cpu": 52969.85,
+      "u_gpu": 51140.75,
+      "u_input": 8378.3
+    },
+    "planning_digest": "0ce86ff3d1bbac8712418787ce0716ecbe4dd1456d397db3497132c06e9ca74e",
+    "register_bits": {
+      "u_cpu": 2248,
+      "u_display_bridge": 331,
+      "u_gpu": 1972,
+      "u_input": 344,
+      "u_input_capture": 1234
+    },
+    "space": {
+      "bounding_rectangle": 11181731,
+      "component_bodies_with_internal_wiring": 5948349,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 30569,
+      "extra_inter_component_routes": 182845,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 652430,
+      "unused_in_device_and_clearance_rows": 464946,
+      "unused_inside_component_envelopes": 3880469
+    },
+    "whole_pc": {
+      "occupied": 6183886,
+      "x": 3751,
+      "z": 2981
+    },
+    "wire_steps": 33083005,
+    "wires_outside_envelopes": 8455
+  },
+  "same_map_examples": {
+    "after": {
+      "occupied_chunks": 950,
+      "registers": 258,
+      "unique_blocks": 155278
+    },
+    "before": {
+      "occupied_chunks": 2915,
+      "registers": 258,
+      "unique_blocks": 474540
+    },
+    "circuits": 10,
+    "source": "logic-layout.json"
+  },
+  "scope": "Two planning estimates with unchanged density assumptions. Isolated gate maps and tiny routed examples are separate measurements.",
+  "whole_machine_timing_verified": false,
+  "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
+}

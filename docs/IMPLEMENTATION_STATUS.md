@@ -24,12 +24,12 @@ separate estimates from the full routing and run-time acceptance checks.
 
 ### Generator wiring and compaction
 
-The current layout groups logic by shared signals and allows direct
-gate-to-gate links. The [five registered examples](CHUNK_ESTIMATE.md#measured-circuits)
-compare the previous design, the new routing alone and the combination
-of the new gates and routing. The [whole-PC estimate](CHUNK_ESTIMATE.md)
-keeps the old density scale. The measured examples are too small to
-establish a reliable scale factor for a full processor.
+The current layout groups gates by their shared signals and the distance
+between connected pins. Across [ten registered examples](CHUNK_ESTIMATE.md#measured-circuits)
+the same 258 registers and accompanying data logic occupy 950 chunks,
+down from 2,915. The [whole-PC estimate](CHUNK_ESTIMATE.md) keeps the old
+density scale. It credits the smaller CPU, GPU and input queue at the RTL
+level. The small examples do not establish a full-processor density.
 
 The generator now tries fitting whole stacks behind the external contacts
 and lowering the shared wiring over shorter components. These measurements

@@ -31,7 +31,11 @@ The ordinary command runs these stages when invoked.
 
 1. Map the hardware and the shell, preserving the four named children of
    clock control. Data partitions have native parity, selector and compound
-   gates. The capture reader uses a gate set that reduced its measured
+   gates. For CPU and GPU maps only, the mapper can fold private data
+   trees into three- or four-input buses. It preserves all boundary
+   pins and checks the gate delay from each one. The receipt ties the
+   input and output maps to the selected layout sources. Clocks and
+   protected nets stay intact. The capture reader uses a gate set that reduced its measured
    logic depth from 38 to 37 redstone ticks on the isolated reader.
    The mapper records the input and output digests in the map index.
    For a large shell, place its ordinary
@@ -39,9 +43,12 @@ The ordinary command runs these stages when invoked.
    reproduce every original bit, cell and connection. The sequential cells,
    owner clock receipt, STEP ticket and clock island stay in the shell.
 2. Place complete groups from one block above grass through Y287. Try
-   nine-column AND, NAND, NOR, OR, write guard and register cells, raised terminals, adjacent
-   I/O pairs and stacked gates. Group connected gates using the number
-   of actual boundary signals. Aligned data contacts may share a short
+   seven-column binary gates, write guards and registers where they fit.
+   Keep the wider shapes available for fallback. A port with all local
+   contacts can join their group directly. Try a second gate order that
+   puts data drivers close to their receivers. The candidate has to fit
+   the existing bounds and pass block, footprint and delay checks.
+   Aligned data contacts may share a short
    wire with a repeater at each end. Clock branches retain their own
    programmable tracks. A short transition to a shared track reserves six blocks to
    turn, two for a private repeater run and four to reach the trunk.

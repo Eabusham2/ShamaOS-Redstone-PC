@@ -30,6 +30,9 @@ register interval.
   retains a four-block rise between routing planes. Three blocks between
   parallel paths leave clearance over a neighboring climbing wire.
   Clock, STEP, reset and programmed handshake wires keep their assignments.
+* A second sweep starts with neighboring contacts on the same face. It can
+  move two-terminal bends along the existing grid. The router compares
+  the occupied union of every option, including the unmodified grid.
 * [Device columns](../src/shamaos/hardware/device_columns.py) join the
   320 data, 180 row-select and 1,003 diagnostic connections without an
   extra upper crossover for each bit. The screen selectors rise along
@@ -53,9 +56,95 @@ joins, and through ordinary crossovers. The [routing comparisons](CHUNK_ESTIMATE
 identify which results use actual wires and which depend on the modeled
 logic locations.
 
-## Logic changes since e142f99
+## Processor and input compaction
 
-| Item | Previous | Current |
+[The comparison](evidence/logic-comparison.json) uses the previous
+[4d05d23](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/4d05d233fef8b519ba41ba5afde83e744b5d627c)
+layout as its baseline. The CPU and compressor use 2,120 register bits
+before technology mapping, down from 2,248. The GPU uses 1,802, down
+from 1,972. The input queue retains all 344 bits of state.
+
+* The [CPU](../rtl/shama_cpu.sv) shares arithmetic, register writeback,
+  shift controls and address checks. The [hash engine](../rtl/sha256_compress.sv)
+  uses the tail of the word schedule for padding, reads the next digest
+  from the same port as the CPU and uses two adders for the final state
+  updates. All 64 rounds remain. The standalone compression interface
+  still accepts an entire input block and saves its initial state.
+* The [GPU](../rtl/shama_gpu.sv) reuses pixel traversal counters and shares
+  scroll alignment and address selection. Full-width checks happen before
+  narrowing stored coordinates. The [font](../src/shamaos/font5x7.py)
+  selects five bits directly from each seven-row glyph and blanks the
+  eighth row and non-ASCII bytes. The test checks all 2,048 addresses.
+* The [event queue](../rtl/shama_input.sv) recognizes two pairs of priority
+  codes and expands the controller nibble at the bus. It retains 16 complete
+  logical events, including the ten controller levels and the full 26-bit
+  acknowledgment check. Capture still buffers 32 level changes.
+
+### Isolated paths
+
+Each row describes a circuit on its own. The CPU samples start at
+`42b3a9b`, immediately after the streaming change. The mapped CPU and GPU
+columns include the [private data reductions](../src/shamaos/compact_data.py).
+The event queue uses its own mapping. These paths overlap and the tick
+counts exclude routing. The two RTL implementations matched on the CPU
+outputs for 100,000 simulated edges and on the GPU outputs for 90,941
+edges across three display and queue configurations.
+
+| Path | Mapped gates before → after | Longest logic path in ticks |
+|---|---:|---:|
+| CPU arithmetic and writeback | 4,435 → 3,069 | 216 → 163 |
+| CPU address checks | 413 → 260 | 57 → 49 |
+| CPU wide operation | 2,630 → 1,726 | 204 → 151 |
+| CPU register bank | 2,351 → 1,658 | 34 → 39 |
+| CPU result selection | 2,227 → 1,679 | 58 → 65 |
+| GPU notification text | 676 → 421 | 48 → 33 |
+| GPU scroll | 344 → 272 | 30 → 30 |
+| GPU rectangle and clipping | 815 → 595 | 74 → 71 |
+| GPU memory address | 247 → 118 | 46 → 58 |
+| GPU font | 787 → 579 | 91 → 57 |
+| Event priority | 413 → 174 | 38 → 27 |
+| Event symbol expansion | 41 → 22 | 25 → 16 |
+
+The CPU register bank, result selector and GPU memory address logic
+take more ticks in isolation. The affected RTL still presents its outputs
+on the same clock edges. The full connected placement must meet setup,
+hold, transfer and clock constraints before world emission.
+
+### Local wires and cells
+
+The [dense placer](../src/shamaos/hardware/partition_placement.py)
+compares the original gate order with a walk from receivers back to
+their drivers. The walk ranks the alternatives by wire span, long
+connections and the peak number of crossing tracks. Only a routed
+candidate can replace the original. It must fit the existing bounds,
+use fewer blocks and keep occupied chunks, total delay and the largest
+branch delay from increasing.
+
+A single group can own a port directly when it contains the complete
+connection. The [planner](../src/shamaos/hardware/partition_density.py)
+balances the remaining groups within the same signal and contact limits.
+The local router moves data tracks into free rows while keeping clock
+tracks, branch directions and programmed repeaters fixed. The saved layout
+records both the physical gate shapes and any individual row offsets.
+
+The smallest binary gates and registers occupy seven columns. A three-
+or four-input bus takes ten or thirteen. The CPU and GPU maps can use
+one such bus in place of a tree of private gates. The fold preserves
+every boundary load, checks the delay from each input and excludes
+clock, reset, guard, public and shared intermediate signals. The
+[transition tests](../tests/test_data_reductions.py) cover all input
+changes, including simultaneous changes on four pins.
+
+The [ten routed examples](CHUNK_ESTIMATE.md#measured-circuits) start
+from identical gate maps and isolate the layout work. A separate
+eight-bit AND example exercises both the new layout and the map fold.
+It uses 24 occupied chunks instead of 30. In that example shorter paths
+and fewer chunks require 416 more individual blocks. The processor
+estimates use the same pre-mapping density model as before.
+
+## Earlier logic changes from e142f99 to 4d05d23
+
+| Item | Previous | At 4d05d23 |
 |---|---:|---:|
 | CPU and compressor register bits before technology mapping | 3,016 | 2,248 |
 | GPU register bits before technology mapping | 2,363 | 1,972 |
@@ -69,7 +158,7 @@ logic locations.
 | Reader logic depth in redstone ticks | 38 | 37 |
 
 The CPU streams the first sixteen words directly into the SHA schedule.
-The current hash phase holds the initial state stable until the final
+At this checkpoint the hash phase held the initial state stable until the final
 addition. The single-round instruction shares the idle engine. The standalone
 compression interface retains its own input copy for callers that change
 their input buses during a request.
@@ -232,7 +321,10 @@ Run the small checks from the checkout with Icarus Verilog and Yosys 0.33.
 python tools/check_compact_rtl.py
 python tools/estimate_chunks.py --report build/chunk-estimate.json
 python tools/measure_density.py --report build/data-gate-sizing.json
-python -m pytest -q tests/test_cpu_compaction.py tests/test_compact_sha.py \
+python -m pytest -q tests/test_cpu_core_area.py tests/test_sha_streaming.py \
+  tests/test_gpu_core_area.py tests/test_data_reductions.py tests/test_narrow_logic.py \
+  tests/test_internal_routes.py tests/test_shell_partition.py \
+  tests/test_cpu_compaction.py tests/test_compact_sha.py \
   tests/test_cpu_sha_window.py tests/test_gpu_density.py tests/test_private_gpu_queue.py \
   tests/test_native_data_gates.py tests/test_band_placement.py tests/test_transverse_storage.py \
   tests/test_partition_density.py tests/test_leaf_density.py tests/test_dense_routes.py \

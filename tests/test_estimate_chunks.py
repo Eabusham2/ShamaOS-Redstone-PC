@@ -176,3 +176,70 @@ def test_recorded_device_handoff_and_routing_savings_have_distinct_scopes():
         assert chosen["wire_steps"] <= ref["wire_steps"]
         assert chosen["wire_chunks"] <= ref["wire_chunks"]
         assert profile["internal_routes"]["occupied"] == chosen["wire_chunks"]
+
+
+def test_map_overlay_counts_and_prior_dimensions_follow_the_two_estimates():
+    """Independently decode the offline overlay, one bit per horizontal chunk."""
+    import base64
+    import csv
+    import json
+    from pathlib import Path
+    import re
+    import struct
+    import zlib
+
+    folder = Path(__file__).resolve().parents[1] / "docs/evidence"
+    comparison = json.loads((folder/"logic-comparison.json").read_bytes())
+    current = json.loads((folder/"flash-chunk-estimate.json").read_bytes())
+    assert comparison["current"]["planning_digest"] == current["planning_digest"]
+    with (folder/"chunk-sizes.csv").open(encoding="utf-8-sig") as file:
+        sizes = {item["Key"]: item for item in csv.DictReader(file)}
+    doc = (folder/"chunk-map.html").read_text()
+    masks = re.findall(r'<image [^>]*href="data:image/png;base64,([^"]+)"', doc)
+    for name, text in zip(("current", "previous"), masks, strict=True):
+        row = comparison[name]
+        total = row["whole_pc"]
+        if name == "previous":
+            for key, target in (("whole_pc", total), ("internal_routes", row["inter_module"])):
+                assert [int(sizes[key][k]) for k in ("Previous X", "Previous Z", "Previous occupied")] == [
+                    target["x"], target["z"], target["occupied"]]
+        raw = base64.b64decode(text, validate=True)
+        assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+        width, depth, bits, indexed = struct.unpack_from(">IIBB", raw, 16)
+        assert (width, depth, bits, indexed) == (total["x"], total["z"], 1, 3)
+        pos, data = 8, bytearray()
+        while pos < len(raw):
+            size, tag = struct.unpack_from(">I4s", raw, pos)
+            if tag == b"IDAT":
+                data.extend(raw[pos+8:pos+8+size])
+            pos += size+12
+        pixels = zlib.decompress(data)
+        stride = (width+7)//8 + 1
+        assert len(pixels) == depth*stride and not any(pixels[::stride])
+        assert sum(byte.bit_count() for byte in pixels) == row["inter_module"]["occupied"]
+
+
+def test_paired_dense_measurements_use_the_declared_examples_and_register_counts():
+    from hashlib import sha256
+    import json
+    from pathlib import Path
+    from tools.measure_logic_area import EXAMPLES
+
+    folder = Path(__file__).resolve().parents[1] / "docs/evidence"
+    fixtures = json.loads((folder/"logic-layout.json").read_bytes())
+    comparison = json.loads((folder/"logic-comparison.json").read_bytes())
+    summary = comparison["same_map_examples"]
+    assert not fixtures["full_machine_measured"] and not fixtures["in_game_verified"]
+    assert fixtures["examples"].keys() == EXAMPLES.keys()
+    assert len(EXAMPLES) == summary["circuits"]
+    for name, pair in fixtures["examples"].items():
+        body = f"module {name} {EXAMPLES[name]}\nendmodule\n".encode()
+        assert sha256(body).hexdigest() == pair["rtl_sha256"]
+        a, b = pair["before"], pair["after"]
+        assert a["registers"] == b["registers"] == pair["kinds"]["DFF"]
+        assert b["minimum_period_ticks"] <= a["minimum_period_ticks"] <= fixtures["period_ticks"]
+        assert b["minimum_hold_margin_ticks"] >= 0 and a["minimum_hold_margin_ticks"] >= 0
+        assert b["occupied_chunks"] < a["occupied_chunks"]
+    for label in ("before", "after"):
+        for key in ("occupied_chunks", "unique_blocks", "registers"):
+            assert summary[label][key] == sum(x[label][key] for x in fixtures["examples"].values())
