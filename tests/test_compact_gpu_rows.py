@@ -23,10 +23,10 @@ module row_monitor #(parameter integer W=320,H=180);
     reg [H-1:0] pending,diff;
     integer expected=-1,row,shown,x,y,pos,bit_no;
     reg [31:0] word;
-    reg overlay;
+    reg overlay, dense;
     always @(posedge tb_gpu_cases.clk) begin
         if(tb_gpu_cases.rst) begin
-            pending='1;diff='1;row=0;shown=0;expected=-1;
+            pending='1;diff='1;row=0;shown=0;expected=-1;dense=1;
         end else begin
             if(`GPU.buffer_diff_rows!==diff || `GPU.push_row!==row || `GPU.presented_rows!==shown)
                 $fatal(1,"row tracking diverged at cycle %0d",tb_gpu_cases.cycle);
@@ -42,7 +42,12 @@ module row_monitor #(parameter integer W=320,H=180);
                                    (`GPU.ca[2][0] && i>=$signed(`GPU.ca[1])-2 && i<=$signed(`GPU.ca[1])+2))
                                     pending[i]=1;
                         end
-                        `GPU.GPU_SCROLL:diff='1;
+                        `GPU.GPU_SCROLL:begin diff='1;dense=1;end
+                        `GPU.GPU_COPY_BUFFER:begin
+                            pos=0;
+                            if(dense || BEAT==1) expected=`GPU.ST_COPY_READ;
+                            else begin row=0;expected=`GPU.ST_COPY_FIND;end
+                        end
                         `GPU.GPU_SWAP_BUFFER,`GPU.GPU_PUSH_DIRTY,`GPU.GPU_NOTICE:begin
                             if(`GPU.cur_op==`GPU.GPU_SWAP_BUFFER) pending=pending|diff;
                             if(`GPU.cur_op==`GPU.GPU_NOTICE)
@@ -52,8 +57,31 @@ module row_monitor #(parameter integer W=320,H=180);
                         end
                     endcase
                 end
-                `GPU.ST_CLEAR_WRITE:if(`GPU.vram_ready) diff='1;
-                `GPU.ST_COPY_WRITE:if(`GPU.vram_ready && `GPU.work_word==`GPU.FRAME_WORDS-1) diff='0;
+                `GPU.ST_CLEAR_WRITE:if(`GPU.vram_ready) begin diff='1;dense=1;end
+                `GPU.ST_COPY_FIND:begin
+                    if(`GPU.vram_valid || `GPU.disp_valid) $fatal(1,"transfer during copy lookup");
+                    if(row==H) begin
+                        diff='0;expected=`GPU.ST_IDLE;
+                    end else if(!diff[row]) row=row+1;
+                    else begin pos=row*W/32;expected=`GPU.ST_COPY_READ;end
+                end
+                `GPU.ST_COPY_READ:begin
+                    if(!`GPU.vram_valid || `GPU.vram_we || `GPU.work_word!==pos)
+                        $fatal(1,"incorrect copy read at %0d",pos);
+                    if(`GPU.vram_ready) expected=`GPU.ST_COPY_WRITE;
+                end
+                `GPU.ST_COPY_WRITE:begin
+                    if(!`GPU.vram_valid || !`GPU.vram_we || `GPU.work_word!==pos)
+                        $fatal(1,"incorrect copy write at %0d",pos);
+                    if(`GPU.vram_ready) begin
+                        pos=pos+1;
+                        if(pos==(W*H+31)/32) begin
+                            diff='0;dense=0;expected=`GPU.ST_IDLE;
+                        end else if(!dense && BEAT==32 && pos*32==(row+1)*W) begin
+                            row=row+1;expected=`GPU.ST_COPY_FIND;
+                        end else expected=`GPU.ST_COPY_READ;
+                    end
+                end
                 `GPU.ST_PIXEL_WRITE:if(`GPU.vram_ready) diff[`GPU.pix_y]=1;
                 `GPU.ST_PUSH_FIND:begin
                     if(row==H) begin

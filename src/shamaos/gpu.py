@@ -202,6 +202,9 @@ class GPUReference:
 
     def _char(self, character: int, x: int, y: int) -> None:
         for row, bits in enumerate(glyph_rows(character)):
+            if self.font:
+                # Extend each stroke without joining two separated strokes.
+                bits |= (bits >> 1) & ~(bits << 1)
             for col in range(5):
                 if bits & (1 << (4 - col)):
                     self._pixel(x + col, y + row, self.color)
@@ -338,10 +341,10 @@ class GPUReference:
         elif cmd.op == GPUOp.RESET_CLIP:
             self.clip = (0, 0, self.back.width - 1, self.back.height - 1)
         elif cmd.op == GPUOp.SET_FONT:
-            if a[0] != 0:
+            if a[0] > 1:
                 self.error = True
             else:
-                self.font = 0
+                self.font = a[0]
         elif cmd.op == GPUOp.SET_COLOR:
             self.color = a[0] & 1
         elif cmd.op == GPUOp.SET_CURSOR:
@@ -353,6 +356,8 @@ class GPUReference:
             )
             self.cursor = (s[0], s[1], a[2] & 3)
         elif cmd.op == GPUOp.COPY_BUFFER:
+            # Keep the full-copy result as an independent oracle for the
+            # hardware's row skipping, including packed odd-width frames.
             self.back._rows = list(self.front._rows)
             self.buffer_diff_rows.clear()
         elif cmd.op == GPUOp.SWAP_BUFFER:

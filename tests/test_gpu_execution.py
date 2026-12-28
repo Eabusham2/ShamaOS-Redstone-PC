@@ -399,7 +399,7 @@ def test_packed_queue_captures_full_clip_and_mmio_words(gpu_binary, tmp_path):
     *[(op, (0, 0, 0, 0, height)) for op in (G.BLIT, G.SPRITE)
       for height in (1025, 2048, 0x10400, 0x80000000, 0xffffffff)],
     (G.DRAW_TEXT, (255, 2, 0, 0)), (G.DRAW_TEXT, (0xffffffff, 2, 0, 0)),
-    (G.DRAW_CHAR, (65, 0x7fffffff, 0)), (G.SET_FONT, (1,)), (0xff, ()),
+    (G.DRAW_CHAR, (65, 0x7fffffff, 0)), (G.SET_FONT, (2,)), (0xff, ()),
     (0x20, ()), (0x2e, ()), (0x38, ()), (0x49, ()),
 ])
 def test_malformed_commands_fail_atomically_and_leave_queue_live(gpu_binary, tmp_path, op, args):

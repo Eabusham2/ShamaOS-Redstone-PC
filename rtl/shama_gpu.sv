@@ -88,7 +88,8 @@ module shama_gpu #(
         ST_SCROLL_WORD_PREP, ST_SCROLL_WORD_LO, ST_SCROLL_WORD_HI, ST_SCROLL_WORD_WRITE,
         ST_SCROLL_SRC_READ, ST_SCROLL_DST_PIXEL, ST_SCROLL_ADV, ST_SCROLL_STEP,
 
-        ST_PUSH_READ, ST_PUSH_SEND, ST_PUSH_FIND, ST_PUSH_COMPOSE
+        ST_PUSH_READ, ST_PUSH_SEND, ST_PUSH_FIND, ST_PUSH_COMPOSE,
+        ST_COPY_FIND
     } state_t;
 
     localparam [2:0]
@@ -99,7 +100,7 @@ module shama_gpu #(
 
     logic front_sel;
     logic draw_color;
-    logic [7:0] font_id;
+    logic font_id;
     integer cursor_x,cursor_y;
     logic cursor_enabled;
     logic cursor_single;
@@ -414,7 +415,13 @@ module shama_gpu #(
 
     wire last_scan_beat = (SCAN_BITS==32) ? (push_word_column==ROW_WORDS-1) :
                           (push_word_index*32+push_bit_index+1>=(push_row+1)*WIDTH);
-    wire copy_done = state==ST_COPY_WRITE && vram_ready && work_word==FRAME_WORDS-1;
+    // Copy reuses the scanout row selector, column counter and address.
+    // A reset, clear or scroll makes a sequential transfer cheaper than
+    // checking every row. Odd-width frames can share words between rows.
+    logic all_rows;
+    wire dense_copy = SCAN_BITS==1 || all_rows;
+    wire copy_done = (state==ST_COPY_WRITE && vram_ready && work_word==FRAME_WORDS-1) ||
+                     (state==ST_COPY_FIND && push_row>=HEIGHT);
     wire advance_row = (state==ST_PUSH_FIND && !send_row) ||
                        (state==ST_PUSH_SEND && disp_ready && last_scan_beat);
     wire scan_done = state==ST_PUSH_FIND && push_row>=HEIGHT;
@@ -464,6 +471,8 @@ module shama_gpu #(
     always_ff @(posedge clk) begin
         buffer_diff_rows<=dirty_next;
         pending_centers<=pending_next;
+        if(mark_all) all_rows<=1;
+        else if(copy_done) all_rows<=0;
     end
 
     // Share one bit select and replacement path between pixel RMW and
@@ -492,6 +501,9 @@ module shama_gpu #(
     logic [7:0] font_char;
     logic [2:0] font_row;
     logic [4:0] font_bits;
+    // Font 1 thickens a stroke to the right unless that would fill
+    // a one-pixel gap. System notices always read the original ROM row.
+    wire [4:0] text_bits = font_bits | ({5{font_id}} & (font_bits>>1) & ~(font_bits<<1));
 
     shama_font5x7 u_font(
         .ch_in(font_char),
@@ -817,7 +829,7 @@ module shama_gpu #(
             {2'b00,5'd11,1'b0}:narrow_result={31'd0,read_pixel};
             {2'b00,5'd15,1'b?}:narrow_result=presented_rows;
             {2'b00,5'd16,1'b?}:narrow_result={30'd0,cursor_single,cursor_enabled};
-            {2'b00,5'd21,1'b?}:narrow_result={24'd0,font_id};
+            {2'b00,5'd21,1'b?}:narrow_result={31'd0,font_id};
             {2'b00,5'd22,1'b?}:narrow_result={31'd0,draw_color};
             {2'b00,5'd23,1'b?}:narrow_result={24'd0,notice_code};
             default:narrow_result=0;
@@ -1188,10 +1200,8 @@ module shama_gpu #(
 
                         GPU_SET_CLIP,GPU_RESET_CLIP:state<=ST_IDLE;
                         GPU_SET_FONT:begin
-                            // Only the resident 5x7 font is installed. Reject
-                            // unsupported IDs instead of pretending to select one.
-                            if(ca[0]!=0) queue_error<=1;
-                            else font_id<=0;
+                            if(|ca[0][31:1]) queue_error<=1;
+                            else font_id<=ca[0][0];
                             state<=ST_IDLE;
                         end
                         GPU_SET_COLOR:begin draw_color<=ca[0][0];state<=ST_IDLE;end
@@ -1202,7 +1212,10 @@ module shama_gpu #(
                             state<=ST_IDLE;
                         end
 
-                        GPU_COPY_BUFFER:begin work_word<=0;state<=ST_COPY_READ;end
+                        GPU_COPY_BUFFER:begin
+                            if(dense_copy) begin work_word<=0;state<=ST_COPY_READ;end
+                            else begin push_row<=0;state<=ST_COPY_FIND;end
+                        end
                         GPU_SWAP_BUFFER:begin
                             front_sel<=~front_sel;
                             push_row<=0;presented_rows<=0;state<=ST_PUSH_FIND;
@@ -1322,7 +1335,7 @@ module shama_gpu #(
                     end
                 end
                 ST_TEXT_PIXEL:begin
-                    if(font_bits[4-text_col] && raster_visible)
+                    if(text_bits[4-text_col] && raster_visible)
                         start_pixel(PIX_VALUE,draw_color,ST_TEXT_ADV);
                     else state<=ST_TEXT_ADV;
                 end
@@ -1339,10 +1352,26 @@ module shama_gpu #(
                     end else begin lx<=next_x;state<=ST_TEXT_PIXEL;end
                 end
 
+                // COPY never consumes pending cursor/notice work or changes
+                // the presented row count. No memory request during lookup.
+                ST_COPY_FIND:begin
+                    if(push_row>=HEIGHT) state<=ST_IDLE;
+                    else if(|dirty_hit) begin
+                        work_word<=(push_row*WIDTH)/32;
+                        push_word_column<=0;
+                        state<=ST_COPY_READ;
+                    end else push_row<=push_row+1'b1;
+                end
                 ST_COPY_READ:if(vram_ready) state<=ST_COPY_WRITE;
                 ST_COPY_WRITE:if(vram_ready) begin
                     if(work_word==FRAME_WORDS-1) state<=ST_IDLE;
-                    else begin work_word<=next_work_word;state<=ST_COPY_READ;end
+                    else if(!dense_copy && last_scan_beat) begin
+                        push_row<=push_row+1'b1;state<=ST_COPY_FIND;
+                    end else begin
+                        work_word<=next_work_word;
+                        push_word_column<=push_word_column+1'b1;
+                        state<=ST_COPY_READ;
+                    end
                 end
 
                 ST_SCROLL_WORD_PREP:if(SCAN_BITS==32) begin

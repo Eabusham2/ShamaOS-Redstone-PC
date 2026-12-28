@@ -66,10 +66,10 @@ clipped. Invalid resource spans are rejected before any drawing.
 | `0D` | SCROLL | Signed X shift, signed Y shift; exposed pixels become zero |
 | `0E` | SET_CLIP | X0, Y0, X1, Y1, inclusive |
 | `0F` | RESET_CLIP | Restore whole-screen clip |
-| `10` | SET_FONT | Font ID; only resident font 0 is installed |
+| `10` | SET_FONT | 0 for regular, 1 for heavy |
 | `11` | SET_COLOR | Low bit becomes the monochrome drawing color |
 | `12` | SET_CURSOR | X, Y, flags |
-| `13` | COPY_BUFFER | Copy current front to back |
+| `13` | COPY_BUFFER | Make the back buffer match the front, skipping clean rows where possible |
 | `14` | SWAP_BUFFER | Exchange front/back and present changed rows |
 | `15` | PUSH_DIRTY | Present pending rows of current front, including cursor changes |
 | `16` | FENCE | Increment completed counter after earlier queued work |
@@ -88,12 +88,20 @@ BLIT/SPRITE use **one byte per source pixel**, selecting its low bit. Source bit
 source bit 0 leaves the destination unchanged. The complete source rectangle
 must fit the 1024-byte sprite area.
 
-Text uses a resident 5×7 font, six-pixel character advance, and transparent
-background. All 95 printable ASCII bytes are visible, including distinct upper
-and lowercase and assembly punctuation. Other bytes are blank glyphs; firmware
-handles newlines and wrapping. Canonical glyphs in
-[`font5x7.py`](../src/shamaos/font5x7.py) generate
-[`shama_font5x7.sv`](../rtl/shama_font5x7.sv).
+Both fonts use transparent 5×7 glyphs and a six-pixel advance. Font 0 is
+the reset default. Font 1 thickens strokes one pixel to the right unless
+that would fill a one-pixel opening. It preserves the text spacing and all
+95 distinct printable ASCII patterns. Characters such as 6 and G remain
+distinguishable. The transformation changes 91 glyphs and shares the
+[resident ROM](../rtl/shama_font5x7.sv) generated from
+[`font5x7.py`](../src/shamaos/font5x7.py). All other bytes render as blanks.
+Firmware handles newlines and wrapping.
+
+SET_FONT applies to subsequent DRAW_CHAR and DRAW_TEXT commands in queue
+order. Unsupported full-width IDs set the sticky command error and leave
+the active font unchanged. A FENCE before reading the ID at `0x054` ensures
+that a newly submitted selection has taken effect. System notice text uses
+font 0 regardless of the application's selection.
 
 ## Buffers, dirty rows, and cursor
 
@@ -102,6 +110,34 @@ since the last copy. Drawing marks affected rows; clear/scroll marks all rows.
 COPY_BUFFER resets the difference set. SWAP_BUFFER presents the union of pending
 cursor rows and buffer-difference rows. The difference set survives a swap,
 because swapping back must restore the previous image.
+
+For whole-word rows the GPU reuses its scanout row selector to find changed
+rows. It visits each such row in full, independent of the drawing clip. This
+preserves both cases where an app wants to keep the displayed image for its
+next edit and where it wants to discard unpresented work. The row lookup
+uses no VRAM transactions. A copy leaves the cursor, notice, pending display
+updates and last presented row count intact. A reset, clear or scroll selects
+the sequential whole-frame path. Widths not divisible by 32 always use this
+path because neighboring rows can share a VRAM word.
+
+The [timing check](../tests/rtl/gpu_copy_latency.sv) counts core cycles with
+the compact VRAM controller at 320×180. It measures from the first copy
+state through the final response, excluding queue and command dispatch.
+
+| Starting condition | VRAM reads and writes combined | Core cycles |
+|---|---:|---:|
+| Reset, clear or scroll | 3,600 | 23,400 |
+| One changed row other than the last | 20 | 311 |
+| Only the last row changed | 20 | 310 |
+| No changed rows | 0 | 181 |
+
+Reading one word takes five cycles and writing it takes eight. A sparse copy
+checks 180 rows plus one termination cycle, except when the last transfer
+reaches the end of VRAM's destination frame directly. [Additional RTL
+tests](../tests/test_gpu_sparse.py) compare full frame contents with a
+reference that always copies the complete image. They also cover interrupted
+copies, stalled buses, final rows, both fonts and active overlays. The cycle
+counts describe the logical controller with simulated storage.
 
 PUSH_DIRTY never swaps and does not expose unpresented back-buffer edits. With
 no pending rows it emits no pixels. Tracking is conservative: writing an
