@@ -279,7 +279,7 @@ module shama_services #(
             1:workspace_bytes=`SHAMA_EDIT_NAME_BYTES+68+65536;
             2:workspace_bytes=`SHAMA_EDIT_NAME_BYTES+68;
             3:workspace_bytes=`SHAMA_MINER_WORKSPACE_BYTES;
-            5:workspace_bytes=1024;
+            5:workspace_bytes=`SHAMA_TERMINAL_WORKSPACE_BYTES;
             7,8:workspace_bytes=272; // config record plus filename staging at +0x100
             default:workspace_bytes=0;
         endcase
@@ -308,7 +308,7 @@ module shama_services #(
                     if(foreground_app==1) workspace_size=65536;
                 end
                 4:if(foreground_app==3) workspace_size=`SHAMA_MINER_WORKSPACE_BYTES;
-                5:if(foreground_app==5) workspace_size=1024;
+                5:if(foreground_app==5) workspace_size=`SHAMA_TERMINAL_WORKSPACE_BYTES;
                 6:if(foreground_app==8) workspace_size=272;
                 7:if(foreground_app==7) workspace_size=272;
                 default:begin end

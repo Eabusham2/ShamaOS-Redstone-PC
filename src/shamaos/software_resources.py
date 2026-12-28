@@ -10,7 +10,8 @@ from .flashfs import MAX_FILES, FileType, ShamaFS
 from .machine_spec import CACHE_BYTES, FLASH_BYTES, FLASH_WRITE_LIMIT_BYTES, RAM_BYTES, VRAM_BYTES
 from .memory_map import (
     APP_BACKING_BYTES, EDIT_NAME_BYTES, EDIT_CTX_BYTES, EDIT_BUFFER_BYTES,
-    HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES, MINER_WORKSPACE_BYTES, app_heap_spans,
+    HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES, MINER_WORKSPACE_BYTES, TERMINAL_WORKSPACE_BYTES,
+    app_heap_spans,
 )
 from .os_image import APP_IDS, APP_SLOT_BYTES, REFERENCE_BUNDLE_ORDER, FIRMWARE, OSImage
 
@@ -25,7 +26,7 @@ APP_WORKSPACE_BYTES = {
     "files": EDIT_NAME_BYTES + EDIT_CTX_BYTES,
     "miner": MINER_WORKSPACE_BYTES,
     "monitor": 64,
-    "terminal": 1024,
+    "terminal": TERMINAL_WORKSPACE_BYTES,
     "calculator": 0,
     "paint": 272,
     "settings": 272,

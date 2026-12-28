@@ -1165,7 +1165,7 @@ LDIS r3 3
 CMP r10 r3
 BRS.EQ .os_clear_app
 LDIS r1 0x5000
-LDIS r2 1024
+LDIS r2 OS_TERMINAL_SPACE
 LDIS r3 5
 CMP r10 r3
 BRS.EQ .os_clear_app

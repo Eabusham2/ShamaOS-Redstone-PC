@@ -399,7 +399,7 @@ module tb_services;
         check_foreground_heap(2,21,0,0,`SHAMA_EDIT_NAME,`SHAMA_EDIT_NAME_BYTES,EDIT_CTX,68);
         check_foreground_heap(3,1,32'h5000,19,`SHAMA_MINER_BASE,`SHAMA_MINER_WORKSPACE_BYTES,0,0);
         check_foreground_heap(4,21,0,0,0,0,0,0);
-        check_foreground_heap(5,2,32'h6000,18,`SHAMA_TERMINAL_BUF,1024,0,0);
+        check_foreground_heap(5,2,32'h6000,18,`SHAMA_TERMINAL_BUF,`SHAMA_TERMINAL_WORKSPACE_BYTES,0,0);
         check_foreground_heap(6,21,0,0,0,0,0,0);
         check_foreground_heap(7,1,32'h5000,19,`SHAMA_PAINT_BASE,272,0,0);
         check_foreground_heap(8,1,32'h5000,19,`SHAMA_SETTINGS_BASE,272,0,0);

@@ -165,6 +165,18 @@ class FirmwareMachine(CPUReference):
                     r2=0x105
             elif 0x45 <= sid <= 0x4e:
                 self.views.append((sid,tuple(args)))
+            elif sid == SYSCALLS['SYS_GPU_BATCH']:
+                if b>256 or a&3 or a+24*b>len(self.memory):
+                    raise ValueError('command range')
+                import struct
+                records=list(struct.iter_unpack("<6I",self.memory[a:a+24*b]))
+                if any(row[0]>24 for row in records):
+                    raise ValueError('command opcode')
+                for record in records:
+                    for index,value in enumerate(record):
+                        self.write_memory(GPU + 4 + 4*index,4,value)
+                    self.write_memory(GPU + 40,4,1)
+                r1=b
             elif sid in (SYSCALLS['SYS_GPU_SUBMIT'], SYSCALLS['SYS_DRAW_TEXT']):
                 # The kernel forwards these calls through the same GPU registers.
                 if sid == SYSCALLS['SYS_GPU_SUBMIT']:
