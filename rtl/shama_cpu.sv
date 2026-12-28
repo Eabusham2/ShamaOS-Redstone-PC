@@ -120,6 +120,15 @@ module shama_cpu (
     wire [31:0] ext_word = store_value;
 
 `ifdef SHAMA_FLASH_OS
+    // Fetch and decode share a tagged front register. An outstanding
+    // read retains the same word address until its acknowledged transfer.
+    logic [16:0] front_pc;
+    logic front_valid, fetch_pending;
+    wire [31:0] decode_word;
+    wire [16:0] fetch_pc;
+    wire fetch_active;
+    logic [3:0] writeback_rd;
+    wire writeback_valid = |writeback_rd;
     // Only the supervisor can commit a foreground replacement. Ordinary
     // SYS instructions enter the fixed trap vector and never drive DMA.
     wire external_jump_valid = supervisor && state == S_EXEC && ir == 32'h60000fff;
@@ -148,23 +157,56 @@ module shama_cpu (
 `ifdef SHAMA_OS_CODE_BYTES
     // Only the linked instructions are executable. Neither the lookup
     // tables nor the next ShamaFS extent is an extension of the kernel.
-    wire valid_kernel_pc = pc[31:14]==18'h4 && pc[13:0] < (`SHAMA_OS_CODE_BYTES >> 2);
-    wire invalid_vector = (pc == 32'h10000 && mem_rdata != `SHAMA_OS_RESET_VECTOR) ||
-                          (pc == 32'h10001 && mem_rdata != `SHAMA_OS_TRAP_VECTOR);
+    localparam integer CODE_WORDS = `SHAMA_OS_CODE_BYTES >> 2;
+    wire invalid_vector = (front_pc == 17'h10000 && decode_word != `SHAMA_OS_RESET_VECTOR) ||
+                          (front_pc == 17'h10001 && decode_word != `SHAMA_OS_TRAP_VECTOR);
 `else
     // Isolated CPU fixtures supply a different program in the same window.
-    wire valid_kernel_pc = pc[31:14]==18'h4;
+    localparam integer CODE_WORDS = 16384;
     wire invalid_vector = 0;
 `endif
-    wire valid_fetch = supervisor ? valid_kernel_pc : pc < (`SHAMA_APP_BACKING_BYTES>>2);
-    // Only a valid, accepted fetch increments PC. Leave branch, return,
-    // fault and debug paths full-width, including invalid high addresses.
-    localparam integer FETCH_W = $clog2((`SHAMA_APP_BACKING_BYTES>>2) > 32'h14000
-                                      ? (`SHAMA_APP_BACKING_BYTES>>2)+1 : 32'h14001);
-    wire [31:0] next_pc = {{(32-FETCH_W){1'b0}},pc[FETCH_W-1:0] + 1'b1};
+    function automatic logic legal_pc(input logic [31:0] word_address, input logic priv);
+        if (priv) legal_pc = word_address[31:14]==18'h4 && word_address[13:0] < CODE_WORDS;
+        else legal_pc = word_address < (`SHAMA_APP_BACKING_BYTES>>2);
+    endfunction
+    wire valid_fetch = legal_pc(pc, supervisor);
+    // front_pc is admitted only for a complete, valid 32-bit fetch address.
+    // Branch, return, fault and debug addresses retain all 32 bits.
+    wire [31:0] next_pc = {15'b0,front_pc + 1'b1};
+
+    // A one-word automatic data cache serves consecutive byte accesses
+    // to RAM, firmware constants and flash. Include bit 24 and bits 18:2
+    // to distinguish all five mappings, including the hidden backing page.
+    // MMIO is never cached. All stores go to the selected physical device.
+    logic data_valid;
+    logic [17:0] data_tag;
+    logic [31:0] data_word;
+    wire [17:0] load_tag = {effective_addr[24], effective_addr[18:2]};
+    wire cacheable = !effective_addr[25];
+    wire data_hit = state==S_LOAD && !fetch_pending && cacheable && data_valid && data_tag==load_tag;
+    wire load_done = !fetch_pending && (data_hit || mem_ready);
+    wire store_done = !fetch_pending && mem_ready;
+    wire store_ack = mem_valid && mem_we && mem_ready;
+    // Invalidation may conservatively discard a conflict in another
+    // 4 KiB bank. Loads always require a full tag match.
+    wire same_offset = mem_addr[11:2]==data_tag[9:0];
+    wire invalidate_caches = rst || external_jump_valid ||
+        (!external_hold && state==S_EXEC && (opcode==OP_CFLUSH || opcode==OP_FENCE));
+    always_ff @(posedge clk) begin
+        if (invalidate_caches) data_valid <= 0;
+        else if (store_ack && !mem_addr[25]) begin
+            // Invalidate on partial writes, direct SHA/nonce results and
+            // raw flash stores, including writes the flash guard rejected.
+            if (same_offset) data_valid <= 0;
+        end else if (state==S_LOAD && load_done && !data_hit && cacheable && !external_hold) begin
+            data_valid <= 1;
+            data_tag <= load_tag;
+            data_word <= mem_rdata;
+        end
+    end
     logic [31:0] load_word;
     always_comb begin
-        load_word = mem_rdata;
+        load_word = data_hit ? data_word : mem_rdata;
         if (read_input) begin
             case (effective_addr[11:0])
                 0: load_word = {22'd0,controller_latched};
@@ -180,9 +222,9 @@ module shama_cpu (
         end
     end
     always_ff @(posedge clk) begin
-        event_ack <= !rst && !external_hold && state==S_LOAD && mem_ready && read_input && take_event;
+        event_ack <= !rst && !external_hold && state==S_LOAD && load_done && read_input && take_event;
         if (rst) event_ack_data <= 0;
-        else if (!external_hold && state==S_LOAD && mem_ready && read_input && take_event)
+        else if (!external_hold && state==S_LOAD && load_done && read_input && take_event)
             event_ack_data <= payload;
     end
     task automatic enter_firmware();
@@ -195,12 +237,12 @@ module shama_cpu (
             kernel_calls <= 0;
             kernel_data <= 0;
             halted <= 0;
-            pc <= 32'h10001;
             state <= S_FETCH;
         end
     endtask
 `else
     wire [31:0] load_word = mem_rdata;
+    wire load_done = mem_ready, store_done = mem_ready;
     wire [31:0] next_pc = pc + 1'b1;
 `endif
 
@@ -383,8 +425,10 @@ module shama_cpu (
 `else
     wire arithmetic_stall=1'b0;
 `endif
+    // A pending fetch cannot stall the instruction currently in EX.
     assign debug_stall = external_hold || stack_stall || arithmetic_stall ||
-                         (mem_valid && !mem_ready) || (sys_valid && !sys_ready) || sha_busy;
+                         (state!=S_EXEC && mem_valid && !mem_ready) ||
+                         (sys_valid && !sys_ready) || sha_busy;
     genvar register_index;
     generate for(register_index=0;register_index<16;register_index=register_index+1) begin: debug_regs
         assign debug_registers[register_index*32 +:32] = register_index==0 ? 32'd0 : regs[register_index];
@@ -453,9 +497,10 @@ module shama_cpu (
         f_ssig1 = rotr(x,17)^rotr(x,19)^(x>>10);
     endfunction
 
-    function automatic logic cond_true(input logic [3:0] cond);
-        logic slt;
+    function automatic logic cond_true(input logic [3:0] cond, input logic [4:0] flags);
+        logic slt, flag_valid, flag_v, flag_n, flag_c, flag_z;
         begin
+            {flag_valid,flag_v,flag_n,flag_c,flag_z} = flags;
             slt = flag_n ^ flag_v;
             case(cond)
                 4'd0: cond_true = flag_z;
@@ -474,6 +519,8 @@ module shama_cpu (
             endcase
         end
     endfunction
+
+    wire branch_taken = cond_true(rd,debug_flags);
 
     function automatic logic needs_ext(input logic [7:0] op);
         needs_ext = (op==OP_LDI)||(op==OP_LUI)||(op==OP_JMP)||(op==OP_BR)||(op==OP_CALL)
@@ -573,18 +620,29 @@ module shama_cpu (
 `endif
 
         case (state)
-            S_FETCH, S_FETCH_EXT: begin
 `ifdef SHAMA_FLASH_OS
-                mem_valid = valid_fetch;
+            S_FETCH, S_FETCH_EXT, S_EXEC, S_HALTED: begin
+                mem_valid = fetch_active;
+                mem_addr = {13'b0,fetch_pc,2'b00};
+            end
 `else
+            S_FETCH, S_FETCH_EXT: begin
                 mem_valid = 1;
-`endif
                 mem_addr = pc << 2;
             end
+`endif
             S_LOAD,S_STORE: begin
+`ifdef SHAMA_FLASH_OS
+                // A predicted instruction read must finish before
+                // handing the sole memory master to the data operation.
+                mem_valid = !data_hit;
+                mem_addr = fetch_pending ? {13'b0,fetch_pc,2'b00} : {effective_addr[31:2],2'b00};
+                mem_we = state==S_STORE && !fetch_pending;
+`else
                 mem_valid = 1;
                 mem_addr = {effective_addr[31:2],2'b00};
                 mem_we = state==S_STORE;
+`endif
                 if (mem_we) begin
                     // Full words already have offset zero, including
                     // supervisor stack stores. Preserve all inactive bytes.
@@ -797,13 +855,13 @@ module shama_cpu (
     end
 
 `ifdef SHAMA_FLASH_OS
-    wire take_irq = !supervisor && irq!=0 && (state==S_HALTED ||
-                    (state==S_FETCH && valid_fetch && mem_ready && !resume_once));
+    wire take_irq = !supervisor && irq!=0 && ((state==S_HALTED && !fetch_pending) ||
+                    (state==S_FETCH && valid_fetch && !fetch_pending && !writeback_valid && !resume_once));
     wire take_sys = !supervisor && state==S_EXEC && (opcode==OP_SYS || opcode==OP_CFLUSH);
     wire [12:0] trap_cause = take_irq ? irq : opcode==OP_CFLUSH ? 13'h1014 : {1'b0,ir[11:0]};
     wire return_irq = supervisor && state==S_EXEC && opcode==OP_IRET &&
                       kernel_calls==0 && kernel_data==0;
-    wire load_register = state==S_LOAD && mem_ready && !(supervisor && opcode==OP_RET);
+    wire load_register = state==S_LOAD && load_done && !(supervisor && opcode==OP_RET);
 `else
     wire load_register = state==S_LOAD && mem_ready;
     wire store_sysret = state==S_SYS && sys_ready && opcode!=OP_CFLUSH;
@@ -828,7 +886,23 @@ module shama_cpu (
     wire arithmetic_write = 0;
     wire [31:0] write_data = load_register ? loaded : result;
 `endif
+`ifdef SHAMA_FLASH_OS
+    // WB reuses the idle address latch. A scalar feeds that latch in EX,
+    // freeing the register-bank write port for the previous instruction.
+    // A returning load or multiply is already separated from EX by a stall.
+    wire scalar_write = writeback_valid || load_register || arithmetic_write;
+    wire [3:0] write_index = writeback_valid ? writeback_rd : rd;
+    wire [31:0] retiring_value = writeback_valid ? effective_addr : write_data;
+    always_ff @(posedge clk) begin
+        if (rst || external_jump_valid) writeback_rd <= 0;
+        else if (!external_hold)
+            writeback_rd <= (state==S_EXEC && scalar_op) ? rd : 0;
+    end
+`else
     wire scalar_write = (state==S_EXEC && scalar_op) || load_register || arithmetic_write;
+    wire [3:0] write_index = rd;
+    wire [31:0] retiring_value = write_data;
+`endif
 
 `ifdef SHAMA_COMPACT_ARITHMETIC
     wire unequal_words = |alu_value;
@@ -838,13 +912,289 @@ module shama_cpu (
     wire word_is_smaller = compare_word < bswap32(mem_rdata);
 `endif
 
+`ifdef SHAMA_FLASH_OS
+    // IF reads only legal executable words. ID predicts short loops before
+    // EX sees the condition flags. Neither a misprediction nor a cancelled
+    // instruction ever issues a speculative data access or an MMIO read.
+    function automatic logic stream_op(input logic [7:0] op);
+        begin
+            case (op)
+                OP_NOP, OP_MOV, OP_LDI, OP_LUI, OP_LDIS,
+                OP_ADD, OP_ADC, OP_SUB, OP_SBC, OP_NEG, OP_INC, OP_DEC,
+                OP_ADDI, OP_SUBI, OP_ADDIS, OP_SUBIS,
+                OP_AND, OP_OR, OP_XOR, OP_NOR, OP_NAND, OP_XNOR, OP_NOT,
+                OP_SHL, OP_SHR, OP_SAR, OP_ROL, OP_ROR, OP_RSH1,
+                OP_ANDI, OP_ORI, OP_XORI, OP_ANDIS, OP_ORIS, OP_XORIS,
+                OP_CMP, OP_TEST, OP_JMP, OP_JMPS, OP_BR, OP_BRS, OP_LEA,
+                OP_RDPMC, OP_RDTIME, OP_CH, OP_MAJ, OP_BSIG0, OP_BSIG1,
+                OP_SSIG0, OP_SSIG1: stream_op = 1;
+                default: stream_op = 0;
+            endcase
+        end
+    endfunction
+
+    wire need_word = state==S_FETCH || state==S_FETCH_EXT;
+    wire word_matches = front_valid && front_pc==pc[16:0];
+    wire irq_wait = !supervisor && |irq && !resume_once;
+    wire execute_branch = opcode==OP_BR || opcode==OP_BRS;
+    logic predicted_direction;
+    wire prediction_ok = !execute_branch || (predicted_direction==branch_taken);
+    wire [7:0] decode_op = decode_word[31:24];
+    // Reuse the EX address latch for WB. Hold one dependent decode
+    // instead of forwarding a 32-bit bus into all three operand trees.
+    // Interlock the implicit SHA register tuple and the privileged r15
+    // transfer as well as ordinary sources and the counter register port.
+    wire decode_branch = decode_op==OP_BR || decode_op==OP_BRS ||
+                         decode_op==OP_JMP || decode_op==OP_JMPS;
+    wire special_read = decode_op==OP_SHAROUND || decode_op==OP_SYS ||
+                        decode_op==OP_CFLUSH || decode_op==OP_IRET;
+    wire third_source = decode_op==OP_CH || decode_op==OP_MAJ || decode_op==OP_RDPMC;
+    wire dependency = scalar_op && rd!=0 && !decode_branch &&
+                      (special_read || decode_word[23:20]==rd || decode_word[19:16]==rd ||
+                       decode_word[15:12]==rd || (third_source && decode_word[3:0]==rd));
+    // Data operations may prefetch a successor, but issue it only
+    // after completing the current ordered transfer.
+    function automatic logic memory_op(input logic [7:0] op);
+        memory_op = op[7:3]==OP_LDB[7:3] && op[2:1]!=2'b11;
+    endfunction
+    wire chain = state==S_EXEC && front_valid && !memory_op(opcode) && prediction_ok &&
+                 !dependency && !irq_wait && !invalid_vector;
+    wire dispatch = chain ||
+        (need_word && valid_fetch && word_matches &&
+         (state==S_FETCH_EXT || (!invalid_vector && !irq_wait)));
+    wire extension = state==S_FETCH_EXT;
+    wire decode_extension = !extension && needs_ext(decode_op);
+    wire [7:0] predict_op = extension ? opcode : decode_op;
+    wire [3:0] predict_condition = extension ? rd : decode_word[23:20];
+    wire predict_branch = predict_op==OP_BRS || predict_op==OP_BR;
+    wire predict_jump = predict_op==OP_JMPS || predict_op==OP_JMP;
+    wire [16:0] decoded_target = decode_word[16:0];
+    wire target_high = |decode_word[19:17] || ((extension || !predict_branch) && |decode_word[23:20])
+                       || (extension && |decode_word[31:24]);
+    // Predict backward branches taken and forward branches not taken.
+    // Always request an extension first, never treat it as a header.
+    wire predict_taken = !decode_extension &&
+        (predict_jump || (predict_branch && !target_high && decoded_target < next_pc[16:0]));
+    wire [16:0] predicted_pc = predict_taken ? decoded_target : next_pc[16:0];
+    wire stream_next = decode_extension || memory_op(predict_op) ||
+        (stream_op(predict_op) && (!predict_branch || predict_condition<=11));
+    wire demand = need_word && valid_fetch && !word_matches && (extension || !irq_wait);
+    wire preview = dispatch && stream_next && !(predict_taken && target_high)
+                   && legal_pc({15'd0,predicted_pc},supervisor);
+    wire lookup = !rst && !external_hold && !fetch_pending && (demand || preview);
+    assign fetch_pc = fetch_pending ? front_pc : demand ? pc[16:0] : predicted_pc;
+
+    // Eight resident words share four address tags. Each half of a pair
+    // has independent validity. Filling a conflicting tag evicts its pair.
+    // A registered index reads an existing word during ID concurrently
+    // with IF's tag check. No extra instruction payload register is needed.
+    wire [2:0] slot = fetch_pc[2:0];
+    wire [11:0] line_tag = {fetch_pc[16],fetch_pc[13:3]};
+    wire [7:0] hit, fill;
+    wire [11:0] tags [0:3];
+    wire [31:0] words [0:7];
+    wire same_line = tags[fetch_pc[2:1]]==line_tag;
+    wire instruction_hit = same_line && |hit;
+    assign fetch_active = fetch_pending || (lookup && !instruction_hit);
+    wire fill_word = fetch_active && mem_ready;
+    // A write to the visible program window invalidates user words
+    // without evicting the loader loop running in protected flash.
+    wire rewrite_code = store_ack && mem_addr<`SHAMA_APP_BACKING_BYTES;
+    for (genvar pair=0; pair<4; pair++) begin : instruction_pairs
+        logic [11:0] tag;
+        wire select_pair = fetch_pc[2:1]==pair;
+        wire replace_pair = fill_word && select_pair;
+        assign tags[pair] = tag;
+        wire [11:0] next_tag;
+        for (genvar b=0; b<12; b++) begin : tag_bits
+            AO22 maintain(.A(tag[b]), .B(!replace_pair), .C(line_tag[b]), .D(replace_pair),
+                          .Y(next_tag[b]));
+        end
+        always_ff @(posedge clk) tag <= next_tag;
+        for (genvar side=0; side<2; side++) begin : halves
+            localparam integer INDEX = 2*pair+side;
+            logic valid;
+            logic [31:0] word;
+            wire selected_slot = select_pair && slot[0]==side;
+            assign fill[INDEX] = fill_word && selected_slot;
+            assign hit[INDEX] = selected_slot && valid;
+            assign words[INDEX] = word;
+            wire [31:0] next_word;
+            for (genvar b=0; b<32; b++) begin : data_bits
+                AO22 maintain(.A(word[b]), .B(!fill[INDEX]), .C(mem_rdata[b]), .D(fill[INDEX]),
+                              .Y(next_word[b]));
+            end
+            always_ff @(posedge clk) begin
+                word <= next_word;
+                if (invalidate_caches) valid <= 0;
+                else if (fill[INDEX]) valid <= 1;
+                else if ((replace_pair && !same_line) || (rewrite_code && !tag[11]))
+                    valid <= 0;
+            end
+        end
+    end
+    wire [7:0] select_decode;
+    for (genvar index=0;index<8;index++)
+        assign select_decode[index] = front_pc[2:0]==index;
+    for (genvar lane=0;lane<32;lane++) begin : fetch_read
+        wire [3:0] candidates;
+        for (genvar pair=0;pair<4;pair++) begin : pairs
+            AO22 select_word(.A(words[2*pair][lane]), .B(select_decode[2*pair]),
+                             .C(words[2*pair+1][lane]), .D(select_decode[2*pair+1]),
+                             .Y(candidates[pair]));
+        end
+        assign decode_word[lane] = |candidates;
+    end
+    always_ff @(posedge clk) begin
+        if (invalidate_caches) begin
+            front_valid <= 0;
+            fetch_pending <= 0;
+            front_pc <= 0;
+            predicted_direction <= 0;
+        end else begin
+            if (lookup) begin
+                front_pc <= fetch_pc;
+                predicted_direction <= predict_taken;
+            end
+            fetch_pending <= fetch_active && !mem_ready;
+            if (fill_word || (lookup && instruction_hit)) front_valid <= 1;
+            else if ((!external_hold && (lookup || dispatch || take_irq || take_sys || return_irq))
+                     || (rewrite_code && !supervisor))
+                front_valid <= 0;
+        end
+    end
+`endif
+
+    // The address and data latches also hold a long literal, a pending
+    // scalar writeback, or an arithmetic pair. These writers are disjoint.
+    // Decode their enables once, in parallel with each operand, instead of
+    // routing each source through the whole exception/stack priority tree.
+    wire advancing = !rst && !external_jump_valid && !external_hold;
+    wire execute = advancing && state==S_EXEC;
+    wire access_operand = execute && opcode[7:3]==OP_LDB[7:3] && opcode[2:1]!=2'b11;
+    wire write_operand = access_operand && is_store;
+    wire bulk = execute && (opcode==OP_SHA256 || opcode==OP_DSHA256 || opcode==OP_HASHCMP);
+    wire use_pointer = bulk || (execute && opcode==OP_INCNONCE);
+    wire nonce_word = advancing && state==S_NONCE_READ && mem_ready;
+`ifdef SHAMA_FLASH_OS
+    wire pending_result = execute && scalar_op;
+    wire capture_literal = advancing && state==S_FETCH_EXT && dispatch;
+    wire [31:0] literal = decode_word;
+    wire kernel_call = execute && supervisor && (opcode==OP_CALL || opcode==OP_CALLS) &&
+                       kernel_calls!=32;
+    wire kernel_push = execute && supervisor && opcode==OP_PUSH && kernel_data!=64;
+    wire kernel_pop = execute && supervisor && opcode==OP_POP && kernel_data!=0;
+    wire kernel_ret = execute && supervisor && opcode==OP_RET && kernel_calls!=0;
+    wire save_stack = kernel_call || kernel_push;
+    wire stack_access = save_stack || kernel_pop || kernel_ret;
+    // The legal ranges are 0..31 before a call, 1..32 before a return
+    // and 0..63 / 1..64 for pushes and pops. The RAM stacks begin at
+    // 0x2040 and 0x2200; word 64 decrements to 63 in the six-bit index.
+    wire [5:0] call_slot = kernel_calls + (opcode==OP_RET ? 6'd15 : 6'd16);
+    wire [5:0] data_slot = kernel_data[5:0] - (opcode==OP_POP);
+    wire data_slot_used = kernel_push || kernel_pop;
+    wire [13:0] stack_address = {4'b1000,data_slot_used,1'b0,
+                                 data_slot_used ? data_slot : call_slot,2'b00};
+`else
+    wire pending_result = 0, stack_access = 0, save_stack = 0;
+    wire [13:0] stack_address = 0;
+    wire capture_literal = advancing && state==S_FETCH_EXT && mem_ready;
+    wire [31:0] literal = mem_rdata;
+`endif
+`ifdef SHAMA_COMPACT_ARITHMETIC
+    wire begin_pair = execute && (opcode==OP_MUL || opcode==OP_DIV || opcode==OP_MOD);
+    wire advance_pair = advancing && state==S_ARITHMETIC && arithmetic_pair!=4'd15;
+    wire [63:0] pair_bits = next_pair;
+`else
+    wire begin_pair = 0, advance_pair = 0;
+    wire [63:0] pair_bits = 0;
+`endif
+    wire operand_a = begin_pair || bulk;
+    wire keep_address = !rst && !(pending_result || access_operand || use_pointer ||
+                                  begin_pair || advance_pair || stack_access);
+    wire keep_data = !rst && !(capture_literal || write_operand || nonce_word ||
+                               operand_a || advance_pair || save_stack);
+    wire [31:0] address_next, data_next;
+    for (genvar b=0;b<32;b++) begin : work_latches
+        wire pa,pb,pc_bit;
+        AO22 address_a(.A(effective_addr[b]),.B(keep_address),.C(alu_value[b]),.D(access_operand),.Y(pa));
+        AO22 address_b(.A(rd_value[b]),.B(use_pointer),.C(result[b]),.D(pending_result),.Y(pb));
+        if (b<14)
+            AO22 address_c(.A(pair_bits[b+32]),.B(advance_pair),.C(stack_address[b]),.D(stack_access),.Y(pc_bit));
+        else assign pc_bit = pair_bits[b+32] && advance_pair;
+        assign address_next[b]=pa || pb || pc_bit;
+        wire da,db,dc;
+        AO22 data_a(.A(store_value[b]),.B(keep_data),.C(rb_value[b]),.D(write_operand),.Y(da));
+        AO22 data_b(.A(ra_value[b]),.B(operand_a),.C(pair_bits[b]),.D(advance_pair),.Y(db));
+        AO22 data_c(.A(mem_rdata[b]),.B(nonce_word),.C(literal[b]),.D(capture_literal),.Y(dc));
+        assign data_next[b]=da || db || dc || (stack_payload[b] && save_stack);
+    end
+    always_ff @(posedge clk) begin
+        effective_addr <= address_next;
+        store_value <= data_next;
+    end
+
+    // Feed the PC directly from one-hot sources. Dispatch wins over a
+    // correctly predicted branch: the decoded successor already has its
+    // own PC+1. All exceptions and mispredictions keep full-width targets.
+`ifdef SHAMA_PRIVATE_STACKS
+    wire [31:0] stack_result = call_selected_word;
+`else
+    wire [31:0] stack_result = call_stack[(call_sp-1'b1)&8'hff];
+`endif
+`ifdef SHAMA_FLASH_OS
+    wire advance_pc = advancing && dispatch;
+    wire read_header = advance_pc && !extension;
+    wire [31:0] header = decode_word;
+    wire trap_pc = advancing && (take_irq || take_sys);
+    wire [31:0] vector = {15'd0,rst || trap_pc,15'd0,trap_pc};
+    wire from_link = advancing && return_irq;
+    wire [31:0] link_pc = saved_pc;
+    wire from_memory = advancing && state==S_LOAD && load_done && supervisor && opcode==OP_RET;
+    wire [31:0] memory_pc = load_word;
+    wire user_mode = !supervisor;
+    wire call_allowed = supervisor ? kernel_calls!=32 : call_sp!=256;
+`else
+    wire advance_pc = advancing && (state==S_FETCH || state==S_FETCH_EXT) && mem_ready;
+    wire read_header = advance_pc && state==S_FETCH;
+    wire [31:0] header = mem_rdata;
+    wire trap_pc = 0;
+    wire [31:0] vector = 0;
+    wire from_link = advancing && state==S_SYS && sys_ready && sys_jump_valid;
+    wire [31:0] link_pc = sys_jump_pc;
+    wire from_memory = !rst && external_jump_valid;
+    wire [31:0] memory_pc = external_jump_pc;
+    wire user_mode = 1;
+    wire call_allowed = call_sp!=256;
+`endif
+    wire branch_pc = execute && !advance_pc &&
+        (opcode==OP_JMP || opcode==OP_JMPS ||
+         ((opcode==OP_BR || opcode==OP_BRS) && rd<=11 && branch_taken) ||
+         ((opcode==OP_CALL || opcode==OP_CALLS) && call_allowed));
+    wire stack_pc = execute && user_mode && call_sp!=0 && (opcode==OP_RET || opcode==OP_IRET);
+    wire keep_pc = !rst && !external_jump_valid &&
+                   !(advance_pc || branch_pc || from_link || from_memory || stack_pc || trap_pc);
+    wire [31:0] pc_next, ir_next;
+    for (genvar b=0;b<32;b++) begin : instruction_flow
+        wire a,bits,c;
+        AO22 maintain(.A(pc[b]), .B(keep_pc), .C(branch_target[b]), .D(branch_pc), .Y(a));
+        AO22 returns(.A(link_pc[b]), .B(from_link), .C(stack_result[b]), .D(stack_pc), .Y(bits));
+        AO22 fetched(.A(next_pc[b]), .B(advance_pc), .C(memory_pc[b]), .D(from_memory), .Y(c));
+        assign pc_next[b] = a || bits || c || vector[b];
+        AO22 decode(.A(ir[b]), .B(!rst && !read_header), .C(header[b]), .D(read_header), .Y(ir_next[b]));
+    end
+    always_ff @(posedge clk) begin
+        pc <= pc_next;
+        ir <= ir_next;
+    end
+
     // Only SHAROUND replaces eight registers together. Its destinations
     // and shift paths are fixed. Returns and traps also have fixed lanes.
     // Fan reset through a single zero-input bus and the fifteen enables.
     // Sharing the clear path avoids a private reset selector on each bit.
     wire clear_regs = rst || external_jump_valid;
     wire write_enable = !external_hold && scalar_write;
-    wire [31:0] common_data = clear_regs ? 32'b0 : write_data;
+    wire [31:0] common_data = clear_regs ? 32'b0 : retiring_value;
     wire round_write = !clear_regs && !external_hold && state==S_EXEC && opcode==OP_SHAROUND;
     for (genvar r = 1; r < 16; r++) begin : register_bank
         wire [31:0] round_value;
@@ -855,12 +1205,21 @@ module shama_cpu (
         assign regs[r] = value;
         // Choose the input once per row. If neither source writes, the
         // row holds its value and the input selection is immaterial.
-        wire addressed = clear_regs || (write_enable && rd==r);
+        wire addressed = clear_regs || (write_enable && write_index==r);
         wire shift_row = r<=8 && round_write;
         wire from_bus = addressed && !shift_row;
-        wire [31:0] incoming = (r<=8 && !from_bus) ? round_value : common_data;
+        wire [31:0] incoming;
+        wire keep = !addressed && !shift_row;
+        for (genvar lane=0;lane<32;lane++) begin : columns
+            wire ordinary;
+            AO22 select_value(.A(value[lane]), .B(keep), .C(common_data[lane]), .D(from_bus),
+                              .Y(ordinary));
+            if (r<=8) begin : shift
+                AO21 advance(.A(round_value[lane]), .B(shift_row), .C(ordinary), .Y(incoming[lane]));
+            end else assign incoming[lane] = ordinary;
+        end
         always_ff @(posedge clk) begin
-            if (addressed || shift_row) value <= incoming;
+            value <= incoming;
 `ifdef SHAMA_FLASH_OS
             if (r==15 && !clear_regs && !external_hold && (take_irq || take_sys || return_irq))
                 value <= return_irq ? saved_r15 : {19'd0,trap_cause};
@@ -875,14 +1234,10 @@ module shama_cpu (
         if (rst) begin
             state <= S_FETCH;
 `ifdef SHAMA_FLASH_OS
-            pc <= 32'h10000;
             supervisor <= 1;
             saved_pc <= 0; saved_r15 <= 0; saved_flags <= 0; saved_halt <= 0;
             kernel_calls <= 0; kernel_data <= 0; resume_once <= 0;
-`else
-            pc <= 0;
 `endif
-            ir <= 0;
             // Empty pointers hide old stack words until a push overwrites them.
             call_sp <= 0;
             data_sp <= 0;
@@ -891,7 +1246,6 @@ module shama_cpu (
             fault_code <= 0;
             round_counter <= 0;
             cache_flush <= 0;
-            effective_addr <= 0; store_value <= 0;
             hash_start <= 0;
             sha_word_index <= 0;
             comparison_decided <= 0; comparison_less <= 0;
@@ -902,7 +1256,6 @@ module shama_cpu (
             kernel_calls <= 0;
             kernel_data <= 0;
 `endif
-            pc <= external_jump_pc;
             state <= S_FETCH;
             halted <= 1'b0;
             fault_code <= 0;
@@ -924,20 +1277,18 @@ module shama_cpu (
             hash_start <= 0;
 
 `ifdef SHAMA_FLASH_OS
-            // Always finish an accepted fetch. An asynchronous request
-            // discards the fetched word and resumes at the same PC.
-            if ((state==S_FETCH || state==S_FETCH_EXT) && !valid_fetch) fault(8'd8);
-            else if (supervisor && state==S_FETCH && mem_ready && invalid_vector) fault(8'd1);
+            // Drain an already issued speculative read before a fault or
+            // interrupt. An aborted prediction never raises a vector fault.
+            if (need_word && !valid_fetch && !fetch_pending) fault(8'd8);
+            else if (supervisor && state==S_FETCH && word_matches && invalid_vector) fault(8'd1);
             else if (take_irq) enter_firmware();
             else
 `endif
             case(state)
-                S_FETCH: if (mem_ready) begin
 `ifdef SHAMA_FLASH_OS
-                    resume_once <= 0;
-`endif
-                    ir <= mem_rdata;
-                    pc <= next_pc;
+                S_FETCH, S_FETCH_EXT: begin end  // ID dispatch is shared below.
+`else
+                S_FETCH: if (mem_ready) begin
                     if (needs_ext(mem_rdata[31:24]))
                         state <= S_FETCH_EXT;
                     else
@@ -945,11 +1296,10 @@ module shama_cpu (
                 end
 
                 S_FETCH_EXT: if (mem_ready) begin
-                    store_value <= mem_rdata;
-                    pc <= next_pc;
                     state <= S_EXEC;
                 end
 
+`endif
                 S_EXEC: begin
                     case(opcode)
                         OP_NOP: state <= S_FETCH;
@@ -963,30 +1313,26 @@ module shama_cpu (
 `ifdef SHAMA_COMPACT_ARITHMETIC
                         OP_MUL, OP_DIV, OP_MOD: begin
                             // Count once at EXEC, as for multi-cycle loads.
-                            effective_addr<=0;
-                            store_value<=ra_value;
                             sha_word_index<=0;
                             state<=S_ARITHMETIC;
                         end
 `endif
                         OP_TEST: state<=S_FETCH;
-                        OP_JMP, OP_JMPS: begin pc<=branch_target; state<=S_FETCH; end
-                        OP_BR, OP_BRS: begin if(rd>11) fault(8'd2); else begin if(cond_true(rd)) pc<=branch_target; state<=S_FETCH; end end
+                        OP_JMP, OP_JMPS: state<=S_FETCH;
+                        OP_BR, OP_BRS: begin if(rd>11) fault(8'd2); else state<=S_FETCH; end
                         OP_CALL, OP_CALLS: begin
 `ifdef SHAMA_FLASH_OS
                             if (supervisor) begin
                                 if (kernel_calls==32) fault(8'd3);
                                 else begin
-                                    effective_addr <= 32'h2040 + {25'd0,kernel_calls[4:0],2'b0};
-                                    store_value <= stack_payload;
                                     kernel_calls <= kernel_calls + 1'b1;
-                                    pc <= branch_target; state <= S_STORE;
+                                    state <= S_STORE;
                                 end
                             end else
 `endif
                             if(call_sp==256) fault(8'd3);
                             else begin
-                                call_sp<=call_sp+1'b1; pc<=branch_target;
+                                call_sp<=call_sp+1'b1;
 `ifdef SHAMA_PRIVATE_STACKS
                                 call_row_address<=call_sp[7:0];
                                 stack_write_data<=stack_payload; state<=S_STACK_SETUP;
@@ -1001,7 +1347,6 @@ module shama_cpu (
                                 if (kernel_calls!=0 || kernel_data!=0) fault(8'd4);
                                 else begin
                                     supervisor <= 0; resume_once <= 1;
-                                    pc <= saved_pc;
                                     {flag_valid,flag_v,flag_n,flag_c,flag_z} <= saved_flags;
                                     halted <= saved_halt;
                                     if (saved_halt) state <= S_HALTED;
@@ -1010,7 +1355,6 @@ module shama_cpu (
                             end else if (supervisor) begin
                                 if (kernel_calls==0) fault(8'd4);
                                 else begin
-                                    effective_addr <= 32'h203c + {24'd0,kernel_calls,2'b0};
                                     kernel_calls <= kernel_calls - 1'b1;
                                     state <= S_LOAD;
                                 end
@@ -1021,9 +1365,6 @@ module shama_cpu (
                                 call_sp<=call_sp-1'b1; state<=S_FETCH;
 `ifdef SHAMA_PRIVATE_STACKS
                                 call_row_address<=call_sp[7:0]-8'd2;
-                                pc<=call_selected_word;
-`else
-                                pc<=call_stack[(call_sp-1'b1)&8'hff];
 `endif
                             end
                         end
@@ -1032,8 +1373,6 @@ module shama_cpu (
                             if (supervisor) begin
                                 if (kernel_data==64) fault(8'd5);
                                 else begin
-                                    effective_addr <= {24'h000022,kernel_data[5:0],2'b0};
-                                    store_value <= stack_payload;
                                     kernel_data <= kernel_data + 1'b1;
                                     state <= S_STORE;
                                 end
@@ -1055,7 +1394,6 @@ module shama_cpu (
                             if (supervisor) begin
                                 if (kernel_data==0) fault(8'd6);
                                 else begin
-                                    effective_addr <= 32'h21fc + {23'd0,kernel_data,2'b0};
                                     kernel_data <= kernel_data - 1'b1;
                                     state <= S_LOAD;
                                 end
@@ -1071,8 +1409,6 @@ module shama_cpu (
                         end
 
                         OP_LDB,OP_LDH,OP_LDW,OP_STB,OP_STH,OP_STW: begin
-                            effective_addr <= alu_value;
-                            if (is_store) store_value <= rb_value;
                             if (!data_address_ok(alu_value,mem_size)) fault(8'd8);
 `ifdef SHAMA_FLASH_OS
                             else if (is_store && alu_value[31:16]==16'h0004) fault(8'd8);
@@ -1099,8 +1435,6 @@ module shama_cpu (
                             state<=S_FETCH;
                         end
                         OP_SHA256,OP_DSHA256,OP_HASHCMP: begin
-                            effective_addr <= rd_value;
-                            store_value <= ra_value;
                             sha_word_index <= 0;
                             if (|ra_value[1:0] || |rd_value[1:0]) fault(8'd7);
                             else if (!source_fits || !destination_fits) fault(8'd8);
@@ -1109,7 +1443,6 @@ module shama_cpu (
                             else state<=S_SHA64_LOAD;
                         end
                         OP_INCNONCE: begin
-                            effective_addr <= rd_value;
                             if (|rd_value[1:0]) fault(8'd7);
                             else if (!destination_fits) fault(8'd8);
                             else state<=S_NONCE_READ;
@@ -1130,25 +1463,15 @@ module shama_cpu (
                     if(arithmetic_pair==4'd15) begin
                         state<=S_FETCH;
                     end else begin
-                        {effective_addr,store_value}<=next_pair;
                         sha_word_index<=sha_word_index+1'b1;
                     end
                 end
 `endif
-                S_LOAD: if(mem_ready) begin
-`ifdef SHAMA_FLASH_OS
-                    if (supervisor && opcode==OP_RET) pc <= load_word;
-`endif
-                    state <= S_FETCH;
-                end
-                S_STORE: if(mem_ready) state <= S_FETCH;
+                S_LOAD: if(load_done) state<=S_FETCH;
+                S_STORE: if(store_done) state <= S_FETCH;
 
 `ifndef SHAMA_FLASH_OS
-                S_SYS: if(sys_ready) begin
-                    if(sys_jump_valid)
-                        pc <= sys_jump_pc;
-                    state <= S_FETCH;
-                end
+                S_SYS: if(sys_ready) state<=S_FETCH;
 
 `endif
                 S_SHA64_LOAD,S_DSHA_LOAD: if(mem_ready) begin
@@ -1197,12 +1520,23 @@ module shama_cpu (
                 end
                 S_HASH_COMPARE: begin flag_valid <= !comparison_decided || comparison_less; state<=S_FETCH; end
 
-                S_NONCE_READ: if(mem_ready) begin store_value<=mem_rdata; state<=S_NONCE_WRITE; end
+                S_NONCE_READ: if(mem_ready) state<=S_NONCE_WRITE;
                 S_NONCE_WRITE: if(mem_ready) state<=S_FETCH;
 
                 S_HALTED: begin halted<=1; end
                 default: state<=S_FETCH;
             endcase
+`ifdef SHAMA_FLASH_OS
+            if (dispatch) begin
+                if (state==S_FETCH_EXT) begin
+                    state <= S_EXEC;
+                end else begin
+                    resume_once <= 0;
+                    if (decode_extension) state <= S_FETCH_EXT;
+                    else state <= S_EXEC;
+                end
+            end
+`endif
         end
     end
 endmodule

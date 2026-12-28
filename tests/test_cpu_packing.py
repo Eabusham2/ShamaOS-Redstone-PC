@@ -14,10 +14,11 @@ def test_accepted_fetch_increment_covers_the_entire_window(tmp_path, linked):
     # A rejected fetch retains its original 32-bit PC. For all accepted
     # addresses, including the last word, the short adder must match PC+1.
     params = '`include "shama_flash_params.svh"\n' if linked else ""
-    fetch = _extract("`ifdef SHAMA_OS_CODE_BYTES", "    logic [31:0] load_word;")
+    fetch = _extract("`ifdef SHAMA_OS_CODE_BYTES", "    // A one-word automatic data cache")
     _prove(tmp_path, params + """
 `include "shama_boot_params.svh"
-module verify(input [31:0] pc, mem_rdata, input supervisor, output mismatch);
+module verify(input [31:0] pc, decode_word, input supervisor, output mismatch);
+    wire [16:0] front_pc = pc[16:0];
 """ + fetch + """
     assign mismatch = valid_fetch && next_pc != (pc + 32'd1);
 endmodule

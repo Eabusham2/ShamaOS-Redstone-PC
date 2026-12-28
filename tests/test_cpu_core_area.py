@@ -134,6 +134,8 @@ module verify(input clk,rst,external_jump_valid,external_hold,scalar_write,take_
     localparam [5:0] S_EXEC=2;
     wire [31:0] regs [0:15];
     assign regs[0] = 0;
+    wire [3:0] write_index = rd;
+    wire [31:0] retiring_value = write_data;
 """ + OPS + controls + """
     wire [15:1] bad;
     for (genvar lane=1; lane<16; lane++) begin : check_lane
@@ -158,8 +160,9 @@ module verify(input clk,rst,external_jump_valid,external_hold,scalar_write,take_
     assign mismatch = |bad;
 endmodule
 """
-    (tmp_path/"regs.sv").write_text(source)
-    script = ("read_verilog -sv regs.sv; prep -top verify; opt; "
+    cells = Path(__file__).resolve().parents[1] / "rtl/shama_native_cells.svh"
+    (tmp_path/"regs.sv").write_text(cells.read_text() + "\n" + source)
+    script = ("read_verilog -sv -nosynthesis regs.sv; prep -top verify -flatten; opt; "
               "sat -seq 3 -set-init-zero -verify -prove mismatch 0")
     result = subprocess.run([yosys,"-p",script],cwd=tmp_path,capture_output=True,text=True,timeout=45)
     assert result.returncode==0 and "SUCCESS" in result.stdout, result.stdout[-1000:]+result.stderr[-500:]
