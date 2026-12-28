@@ -48,7 +48,8 @@ def test_registered_lane_reduces_the_routed_area_with_the_same_state(tmp_path):
         ("joined","AO22 pair(.A(q[i]),.B(keep),.C(data[i]),.D(write),.Y(d[i]));"),
     ]:
         source = tmp_path/f"{key}.sv"
-        source.write_text(f"""module registered(input clk,keep,write,input [7:0] data,output reg [7:0] q);
+        source.write_text(f"""`include "shama_native_cells.svh"
+        module registered(input clk,keep,write,input [7:0] data,output reg [7:0] q);
         wire [7:0] d;
         for (genvar i=0;i<8;i=i+1) begin : columns
             {expression}
@@ -57,7 +58,7 @@ def test_registered_lane_reduces_the_routed_area_with_the_same_state(tmp_path):
         endmodule
         """)
         path = tmp_path/f"{key}.json"
-        synthesize_json([ROOT/"rtl/shama_native_cells.svh",source], top="registered",
+        synthesize_json([source], top="registered",
                         output_json=path, mapping_mode="abc-data")
         if key == "joined":
             cells = json.loads(path.read_bytes())["modules"]["registered"]["cells"]

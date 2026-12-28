@@ -304,7 +304,9 @@ def synthesize_json(
     output.parent.mkdir(parents=True, exist_ok=True)
 
     commands = [
-        "read_verilog -sv -I " + _quote_yosys(root / "rtl") + " " + " ".join(_quote_yosys(p) for p in rtl_files),
+        # The tool runs at repo_root. Yosys 0.33 retains quotes in -I
+        # arguments, which breaks includes in external test and wrapper files.
+        "read_verilog -sv -I rtl " + " ".join(_quote_yosys(p) for p in rtl_files),
         f"hierarchy -check -top {top}",
     ]
     if blackbox_modules:
