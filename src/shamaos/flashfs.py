@@ -28,6 +28,7 @@ JOURNAL_CHECKSUM_SEED = 0x53464A31
 # The committed marker selects the format; an uncommitted payload is ignored.
 # No new extent is needed and the complete 32 KiB history stays contiguous.
 HISTORY_JOURNAL_MAGIC = 0x324E524A  # little-endian JRN2
+MINER_CHECKPOINT_MAGIC = 0x334E524A  # JRN3 binds state and history in one commit
 HISTORY_JOURNAL_CHECKSUM_SEED = 0x53464A32
 HISTORY_JOURNAL_CHECKSUM_OFFSET = 84
 HISTORY_JOURNAL_DATA_OFFSET = 88
@@ -478,15 +479,42 @@ class ShamaFS:
         working = bytearray(image)
         marker, journal_index = struct.unpack_from("<II", image, JOURNAL_OFFSET)
         if marker:
-            if marker not in (JOURNAL_MAGIC, HISTORY_JOURNAL_MAGIC) or journal_index >= MAX_FILES:
+            if marker not in (JOURNAL_MAGIC, HISTORY_JOURNAL_MAGIC, MINER_CHECKPOINT_MAGIC) or journal_index >= MAX_FILES:
                 raise ValueError("invalid committed journal header")
             off = table_start * block_size + journal_index * ENTRY_SIZE
-            if marker == JOURNAL_MAGIC:
+            if marker in (JOURNAL_MAGIC, MINER_CHECKPOINT_MAGIC):
                 payload = bytes(image[JOURNAL_ENTRY_OFFSET:JOURNAL_ENTRY_OFFSET + ENTRY_SIZE])
                 checksum, = struct.unpack_from("<I", image, JOURNAL_CHECKSUM_OFFSET)
                 if checksum != cls.journal_checksum(journal_index, payload):
                     raise ValueError("committed journal checksum mismatch")
                 working[off:off + ENTRY_SIZE] = payload
+                if marker == MINER_CHECKPOINT_MAGIC:
+                    # The new state is already in a copy-on-write extent. Its
+                    # first half is also the history record. The final table
+                    # scan checks exclusive ownership before returning data.
+                    live, kind, _, size, block, count, _, n, name = struct.unpack(ENTRY_FMT, payload)
+                    if (block_size != 256 or live != 1 or kind != FileType.CFG or size != 256
+                            or not data_start <= block < block_count or count != 1
+                            or n != 15 or name[:n] != b"miner-state.cfg"):
+                        raise ValueError("invalid Miner checkpoint state")
+                    idx, start, gen, seal = struct.unpack_from("<4I", image, 140)
+                    state = image[block * 256:(block + 1) * 256]
+                    check = checksum ^ idx ^ start ^ gen
+                    for word in struct.unpack("<64I", state):
+                        check ^= word
+                    if check != seal or idx >= MAX_FILES or idx == journal_index:
+                        raise ValueError("invalid Miner checkpoint descriptor")
+                    log = table_start * block_size + idx * ENTRY_SIZE
+                    live, kind, _, size, block, count, generation, n, name = struct.unpack_from(ENTRY_FMT, image, log)
+                    after = (gen + 1) & 0xffffffff
+                    if (live != 1 or kind != FileType.LOG or size != 32768 or count != 128
+                            or generation not in (gen, after) or start != block
+                            or block < data_start or block + count > block_count
+                            or n != 17 or name[:n] != b"miner-history.log"):
+                        raise ValueError("invalid Miner checkpoint history")
+                    target = start * block_size + state[8] * HISTORY_RECORD_BYTES
+                    working[target:target + HISTORY_RECORD_BYTES] = state[:HISTORY_RECORD_BYTES]
+                    struct.pack_into("<I", working, log + 16, after)
             else:
                 slot, start, prior_generation, checksum = struct.unpack_from("<4I", image, 72)
                 record = bytes(image[HISTORY_JOURNAL_DATA_OFFSET:HISTORY_JOURNAL_DATA_OFFSET + HISTORY_RECORD_BYTES])

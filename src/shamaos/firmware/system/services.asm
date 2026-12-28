@@ -703,9 +703,18 @@ LDIS r15 SYS_FILE_WRITE
 JMPS .os_save
 .os_save_miner
 LDIS r1 OS_RECORD
+; Leaving before the miner has restored or initialized a record must
+; never replace a valid saved run with an all-zero workspace.
+LDW r4 r1 0
+LDI r5 0x31524d53
+CMP r4 r5
+BRS.NE .os_release_app
+LDW r4 r1 4
+DEC r4
+BRS.NE .os_release_app
 STW r1 r0 24
 LDIS r2 256
-LDIS r15 SYS_MINER_SAVE_STATE
+LDIS r15 0x054
 .os_save
 CALLS .fs_entry
 LDIS r14 OS_STATE

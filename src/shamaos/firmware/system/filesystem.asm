@@ -38,6 +38,10 @@ define FS_THRESHOLD 194560
 define FS_RAM_END 98304
 define FS_JRN1 0x314e524a
 define FS_JRN2 0x324e524a
+define FS_JRN3 0x334e524a
+define FS_FINAL 0x054
+define FS_PAIR_START 56
+define FS_PAIR_GEN 60
 define FS_ENTRY_SEED 0x53464a31
 define FS_RECORD_SEED 0x53464a32
 
@@ -580,6 +584,9 @@ LEA r2 r13 68
 LDIS r3 17
 CALLS .fs_checksum
 STW r13 r1 136
+LDIS r4 FS_FINAL
+CMP r15 r4
+BRS.EQ .fs_pair_commit
 LDI r4 FS_JRN1
 STW r13 r4 64
 .fs_apply_entry
@@ -590,9 +597,107 @@ CALLS .fs_copy
 STW r13 r0 64
 RET
 
+; JRN3 publishes a copy-on-write state and its 128-byte history prefix
+; with one marker. The descriptor and checksums occupy reserved space.
+; Retrying after any acknowledged word replays the same generation.
+.fs_pair_commit
+LDIS r4 OS_HISTORY_INDEX
+STW r13 r4 140
+LDW r4 r14 FS_PAIR_START
+STW r13 r4 144
+LDW r4 r14 FS_PAIR_GEN
+STW r13 r4 148
+CALLS .fs_pair_sum
+STW r13 r1 152
+LDI r4 FS_JRN3
+STW r13 r4 64
+.fs_apply_pair
+LDW r2 r13 144
+LDIS r4 8
+SHL r2 r2 r4
+ADD r2 r2 r13
+LDW r1 r13 80
+SHL r1 r1 r4
+ADD r1 r1 r13
+LDB r3 r1 8
+LDIS r4 7
+SHL r3 r3 r4
+ADD r2 r2 r3
+LDIS r3 128
+CALLS .fs_copy
+LDW r4 r13 148
+INC r4
+LDI r5 FS_TABLE
+LDIS r6 OS_HISTORY_INDEX
+LDIS r3 6
+SHL r6 r6 r3
+ADD r5 r5 r6
+STW r5 r4 16
+JMPS .fs_apply_entry
+
+.fs_pair_sum
+LDW r1 r13 136
+LEA r2 r13 140
+LDIS r3 3
+CALLS .fs_checksum
+LDW r2 r13 80
+LDIS r3 8
+SHL r2 r2 r3
+ADD r2 r2 r13
+LDIS r3 64
+JMPS .fs_checksum
+
+; The normal mount pass has already checked the post-image's complete
+; directory and bitmap. Validate both identities before any replay write.
+.fs_pair_validate
+LEA r12 r13 72
+CALLS .fs_state_identity
+CMP r1 r0
+BRS.NE .fs_error
+LDW r4 r13 140
+LDIS r5 OS_HISTORY_INDEX
+CMP r4 r5
+BRS.NE .fs_bad_media
+CALLS .fs_history_file
+CMP r1 r0
+BRS.NE .fs_error
+LDW r4 r12 8
+LDW r5 r13 144
+CMP r4 r5
+BRS.NE .fs_bad_media
+LDW r4 r12 16
+LDW r5 r13 148
+SUB r4 r4 r5
+LDIS r5 2
+CMP r4 r5
+BRS.C .fs_bad_media
+CALLS .fs_pair_sum
+LDW r4 r13 152
+CMP r1 r4
+BRS.NE .fs_bad_media
+LDIS r11 OS_STATE_INDEX
+LDW r12 r14 FS_PENDING
+CALLS .fs_apply_pair
+JMPS .fs_ok
+
 ; Miner persistence. Slot indices are generated from the installed image.
 ; Verify both the slot and the canonical identity before touching file data.
 .fs_miner
+LDIS r4 FS_FINAL
+CMP r15 r4
+BRS.NE .fs_public_miner
+LDIS r4 256
+CMP r2 r4
+BRS.NE .fs_bad_range
+CALLS .fs_history_file
+CMP r1 r0
+BRS.NE .fs_error
+LDW r4 r12 8
+STW r14 r4 FS_PAIR_START
+LDW r4 r12 16
+STW r14 r4 FS_PAIR_GEN
+JMPS .fs_miner_state
+.fs_public_miner
 LDIS r4 SYS_MINER_LOAD_STATE
 CMP r4 r15
 BRS.NC .fs_bad_handle
@@ -634,8 +739,16 @@ LDIS r11 OS_STATE_INDEX
 CALLS .fs_get_entry
 CMP r1 r0
 BRS.NE .fs_error
+CALLS .fs_state_identity
+CMP r1 r0
+BRS.NE .fs_error
+JMPS .fs_state_args
+.fs_state_identity
 CMP r12 r0
 BRS.EQ .fs_bad_media
+LDB r4 r12 0
+DEC r4
+BRS.NE .fs_bad_media
 LDB r4 r12 1
 LDIS r5 6
 CMP r4 r5
@@ -653,6 +766,8 @@ LDIS r2 FS_STATE_NAME
 CALLS .fs_equal
 CMP r1 r0
 BRS.EQ .fs_bad_media
+JMPS .fs_ok
+.fs_state_args
 LDW r1 r14 FS_A1
 LDW r2 r14 FS_A2
 LDIS r5 256
@@ -661,9 +776,9 @@ BRS.NC .fs_bad_range
 CALLS .fs_range
 CMP r1 r0
 BRS.NE .fs_error
-LDIS r4 SYS_MINER_SAVE_STATE
+LDIS r4 SYS_MINER_LOAD_STATE
 CMP r15 r4
-BRS.EQ .fs_state_save
+BRS.NE .fs_state_save
 LDW r1 r12 8
 LDIS r4 8
 SHL r1 r1 r4
@@ -805,7 +920,14 @@ CMP r4 r5
 BRS.EQ .fs_hj_check
 LDI r5 FS_JRN1
 CMP r4 r5
+BRS.EQ .fs_entry_check
+LDI r5 FS_JRN3
+CMP r4 r5
 BRS.NE .fs_bad_media
+LDIS r5 OS_STATE_INDEX
+CMP r11 r5
+BRS.NE .fs_bad_media
+.fs_entry_check
 LDIS r5 OS_SYS_INDEX
 CMP r11 r5
 BRS.EQ .fs_bad_media
@@ -956,8 +1078,17 @@ BRS.EQ .fs_mounted
 LDW r12 r14 FS_PENDING
 CMP r12 r0
 BRS.EQ .fs_history_replay
+LDI r5 FS_JRN3
+CMP r4 r5
+BRS.NE .fs_single_replay
+CALLS .fs_pair_validate
+CMP r2 r0
+BRS.NEG .fs_error
+JMPS .fs_redone
+.fs_single_replay
 LDW r11 r13 68
 CALLS .fs_apply_entry
+.fs_redone
 ; A live redone entry was provisionally referenced at journal offset 72.
 ; Its index chain uses slots, so only the pointer to that slot changes.
 LDB r4 r12 0
