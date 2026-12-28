@@ -14,40 +14,52 @@ NAME_EDIT = 0x2430
 
 
 class DeferredTextMachine(FirmwareMachine):
-    """Keep submitted text busy until a fence, as an asynchronous GPU can."""
+    """Defer text reads to the next VRAM grant or fence, as in shama_gpu."""
 
     def __init__(self, app, fs=None):
-        self.text_pending = False
-        self.frame_depth = 0
-        self.frames = 0
+        self.text_pending = []
+        self.present_pending = False
+        self.frames = self.fences = self.staging_stalls = 0
         super().__init__(app, fs)
 
+    def retire_text(self):
+        for offset, data in self.text_pending:
+            assert self.gpu[offset:offset + len(data)] == data
+        self.text_pending.clear()
+
     def write_memory(self, addr, size, value):
-        if addr < GPU + 0x500 and addr + size > GPU + 0x4a0:
-            assert not self.text_pending, "text scratch changed before its fence"
+        if addr < GPU + 0x500 and addr + size > GPU + 0x400:
+            # The direct window stalls until the raster engine and FIFO
+            # are idle. Verify every prior payload before granting the store.
+            if self.text_pending:
+                self.staging_stalls += 1
+                self.retire_text()
         super().write_memory(addr, size, value)
         if addr == GPU + 40 and value:
-            op = self.read_memory(GPU + 4, 4)
-            if op == 0x13:
-                assert self.frame_depth == 0, "nested text frame"
-                self.frame_depth = 1
+            op, args, data = self.draws[-1]
+            if op in (GPUOp.SWAP_BUFFER, GPUOp.PUSH_DIRTY):
+                assert not self.present_pending, "second presentation without a fence"
+                self.present_pending = True
                 self.frames += 1
-            elif op == 0x14:
-                assert self.frame_depth == 1, "end without a text frame"
-                self.frame_depth = 0
-            elif op == 0x0c:
-                assert self.frame_depth == 1, "text submitted outside its frame"
-                self.text_pending = True
+            elif op == GPUOp.DRAW_TEXT:
+                assert not self.present_pending
+                assert len(data) == args[1] and args[1] > 0
+                self.text_pending.append((0x400 + args[0], data))
+            elif self.present_pending:
+                assert op == GPUOp.COPY_BUFFER, "only the post-swap mirror may follow a presentation"
 
     def syscall(self, sid):
         if sid == SYSCALLS["SYS_GPU_FENCE"]:
-            self.text_pending = False
+            self.retire_text()
+            assert self.present_pending
+            self.present_pending = False
+            self.fences += 1
         super().syscall(sid)
 
     def settle(self, limit=400000):
         super().settle(limit)
-        assert not self.text_pending
-        assert self.frame_depth == 0
+        assert not self.text_pending and not self.present_pending
+        assert self.frames == self.fences
         assert not self.call_stack and not self.data_stack
 
 
@@ -154,7 +166,10 @@ def test_files_shared_rendering_preserves_fences_in_every_display_mode():
     assert machine.regs[9] == 4 and fs.exists("docs/renamed.txt")
     machine.event(B)
     assert machine.frames > 30
-    assert machine.frames == sum(view == SYSCALLS["SYS_UI_FILE_LIST"] for view, _ in machine.views)
+    prepared = sum(view == SYSCALLS["SYS_UI_FILE_LIST"] and args[0] & 512 != 0
+                   for view, args in machine.views)
+    assert 0 < prepared < machine.frames  # Single glyphs can skip the entire view.
+    assert machine.staging_stalls > 0
 
 
 class PresentedEditor(DeferredTextMachine):
@@ -278,8 +293,8 @@ def test_visible_caret_never_inverts_a_letter_in_either_neighboring_row():
 def test_append_tab_cursor_and_newline_update_only_affected_pixels():
     m = _visible_program("ABC")
     assert _shown(m) == [(56, b"ABC")]
-    assert [op for op, _, _ in m.draws] == [0x13, 0x0b, 0x12, 0x14]
-    assert m.draws[1][1][:3] == [ord("C"), 16, 56]
+    assert [op for op, _, _ in m.draws] == [0x0b, 0x12, 0x14, 0x13]
+    assert m.draws[0][1][:3] == [ord("C"), 16, 56]
     assert 0 < m.panel.presented_rows <= 12
     m.views.clear()
     m.type("\tX")
@@ -300,6 +315,7 @@ def test_mid_line_reflow_preserves_static_bands_and_wipes_old_tail():
     m.views.clear()
     for x,y in ((123, 5), (11, 44), (150, 157)):
         m.panel.front.set(x, y)
+        m.panel.back.set(x, y)  # Mirror the same stationary GUI bands on both planes.
     header = m.panel.front._rows[:56]
     footer = m.panel.front._rows[136:]
     m.event(LEFT)

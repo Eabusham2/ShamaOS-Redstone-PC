@@ -80,13 +80,63 @@ SUBIS r15 SYS_YIELD
 BRS.EQ .os_idle
 DEC r15
 BRS.NE .os_not_poll
+; A single read both captures and acknowledges the presented record.
+; Use only hardware-saved r15 and the two result registers until an
+; actual foreground switch needs the complete software frame.
 LDI r15 OS_INPUT
-LDW r2 r15 20
-CMP r2 r0
+LDW r1 r15 24
+CMP r1 r0
 BRS.EQ .os_idle
-MOV r15 r0
+LDW r2 r15 12
+ANDIS r2 256
+LDIS r15 OS_STATE
+STW r15 r2 OS_OVERFLOW
+LDIS r15 22
+SHR r2 r1 r15
+LDIS r15 10
+SHL r1 r1 r15
+; Only the low event byte selects a universal action (codes 22..25).
+MOV r15 r1
+ANDIS r15 0x3fc00
+SUBIS r15 22528
+BRS.C .os_switch_event
+IRET
+.os_switch_event
+; A universal event can overtake an ordinary key before the ACK.
+; Dispatch the captured word exactly once without popping its successor.
+LDIS r15 SYS_APP_EVENT
+JMPS .os_save_frame
 .os_not_poll
 ADDIS r15 SYS_GET_EVENT
+SUBIS r15 SYS_GPU_FENCE
+BRS.NE .os_restore_cause
+; Serialize old fences and preserve the capacity error convention.
+LDI r15 GUI_DEVICE
+.os_fast_drain
+LDW r2 r15 0
+MOV r1 r2
+ANDIS r2 GUI_CAPACITY
+BRS.NE .os_fast_fault
+ANDIS r1 GUI_BUSY_MASK
+BRS.NE .os_fast_drain
+LDW r1 r15 48
+INC r1
+LDIS r2 22
+STW r15 r2 4
+LDIS r2 1
+STW r15 r2 40
+.os_fast_wait
+LDW r2 r15 48
+CMP r2 r1
+BRS.NE .os_fast_wait
+MOV r2 r0
+IRET
+.os_fast_fault
+LDIS r1 -10
+LDIS r2 -1
+IRET
+.os_restore_cause
+ADDIS r15 SYS_GPU_FENCE
 JMPS .os_save_frame
 .os_idle
 MOV r1 r0
@@ -124,9 +174,6 @@ BRS.C .os_interrupt
 LDIS r12 SYS_FILE_CREATE
 CMP r15 r12
 BRS.C .os_external
-LDIS r12 SYS_GET_EVENT
-CMP r15 r12
-BRS.EQ .os_event
 LDIS r12 SYS_GET_TIME
 CMP r15 r12
 BRS.EQ .os_time
@@ -359,18 +406,6 @@ JMPS .os_return
 LDW r1 r13 12
 MOV r2 r0
 JMPS .os_return
-.os_event
-CALLS .os_get_event
-; A universal event can arrive after the app's fetch and before this load.
-MOV r5 r1
-LDIS r3 10
-SHR r1 r1 r3
-ANDIS r1 255
-LDIS r3 22
-CMP r1 r3
-BRS.C .os_universal
-MOV r1 r5
-JMPS .os_return
 .os_app_event
 LDIS r3 10
 SHR r1 r1 r3
@@ -395,11 +430,6 @@ JMPS .os_launch
 .os_get_event
 LDI r1 OS_INPUT
 LDW r1 r1 24
-JMPS .os_pack
-.os_poll_event
-LDI r1 OS_INPUT
-LDW r1 r1 20
-.os_pack
 PUSH r3
 LDIS r3 22
 SHR r2 r1 r3

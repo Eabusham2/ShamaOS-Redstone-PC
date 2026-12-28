@@ -387,8 +387,6 @@ BRS.NE .append_glyph
 LDIS r9 -1
 JMPS .position
 .append_glyph
-LDIS r1 19
-CALLS .command
 LDIS r1 11
 MOV r2 r13
 INC r3
@@ -513,8 +511,6 @@ BRS.NE .reflow
 LDIS r9 -1
 JMPS .present
 .reflow
-LDIS r1 19
-CALLS .command
 LDIS r1 17
 MOV r2 r0
 CALLS .command
@@ -1090,7 +1086,13 @@ LDIS r1 0x12
 CALLS .command
 CMP r9 r0
 MOV r9 r0
-BRS.GE .draw_finish
+BRS.NEG .only_cursor
+; Finish the mirror before accepting edits.
+LDIS r1 20
+CALLS .command
+LDIS r1 19
+JMPS .present_now
+.only_cursor
 LDIS r1 0x15
 JMPS .present_now
 .draw_diagnostic
@@ -1157,7 +1159,7 @@ LDIS r14 TEXT
 ADD r3 r3 r14
 .draw_span
 ; RAM pointer r3, count r4, y r2. Only r1/r2 carry caller row/index state.
-; The private renderer may overwrite r3/r4 and r12-r14.
+; Scratch r3,r4,r12..14.
 CMP r4 r0
 BRS.LE .skip_span
 PUSH r1

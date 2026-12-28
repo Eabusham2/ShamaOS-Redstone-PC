@@ -424,3 +424,22 @@ def test_launch_overwrites_each_executable_word_once_and_zeroes_every_tail(cpu,s
     assert sorted(writes)==[*range(0,8192,4),*range(0x20000,0x21000,4)]
     assert cpu.memory[:8192]==image.ljust(8192,b"\0")
     assert cpu.backing==image[:4096].ljust(4096,b"\0")
+
+
+def test_register_only_ack_handles_controls_and_dispatches_the_captured_record(cpu):
+    # The top four controller bits are in r2. A control must not discard
+    # the key already behind it in the hardware input queue.
+    raw = 21 | (0xff << 8) | (0x3ff << 16)
+    cpu.controls.extend([raw, 24, 1 | (65 << 8)])
+    frame = bytes(range(64))
+    cpu.memory[0x2000:0x2040] = frame
+    preserved = (0xabcdef, 19, 55, 72)
+    assert cpu.service("SYS_GET_EVENT", 0, 0, *preserved) == ((raw << 10) & ERROR, 15)
+    assert tuple(cpu.regs[3:7]) == preserved
+    assert cpu.memory[0x2000:0x2040] == frame
+    with pytest.raises(Launch):
+        cpu.service("SYS_GET_EVENT")
+    assert cpu.state(0) == APP_IDS["editor"]
+    assert list(cpu.controls) == [1 | (65 << 8)]
+    assert cpu.service("SYS_GET_EVENT") == ((1 | (65 << 8)) << 10, 0)
+    assert not cpu.controls

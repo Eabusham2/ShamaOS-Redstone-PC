@@ -1,7 +1,7 @@
 """Compare incremental rendering with independent fresh draws on the loaded OS."""
 import pytest
 
-from shamaos.gpu import GPUOp
+from shamaos.gpu import GPUCommand, GPUOp
 from test_usage_and_launcher import GraphicsSession, AppCPU, firmware
 
 
@@ -148,3 +148,42 @@ def test_cursor_and_canvas_survive_single_paint_swap(firmware):
     assert screen.gpu.front.get(160,90) and screen.gpu.cursor[:2]==(161,90)
     event(app,screen,B)
     assert screen.gpu.front.get(160,90) and not screen.gpu.front.get(161,90)
+
+
+def test_first_editor_key_and_reflow_start_with_a_synchronized_back_plane(firmware):
+    app, screen = launch(firmware, "editor")
+    event(app, screen, A)
+    event(app, screen, glyph("Z"))
+    event(app, screen, glyph("\r"))
+    gpu = screen.gpu
+    assert gpu.front.packed() == gpu.back.packed()
+    for code in (glyph("A"), glyph("B"), LEFT, glyph("C"), glyph("\r"), glyph("\b"), RIGHT):
+        screen.commands.clear()
+        app.event(code)
+        ops = [command.op for command in screen.commands]
+        assert ops.count(GPUOp.SWAP_BUFFER) + ops.count(GPUOp.PUSH_DIRTY) == 1
+        assert ops[-1] == GPUOp.FENCE and not screen.queue and not gpu.error
+        assert gpu.front.packed() == gpu.back.packed()
+        if GPUOp.SWAP_BUFFER in ops:
+            assert ops[-3:] == [GPUOp.SWAP_BUFFER, GPUOp.COPY_BUFFER, GPUOp.FENCE]
+            assert ops.count(GPUOp.COPY_BUFFER) == 1
+        else:
+            assert GPUOp.PUSH_DIRTY in ops and GPUOp.COPY_BUFFER not in ops
+
+
+def test_trap_fence_is_register_only_and_serializes_prior_work_even_on_wrap(firmware):
+    system = GraphicsSession(firmware)
+    screen = system.display
+    screen.gpu.fence_count = 0xfffffffe
+    screen.queue.extend([GPUCommand(GPUOp.FENCE), GPUCommand(GPUOp.SET_PIXEL, (43, 19))])
+    preserved = (7, 8, 9, 10)
+    frame = bytes(range(64))
+    system.memory[0x2000:0x2040] = frame
+    assert system.service("SYS_GPU_FENCE", 1, 2, *preserved) == (0, 0)
+    assert tuple(system.regs[3:7]) == preserved
+    assert not screen.queue and screen.gpu.back.get(43, 19)
+    assert screen.gpu.fence_count == 0
+    screen.fault = True
+    assert system.service("SYS_GPU_FENCE") == (0xfffffff6, 0xffffffff)
+    assert not screen.queue and screen.gpu.fence_count == 0
+    assert system.memory[0x2000:0x2040] == frame
