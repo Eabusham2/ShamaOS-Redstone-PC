@@ -172,3 +172,93 @@ def test_real_counter_normal_turbo_pause_step_and_poweroff(tmp_path):
                     *files,root/"tests/rtl/clock_profiles.sv"],check=True,timeout=30)
     result = subprocess.run(["vvp",sim],text=True,capture_output=True,timeout=20)
     assert result.returncode==0 and "TWO SPEEDS PASS" in result.stdout, result.stdout+result.stderr
+
+
+def test_both_selected_pulses_and_every_high_timer_bit_follow_the_routed_source():
+    """Use real directed shell wires, including the phase bit's two receivers."""
+    from types import SimpleNamespace as Obj
+
+    from shamaos.clock_profile import selector_paths, PUBLICATION_RESERVE, STEP_HIGH
+    from shamaos.hardware.interfaces import RoutingInterfaces
+    from shamaos.hardware.partition_placement import _literal_states
+    from shamaos.hardware.shell_clock import wire_shell
+    from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
+    from test_fabric_routes import _check_emission
+    from test_wall_routes import _check_isolation
+
+    tap = 9
+    sources = [Vec3(4*i,1,-256) for i in range(64)]
+    timer = [Vec3(4*i+300,1,0) for i in range(64)]
+    fast, phase = Vec3(580,1,0), Vec3(610,1,0)
+    nets = []
+    for i in range(tap,64):
+        driver = Endpoint(f"macro:driver[{i}]", "data", sources[i], True)
+        pins = [fast] if i==tap else [timer[i]]
+        if i==tap+1:
+            pins.append(phase)
+        loads = tuple(Endpoint(f"macro:receiver[{n}]", "word", p, False) for n,p in enumerate(pins))
+        nets.append(RoutedNet(i,driver,loads,i-tap))
+    layout = PhysicalNetlist("selector", Vec3(0,-60,0), {},{},{},{},tuple(nets),(),
+                             routing_branch_y=36,routing_trunk_y=40,minimum_build_y=-60,track_pitch=3)
+    faces = {p.pos:("south",) for net in nets for p in (net.source,*net.sinks)}
+    wiring = wire_shell(layout,RoutingInterfaces(faces,(),{},(),-60),{},maximum_y=319,compact_links=True)
+    _check_emission(wiring.routes)
+    _check_isolation(wiring.routes,())
+    states = _literal_states(wiring.iter_placements("audit"))
+    step = dict(source_to_tag_c_ticks=110,source_to_tag_d_ticks=110,tag_q_return_wire_ticks=120)
+    timing = dict(domains=[dict(pin="core_clk", arrivals={"u_cpu.clk[0]":100})], step=step)
+    controller = Obj(input_ports={"fast_tap":[fast],"phase_tap":[phase]},output_ports={"time_counter":sources})
+    cpu = Obj(input_ports={"time_counter":timer})
+    data = Obj(tile=wiring.tile, panel_schedule=InputSchedule(3,tap), timing=timing)
+    model = Obj(partitions=[("u_clock_control",controller),("u_cpu",cpu)],shell=Obj(wiring=data))
+    inputs = [dict(port="time_counter",index=i,clock=dict(port="clk",index=0),min_ticks=80,max_ticks=100)
+              for i in range(tap+1,64)]
+    report = dict(u_cpu=dict(input_to_register=inputs))
+    actual = selector_paths(model,report)
+    a = _literal_ticks(states,sources[tap],fast)
+    b = _literal_ticks(states,sources[tap+1],phase)
+    assert actual["fast_wire_ticks"] == a and actual["phase_wire_ticks"] == b
+    assert actual["timer_bits"] == 54 and not actual["native_runtime_verified"]
+    assert actual["phase_half_ticks"] == PUBLICATION_RESERVE+abs(b-a)+cell.lead_delays()[0]+12
+    assert actual["step_half_ticks"] == STEP_HIGH+230
+
+    # Force setup to be limited by the last data bit, then break its clock.
+    inputs[-1]["max_ticks"] = 91000
+    slow = selector_paths(model,report)
+    tail = _literal_ticks(states,sources[63],timer[63])
+    assert slow["timer_half_ticks"] == PUBLICATION_RESERVE+12+tail+91000-a-100
+    assert 2*slow["timer_half_ticks"] > data.panel_schedule.queue
+    inputs[-1]["mixed_clocks"] = True
+    with pytest.raises(ValueError,match="timer capture"):
+        selector_paths(model,report)
+    inputs[-1]["mixed_clocks"] = False
+    step["source_to_tag_d_ticks"] += 1
+    with pytest.raises(ValueError,match="STEP ticket"):
+        selector_paths(model,report)
+    step["source_to_tag_d_ticks"] -= 1
+    timer[-1],timer[-2] = timer[-2],timer[-1]
+    with pytest.raises(ValueError,match="ordered incorrectly"):
+        selector_paths(model,report)
+    timer[-1] = fast
+    with pytest.raises(ValueError,match="aliases"):
+        selector_paths(model,report)
+
+
+def test_clock_search_finds_exact_storage_phase_boundary_and_rejects_failed_hold():
+    from shamaos.memory_timing import _phase_margins
+
+    snapshot = example()[-1]
+    def window(a,b):
+        return {"earliest":a, "latest":b}
+    paths = dict(row_address=window(1,310), bank_select=window(180,222),
+                 write_commit=window(117,181), read_enable=window(45,190),
+                 selected_word=window(20,74), write_data=window(29,77000))
+    snapshot["memory_transactions"]["RAM"] = dict(period_ticks=InputSchedule(3).queue,
+                                                   paths=paths,local_reserve_ticks=60)
+    n = limits(snapshot)["RAM transactions"]
+    assert n == 77000-117+60
+    assert min(_phase_margins(paths,n,60).values()) == 0
+    assert min(_phase_margins(paths,n-1,60).values()) == -1
+    paths["read_enable"]["earliest"] = paths["selected_word"]["earliest"] = 0
+    with pytest.raises(ValueError,match="failing memory"):
+        limits(snapshot)
