@@ -60,7 +60,7 @@ def test_no_collisions_and_footprint_includes_receipt_once():
                 seen.add(((x+dx.x)//16,(z+dx.z)//16))
                 if y > 1:
                     assert x <= 3500
-                    if z < 4617-clock.COUNTER_ACCESS:
+                    if z < 4617-clock.SHELF_ACCESS:
                         protected.add(x)
                 if z == 4617 and (x,y,z) in expected:
                     assert meta["palette"][k]["name"] == "minecraft:redstone_wire"
@@ -69,7 +69,7 @@ def test_no_collisions_and_footprint_includes_receipt_once():
     assert sum(r.bit_count() for r in occupied.values()) == meta["assigned"]
     assert len(seen) == actual.report()["occupied_horizontal_chunks"]
     assert clock._counter_profile(data) == (1, 3500)
-    assert max(protected) <= clock._receipt_edge(clock.TEMPLATE.read_bytes(), data, 4488)
+    assert max(protected) <= clock._receipt_edge(clock.TEMPLATE.read_bytes(), data, 4616-clock.SHELF_ACCESS)
     with pytest.raises(ValueError, match="unknown counter"):
         clock._counter_profile(data + b"extra")
 
@@ -101,6 +101,9 @@ def test_controller_uses_moved_publications_without_changing_divider_or_source_c
     assert actual[63].offset(dx=raw.FOLDED_WIDTH_SAVED) == original[63]
     boxes = control.collision_boxes = clock.ClockControlPartition.collision_boxes.fget(control)
     assert len(boxes) == 4
+    assert boxes[3].max.z == raw_part.bounds.max.z-clock.SHELF_ACCESS-1
+    assert boxes[3].max.z <= delta.z+4600-16
+    assert all(not boxes[3].intersects(b) for b in boxes[:3])
     routes = clock.ClockControlPartition._counter_interfaces(control, raw_part)
     assert all(p in routes.endpoint_bounds for p in actual)
     raw_part.output_ports["value"] = (*actual[:17], actual[17].offset(dx=1), *actual[18:])

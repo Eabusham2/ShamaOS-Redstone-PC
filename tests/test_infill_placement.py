@@ -111,3 +111,67 @@ def test_low_front_stack_can_recover_its_recess_but_a_tall_stack_cannot():
     with_side = [*columns,(65,105,-93,12)]
     steps = (shifts[0],shifts[1],(0,0),(0,0))
     assert _under_gates(with_side,[101,119,74],gate,0,steps)[1] == (0,-107)
+
+
+def test_video_alignment_honors_the_return_bus_median_and_whole_front_group():
+    from shamaos.compact_placement import video_bus_offsets
+    # A short eastward adjustment of the front row puts the display
+    # receiver one strip west of the aligned GPU and CPU contacts.
+    boxes = {"u_cpu":(-400,399,-499,-200),"u_gpu":(-340,259,-900,-600),
+             "u_display_bridge":(-90,129,-180,-1), "u_ram":(-300,-100,-188,-1),
+             "u_call_stack":(-100,-91,-190,-110)}
+    links = [(('u_cpu',x),(None,120)) for x in (132, 124, 128)]
+    links += [(('u_gpu',a), ('u_display_bridge',b)) for a,b in
+              ((27,33), (29,37), (31,35))]
+    result = video_bus_offsets(boxes, links)
+    assert result == {"u_gpu":99, "u_ram":77, "u_display_bridge":77, "u_call_stack":77}
+    assert result == video_bus_offsets(dict(reversed(list(boxes.items()))),list(reversed(links)))
+    assert all(-400 <= a+result.get(n,0) <= b+result.get(n,0) <= 399
+               for n,(a,b,_,_) in boxes.items())
+    # A module on the same row caps the shift at its case margin.
+    limited = video_bus_offsets(dict(boxes,edge=(280,370,-812,-610)),links)
+    assert limited["u_gpu"] == 280-1-SIDE_GAP-259
+    assert video_bus_offsets(dict(boxes,upper=(80,95,-830,-620)),links) == {}
+    assert video_bus_offsets(boxes, links[3:]) == {}
+    assert video_bus_offsets(boxes, links[:3]) == {}
+
+
+def test_video_candidate_uses_real_macro_bit_indices_and_keeps_originals():
+    from types import SimpleNamespace as NS
+    from dataclasses import dataclass
+    from shamaos.compact_placement import _align_video
+    from shamaos.synthesis import Endpoint, RoutedNet
+
+    @dataclass
+    class Part:
+        bounds: Box
+        input_ports: dict
+        output_ports: dict
+
+        def translated(self, delta):
+            def move(p):
+                return p.offset(dx=delta.x,dy=delta.y,dz=delta.z)
+            def ports(items):
+                return {k:tuple(map(move, v)) for k, v in items.items()}
+            return Part(Box(move(self.bounds.min),move(self.bounds.max)),
+                        ports(self.input_ports),ports(self.output_ports))
+
+    zero = Vec3(0,0,0)
+    gpu = Part(Box(Vec3(-200,0,-301),Vec3(200,50,-260)),{},
+               {"word":(Vec3(187,49,-260),Vec3(22,39,-260))})
+    bridge = Part(Box(Vec3(-20,0,-90),Vec3(120,55,-8)),
+                  {"accept":(Vec3(34,23,-8),Vec3(49,33,-8))},{})
+    cpu = Part(Box(Vec3(-300,0,-254),Vec3(300,80,-96)),{},
+               {"out":(Vec3(76,53,-96),)})
+    original = {"u_gpu":gpu, "u_display_bridge":bridge, "u_cpu":cpu}
+    netlist = NS(origin=zero,nets=(
+        RoutedNet(10, Endpoint("macro:u_cpu[0]","out",zero,True),
+                  (Endpoint("port:out","out",zero,False),),0),
+        RoutedNet(11, Endpoint("macro:u_gpu[1]","word",zero,True),
+                  (Endpoint("macro:u_display_bridge[0]","accept",zero,False),),1)))
+    trial = _align_video(original,netlist,zero)
+    assert trial["u_cpu"] is cpu
+    assert trial["u_gpu"].output_ports["word"][1] == Vec3(76,39,-260)
+    assert trial["u_display_bridge"].input_ports["accept"][0] == Vec3(76,23,-8)
+    assert (gpu.output_ports["word"][1].x,bridge.input_ports["accept"][0].x) == (22,34)
+    assert all(trial[n].bounds.size == old.bounds.size for n,old in original.items())

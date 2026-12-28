@@ -20,7 +20,7 @@ from shamaos.cli import _use_compact_geometry
 from shamaos.band_placement import band_offsets
 from shamaos.cluster_placement import pack_columns, tighten_columns
 from shamaos.clock_placement import counter_offsets
-from shamaos.compact_placement import _stacks
+from shamaos.compact_placement import _stacks, video_bus_offsets
 from shamaos.generator import geometry_from_config, load_config
 from shamaos.hardware.fabric_routes import _assign
 from shamaos.hardware.bundle_routes import bundled_rows
@@ -369,7 +369,8 @@ def _layouts(names, nets, sizes, port_x=None):
     # Use only 368 of the measured western chunks to allow for the
     # reset path and for phase rounding. The generator uses exact boxes.
     start = columns[clock][0]+14*16
-    shelf = Box(Vec3(start,-60,low.min.z),Vec3(start+368*16-1,1,-2312))
+    from shamaos.hardware.clock_control import SHELF_ACCESS
+    shelf = Box(Vec3(start,-60,low.min.z),Vec3(start+368*16-1,1,-2184-SHELF_ACCESS))
     fixed = gpu_shelf(columns,heights,0,shelf,owner,extend=True)
     for label,shelves in (("counter-deck",None),("counter-shelf",fixed)):
         if label == "counter-shelf" and not shelves:
@@ -386,6 +387,20 @@ def _layouts(names, nets, sizes, port_x=None):
             if move.y:
                 raised.append(name)
         yield label, packed, raised
+        if shelves:
+            bounds = {}
+            for name, (x,z) in packed.items():
+                if name is None:
+                    continue
+                west = (x-sizes[name].x//2)*16
+                bounds[name] = (west, west+sizes[name].x*16-1, (z-sizes[name].z)*16, z*16-1)
+            taps = _contacts(sizes,packed,nets,3,port_x)
+            links = [tuple((k,point[0]) for k,point in zip(net,terminals,strict=True))
+                     for net,terminals in zip(nets,taps,strict=True)]
+            offsets = video_bus_offsets(bounds, links)
+            if offsets:
+                yield "counter-video", {k:(x+round(offsets.get(k,0)/16),z)
+                                        for k,(x,z) in packed.items()}, raised
 
 
 def _trunks(contact_groups, *, pitch=4):
@@ -524,7 +539,7 @@ def _choose_layout(names,nets,sizes,leads,pin_orders):
 
     chosen, decks = None, []
     for layout,placement,elevated in _layouts(names,nets,sizes,pin_orders[3]):
-        if layout in ("counter-deck","counter-shelf"):
+        if layout in ("counter-deck","counter-shelf","counter-video"):
             decks.append((layout,placement,elevated))
             continue
         for interior in (False,True):

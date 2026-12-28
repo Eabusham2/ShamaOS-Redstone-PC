@@ -34,6 +34,9 @@ TEMPLATE_SHA = "900b82062f7d9675fd7f42891372c386205007c3289f258a610a7bbef7831149
 RECORD = Struct("<hhhH")
 LITERAL_BLOCKS = 2401356
 COUNTER_ACCESS = 128
+# The compact western bay stays 15 blocks behind the receipt crossing
+# at Z4600. East and uncovered taps still keep their full stair strip.
+SHELF_ACCESS = 32
 
 
 @lru_cache(maxsize=1)
@@ -269,7 +272,8 @@ class ClockControlPartition:
         core = dict(self.children)["u_raw_counter"]
         top, last_receipt = _counter_profile(core.layout)
         top += core.translation.y
-        limit = raw.max.z - COUNTER_ACCESS
+        use_shelf = covered and getattr(self, "counter_shelf", False) and getattr(self, "folded", False)
+        limit = raw.max.z - (SHELF_ACCESS if use_shelf else COUNTER_ACCESS)
         if last_receipt+core.translation.x >= east or not box.min.y <= top < box.max.y or limit <= box.min.z:
             raise ValueError("clock tower or counter does not fit its published envelope")
         if covered:

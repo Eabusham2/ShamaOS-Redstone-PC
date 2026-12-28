@@ -239,6 +239,82 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof, device_sl
                 device_slots=device_slots)
             if raised is not None:
                 yield "tight-counter-"+suffix, raised
+                if shelf:
+                    aligned = _align_video(raised, provisional, shell_origin)
+                    if aligned is not None:
+                        yield "tight-counter-video", aligned
+
+
+def video_bus_offsets(boxes, links):
+    """Center the long GPU runs and the display inputs over the CPU outlets.
+
+    `links` lists (owner, contact X) pairs with the driver first. Each
+    module keeps all of its original pin ordering. Move the front group
+    rigidly, so the two private stacks keep their matching faces. The
+    candidate goes through the same routing, setup and hold tests as the
+    original arrangement before it can be selected.
+    """
+    if not {"u_cpu", "u_gpu", "u_display_bridge"} <= boxes.keys():
+        return {}
+    cpu = boxes["u_cpu"]
+    front = {name for name, box in boxes.items() if box[2] > cpu[3]}
+    if "u_display_bridge" not in front or boxes["u_gpu"][3] >= cpu[2]:
+        return {}
+    external, video, bridge = [], [], []
+    for link in links:
+        pins = dict(link)
+        if len(link) == 2 and link[0][0] == "u_cpu" and None in pins:
+            external.append(pins["u_cpu"])
+        if "u_gpu" in pins and not front.isdisjoint(pins):
+            video.append(pins["u_gpu"])
+            if "u_display_bridge" in pins:
+                bridge.append(pins["u_display_bridge"])
+    if not external or not video or not bridge:
+        return {}
+
+    target = median_low(external)
+    # Adjacent ports need three independent blocks per staircase.
+    # Give the two ends of a parallel video transfer neighboring strips
+    # instead of forcing the router to untangle coincident landings.
+    separation = ((3*len(bridge)+15)//16)*16 if len(bridge)>1 else 0
+    west = min(b[0] for b in boxes.values())
+    east = max(b[1] for b in boxes.values())
+    shifts = {}
+    for group, contacts, center in ((front, bridge, target-separation), ({"u_gpu"}, video, target)):
+        low = west - min(boxes[k][0] for k in group)
+        high = east - max(boxes[k][1] for k in group)
+        for k in group:
+            a, b, north, south = boxes[k]
+            for name, (x0, x1, z0, z1) in boxes.items():
+                if name in group or z0 > south or z1 < north:
+                    continue
+                if x1 < a:
+                    low = max(low, x1+1+SIDE_GAP-a)
+                elif b < x0:
+                    high = min(high, x0-1-SIDE_GAP-b)
+                else:
+                    # Do not split a vertical stack spanning either row.
+                    return {}
+        if not low <= 0 <= high:
+            return {}
+        dx = min(high, max(low, center-median_low(contacts)))
+        if dx:
+            shifts.update(dict.fromkeys(group, dx))
+    return shifts
+
+
+def _align_video(parts, provisional, shell):
+    bounds = {n:(p.bounds.min.x, p.bounds.max.x, p.bounds.min.z, p.bounds.max.z)
+              for n,p in parts.items()}
+    spans = _spans(provisional, parts, {n:n for n in parts}, shell)
+    links = [tuple((None if k == -1 else k, (a+b)//2) for k,a,b,_,_,_ in net)
+             for net in spans]
+    shifts = video_bus_offsets(bounds, links)
+    if not shifts:
+        return None
+    return {n:part.translated(Vec3(shifts[n], 0, 0)) if n in shifts else part
+            for n,part in parts.items()}
+
 
 def tier_order(logic):
     """Put wide modules below narrow ones, with busy faces near the wiring.

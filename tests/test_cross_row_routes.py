@@ -216,3 +216,42 @@ def test_nearby_connector_faces_share_chunks_without_lengthening_bends():
         ends = [z for _, z in pair]
         assert ends[0]+12 <= row <= ends[1]-12
         assert _ticks(ends, row) <= _ticks(ends, start)
+
+
+def test_adjacent_video_lanes_reduce_wire_area_and_preserve_directed_paths():
+    """Measure the same two eight-bit buses on the two complete poses."""
+    from shamaos.compact_placement import video_bus_offsets
+    width=8
+    boxes = {"u_cpu":(-400,399,-380,-200), "u_gpu":(-260,-65,-590,-450),
+             "u_display_bridge":(130,249,-136,-64)}
+    links = [(("u_cpu",4*i),(None,4*i+64)) for i in range(width)]
+    links.extend((("u_gpu",4*i-200),("u_display_bridge",4*i+160)) for i in range(width))
+    def route(offsets):
+        nets=[]
+        for i,(src,end) in enumerate(links):
+            def point(spec,drive):
+                k,x=spec
+                pos=Vec3(x+offsets.get(k,0),1,boxes[k][3] if k else 0)
+                return Endpoint("port:panel" if k is None else f"macro:{k}[{i%width}]", "data",pos,drive)
+            nets.append(RoutedNet(i+2,point(src,True),(point(end,False),),0))
+        board=PhysicalNetlist("demo",Vec3(0,-60,0),{},{},{},{},tuple(nets),(),
+                              routing_branch_y=36,routing_trunk_y=40,minimum_build_y=-60,track_pitch=3)
+        access={p.pos:("south",) for n in nets for p in (n.source,*n.sinks)}
+        ports=RoutingInterfaces(access,(),{},(),-60)
+        raw=wire_shell(board,ports,{},maximum_y=319,compact_links=True)
+        final=shorten_data_trunks(raw,ports,maximum_y=319)
+        _check_isolation(final.routes,())
+        _check_emission(final.routes)
+        states=_literal_states(final.iter_placements("video"))
+        ticks=[]
+        for n in nets:
+            delay,=iter_net_delays(final.tile,n)
+            assert delay.ticks==_literal_ticks(states,n.source.pos,n.sinks[0].pos)
+            ticks.append(delay.ticks)
+        return len({(p.x//16,p.z//16) for p in states}),len(states),ticks
+    old = route({})
+    new = route(video_bus_offsets(boxes,links))
+    assert new[0] < old[0]
+    assert new[1] < old[1]
+    assert max(new[2]) <= max(old[2])
+    assert len(new[2]) == len(old[2]) == 2*width
