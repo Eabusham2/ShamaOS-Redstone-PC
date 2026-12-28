@@ -256,7 +256,7 @@ def _parent(context, cluster_id, children, maximum_y):
 
 def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_padding=0):
     if getattr(context, "dense_logic", False) and context.compact_routes and context.low_profile:
-        for mode in ("direct", "columns"):
+        for mode in ("levels", "direct", "columns"):
             try:
                 return _route_apron(context, cluster_id, children, maximum_y, dict(packing),
                                      clock_padding, dense=mode)
@@ -265,6 +265,10 @@ def _connect_parent(context, cluster_id, children, maximum_y, packing, *, clock_
                 # both the nearby columns and the ordinary row as backups.
                 packing[mode + "_rejection"] = str(error)
     return _route_apron(context, cluster_id, children, maximum_y, packing, clock_padding)
+
+
+class _NoLevelRun(base.PlacementError):
+    """This parent has no lower single-destination handoffs."""
 
 
 def _route_apron(context, cluster_id, children, maximum_y, packing, clock_padding, *, dense=False):
@@ -294,7 +298,10 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
             # Let the actual stair reservations dictate additional width.
             required = 24 if common_row else 48
             if dense:
-                required = 18 if common_row else 24
+                # Aligned tiers need only the two six-block approaches
+                # plus isolation. The normal escape audit widens the row
+                # if a real stair does not fit this first attempt.
+                required = (12 if common_row else 14) if dense == "levels" else (18 if common_row else 24)
         apron = min(apron, required)
     attempts = []
     remaining = 8
@@ -304,6 +311,8 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
         try:
             placed = _connect_attempt(context, cluster_id, children, maximum_y, packing, apron,
                                       clock_padding, dense=dense)
+        except _NoLevelRun:
+            raise
         except base.PlacementError as error:
             if apron >= conservative_apron:
                 raise
@@ -389,16 +398,16 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
     child_ports = {entity: (child, point) for child in children for entity, point in child.exposed_ports.items()}
     if len(child_ports) != sum(len(child.exposed_ports) for child in children):
         raise base.PlacementError("different children claim the same original I/O entity")
-    export_x = {}
+    export_x, levels, stair_sides = {}, {}, {}
     if context.compact_routes:
         connected = defaultdict(list)
         for link in links:
             for end in ("source", "sink"):
                 if link[end]["cluster"] in child_by_id:
-                    connected[link["bit"]].append(child_terminals[link[end]["terminal_id"]].x)
+                    connected[link["bit"]].append(child_terminals[link[end]["terminal_id"]])
         requests = []
         for link, end in external:
-            xs = sorted(connected[link["bit"]])
+            xs = sorted(p.x for p in connected[link["bit"]])
             if not xs:
                 raise base.PlacementError("an exterior graph contact has no connected child terminal")
             median = (xs[(len(xs)-1)//2] + xs[len(xs)//2]) // 2
@@ -406,6 +415,13 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
         requests.extend((point.x, entity) for entity, (_, point) in child_ports.items())
         if dense:
             from .parent_density import export_columns
+            if dense == "levels":
+                from .parent_density import level_exports
+                levels, stair_sides = level_exports(connected, external, child_ports,
+                    front_z-apron, branch_y, context.clock_signals, context.clock_port_entities)
+                if not levels or all(p.y == terminal_y for p in levels.values()):
+                    raise _NoLevelRun("no lower data lanes to extend")
+                packing["level_exports"] = len(levels)
             export_x = export_columns(requests)
             requests = []
         occupied = set()
@@ -420,6 +436,9 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             export_x[identity] = candidate
     external_points = {link[end]["terminal_id"]: Vec3(export_x.get(link[end]["terminal_id"], 8 * index),
         terminal_y, front_z) for index, (link, end) in enumerate(external)}
+    for name, point in levels.items():
+        if name in external_points:
+            external_points[name] = point.offset(dz=apron)
     access, endpoint_bounds, physicals, keys = {}, {}, [], []
     own_terminals, shared = {}, {}
 
@@ -462,6 +481,7 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
 
     exposed = {entity: Vec3(export_x.get(entity, 8 * (len(external) + index)), terminal_y, front_z)
                for index, entity in enumerate(sorted(child_ports))}
+    exposed.update({k:p.offset(dz=apron) for k,p in levels.items() if k in exposed})
     port_limit = context.plan["budgets"]["routing_terminals_per_domain"] // 2
     if child_ports and port_limit < 1:
         raise base.PlacementError("facade domains need room for both ends of an original I/O bit")
@@ -494,7 +514,7 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             access=access, endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
             max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"],
             compact_prefixes=context.compact_routes, tiered_prefixes=raised, dense_prefixes=bool(dense),
-            direct_runs=dense == "direct",
+            direct_runs=dense in ("levels","direct"), stair_sides=stair_sides,
             clock_bits=context.clock_signals, clock_port_entities=context.clock_port_entities,
             **context.prefix_options(cluster_id))
     except ValueError as error:

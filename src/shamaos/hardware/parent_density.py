@@ -127,8 +127,73 @@ def gate_handoffs(physical, native, clocks):
     return direct, tuple(remaining)
 
 
+def level_exports(connected, external, child_ports, front, branch_y, clocks, clock_ports):
+    """Retain the X/Y of ordinary data pins on the front of a stack.
+
+    A multipoint connection still needs a trunk. An original port and a
+    single crossing between parent and child can instead extend straight
+    out. Keep clock IDs in their two distinct namespaces.
+    """
+    direct = {}
+    for link, end in external:
+        pins = connected[link["bit"]]
+        if len(pins) == 1 and link["bit"] not in clocks and pins[0].z == front:
+            direct[link[end]["terminal_id"]] = pins[0]
+    for entity, (_, point) in child_ports.items():
+        if point.z == front and entity not in clock_ports:
+            direct[entity] = point
+    if not direct:
+        return {}, {}
+    faces = {p for pins in connected.values() for p in pins if p.z == front}
+    faces.update(p for _,p in child_ports.values() if p.z == front)
+    sides = _clear_stairs(direct, faces - set(direct.values()), branch_y)
+    return direct, sides
+
+
+def _clear_stairs(direct, others, branch_y):
+    """Give each remaining staircase a side before reserving straight lanes.
+
+    At a given height, all south-facing X stairs have the same rising
+    segment, including refresh plateaus. Extra run is on the landing,
+    above the data wires. Compute the exclusion area once per height.
+    The common route allocator still checks every actual block afterward.
+    """
+    from .routing import _build_stair_points
+
+    lanes = {(p.x,p.y):key for key,p in direct.items()}
+    if len(lanes) != len(direct):
+        raise ValueError("two direct contacts share a position")
+    profiles, sides = {}, {}
+    pending = sorted(others, key=lambda p: (-p.y, p.x))
+    levels = {p.y for p in direct.values()}
+    while pending and lanes:
+        p = pending.pop()
+        if p.y not in profiles:
+            rise = branch_y - 4 - p.y
+            if rise < 0:
+                raise ValueError("a data contact rises above the landing plane")
+            run = rise + 2*max(0,(rise-1)//10)
+            points = _build_stair_points(p, p.offset(dx=run,dy=rise), axis="x")
+            # One horizontal and vertical neighbor, plus the block above
+            # the climbing dust that a higher wire's support would fill.
+            profiles[p.y] = sorted({(q.x-p.x+dx, y) for q in points for dx in (-1,0,1)
+                                    for y in range(q.y-1,q.y+2+(dx==0)) if y in levels})
+        def blocked(sign):
+            return {lanes[key] for dx,y in profiles[p.y] if (key := (p.x+sign*dx,y)) in lanes}
+        left, right = blocked(-1), blocked(1)
+        if left != right:
+            sides[p] = -1 if len(left) < len(right) else 1
+        # A lane displaced to the upper plane now needs its own stair.
+        occupied = left if len(left) < len(right) else right
+        lifted = sorted((direct.pop(key) for key in occupied), key=lambda q:(-q.y,q.x))
+        for q in lifted:
+            del lanes[q.x,q.y]
+        pending.extend(lifted)
+    return sides
+
+
 def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits, clock_port_entities,
-                   minimum_y, endpoint_bounds, north_lane_limit, bank_ids, direct_runs):
+                   minimum_y, endpoint_bounds, north_lane_limit, bank_ids, direct_runs, stair_sides=None):
     """Reserve eligible handoffs and place the remaining columns near their peers."""
     from .local_router import _direct_escapes
     direct, targets, banks = {}, {}, {}
@@ -155,7 +220,12 @@ def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits,
     for point in sorted(targets, key=lambda p: (-p.y, p.x, p.z)):
         rise = abs(branch_y - 4 - point.y)
         reach = rise + 2 * max(0, (rise-1)//10)
-        columns[point] = slots.take(point.x, reach, targets[point])
+        side = stair_sides.get(point) if stair_sides else None
+        if side:
+            links = slots.left if side < 0 else slots.right
+            columns[point] = slots.reserve(slots._free(links, point.x + side*reach))
+        else:
+            columns[point] = slots.take(point.x, reach, targets[point])
         groups.setdefault(banks[point], []).append(point)
     for bank in sorted(groups):
         points = groups[bank]

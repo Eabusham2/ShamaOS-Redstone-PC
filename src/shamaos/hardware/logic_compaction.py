@@ -186,8 +186,9 @@ def try_compact_logic(context, cid, children, maximum_y, *, fallback):
     Both ordinary and deferred children stay in their native representation.
     Measure the real horizontal chunk union, including translated descendants.
     """
-    if (not context.compact_routes or len(children) < 2 or cid in context.port_ancestors
-            or any(child.ports or child.exposed_ports for child in children)):
+    has_ports = cid in context.port_ancestors or any(child.ports or child.exposed_ports for child in children)
+    if (not context.compact_routes or len(children) < 2 or
+            (has_ports and not getattr(context, "dense_logic", False))):
         return fallback(context, cid, children, maximum_y)
     ids = context.clusters[cid]["children"]
     by_id = {child.cluster_id: child for child in children}
@@ -207,10 +208,15 @@ def try_compact_logic(context, cid, children, maximum_y, *, fallback):
         if (candidate.terminals.keys() != baseline.terminals.keys()
                 or candidate.shared_contacts.keys() != baseline.shared_contacts.keys()):
             raise PlacementError("compacted logic changed its boundary contact inventory")
+        if has_ports and (candidate.ports.keys() != baseline.ports.keys()
+                          or candidate.exposed_ports.keys() != baseline.exposed_ports.keys()
+                          or candidate.facade_contacts.keys() != baseline.facade_contacts.keys()
+                          or any(p.z != candidate.bounds.max.z for p in candidate.exposed_ports.values())):
+            raise PlacementError("mixed compact layout changed its port inventory or buried a contact")
         if before is None:
             before = best = _measure(baseline)
         after = _measure(candidate)
-        if after[0] <= before[0] and after < best:
+        if after[0] <= before[0] and after < best and (not has_ports or after[2] <= before[2]):
             candidate.packing.update(baseline_occupied_chunks=before[0], baseline_unique_blocks=before[1],
                                      occupied_chunks=after[0])
             winner, best = candidate, after

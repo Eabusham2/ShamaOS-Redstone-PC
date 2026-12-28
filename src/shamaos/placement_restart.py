@@ -242,7 +242,14 @@ def _join(context, cid, children, limit, *, shorter_row, stacked_logic):
         return facade._parent(ctx, key, group, ceiling)
     if getattr(context, "compact_io", False) and cid == context.plan["root_cluster"]:
         from .hardware.io_compaction import try_compact_io
-        node = try_compact_io(context, cid, ready, limit, fallback=standard)
+        parent = standard
+        if getattr(context, "dense_logic", False) and getattr(context, "compact_wiring", False):
+            from .hardware.logic_compaction import try_compact_logic
+            # A port can now be a pin on a logic leaf. Compact mixed roots
+            # with the same contact audit if a separate port row cannot win.
+            if any(c.exposed_ports and c.terminals for c in ready):
+                parent = partial(try_compact_logic, fallback=standard)
+        node = try_compact_io(context, cid, ready, limit, fallback=parent)
     elif getattr(context, "compact_wiring", False):
         from .hardware.logic_compaction import try_compact_logic
         node = try_compact_logic(context, cid, ready, limit, fallback=standard)

@@ -231,22 +231,12 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
                     pass
                 else:
                     result.packing.update(low_profile=True, dense_leaf=True, low_profile_rejection=rejection)
-                    return result
+                    return _pack_gate_row(context, cluster_id, finalize_tracks, result)
         else:
             tight.packing["low_profile"] = True
             if dense:
                 normal = _dense_leaf(context, cluster_id, finalize_tracks, tight)
-                if getattr(context,"dense_logic",False) and context.clusters[cluster_id]["cell_ids"]:
-                    from .local_router import data_order
-                    packed = _dense_leaf(context, cluster_id, finalize_tracks, normal, packed=True)
-                    physical = packed.modules[("leaf", cluster_id)].physical
-                    order = sorted(physical.cell_origins, key=lambda n: physical.cell_origins[n].x)
-                    trial = data_order(replace(physical, packed_cells=True), order)
-                    if trial == order:
-                        return packed
-                    return _dense_leaf(context, cluster_id, finalize_tracks, packed,
-                                       packed=True, cell_order=trial)
-                return normal
+                return _pack_gate_row(context, cluster_id, finalize_tracks, normal)
             return tight
     if getattr(context, "group_port_nets", False) and not context.clusters[cluster_id]["cell_ids"]:
         try:
@@ -267,6 +257,25 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
     return placed
 
 
+def _pack_gate_row(context, cluster_id, finalize_tracks, normal):
+    """Try tightly spaced cells even if the first regular stair was blocked."""
+    if not getattr(context,"dense_logic",False) or not context.clusters[cluster_id]["cell_ids"]:
+        return normal
+    from .local_router import data_order
+    packed = _dense_leaf(context, cluster_id, finalize_tracks, normal, packed=True)
+    physical = packed.modules[("leaf", cluster_id)].physical
+    order = sorted(physical.cell_origins, key=lambda n: physical.cell_origins[n].x)
+    trial = data_order(replace(physical, packed_cells=True), order)
+    if trial != order:
+        packed = _dense_leaf(context, cluster_id, finalize_tracks, packed,
+                             packed=True, cell_order=trial)
+    # Opposite-handed stairs can fit where neither forward walk could.
+    if not packed.modules[("leaf",cluster_id)].physical.packed_cells and order[::-1] != trial:
+        packed = _dense_leaf(context, cluster_id, finalize_tracks, packed,
+                             packed=True, cell_order=order[::-1])
+    return packed
+
+
 def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                 baseline: PlacedCluster, *, packed=False, cell_order=None) -> PlacedCluster:
     """Bound both longest and total directed delay on a smaller gate row."""
@@ -284,7 +293,12 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
     except ValueError:
         return baseline
     a, b = baseline.bounds.size, trial.bounds.size
-    if (b.x > a.x or b.y > a.y or b.z > a.z or trial.unique_blocks >= baseline.unique_blocks):
+    if any(p.z != trial.bounds.max.z for pins in (trial.terminals, trial.ports) for p in pins.values()):
+        return baseline
+    # A tighter X pitch can afford a deeper stair corridor if both
+    # projected area and actual occupied chunks stay within the old cost.
+    if (b.x > a.x or b.y > a.y or b.x*b.z > a.x*a.z or (not packed and b.z > a.z)
+            or trial.unique_blocks >= baseline.unique_blocks):
         return baseline
     new = trial.modules[key]
     footprints = []
@@ -405,7 +419,22 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
             except ValueError:
                 pass
         if tile is None:
-            tile = compact_tile(physical, **options)
+            try:
+                tile = compact_tile(physical, **options)
+            except ValueError as error:
+                if not packed_cells or cell_order is not None or "cannot isolate physical endpoint" not in str(error):
+                    raise
+                # Leave additional landing rows for the opposing input
+                # stairs without spreading the entire gate row apart.
+                tile = compact_tile(physical, **options, front_clearance=38)
+            # A crowded array can push a stair past the intended face.
+            # Measure its last landing before giving it to the next tier.
+            if packed_cells and tile.escapes:
+                front = max((p.z for bank in (tile.physical.input_ports, tile.physical.output_ports)
+                             for pins in bank.values() for p in pins), default=None)
+                last = max(e.escape_z for e in tile.escapes.values())
+                if front is not None and last > front:
+                    tile = compact_tile(physical, **options, front_clearance=last+4-origin.z)
     else:
         # An unused original port or a cell driven exclusively by constants is
         # still physical hardware. It must not disappear merely for lacking a net.

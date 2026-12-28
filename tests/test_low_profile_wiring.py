@@ -15,10 +15,11 @@ from test_io_compaction import _registers
 
 
 def _routed(graph, *, low, budget=4, limit=4096, short_landings=None, dense=False,
-            port_budget=8, domain_budget=64):
+            port_budget=8, domain_budget=64, inline=False):
     plan = build_plan(graph, cell_budget=budget, boundary_budget=128, domain_budget=min(limit, domain_budget),
                       arity=4, shared_prefix_budget=limit, prefix_banks=None,
-                      ports_at_root=True, facade=True, port_budget=port_budget, dense_groups=dense)
+                      ports_at_root=True, facade=True, port_budget=port_budget, dense_groups=dense,
+                      inline_ports=inline)
     ctx = facade._Context(plan, -61, 287)
     ctx.compact_routes = ctx.group_port_nets = ctx.clock_only_padding = True
     ctx.compact_wiring = ctx.compact_io = True
