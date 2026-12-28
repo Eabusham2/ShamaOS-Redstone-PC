@@ -214,7 +214,7 @@ def _under_gates(columns, heights, gate, south, shifts):
     return tuple(next_steps)
 
 
-def gpu_shelf(columns, heights, south, shelf, owner):
+def gpu_shelf(columns, heights, south, shelf, owner, *, extend=False):
     """Fit intact video storage contacts above the low western counter cells.
 
     Place the VRAM controller on the south side and keep the queue's
@@ -242,10 +242,15 @@ def gpu_shelf(columns, heights, south, shelf, owner):
         return None
     shifts = {adapter:Vec3((west+east-a-b)//2, floor-heights[adapter][0], shelf.max.z-south-g)}
     stop = n+shifts[adapter].z
+    # A shortened raw counter can end before the video banks. Keep their
+    # south faces clear and charge the entire overhang to the parent box.
+    back = shelf.min.z+SIDE_GAP
+    if extend:
+        back = min(back, *(stop - (south-columns[i][2]+columns[i][3]) for i in queue))
     left = (west+east+1-length)//2
     for i in queue:
         a,b,n,g = columns[i]
-        v = Vec3(left-a, floor-heights[i][0], shelf.min.z+SIDE_GAP-n)
+        v = Vec3(left-a, floor-heights[i][0], back-n)
         if south+v.z+g > stop:
             return None
         shifts[i] = v
@@ -266,7 +271,12 @@ def overpass_offsets(columns, heights, gate, south, spans, clock, low, *, shelf_
         seen = set()
         fixed = {**reserved,i:delta}
         compact, paths, ids = _bundle(columns,spans,clock,fixed)
-        compact[ids[clock]] = envelope
+        west, east, north, gap = envelope
+        for k, move in reserved.items():
+            x0, x1, z0, g = columns[k]
+            west, east = min(west, x0+move.x), max(east, x1+move.x)
+            north, gap = min(north, z0+move.z), max(gap, g+move.z)
+        compact[ids[clock]] = west, east, north, gap
         tops = [high for j,(_,high,_) in enumerate(heights) if j not in fixed]
         tops[ids[clock]] = max(tops[ids[clock]],*(heights[j][1]+v.y for j,v in fixed.items()))
         width = max(b-a+1 for a,b,_,_ in compact)

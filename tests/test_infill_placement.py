@@ -86,6 +86,17 @@ def test_controller_and_queue_tiers_fit_above_the_counter_without_sharing_contac
     assert gpu_shelf(columns,heights,0,shelf,dict(owner,unrelated=1)) is None
     assert gpu_shelf(columns,heights,0,Box(shelf.min,shelf.max.offset(dz=-12)),owner) is None
     assert gpu_shelf(columns,[(-60,251,287),*heights[1:]],0,shelf,owner) is None
+    # A short counter still has the same clear western taps. Let the
+    # upper queue banks project behind its north edge without shortening
+    # either bank or crossing the controller's escape lanes.
+    short = Box(shelf.min.offset(dz=200),shelf.max)
+    assert gpu_shelf(columns,heights,0,short,owner) is None
+    moved = gpu_shelf(columns,heights,0,short,owner,extend=True)
+    assert moved[0] == moves[0]
+    assert moved[1].z+15 <= columns[0][2]+moved[0].z
+    assert moved[2].z+15 <= columns[0][2]+moved[0].z
+    assert columns[1][2]+moved[1].z < short.min.z
+    assert gpu_shelf(columns,[(-60,251,287),*heights[1:]],0,short,owner,extend=True) is None
 
 
 def test_low_front_stack_can_recover_its_recess_but_a_tall_stack_cannot():

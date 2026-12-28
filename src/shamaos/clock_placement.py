@@ -119,7 +119,7 @@ def share_counter_space(parts, *, provisional, shell_origin, left, right, north,
     from .infill_placement import gpu_shelf, overpass_offsets
     options = {}
     if shelf:
-        fixed = gpu_shelf(columns,heights,shell_origin.z,boxes[3],owners)
+        fixed = gpu_shelf(columns,heights,shell_origin.z,boxes[3],owners, extend=clock.folded)
         if fixed is None:
             return None
         options["shelf_moves"] = fixed

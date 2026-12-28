@@ -160,6 +160,8 @@ def check_inputs(config, world_path):
         raise ValueError("the divider and input counter template has changed")
     if find_spec("kahip") is None:
         raise ValueError("install the project dependency kahip==3.30 before generating the machine")
+    if cp.sha(raw_counter.FOLDED_TEMPLATE) != raw_counter.FOLDED_SHA:
+        raise ValueError("the packed counter template has changed")
     image = build_default_os_image(geometry.flash_bytes)
     if set(image.app_pc_words) != set(APP_IDS) or set(APP_IDS.values()) != set(range(9)):
         raise ValueError("the physical image must contain all nine application entries")
@@ -334,7 +336,7 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
         return place_stack_bank(**settings)
     if top == "shama_clock_control":
         return place_clock_control(mapped, system.clock_control_artifacts(mapped),
-                                   origin=Vec3(0, surface+1, 0), **settings)
+                                   origin=Vec3(0, surface+1, 0), folded=True, **settings)
     # The old cache policy reserved a particular domain number in the
     # separate-write-register map. The compact controllers share a register
     # and require clock matching against their own actual domain IDs.

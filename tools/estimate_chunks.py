@@ -66,7 +66,10 @@ FIFO_CELLS = 10_882
 REFERENCE_FIFO_WEIGHT = 10_409
 PRIVATE_STORE = Estimate(18, 98, 1662, 89)
 PULSE_BANK = Estimate(1, 1, 1, 106)
-CLOCK_ALLOWANCE = Estimate(1495, 429, 30000, 213)
+# Same 1,189 chunks of allowance over the two stored templates as before.
+# The folded template also includes its reset receipt. The controller's
+# three other children are placed only when a real build is requested.
+CLOCK_ALLOWANCE = Estimate(1330, 215, 18345 + 1189, 213)
 
 def _memory_cost(module):
     """Charge only storage still abstract in this particular elaborated instance."""
@@ -139,7 +142,7 @@ def _graph(modules, *, signals=None):
                 if descend:
                     costs[kind] += total(modules[kind])
             elif ((kind.startswith("$") and not kind.startswith("$paramod")) or
-                  kind in ("WRITE_GUARD", "CLOCK_OR", "DFF_CLOCK_RECEIPT")):
+                  kind in ("WRITE_GUARD", "CLOCK_OR", "DFF_CLOCK_RECEIPT", "AO22")):
                 costs[kind] += _weight(cell)
         return sum(costs.values())
 
@@ -257,17 +260,20 @@ def _contacts(sizes, position, nets, pitch, port_x=None, *, align=True):
 
 def _counter_leads(module):
     """Charge the added delivery runs to all live eastern counter outputs."""
-    from shamaos.hardware import clock_control
+    from shamaos.hardware import clock_control, raw_counter
     import lzma
     with lzma.open(clock_control.TEMPLATE) as stream:
         header = json.loads(stream.readline())
     edge = clock_control._east_edge(clock_control.TEMPLATE.read_bytes()) + 16
-    pins = header["outputs"]["time_counter"]
+    with lzma.open(raw_counter.FOLDED_TEMPLATE) as stream:
+        counter = json.loads(stream.readline())
+    pins = [counter["binary"][str(i)] for i in range(64)]
     used = {v for n, cell in module["cells"].items() if n != "u_clock_control"
             for bus in cell["connections"].values() for v in bus if type(v) is int}
     used.update(v for bus in module["ports"].values() for v in bus["bits"] if type(v) is int)
     bits = module["cells"]["u_clock_control"]["connections"]["time_counter"]
-    right, _, south = header["max"]
+    _, _, south = header["max"]
+    right = counter["max"][0]
     return tuple((x-right, south-z) for bit,(x,_,z) in zip(bits,pins,strict=True)
                  if x > edge and bit in used)
 
@@ -330,11 +336,11 @@ def _layouts(names, nets, sizes, port_x=None):
                 name: (round(cx + shifts[owner[name]][0]/16), round(shifts[owner[name]][1]/16))
                 for name,(cx, _) in straight.items()
             }, []
-    # Keep a conservative 1,024 chunks of the eastern counter in the
+    # Keep a conservative 928 chunks of the eastern counter in the
     # model. Actual terminal bands and the controller extents are checked
     # by the generator against the measured clock templates.
     east = columns[clock][1]
-    low = Box(Vec3(east-1024*16+1,-60,-6836), Vec3(east,1,-2312))
+    low = Box(Vec3(east-928*16+1,-60,-3417), Vec3(east,1,-2312))
     heights = [(-60, -61+sum(sizes[n].height for n in s.members)+2*(len(s.members)-1), 287)
                for s in stacks]
     moves = counter_offsets(columns, heights, (-96,95,-64), 0, spans, clock, low)
@@ -363,8 +369,8 @@ def _layouts(names, nets, sizes, port_x=None):
     # Use only 368 of the measured western chunks to allow for the
     # reset path and for phase rounding. The generator uses exact boxes.
     start = columns[clock][0]+14*16
-    shelf = Box(Vec3(start,-60,-6836),Vec3(start+368*16-1,1,-2312))
-    fixed = gpu_shelf(columns,heights,0,shelf,owner)
+    shelf = Box(Vec3(start,-60,low.min.z),Vec3(start+368*16-1,1,-2312))
+    fixed = gpu_shelf(columns,heights,0,shelf,owner,extend=True)
     for label,shelves in (("counter-deck",None),("counter-shelf",fixed)):
         if label == "counter-shelf" and not shelves:
             continue

@@ -161,6 +161,14 @@ def _identity(path):
 
 TEMPLATE = Path(__file__).with_name("data") / "raw_counter.blocks.xz"
 TEMPLATE_SHA = "018a575ea3350c70955753d920954f24a2a3b2c13451f8c680856210645cc5f7"
+# The original counter is retained for source-bound timing fixtures.
+# tools/fold_counter.py packs its straight wires and includes the reset
+# receipt in the same stream. Western clock and ticket contacts stay put.
+FOLDED_TEMPLATE = TEMPLATE.with_name("folded_counter.blocks.xz")
+FOLDED_SHA = "249ac1d8777b1e470762a54f307e9fe98bebc15e1e9907d168dc4b11ab5a18e6"
+FOLDED_DEPTH_SAVED = 3419
+FOLDED_WIDTH_SAVED = 2640
+FOLDED_LITERAL_BLOCKS = 1690198
 RECORD = Struct("<hhhH")
 RECEIPT_CLOCK = Vec3(-42,-59,412)
 RECEIPT_VALID = Vec3(-32,-59,412)
@@ -253,16 +261,21 @@ class RawCounterPartition:
     translation: Vec3
     surface_y: int
     maximum_y: int
+    folded: bool = False
     top = "shama_raw_counter"
 
+    @property
+    def literal_blocks(self):
+        return FOLDED_LITERAL_BLOCKS if self.folded else LITERAL_BLOCKS
+
     @classmethod
-    def from_mapped(cls, mapped, *, origin, surface_y, maximum_y):
+    def from_mapped(cls, mapped, *, origin, surface_y, maximum_y, folded=False):
         source = Path(mapped).resolve()
         source_identity = _identity(source)
         module, description = load_mapped_module(source, cls.top)
         roles = _counter_cells(module)
-        layout = TEMPLATE.read_bytes()
-        if sha256(layout).hexdigest() != TEMPLATE_SHA:
+        layout = (FOLDED_TEMPLATE if folded else TEMPLATE).read_bytes()
+        if sha256(layout).hexdigest() != (FOLDED_SHA if folded else TEMPLATE_SHA):
             raise ValueError("raw counter layout differs from its recorded placement")
         with lzma.open(BytesIO(layout), "rb") as file:
             header = json.loads(file.readline())
@@ -276,7 +289,7 @@ class RawCounterPartition:
         paths = {bit for cell in module["cells"].values()
                  for pins in cell["connections"].values() for bit in pins if type(bit) is int}
         result = cls(source, description["container_sha256"], source_identity, layout, header,
-                     roles, types, len(paths), translation, surface_y, maximum_y)
+                     roles, types, len(paths), translation, surface_y, maximum_y, folded)
         result.audit()
         return result
 
@@ -303,7 +316,7 @@ class RawCounterPartition:
     @property
     def cell_origins(self):
         places = self.metadata["logical_cell_origins"] | {"cleared_valid":self.metadata["auxiliary"][0]["origin"],
-                                                         "cleared_ticket":TICKET_ORIGIN}
+                                                         "cleared_ticket":TICKET_ORIGIN.offset(dz=FOLDED_DEPTH_SAVED if self.folded else 0)}
         return {cell: self.point(places[role]) for role,cell in self.role_to_cell.items()}
 
     def translated(self, offset):
@@ -313,7 +326,7 @@ class RawCounterPartition:
         return updated
 
     def audit(self):
-        if sha256(self.layout).hexdigest() != TEMPLATE_SHA:
+        if sha256(self.layout).hexdigest() != (FOLDED_SHA if self.folded else TEMPLATE_SHA):
             raise ValueError("raw counter layout differs from its recorded placement")
         if (_identity(self.mapped) != self.source_identity
                 or sha256(self.mapped.read_bytes()).hexdigest() != self.source_digest
@@ -328,7 +341,13 @@ class RawCounterPartition:
                      for vector in ports.values() for pin in vector]
         if len(set(terminals)) != 69 or any(p.z != box.max.z for p in terminals):
             raise ValueError("the measured counter requires 69 distinct contacts on its open face")
-        if _receipt_fingerprint(_receipt_states()) != RECEIPT_GEOMETRY_SHA256:
+        if self.folded:
+            info = self.metadata["folded"]
+            if (info["source_sha256"] != TEMPLATE_SHA or info["receipt_sha256"] != RECEIPT_GEOMETRY_SHA256
+                    or info["depth_saved"] != FOLDED_DEPTH_SAVED or info["width_saved"] != FOLDED_WIDTH_SAVED
+                    or self.metadata["assigned"] != self.literal_blocks):
+                raise ValueError("inconsistent folded counter receipt")
+        elif _receipt_fingerprint(_receipt_states()) != RECEIPT_GEOMETRY_SHA256:
             raise ValueError("counter receipt differs from the measured native geometry; requalification is required")
 
     def routing_interfaces(self):
@@ -342,14 +361,15 @@ class RawCounterPartition:
     def add_footprint(self, footprint):
         self.audit()
         footprint.add_packed(self.layout,self.metadata,self.translation,RECORD)
-        for p in _receipt_states():
-            footprint.point(p.x+self.translation.x,p.z+self.translation.z)
+        if not getattr(self, "folded", False):
+            for p in _receipt_states():
+                footprint.point(p.x+self.translation.x,p.z+self.translation.z)
 
     def iter_placements(self, *, component="raw-counter"):
         self.audit()
         palette = [BlockState.of(entry["name"],**entry["properties"]) for entry in self.metadata["palette"]]
         count = 0
-        overlay = _receipt_states()
+        overlay = {} if self.folded else _receipt_states()
         with lzma.open(BytesIO(self.layout),"rb") as file:
             if json.loads(file.readline()) != self.metadata:
                 raise ValueError("inconsistent raw counter descriptor")
@@ -364,7 +384,7 @@ class RawCounterPartition:
             raise ValueError("raw counter layout stream ended early")
         for point, state in overlay.items():
             yield Placement(self.point(point),state,component)
-        if count+len(overlay) != LITERAL_BLOCKS:
+        if count+len(overlay) != self.literal_blocks:
             raise ValueError("counter receipt block inventory changed")
         self.audit()
 
@@ -372,12 +392,14 @@ class RawCounterPartition:
         return {"top":self.top,"cell_count":len(self.role_to_cell),
                 "net_count":self.net_count,"routing_tracks":16*self.metadata["digit_router_tracks"],
                 "strategy":"native-zero-initialized-binary-counter",
-                "bounds":asdict(self.bounds),"literal_blocks":LITERAL_BLOCKS,
-                "mapped_source_sha256":self.source_digest,"layout_sha256":TEMPLATE_SHA,
-                "receipt_native_geometry_sha256":RECEIPT_GEOMETRY_SHA256,
+                "bounds":asdict(self.bounds),"literal_blocks":self.literal_blocks,
+                "mapped_source_sha256":self.source_digest,"layout_sha256":FOLDED_SHA if self.folded else TEMPLATE_SHA,
+                **({"folded_routes":self.metadata["folded"], "folded_native_runtime_verified":False}
+                   if self.folded else {"receipt_native_geometry_sha256":RECEIPT_GEOMETRY_SHA256}),
                 "additional_native_cells":len(self.metadata["auxiliary"])-1,
                 "native_timing":{"raw_period_redstone_ticks":70,"raw_high_redstone_ticks":35,
-                    "scope":"Routed warm-island observations; the direct-counter reference uses the retained cold fixture",
+                    "scope":("Original timing reference only. Folded wires preserve diode order and static delay. Native timing is unverified." if self.folded else
+                             "Routed warm-island observations; the direct-counter reference uses the retained cold fixture"),
                     "sample_clock_anchor":"cleared_valid/C",
                     "sample_clock_relative_redstone_ticks":{
                         "cleared_ticket/C":15,"value":13911,"cleared_valid":14130,"cleared_ticket":14051},
@@ -421,7 +443,7 @@ class RawCounterPartition:
             if block.pos not in local:
                 routes += 1
                 chunks.add((block.pos.x//16,block.pos.z//16))
-        if routes + len(local) != LITERAL_BLOCKS:
+        if routes + len(local) != self.literal_blocks:
             raise ValueError("native cell inventory differs from the literal counter layout")
         regions = {(x//32,z//32) for x,z in chunks}
         return {**self.manifest(),"cells":len(self.role_to_cell),"cell_types":dict(kinds),

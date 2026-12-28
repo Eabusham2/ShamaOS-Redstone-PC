@@ -18,6 +18,7 @@ from .interfaces import RoutingInterfaces
 from .logic import template_for
 from .partition_planner import load_mapped_module
 from .pulse import rotate_point
+from . import raw_counter
 from .raw_counter import LITERAL_BLOCKS as COUNTER_BLOCKS, RawCounterPartition, _identity, place_counter_release
 
 
@@ -38,9 +39,11 @@ COUNTER_ACCESS = 128
 @lru_cache(maxsize=1)
 def _counter_profile(layout):
     """The high reset receipt stays west of the low, repeated counter cells."""
-    from . import raw_counter
-
-    if sha256(layout).hexdigest() != raw_counter.TEMPLATE_SHA:
+    digest = sha256(layout).hexdigest()
+    if digest == raw_counter.FOLDED_SHA:
+        # Only the western receipt rises above the flat counter.
+        return 1, max(p.x for p in raw_counter.RECEIPT_PORTS.values())
+    if digest != raw_counter.TEMPLATE_SHA:
         raise ValueError("unknown counter layout for vertical clearance")
     with lzma.open(BytesIO(layout), "rb") as stream:
         header = json.loads(stream.readline())
@@ -69,7 +72,6 @@ def _east_edge(layout):
 @lru_cache(maxsize=2)
 def _receipt_edge(layout, counter, last_z):
     """Measure the west edge occupied above the low counter north of the taps."""
-    from . import raw_counter
     _counter_profile(counter)
     _east_edge(layout)
     high = [p.x for p in raw_counter._receipt_states() if p.z <= last_z]
@@ -216,6 +218,7 @@ class ClockControlPartition:
     share_counter_space: bool = False
     counter_underpass: bool = False
     counter_shelf: bool = False
+    folded: bool = False
     top = TOP
 
     @property
@@ -227,7 +230,11 @@ class ClockControlPartition:
 
     @property
     def bounds(self):
-        return Box(self.point(self.metadata["min"]), self.point(self.metadata["max"]))
+        lower, upper = self.point(self.metadata["min"]), self.point(self.metadata["max"])
+        if self.folded:
+            lower = lower.offset(dz=raw_counter.FOLDED_DEPTH_SAVED)
+            upper = upper.offset(dx=-raw_counter.FOLDED_WIDTH_SAVED)
+        return Box(lower, upper)
 
     @property
     def origin(self):
@@ -335,7 +342,15 @@ class ClockControlPartition:
 
     @property
     def output_ports(self):
-        return {name: tuple(self.point(point) for point in points) for name, points in self.metadata["outputs"].items()}
+        result = {name: tuple(self.point(point) for point in points) for name, points in self.metadata["outputs"].items()}
+        if getattr(self, "folded", False):
+            # Eastern publications move with their digits. The divider
+            # tap remains directly attached to the existing clock island.
+            pins = dict(self.children)["u_raw_counter"].output_ports["value"]
+            if pins[17] != result["time_counter"][17]:
+                raise ValueError("counter divider tap moved off the clock island")
+            result["time_counter"] = pins
+        return result
 
     @property
     def cell_types(self):
@@ -365,7 +380,13 @@ class ClockControlPartition:
             raise ValueError("clock-control mapped source changed after placement")
         for name, child in self.children:
             child.audit()
-            if child.bounds.min != self.point(self.metadata["child_origins"][name]):
+            expected = self.point(self.metadata["child_origins"][name])
+            if name == "u_raw_counter":
+                if child.folded != self.folded or child.translation != self.translation:
+                    raise ValueError("different clock and counter coordinate frames")
+                if self.folded:
+                    expected = expected.offset(dz=raw_counter.FOLDED_DEPTH_SAVED)
+            if child.bounds.min != expected:
                 raise ValueError(f"clock-control child {name} moved outside its recorded placement")
         box = self.bounds
         validate_position(box.min)
@@ -467,7 +488,7 @@ class ClockControlPartition:
 
     def manifest(self):
         children = {name: child.manifest() for name, child in self.children}
-        child_blocks = self.metadata["child_blocks"] | {"u_raw_counter": COUNTER_BLOCKS}
+        child_blocks = self.metadata["child_blocks"] | {"u_raw_counter": dict(self.children)["u_raw_counter"].literal_blocks}
         return {"top": self.top, "strategy": "native-clock-control-island", "bounds": asdict(self.bounds),
                 "shared_counter_space": self.share_counter_space,
                 "counter_underpass": self.counter_underpass,
@@ -516,7 +537,8 @@ class ClockControlPartition:
             if block.pos not in positions:
                 routes += 1
                 chunks.add((block.pos.x//16, block.pos.z//16))
-        if total != LITERAL_BLOCKS or routes+len(positions) != total:
+        expected = LITERAL_BLOCKS - COUNTER_BLOCKS + dict(self.children)["u_raw_counter"].literal_blocks
+        if total != expected or routes+len(positions) != total:
             raise ValueError("native cell inventory differs from the literal clock-control layout")
         regions = {(x//32, z//32) for x, z in chunks}
         return {**self.manifest(), **self.native_cell_counts(), "exact_child_route_chunks": len(chunks),
@@ -526,7 +548,7 @@ class ClockControlPartition:
                             "maximum_single_net_delay_lower_bound_redstone_ticks": 0}}
 
 
-def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285):
+def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285, folded=False):
     from ..bounded_system import place_startup_control, place_step_control
 
     if set(children) != set(CHILD_TOPS):
@@ -545,14 +567,17 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
             or metadata.get("step_native_geometry_sha256")
             != "8473f19ef769772302a1b1e6cd96e35524715104eb4ea4151ada2285a86b7e31"):
         raise ValueError("clock-control layout requires the qualified format-2 source/receipt ticket island at divider bit 17")
-    lower = Vec3(*metadata["min"])
+    lower = Vec3(*metadata["min"]).offset(dz=raw_counter.FOLDED_DEPTH_SAVED if folded else 0)
     origin = origin or lower
     delta = Vec3(origin.x-lower.x, origin.y-lower.y, origin.z-lower.z)
     placed = []
     for name in CHILD_TOPS:
         point = delta.offset(*metadata["child_origins"][name])
         if name == "u_raw_counter":
-            child = RawCounterPartition.from_mapped(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y)
+            if folded:
+                point = point.offset(dz=raw_counter.FOLDED_DEPTH_SAVED)
+            child = RawCounterPartition.from_mapped(children[name], origin=point, surface_y=surface_y,
+                                                    maximum_y=maximum_y, folded=folded)
         elif name == "u_counter_release":
             child = place_counter_release(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y)
         else:
@@ -564,6 +589,6 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
             child = child.translated(Vec3(point.x-old.x, point.y-old.y, point.z-old.z))
         placed.append((name, child))
     result = ClockControlPartition(source, description["container_sha256"], source_identity,
-                                   tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count)
+                                   tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count, folded=folded)
     result.audit()
     return result
