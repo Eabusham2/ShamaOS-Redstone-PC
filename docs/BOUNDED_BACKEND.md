@@ -130,7 +130,7 @@ The CPU has separate 256 × 32-bit CALL and PUSH stores. Four banks hold
 the 128-bit GPU payload of each command. Its clip flag stays in the GPU.
 These six stores use 379 distinct signals. The CPU runs the assembler from
 flash and uses a 4 KiB RAM page temporarily while the application prefix is
-in cache. The 128 label and 128 definition slots fit in that page, including
+in cache. The 256 shared label and definition slots fit in that page, including
 token slices and the lookup index. The same CPU handles app switching,
 graphics requests and ShamaFS. See [the supervisor layout](FLASH_OS.md).
 

@@ -209,7 +209,7 @@ output RAM pointer in r3 and output capacity in r4. The complete source must
 fit in RAM or in mapped flash (`0x01000000..0x01031FFF`) and span 1 through
 65,536 bytes. Output must fit in word-aligned RAM. When both buffers are in RAM,
 their ranges must be disjoint.
-The implementation has 128 label slots, 128 definition slots, up to eight tokens
+The CPU assembler shares 256 slots between labels and definitions, with up to eight tokens
 per source line, and at most 48 bytes per token.
 
 On success r1 is emitted byte count and r2 is 0. On failure **r1 is 0** and

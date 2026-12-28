@@ -59,8 +59,6 @@ BRS.NC .asm_range
 STW r15 r1 0
 STW r15 r3 4
 STW r15 r4 8
-STW r15 r0 12
-STW r15 r0 16
 LEA r5 r0 1024
 STW r15 r5 20
 ; Clear only bucket heads. Unreachable entries need no initialization.
@@ -244,12 +242,11 @@ BRS.NE .asm_skip_label
 CALLS .asm_valid_name
 CMP r1 r0
 BRS.EQ .asm_bad_token
-LDW r1 r15 12
-LEA r2 r0 128
+; The next free record is shared by labels and definitions.
+LDW r1 r15 20
+LDIS r2 4096
 CMP r1 r2
 BRS.C .asm_dup
-INC r1
-STW r15 r1 12
 CALLS .asm_find
 CMP r2 r0
 BRS.NE .asm_dup
@@ -298,12 +295,11 @@ ADDIS r9 12
 CALLS .asm_valid_name
 CMP r1 r0
 BRS.EQ .asm_definition_error
-LDW r1 r15 16
-LEA r2 r0 128
+; The next free record is shared by labels and definitions.
+LDW r1 r15 20
+LDIS r2 4096
 CMP r1 r2
 BRS.C .asm_definition_error
-INC r1
-STW r15 r1 16
 CALLS .asm_find
 CMP r2 r0
 BRS.NE .asm_definition_error

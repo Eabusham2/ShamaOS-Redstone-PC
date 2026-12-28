@@ -29,8 +29,11 @@ def test_all_label_and_definition_rows_can_be_written_together_and_read(
 def test_full_tables_reject_overflow_and_cross_table_reuse(
     rtl_assembler, tmp_path, declaration, extra, code
 ):
-    lines = [declaration.format(row) for row in range(128)]
-    run_case(rtl_assembler, tmp_path, "\n".join(lines + [extra]), error=code, line=129)
+    # The standalone reference matches the flash assembler's 256 shared
+    # entries. Keep the 128-entry cross-kind collision cases separate.
+    length = 256 if "other" in extra else 128
+    lines = [declaration.format(row) for row in range(length)]
+    run_case(rtl_assembler, tmp_path, "\n".join(lines + [extra]), error=code, line=length+1)
 
 
 def test_shifted_operands_and_long_names_keep_the_last_value(rtl_assembler, tmp_path):

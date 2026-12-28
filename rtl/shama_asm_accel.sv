@@ -39,7 +39,13 @@ module shama_asm_accel(
     // plus a line terminator, and produced at most two words. The largest
     // possible label PC therefore fits even with a full MAX_SOURCE input.
     localparam integer PC_BITS=$clog2(MAX_SOURCE+1);
+    // The retired private table has two fixed 128-entry banks. Match the
+    // CPU assembler's shared budget in the standalone parallel reference.
+`ifdef SHAMA_PRIVATE_ASM_TABLE
     localparam integer MAX_SYMBOLS=128;
+`else
+    localparam integer MAX_SYMBOLS=256;
+`endif
     localparam integer MAX_LINE_TOKENS=8;
     localparam integer MAX_TOKEN_CHARS=48;
     // Five prefix bytes plus the last character cover registers and
@@ -112,7 +118,7 @@ module shama_asm_accel(
     wire [3:0] slots_used=line_token_count-{3'd0,line_has_label};
     wire [3:0] arg_count=slots_used-1'b1;
 
-    logic [7:0] label_count,def_count;
+    logic [$clog2(MAX_SYMBOLS):0] label_count,def_count;
 
     logic [31:0] emit0;
     wire emit_two=(dec[5:4]==2);
@@ -268,6 +274,9 @@ module shama_asm_accel(
                 32'h824631a7: syscall_value=32'h00000013; // SYS_CACHE_USAGE
                 32'hfe2d959e: syscall_value=32'h00000014; // SYS_CACHE_FLUSH_APP
                 32'h6c88129b: syscall_value=32'h00000015; // SYS_EDITOR_RESIZE
+                32'h44901835: syscall_value=32'h00000016; // SYS_PEEK_WORD
+                32'h5cb0cf86: syscall_value=32'h00000017; // SYS_MONITOR_SAMPLE
+                32'h9e153869: syscall_value=32'h00000018; // SYS_NEXT_PROGRAM
                 32'h6655e96a: syscall_value=32'h00000020; // SYS_FILE_CREATE
                 32'h3c6dcb0e: syscall_value=32'h00000021; // SYS_FILE_OPEN
                 32'h665b689a: syscall_value=32'h00000022; // SYS_FILE_CLOSE
@@ -477,8 +486,11 @@ module shama_asm_accel(
     wire label_token=line_token_count==0 && (token_chars[0]=="." || token_last_char==":");
     wire [3:0] branch_condition=condition_code(first_argument);
 
-    wire label_error=line_has_label && (label_count>=MAX_SYMBOLS || label_reserved);
-    wire definition_error=arg_count!=2 || def_count>=MAX_SYMBOLS ||
+    wire [9:0] symbol_count = {1'b0,label_count}+{1'b0,def_count};
+    wire label_full = label_count>=MAX_SYMBOLS || symbol_count>=256;
+    wire definition_full = def_count>=MAX_SYMBOLS || symbol_count+line_has_label>=256;
+    wire label_error=line_has_label && (label_full || label_reserved);
+    wire definition_error=arg_count!=2 || definition_full ||
                           definition_reserved || !operand_exists || operand_is_label;
     wire insert_line=!rst && state==ST_PROCESS_LINE && !pass_two && !label_error;
     wire insert_label=insert_line && line_has_label;

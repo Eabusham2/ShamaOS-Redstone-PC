@@ -185,3 +185,10 @@ HLT
     result = subprocess.run(["vvp",binary],cwd=tmp_path,text=True,capture_output=True,timeout=90)
     assert result.returncode==0,result.stdout+result.stderr
     assert "FLASH ASSEMBLER PASS" in result.stdout
+
+@pytest.mark.parametrize("is_label", [False,True])
+def test_full_symbol_pool_can_be_used_by_one_kind(cpu, is_label):
+    rows=[f"sym{n}: NOP" if is_label else f"define sym{n} {n}" for n in range(256)]
+    _invoke(cpu, "\n".join(rows + ["LDI r1 sym255", "HLT"]), flash=True)
+    more="another: HLT" if is_label else "define another 1"
+    _invoke(cpu, "\n".join(rows + [more]), expected=3 if is_label else 4, line=257)
