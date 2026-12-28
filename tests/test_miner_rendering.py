@@ -34,18 +34,18 @@ def expected_record_rows(selected, live):
     word = lambda data, offset: int.from_bytes(data[offset:offset + 4], "little")
     hexword = lambda offset: f"{word(selected, offset):08X}"
     liveword = lambda offset: f"{word(live, offset):08X}"
-    elapsed = word(live, 232)
-    rate = 0 if word(live, 248) else (1000000 // elapsed if elapsed else 0xFFFFFFFF)
+    elapsed = word(live, 232) | (word(live, 248) << 32)
+    rate = f"R1H/{elapsed:016X}P" if elapsed else "R-"
     valid = int(selected[48:80] <= selected[80:112])
     return [
-        (48, f"G{hexword(8)} N{hexword(12)} A{hexword(20)}{hexword(16)}"),
-        (64, "H " + selected[48:64].hex().upper()),
-        (80, "H " + selected[64:80].hex().upper()),
-        (96, "T " + selected[80:96].hex().upper()),
-        (112, "T " + selected[96:112].hex().upper()),
-        (128, f"S{hexword(24)} M{hexword(28)} D{hexword(40)} V{valid:08X}"),
-        (144, f"N{hexword(112)} S{hexword(116)} R{rate:08X} C{liveword(236)}"),
-        (160, f"E{liveword(240)} X{liveword(244)} T{hexword(124)}{hexword(120)}"),
+        (44, f"G{hexword(8)} N{hexword(12)} A{hexword(20)}{hexword(16)}"),
+        (56, "H " + selected[48:64].hex().upper()),
+        (68, "H " + selected[64:80].hex().upper()),
+        (80, "T " + selected[80:96].hex().upper()),
+        (92, "T " + selected[96:112].hex().upper()),
+        (104, f"S{hexword(24)} M{hexword(28)} D{hexword(40)} V{valid:08X}"),
+        (116, f"N{hexword(112)} S{hexword(116)} {rate:<21} C{liveword(236)}"),
+        (128, f"E{liveword(240)} X{liveword(244)} T{hexword(124)}{hexword(120)}"),
     ]
 
 
@@ -131,3 +131,149 @@ def test_failed_save_keeps_complete_result_and_successful_retry_clears_error():
     assert machine.word(BASE + 240) == 0
     assert machine.word(BASE + 16) == 1
     assert machine.fs.read_file("miner-state.cfg")[48:112] == complete_result[48:112]
+
+
+def test_scaled_rate_uses_both_words_and_excludes_navigation_time():
+    from firmware_machine import FirmwareMachine
+
+    class DividedMiner(MinerMachine):
+        def step(self):
+            # A conservative one core edge per instruction. Preserve bit 17
+            # midpoint sampling and cross the 32-bit raw-counter boundary.
+            self.time_counter = (self.cycle_counter << 18) | (1 << 17)
+            FirmwareMachine.step(self)
+
+    machine = DividedMiner()
+    machine.settle()
+    machine.type("T" + "00" * 32 + "\n")
+    machine.stop_after = 1
+    machine.event(0x14)
+    periods = machine.word(BASE+232) | machine.word(BASE+248) << 32
+    assert periods > 1_000_000
+    assert int.from_bytes(machine.fs.read_file("miner-state.cfg")[120:128], "little") == periods
+    assert any(f"R1H/{periods:016X}P".encode() in data for _, _, data in machine.draws)
+    machine.draws.clear()
+    machine.type("M")
+    machine.stop_after = 2
+    machine.event(0x14)
+    elapsed = int.from_bytes(machine.fs.read_file("miner-state.cfg")[120:128], "little")
+    last = elapsed - periods
+    assert last > periods
+    assert any(f"R1H/{last:016X}P".encode() in data for _, _, data in machine.draws)
+    machine.event(0x10)
+    assert machine.word(BASE+232) == machine.word(BASE+248) == 0
+    assert b"R-" in [data for _, _, data in machine.draws if data.startswith(b"N")][-1]
+
+
+def _draw_reference(gpu, draws):
+    """Replay the firmware's actual queued commands, including transparent text."""
+    from shamaos.gpu import GPUCommand, GPUOp
+
+    for opcode, args, text in draws:
+        if opcode == GPUOp.DRAW_TEXT:
+            gpu.write_text(text, args[0])
+        gpu.execute(GPUCommand(GPUOp(opcode), tuple(args)))
+        assert not gpu.error
+
+
+def _expected_lamps(lines):
+    from shamaos.gpu import GPUCommand, GPUOp, GPUReference
+
+    reference = GPUReference()
+    reference.back.set(4, 6)
+    reference.back.set(124, 156)
+    for y, text in lines:
+        reference.write_text(text.encode("ascii"))
+        reference.execute(GPUCommand(GPUOp.DRAW_TEXT, (0, len(text), 4, y)))
+    return reference.back.packed()
+
+
+def _until_input(machine):
+    for _ in range(100_000):
+        machine.step()
+        if machine.pc == machine.labels[".LOOP"] and not machine.events:
+            return
+    raise AssertionError("Miner did not return to its input loop")
+
+
+def test_refresh_preserves_alternating_buffers_and_polls_after_each_attempt():
+    from shamaos.gpu import GPUReference
+
+    machine = MinerMachine()
+    machine.settle()
+    machine.type("T" + "00" * 32 + "\n")
+    machine.draws.clear()
+    machine.views.clear()
+    machine.events.append(0x14 << 10)
+    _until_input(machine)
+    assert machine.word(BASE + 24) == 1
+    assert len(machine.views) == 1
+    gpu = GPUReference()
+    # Existing header and meter pixels stand in for the supervisor view.
+    gpu.front.set(4, 6)
+    gpu.front.set(124, 156)
+    _draw_reference(gpu, machine.draws)
+    machine.draws.clear()
+    assert gpu.front.packed() == gpu.back.packed()
+    for attempt in range(1, 7):
+        _until_input(machine)
+        assert machine.word(BASE + 16) == attempt and not machine.draws
+        assert not machine.word(BASE + 252) & 1
+        # An interrupt immediately after an undisplayed attempt must still
+        # find a coherent header, next nonce, digest and target.
+        assert machine.memory[BASE+128:BASE+208] == machine.memory[MINER_BASE:MINER_BASE+80]
+        assert machine.memory[BASE+48:BASE+112] == machine.memory[MINER_BASE+80:MINER_BASE+144]
+        if attempt % 2:
+            continue
+        # Simulate a long computation, including a low-word counter rollover.
+        if attempt == 2:
+            machine.regs[7] = 0xFFFF_F000
+            machine.cycle_counter = (1 << 32) + 262144
+        else:
+            machine.cycle_counter += 262144
+        _until_input(machine)
+        assert machine.word(BASE + 16) == attempt
+        assert len(machine.views) == 1
+        assert not any(op in (1, 19) for op, _, _ in machine.draws)
+        assert [(args[2], args[3]) for op, args, _ in machine.draws if op == 12] == [
+            (64, 44), (4, 56), (4, 68), (184, 104), (4, 116), (124, 128)]
+        assert all(not args[0] % 32 and not args[2] % 32 for op, args, _ in machine.draws if op == 8)
+        _draw_reference(gpu, machine.draws)
+        machine.draws.clear()
+        live = bytes(machine.memory[BASE:BASE+256])
+        assert gpu.display.packed() == _expected_lamps(expected_record_rows(live, live))
+        assert gpu.presented_rows <= 42
+    # A Stop arriving just as a refresh becomes due wins before rendering.
+    machine.cycle_counter += 262144
+    machine.event(0x15)
+    assert machine.word(BASE+24) == 0 and machine.word(BASE+16) == 6
+    assert not any(op == 8 for op, _, _ in machine.draws)
+    assert machine.fs.read_file("miner-history.log")[:128] == machine.memory[BASE:BASE+128]
+
+
+def test_header_edit_changes_only_counter_and_selected_hex_row():
+    from shamaos.gpu import GPUReference
+
+    machine = MinerMachine()
+    machine.settle()
+    machine.draws.clear()
+    machine.type("H")
+    gpu = GPUReference()
+    gpu.front.set(4, 6)
+    gpu.front.set(124, 156)
+    _draw_reference(gpu, machine.draws)
+    machine.views.clear()
+    for i in range(160):
+        machine.draws.clear()
+        machine.type("F1a5"[i % 4])
+        assert not machine.views
+        assert [args[3] for op, args, _ in machine.draws if op == 12] == [48, 64 + i//40 * 16]
+        _draw_reference(gpu, machine.draws)
+        if i in (0, 39, 40, 79, 80, 119, 120, 159):
+            staged = bytes(machine.memory[CONFIG:CONFIG + 80]).hex().upper()
+            lines = [(48, f"E00000002 {i+1:08X}")]
+            lines.extend((64 + row*16, staged[row*40:row*40+40]) for row in range(4))
+            assert gpu.display.packed() == _expected_lamps(lines)
+    machine.draws.clear()
+    machine.event(1, 8)
+    assert [args[3] for op, args, _ in machine.draws if op == 12] == [48]

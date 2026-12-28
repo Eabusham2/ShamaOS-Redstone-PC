@@ -1,30 +1,30 @@
-; ShamaOS Bitcoin Miner: real software/native double SHA-256.
+; Bitcoin Miner / native and software double SHA-256
 ; A Start/resume, B Stop/save, UP new generation, DOWN live,
 ; LEFT/RIGHT saved generation. Keyboard M changes mode, C compares both,
 ; D cycles difficulty, T edits full target64hex, H edits header160hex.
-; Enter commits exact-length hexadecimal input; Escape cancels unchanged.
-; Immutable record ABI is documented in docs/MINER.md.
-; Outside private SHA routines r15 is RECORD; use signed LEA offsets for
-; workspace pointers without extra literal words or changes to flags.
+; Enter commits an exact-length value. Escape cancels.
+; Record layout in docs/MINER.md.
+; r15 points to RECORD outside the software SHA library.
 define EVT_UP 0x10
 define EVT_DOWN 0x11
 define EVT_LEFT 0x12
 define EVT_RIGHT 0x13
 define EVT_A 0x14
 define EVT_B 0x15
-define HEADER 0x00004000
-define HASHBUF 0x00004050
-define TARGET 0x00004070
-define COMPARE_HASH 0x00004090
-define RECORD 0x000040b0
-define HISTORY 0x000041b0
-define CONFIG_BUF 0x00004230
+define REFRESH_CYCLES 262144
+define HEADER 0x4000
+define HASHBUF 0x4050
+define TARGET 0x4070
+define COMPARE_HASH 0x4090
+define RECORD 0x40b0
+define HISTORY 0x41b0
+define CONFIG_BUF 0x4230
 define GPU_BASE 0x02000000
 define GPU_TEXT 0x02000400
 
 CALLS .soft_constants
 LDIS r1 RECORD
-LEA r2 r0 256
+LDIS r2 256
 SYS SYS_MINER_LOAD_STATE
 LDIS r15 RECORD
 LDW r1 r15 0
@@ -32,27 +32,27 @@ LDI r2 0x31524d53
 CMP r1 r2
 BRS.NE .initialize
 LDW r1 r15 4
-LEA r2 r0 1
+LDIS r2 1
 CMP r1 r2
 BRS.NE .initialize
 LDW r1 r15 28
 CMP r1 r2
 BRS.GT .initialize
-; Reload the saved header/target/hash, always paused after app reopening.
+; Restore data but always reopen paused.
 LEA r1 r15 128
-LEA r2 r15 -176 ; HEADER
-LEA r3 r0 80
+LDIS r2 HEADER
+LDIS r3 80
 CALLS .copy_bytes
 LEA r1 r15 48
-LEA r2 r15 -96 ; HASHBUF followed by TARGET
-LEA r3 r0 64
+LDIS r2 HASHBUF
+LDIS r3 64
 CALLS .copy_bytes
 STW r15 r0 24
 LDW r1 r15 244
-LEA r2 r0 2
+LDIS r2 2
 CMP r1 r2
 BRS.NE .restore_ready
-LEA r1 r0 3
+LDIS r1 3
 STW r15 r1 24
 .restore_ready
 STW r15 r0 208
@@ -60,8 +60,8 @@ STW r15 r0 220
 STW r15 r0 252
 JMPS .redraw
 .initialize
-LEA r1 r15 -176 ; HEADER
-LEA r2 r0 256
+LDIS r1 HEADER
+LDIS r2 256
 .init_clear
 STW r1 r0 0
 LEA r1 r1 4
@@ -69,9 +69,9 @@ DEC r2
 BRS.NE .init_clear
 LDI r1 0x31524d53
 STW r15 r1 0
-LEA r1 r0 1
+LDIS r1 1
 STW r15 r1 4
-LEA r1 r0 8
+LDIS r1 8
 STW r15 r1 40
 CALLS .make_target
 .snapshot_save_redraw
@@ -86,11 +86,19 @@ SYS SYS_GET_EVENT
 CMP r1 r0
 BRS.NE .event
 LDW r1 r15 24
-LEA r2 r0 1
+LDIS r2 1
 CMP r1 r2
 BRS.NE .idle
+; Poll each attempt. r7 is the last frame end cycle.
+RDPMC r1 0
+SUB r1 r1 r7
+LDIS r2 REFRESH_CYCLES
+CMP r1 r2
+BRS.NC .work
+CALLS .draw_live
+JMPS .loop
+.work
 CALLS .hash_once
-CALLS .draw
 JMPS .loop
 .idle
 SYS SYS_YIELD
@@ -98,28 +106,28 @@ JMPS .loop
 
 .event
 MOV r12 r1
-LEA r13 r0 10
+LDIS r13 10
 SHR r12 r12 r13
 ANDIS r12 255
-LEA r13 r0 1
+LDIS r13 1
 CMP r12 r13
 BRS.EQ .keyboard
-LEA r13 r0 EVT_A
+LDIS r13 EVT_A
 CMP r12 r13
 BRS.EQ .start
-LEA r13 r0 EVT_B
+LDIS r13 EVT_B
 CMP r12 r13
 BRS.EQ .stop
-LEA r13 r0 EVT_UP
+LDIS r13 EVT_UP
 CMP r12 r13
 BRS.EQ .new_generation
-LEA r13 r0 EVT_DOWN
+LDIS r13 EVT_DOWN
 CMP r12 r13
 BRS.EQ .live
-LEA r13 r0 EVT_LEFT
+LDIS r13 EVT_LEFT
 CMP r12 r13
 BRS.EQ .previous
-LEA r13 r0 EVT_RIGHT
+LDIS r13 EVT_RIGHT
 CMP r12 r13
 BRS.EQ .next
 SYS SYS_APP_EVENT
@@ -130,29 +138,29 @@ LDW r1 r15 208
 CMP r1 r0
 BRS.NE .redraw
 LDW r1 r15 244
-LEA r2 r0 2
+LDIS r2 2
 CMP r1 r2
 BRS.EQ .redraw
 CALLS .begin_update
 LDW r1 r15 244
 CMP r1 r0
 BRS.EQ .start_ready
-LEA r1 r15 -176 ; HEADER
+LDIS r1 HEADER
 LDW r2 r1 76
-LEA r3 r0 -1
+LDIS r3 -1
 CMP r2 r3
 BRS.EQ .start_exhausted
 INCNONCE r1
 STW r15 r0 244
 .start_ready
-LEA r1 r0 1
+LDIS r1 1
 STW r15 r1 24
 STW r15 r0 220
 JMPS .snapshot_save_redraw
 .start_exhausted
-LEA r1 r0 3
+LDIS r1 3
 STW r15 r1 24
-LEA r1 r0 2
+LDIS r1 2
 STW r15 r1 244
 JMPS .snapshot_save_redraw
 .stop
@@ -175,12 +183,14 @@ STW r15 r0 32
 STW r15 r0 36
 STW r15 r0 120
 STW r15 r0 124
+STW r15 r0 232
+STW r15 r0 248
 STW r15 r0 220
 STW r15 r0 244
-LEA r1 r15 -176 ; HEADER
+LDIS r1 HEADER
 STW r1 r0 76
-LEA r1 r15 -96 ; HASHBUF
-LEA r2 r0 8
+LDIS r1 HASHBUF
+LDIS r2 8
 .new_clear_hash
 STW r1 r0 0
 LEA r1 r1 4
@@ -202,48 +212,50 @@ ANDIS r1 255
 .history_load
 STW r15 r1 216
 STW r15 r0 24
-LEA r2 r15 256 ; HISTORY
-LEA r3 r0 128
+LDIS r2 HISTORY
+LDIS r3 128
 SYS SYS_MINER_LOAD_HISTORY
-LEA r2 r15 256 ; HISTORY
+CMP r2 r0
+BRS.NE .history_empty
+LDIS r2 HISTORY
 LDW r3 r2 0
 LDI r4 0x31524d53
 CMP r3 r4
 BRS.NE .history_empty
 LDW r3 r2 4
-LEA r4 r0 1
+LDIS r4 1
 CMP r3 r4
 BRS.NE .history_empty
-LEA r1 r0 1
+LDIS r1 1
 JMPS .history_selected
 .history_empty
-LEA r1 r0 2
+LDIS r1 2
 .history_selected
 STW r15 r1 220
 JMPS .snapshot_save_redraw
 
 .keyboard
-LEA r12 r0 18
+LDIS r12 18
 SHR r12 r1 r12
 ANDIS r12 255
 LDW r1 r15 208
 CMP r1 r0
 BRS.NE .config_key
-; Commands are case insensitive; hexadecimal input retains its own parser.
+; Accept commands in either case.
 ANDIS r12 0xdf
-LEA r13 r0 'M'
+LDIS r13 'M'
 CMP r12 r13
 BRS.EQ .toggle_mode
-LEA r13 r0 'C'
+LDIS r13 'C'
 CMP r12 r13
 BRS.EQ .benchmark
-LEA r13 r0 'D'
+LDIS r13 'D'
 CMP r12 r13
 BRS.EQ .difficulty
-LEA r13 r0 'T'
+LDIS r13 'T'
 CMP r12 r13
 BRS.EQ .edit_target
-LEA r13 r0 'H'
+LDIS r13 'H'
 CMP r12 r13
 BRS.EQ .edit_header
 JMPS .loop
@@ -259,7 +271,7 @@ CALLS .begin_update
 STW r15 r0 24
 LDW r1 r15 40
 LEA r1 r1 4
-LEA r2 r0 32
+LDIS r2 32
 CMP r1 r2
 BRS.NC .difficulty_valid
 MOV r1 r0
@@ -268,64 +280,64 @@ STW r15 r1 40
 CALLS .make_target
 JMPS .snapshot_save_redraw
 .edit_target
-LEA r1 r0 1
-LEA r2 r15 -64 ; TARGET
-LEA r3 r0 32
+LDIS r1 1
+LDIS r2 TARGET
+LDIS r3 32
 JMPS .edit_begin
 .edit_header
-LEA r1 r0 2
-LEA r2 r15 -176 ; HEADER
-LEA r3 r0 80
+LDIS r1 2
+LDIS r2 HEADER
+LDIS r3 80
 .edit_begin
 STW r15 r0 24
 STW r15 r0 220
 STW r15 r1 208
 STW r15 r0 212
-LEA r4 r15 384 ; CONFIG_BUF
-LEA r5 r0 20
+LDIS r4 CONFIG_BUF
+LDIS r5 20
 .clear_config
 STW r4 r0 0
 LEA r4 r4 4
 DEC r5
 BRS.NE .clear_config
 MOV r1 r2
-LEA r2 r15 384 ; CONFIG_BUF
+LDIS r2 CONFIG_BUF
 CALLS .copy_bytes
 JMPS .redraw
 .config_key
-LEA r13 r0 27
+LDIS r13 27
 CMP r12 r13
 BRS.EQ .config_cancel
-LEA r13 r0 13
+LDIS r13 13
 CMP r12 r13
 BRS.EQ .config_commit
-LEA r13 r0 8
+LDIS r13 8
 CMP r12 r13
 BRS.EQ .config_back
 LDW r3 r15 212
 LDW r1 r15 208
-LEA r2 r0 1
+LDIS r2 1
 CMP r1 r2
 BRS.NE .config_header_size
-LEA r2 r0 64
+LDIS r2 64
 JMPS .config_size_ready
 .config_header_size
-LEA r2 r0 160
+LDIS r2 160
 .config_size_ready
 CMP r3 r2
 BRS.C .loop
-; Exact decimal digit or A..F/a..f; invalid keys leave buffer/cursor unchanged.
-LEA r1 r0 '0'
+; Reject invalid hex before altering the buffer or cursor.
+LDIS r1 '0'
 CMP r12 r1
 BRS.NC .loop
-LEA r1 r0 '9'
+LDIS r1 '9'
 CMP r12 r1
 BRS.LE .config_digit
 ANDIS r12 0xdf
-LEA r1 r0 'A'
+LDIS r1 'A'
 CMP r12 r1
 BRS.NC .loop
-LEA r1 r0 'F'
+LDIS r1 'F'
 CMP r12 r1
 BRS.GT .loop
 LEA r12 r12 -55
@@ -335,7 +347,7 @@ LEA r12 r12 -48
 .config_nibble
 MOV r4 r3
 RSH r4 r4
-LEA r5 r15 384 ; CONFIG_BUF
+LDIS r5 CONFIG_BUF
 ADD r5 r5 r4
 LDB r6 r5 0
 MOV r4 r3
@@ -343,7 +355,7 @@ ANDIS r4 1
 CMP r4 r0
 BRS.NE .config_low
 ANDIS r6 15
-LEA r4 r0 4
+LDIS r4 4
 SHL r12 r12 r4
 JMPS .config_store
 .config_low
@@ -351,43 +363,49 @@ ANDIS r6 240
 .config_store
 OR r6 r6 r12
 STB r5 r6 0
+LDIS r4 40
+DIV r6 r3 r4
+ADDIS r6 2
 INC r3
 STW r15 r3 212
-JMPS .redraw
+JMPS .edit_change
 .config_back
 LDW r1 r15 212
 CMP r1 r0
 BRS.EQ .loop
 DEC r1
 STW r15 r1 212
-JMPS .redraw
+LDIS r6 6
+.edit_change
+CALLS .edit_frame
+JMPS .loop
 .config_cancel
 STW r15 r0 208
 JMPS .redraw
 .config_commit
 LDW r1 r15 208
 LDW r4 r15 212
-LEA r2 r0 1
+LDIS r2 1
 CMP r1 r2
 BRS.NE .commit_header
-LEA r2 r0 64
+LDIS r2 64
 CMP r4 r2
 BRS.NE .loop
 CALLS .begin_update
-LEA r1 r15 384 ; CONFIG_BUF
-LEA r2 r15 -64 ; TARGET
-LEA r3 r0 32
+LDIS r1 CONFIG_BUF
+LDIS r2 TARGET
+LDIS r3 32
 CALLS .copy_bytes
 CALLS .count_difficulty
 JMPS .commit_done
 .commit_header
-LEA r2 r0 160
+LDIS r2 160
 CMP r4 r2
 BRS.NE .loop
 CALLS .begin_update
-LEA r1 r15 384 ; CONFIG_BUF
-LEA r2 r15 -176 ; HEADER
-LEA r3 r0 80
+LDIS r1 CONFIG_BUF
+LDIS r2 HEADER
+LDIS r3 80
 CALLS .copy_bytes
 .commit_done
 STW r15 r0 208
@@ -396,7 +414,7 @@ JMPS .snapshot_save_redraw
 
 .hash_once
 CALLS .begin_update
-LEA r1 r15 -176 ; HEADER
+LDIS r1 HEADER
 LDW r2 r1 76
 STW r15 r2 12
 RDPMC r2 0
@@ -410,11 +428,11 @@ STW r15 r2 44
 LDW r2 r15 28
 CMP r2 r0
 BRS.NE .hash_software
-LEA r2 r15 -96 ; HASHBUF
+LDIS r2 HASHBUF
 DSHA256 r2 r1
 JMPS .hash_computed
 .hash_software
-LEA r3 r15 -96 ; HASHBUF
+LDIS r3 HASHBUF
 CALLS .soft_dsha256
 .hash_computed
 RDPMC r1 0
@@ -452,59 +470,79 @@ ADC r3 r3 r4
 STW r15 r2 120
 STW r15 r3 124
 LDW r2 r15 16
-LEA r1 r0 1
+LDIS r1 1
 ADD r2 r2 r1
 LDW r3 r15 20
 ADC r3 r3 r0
 STW r15 r2 16
 STW r15 r3 20
-LEA r1 r15 -96 ; HASHBUF
-LEA r2 r15 -64 ; TARGET
+LDIS r1 HASHBUF
+LDIS r2 TARGET
 HASHCMP r1 r2
 BRS.VALID .hash_found
-LEA r1 r15 -176 ; HEADER
+LDIS r1 HEADER
 LDW r2 r1 76
-LEA r3 r0 -1
+LDIS r3 -1
 CMP r2 r3
 BRS.EQ .hash_exhausted
 INCNONCE r1
-JMPS .snapshot
+; Publish the changed digest and nonce before releasing close.
+INC r2
+STW r15 r2 204
+LDW r2 r15 -96
+STW r15 r2 48
+LDW r2 r15 -92
+STW r15 r2 52
+LDW r2 r15 -88
+STW r15 r2 56
+LDW r2 r15 -84
+STW r15 r2 60
+LDW r2 r15 -80
+STW r15 r2 64
+LDW r2 r15 -76
+STW r15 r2 68
+LDW r2 r15 -72
+STW r15 r2 72
+LDW r2 r15 -68
+STW r15 r2 76
+JMPS .publish
 .hash_found
-LEA r1 r0 2
+LDIS r1 2
 STW r15 r1 24
-LEA r1 r0 1
+LDIS r1 1
 STW r15 r1 244
 JMPS .hash_terminal
 .hash_exhausted
-LEA r1 r0 3
+LDIS r1 3
 STW r15 r1 24
-LEA r1 r0 2
+LDIS r1 2
 STW r15 r1 244
 .hash_terminal
 CALLS .snapshot
 CALLS .log_record
-JMPS .save_state
+CALLS .save_state
+JMPS .draw
 
 .benchmark
 CALLS .begin_update
 STW r15 r0 24
-LEA r1 r15 -176 ; HEADER
-LEA r3 r15 -96 ; HASHBUF
+LDIS r1 HEADER
+LDIS r3 HASHBUF
 RDPMC r4 0
 DSHA256 r3 r1
 RDPMC r5 0
 SUB r5 r5 r4
 STW r15 r5 112
-LEA r3 r15 -32 ; COMPARE_HASH
+LDIS r3 COMPARE_HASH
 RDPMC r4 0
 CALLS .soft_dsha256
 RDPMC r5 0
 SUB r5 r5 r4
 STW r15 r5 116
-LEA r1 r15 -96 ; HASHBUF
-LEA r2 r15 -32 ; COMPARE_HASH
-LEA r3 r0 8
-LEA r6 r0 1
+LDIS r1 HASHBUF
+LDIS r2 COMPARE_HASH
+LDIS r3 8
+LDIS r6 1
 .compare_loop
 LDW r4 r1 0
 LDW r5 r2 0
@@ -516,33 +554,34 @@ DEC r3
 BRS.NE .compare_loop
 JMPS .compare_done
 .compare_fail
-LEA r6 r0 2
+LDIS r6 2
 .compare_done
 STW r15 r6 236
 JMPS .snapshot_save_redraw
 
 .begin_update
-; Private state helpers may overwrite r1..r4.
+; Scratch r1..r4.
 LDW r1 r15 252
 ORIS r1 1
 STW r15 r1 252
 RET
 .snapshot
-LEA r1 r15 -96 ; HASHBUF followed by TARGET
+LDIS r1 HASHBUF
 LEA r2 r15 48
-LEA r3 r0 64
+LDIS r3 64
 CALLS .copy_bytes
-LEA r1 r15 -176 ; HEADER
+LDIS r1 HEADER
 LEA r2 r15 128
-LEA r3 r0 80
+LDIS r3 80
 CALLS .copy_bytes
+.publish
 LDW r1 r15 252
 INC r1
 ANDIS r1 0xfffffffe
 STW r15 r1 252
 RET
 .copy_bytes
-; Aligned source/destination, byte count a multiple of four (including zero).
+; Word-aligned ranges and byte count.
 .copy_bytes_loop
 CMP r3 r0
 BRS.EQ .copy_bytes_done
@@ -555,18 +594,18 @@ JMPS .copy_bytes_loop
 .copy_bytes_done
 RET
 .log_record
-LEA r1 r15 0 ; RECORD
-LEA r2 r0 128
+MOV r1 r15
+LDIS r2 128
 LDW r3 r15 8
 ANDIS r3 255
 STW r15 r3 216
 SYS SYS_MINER_LOG_RESULT
 RET
 .save_state
-LEA r1 r15 0 ; RECORD
-LEA r2 r0 256
+MOV r1 r15
+LDIS r2 256
 SYS SYS_MINER_SAVE_STATE
-LEA r2 r0 256
+LDIS r2 256
 CMP r1 r2
 BRS.EQ .save_ok
 STW r15 r1 240
@@ -576,18 +615,18 @@ STW r15 r0 240
 .save_done
 RET
 .make_target
-LEA r1 r15 -64 ; TARGET
+LDIS r1 TARGET
 LDW r2 r15 40
-LEA r3 r0 32
+LDIS r3 32
 .make_target_loop
-LEA r4 r0 8
+LDIS r4 8
 CMP r2 r4
 BRS.NC .target_partial
 STB r1 r0 0
 LEA r2 r2 -8
 JMPS .target_advance
 .target_partial
-LEA r4 r0 255
+LDIS r4 255
 SHR r4 r4 r2
 STB r1 r4 0
 MOV r2 r0
@@ -597,9 +636,9 @@ DEC r3
 BRS.NE .make_target_loop
 RET
 .count_difficulty
-LEA r1 r15 -64 ; TARGET
+LDIS r1 TARGET
 MOV r2 r0
-LEA r3 r0 32
+LDIS r3 32
 .count_target_bytes
 LDB r4 r1 0
 CMP r4 r0
@@ -610,7 +649,7 @@ DEC r3
 BRS.NE .count_target_bytes
 JMPS .count_target_done
 .count_target_bits
-LEA r3 r0 128
+LDIS r3 128
 .count_bit
 AND r5 r4 r3
 CMP r5 r0
@@ -622,11 +661,16 @@ JMPS .count_bit
 STW r15 r2 40
 RET
 
+.draw_live
+LDIS r6 1
+MOV r11 r15
+JMPS .draw_record
 .draw
+MOV r6 r0
 SYS SYS_UI_MINER_VIEW
 CALLS .gpu_fence
-; Preserve the window and status bar before modifying the back buffer.
-LEA r1 r0 0x13
+; Keep the title and meters.
+LDIS r1 0x13
 CALLS .gpu_cmd
 LDW r1 r15 208
 CMP r1 r0
@@ -635,124 +679,148 @@ MOV r11 r15
 LDW r1 r15 220
 CMP r1 r0
 BRS.EQ .draw_record
-LEA r2 r0 2
+LDIS r2 2
 CMP r1 r2
 BRS.EQ .draw_empty_history
-LEA r11 r15 256 ; HISTORY
+LDIS r11 HISTORY
 .draw_record
 CALLS .line_clear
+LDIS r9 10
+CMP r6 r0
+BRS.NE .draw_nonce
 MOV r9 r0
 LDW r1 r11 8
-LEA r2 r0 'G'
+LDIS r2 'G'
 CALLS .draw_field
+.draw_nonce
 LDW r1 r11 12
-LEA r2 r0 'N'
+LDIS r2 'N'
 CALLS .draw_field
 LDW r1 r11 20
-LEA r2 r0 'A'
+LDIS r2 'A'
 CALLS .draw_field
 LDW r1 r11 16
-LEA r2 r0 29
+LDIS r2 29
 CALLS .line_hex32
-LEA r1 r0 37
-LEA r2 r0 44
+LDIS r1 37
+LDIS r2 44
+LDIS r5 10
 CALLS .line_submit
 LEA r8 r11 48
-LEA r9 r0 56
-LEA r10 r0 4
+LDIS r9 56
+LDIS r10 4
 .draw_digest_rows
 CALLS .line_clear
-LEA r1 r0 'H'
-LEA r2 r0 2
+LDIS r1 'H'
+LDIS r2 2
 CMP r10 r2
 BRS.GT .draw_digest_label
-LEA r1 r0 'T'
+LDIS r1 'T'
 .draw_digest_label
 MOV r2 r0
 CALLS .line_char
 MOV r1 r8
-LEA r2 r0 16
-LEA r3 r0 2
+LDIS r2 16
+LDIS r3 2
 CALLS .line_hex_bytes
-LEA r1 r0 34
+LDIS r1 34
+MOV r5 r0
 MOV r2 r9
 CALLS .line_submit
 LEA r8 r8 16
 LEA r9 r9 12
 DEC r10
+ADD r1 r6 r6
+CMP r10 r1
 BRS.NE .draw_digest_rows
 CALLS .line_clear
+MOV r1 r0
+LDIS r9 30
+CMP r6 r0
+BRS.NE .draw_valid_done
 MOV r9 r0
 LDW r1 r11 24
-LEA r2 r0 'S'
+LDIS r2 'S'
 CALLS .draw_field
 LDW r1 r11 28
-LEA r2 r0 'M'
+LDIS r2 'M'
 CALLS .draw_field
 LDW r1 r11 40
-LEA r2 r0 'D'
+LDIS r2 'D'
 CALLS .draw_field
 LEA r1 r11 48
 LEA r2 r11 80
 HASHCMP r1 r2
 MOV r1 r0
 BRS.NVALID .draw_valid_done
-LEA r1 r0 1
+LDIS r1 1
 .draw_valid_done
-LEA r2 r0 'V'
+LDIS r2 'V'
 CALLS .draw_field
-LEA r1 r0 39
-LEA r2 r0 104
+LDIS r1 39
+LDIS r2 104
+LDIS r5 30
 CALLS .line_submit
 CALLS .line_clear
 MOV r9 r0
 LDW r1 r11 112
-LEA r2 r0 'N'
+LDIS r2 'N'
 CALLS .draw_field
 LDW r1 r11 116
-LEA r2 r0 'S'
+LDIS r2 'S'
 CALLS .draw_field
-; Instantaneous measured microhashes/raw-clock-period. A zero elapsed delta
-; is displayed as unavailable(FFFFFFFF), never as infinite speed.
-LDW r3 r15 232
-LDW r4 r15 248
-CMP r4 r0
-BRS.NE .draw_rate_zero
-CMP r3 r0
-BRS.EQ .draw_rate_unknown
-LDI r1 1000000
-DIV r1 r1 r3
-JMPS .draw_rate
-.draw_rate_zero
-MOV r1 r0
-JMPS .draw_rate
-.draw_rate_unknown
-LEA r1 r0 -1
-.draw_rate
-LEA r2 r0 'R'
-CALLS .draw_field
+; One hash per 64-bit count of raw periods.
+LDI r5 GPU_TEXT
+LDW r1 r15 248
+LDW r2 r15 232
+OR r3 r1 r2
+BRS.EQ .unknown
+LDI r3 0x2f483152 ; R1H/
+STW r5 r3 20
+LDIS r2 24
+CALLS .line_hex32
+LDW r1 r15 232
+CALLS .line_hex32
+LDIS r3 'P'
+STB r5 r3 40
+JMPS .after_rate
+.unknown
+LDIS r3 0x2d52 ; R-
+STH r5 r3 20
+.after_rate
+LDIS r1 41
+CMP r6 r0
+BRS.NE .draw_cost
+LDIS r9 42
 LDW r1 r15 236
-LEA r2 r0 'C'
+LDIS r2 'C'
 CALLS .draw_field
-LEA r1 r0 39
-LEA r2 r0 116
+LDIS r1 51
+.draw_cost
+LDIS r2 116
+MOV r5 r0
 CALLS .line_submit
 CALLS .line_clear
+LDIS r9 20
+CMP r6 r0
+BRS.NE .draw_elapsed
 MOV r9 r0
 LDW r1 r15 240
-LEA r2 r0 'E'
+LDIS r2 'E'
 CALLS .draw_field
 LDW r1 r15 244
-LEA r2 r0 'X'
+LDIS r2 'X'
 CALLS .draw_field
+.draw_elapsed
 LDW r1 r11 124
-LEA r2 r0 'T'
+LDIS r2 'T'
 CALLS .draw_field
 LDW r1 r11 120
-LEA r2 r0 29
+LDIS r2 29
 CALLS .line_hex32
-LEA r1 r0 37
-LEA r2 r0 128
+LDIS r1 37
+LDIS r2 128
+LDIS r5 20
 CALLS .line_submit
 JMPS .draw_finish
 .draw_empty_history
@@ -760,54 +828,78 @@ CALLS .line_clear
 LDI r1 GPU_TEXT
 LDI r2 0x54504d45 ; EMPT, little endian.
 STW r1 r2 0
-LEA r2 r0 'Y'
+LDIS r2 'Y'
 STB r1 r2 4
 LDW r1 r15 216
-LEA r2 r0 6
+LDIS r2 6
 CALLS .line_hex32
-LEA r1 r0 14
-LEA r2 r0 64
+LDIS r1 14
+LDIS r2 64
 CALLS .line_submit
 JMPS .draw_finish
+.edit_frame
+LDIS r1 19
+CALLS .gpu_cmd
 .draw_config
 CALLS .line_clear
 MOV r9 r0
 LDW r1 r15 208
-LEA r2 r0 'E'
+LDIS r2 'E'
 CALLS .draw_field
 LDW r1 r15 212
-LEA r2 r0 10
+LDIS r2 10
 CALLS .line_hex32
-LEA r1 r0 18
-LEA r2 r0 48
+LDIS r1 18
+LDIS r2 48
+MOV r5 r0
 CALLS .line_submit
-LEA r8 r15 384
-LEA r9 r0 64
-LEA r10 r0 4
+LDIS r8 CONFIG_BUF
+LDIS r9 64
+LDIS r10 4
 .draw_config_rows
+; r6=0 all rows, 2..5 changed row, 6 counter only.
+CMP r6 r0
+BRS.EQ .paint_row
+ADD r1 r6 r10
+SUBIS r1 6
+BRS.NE .next_row
+.paint_row
 CALLS .line_clear
 MOV r1 r8
-LEA r2 r0 20
+LDIS r2 20
 MOV r3 r0
 CALLS .line_hex_bytes
-LEA r1 r0 40
+LDIS r1 40
 MOV r2 r9
+MOV r5 r0
 CALLS .line_submit
+.next_row
 LEA r8 r8 20
 LEA r9 r9 16
 DEC r10
 BRS.NE .draw_config_rows
 
 .draw_finish
-LEA r1 r0 0x14
+LDIS r1 0x14
 CALLS .gpu_cmd
-JMPS .gpu_fence
+; Seed static labels on both planes once per run.
+CMP r6 r0
+BRS.NE .present
+LDW r1 r15 24
+DEC r1
+BRS.NE .present
+LDIS r1 19
+CALLS .gpu_cmd
+.present
+CALLS .gpu_fence
+RDPMC r7 0
+RET
 
 .gpu_cmd
-; Private rendering helpers preserve r8..r11 and r15.
+; Retain r6..r11 and r15.
 LDI r2 GPU_BASE
 STW r2 r1 4
-LEA r3 r0 1
+LDIS r3 1
 STW r2 r3 40
 RET
 .line_clear
@@ -815,14 +907,14 @@ PUSH r1
 PUSH r2
 PUSH r3
 LDI r1 GPU_TEXT
-LEA r2 r0 13
+LDIS r2 13
 LDI r3 0x20202020
 .line_clear_loop
 STW r1 r3 0
 LEA r1 r1 4
 DEC r2
 BRS.NE .line_clear_loop
-; The final byte preserves the following text staging lanes.
+; Preserve subsequent bytes.
 STB r1 r3 0
 .line_clear_done
 POP r3
@@ -853,8 +945,8 @@ RET
 
 .line_hex32
 ; r1 value, r2 text index; scratch r3/r4/r12/r13/r14.
-LEA r3 r0 28
-LEA r4 r0 8
+LDIS r3 28
+LDIS r4 8
 LDI r14 GPU_TEXT
 ADD r14 r14 r2
 .hex32_loop
@@ -877,7 +969,7 @@ ADD r14 r14 r3
 CMP r2 r0
 BRS.EQ .hexbytes_done
 LDB r4 r1 0
-LEA r13 r0 4
+LDIS r13 4
 SHR r12 r4 r13
 CALLS .nibble_ascii
 STB r14 r12 0
@@ -895,7 +987,7 @@ RET
 
 .nibble_ascii
 ; r12 nibble -> r12 ASCII; scratch r13.
-LEA r13 r0 10
+LDIS r13 10
 CMP r12 r13
 BRS.LT .nibble_digit
 LEA r12 r12 55
@@ -905,38 +997,70 @@ LEA r12 r12 48
 RET
 
 .line_submit
-; r1 length, r2 y.
+; r1 end column, r2 y. During mining r5 skips the static prefix.
 LDI r3 GPU_BASE
+LDIS r4 4
+CMP r6 r0
+BRS.NE .erase
+MOV r5 r0
+JMPS .text
+.erase
+; Clear through x=255, just before the comparison label.
+SUB r1 r1 r5
+LDIS r4 6
+MUL r4 r5 r4
+ADDIS r4 4
+LEA r12 r4 8
+ANDIS r12 -32
+LDIS r13 17
+LDIS r14 1
 STW r3 r0 8
+STW r3 r13 4
+STW r3 r14 40
+STW r3 r12 8
+STW r3 r2 12
+LDIS r13 256
+SUB r13 r13 r12
+STW r3 r13 16
+LDIS r13 7
+STW r3 r13 20
+LDIS r13 8
+STW r3 r13 4
+STW r3 r14 40
+LDIS r13 17
+STW r3 r14 8
+STW r3 r13 4
+STW r3 r14 40
+.text
+STW r3 r5 8
 STW r3 r1 12
-LEA r4 r0 4
 STW r3 r4 16
 STW r3 r2 20
-LEA r4 r0 0x0c
+LDIS r4 0x0c
 STW r3 r4 4
-LEA r4 r0 1
+LDIS r4 1
 STW r3 r4 40
 JMPS .gpu_fence
 
 .gpu_fence
 LDI r1 GPU_BASE
 LDW r2 r1 48
-LEA r3 r0 0x16
+LDIS r3 0x16
 STW r1 r3 4
-LEA r3 r0 1
+LDIS r3 1
 STW r1 r3 40
 INC r2
 .gpu_fence_wait
 LDW r3 r1 48
 CMP r3 r2
-BRS.LT .gpu_fence_wait
+BRS.NE .gpu_fence_wait
 RET
 
 
 ; CPU-only SHA-256. All rounds use ordinary ALU/load/store instructions.
 ; .soft_sha256: r1 source, r2 byte length (0..119), r3 output32.
 ; .soft_dsha256: r1 header80, r3 output32. Preserves all registers.
-; Workspace 0x4280..0x455f, owned by the foreground miner.
+; Scratch: 0x4280..0x455f.
 define SOFT_BASE 0x00004280
 define SOFT_MSG 0x000042c0
 define SOFT_W 0x00004340
@@ -1082,12 +1206,12 @@ RET
 PUSH r1
 PUSH r2
 PUSH r3
-LEA r2 r0 80
+LDIS r2 80
 LDIS r3 SOFT_TMP
 CALLS .soft_sha256
 POP r3
 LDIS r1 SOFT_TMP
-LEA r2 r0 32
+LDIS r2 32
 CALLS .soft_sha256
 POP r2
 POP r1
@@ -1114,17 +1238,17 @@ STW r15 r1 32
 STW r15 r2 36
 STW r15 r3 40
 STW r15 r0 44
-LEA r4 r0 56
+LDIS r4 56
 CMP r2 r4
 BRS.NC .soft_one_block
-LEA r4 r0 128
+LDIS r4 128
 JMPS .soft_block_count
 .soft_one_block
-LEA r4 r0 64
+LDIS r4 64
 .soft_block_count
 STW r15 r4 48
 LDIS r1 SOFT_MSG
-LEA r2 r0 32
+LDIS r2 32
 .soft_clear_msg
 STW r1 r0 0
 LEA r1 r1 4
@@ -1143,16 +1267,16 @@ INC r3
 DEC r2
 JMPS .soft_copy_msg
 .soft_pad
-LEA r4 r0 128
+LDIS r4 128
 STB r3 r4 0
 LDIS r3 SOFT_MSG
 LDW r4 r15 48
 ADD r3 r3 r4
 LDW r1 r15 36
-LEA r2 r0 3
+LDIS r2 3
 SHL r1 r1 r2
 STB r3 r1 -1
-LEA r2 r0 8
+LDIS r2 8
 SHR r1 r1 r2
 STB r3 r1 -2
 LDI r1 0x6a09e667
@@ -1178,10 +1302,10 @@ LDW r14 r15 44
 LDIS r13 SOFT_MSG
 ADD r14 r14 r13
 LDIS r15 SOFT_W
-LEA r13 r0 16
+LDIS r13 16
 .soft_initial_words
 LDB r1 r14 0
-LEA r4 r0 8
+LDIS r4 8
 SHL r1 r1 r4
 LDB r2 r14 1
 OR r1 r1 r2
@@ -1196,24 +1320,24 @@ LEA r14 r14 4
 LEA r15 r15 4
 DEC r13
 BRS.NE .soft_initial_words
-LEA r13 r0 48
+LDIS r13 48
 .soft_schedule
 LDW r1 r15 -8
-LEA r4 r0 17
+LDIS r4 17
 ROR r2 r1 r4
-LEA r4 r0 19
+LDIS r4 19
 ROR r5 r1 r4
 XOR r2 r2 r5
-LEA r4 r0 10
+LDIS r4 10
 SHR r5 r1 r4
 XOR r2 r2 r5
 LDW r1 r15 -60
-LEA r4 r0 7
+LDIS r4 7
 ROR r3 r1 r4
-LEA r4 r0 18
+LDIS r4 18
 ROR r5 r1 r4
 XOR r3 r3 r5
-LEA r4 r0 3
+LDIS r4 3
 SHR r5 r1 r4
 XOR r3 r3 r5
 LDW r5 r15 -28
@@ -1236,14 +1360,14 @@ LDW r7 r15 24
 LDW r8 r15 28
 LDIS r15 SOFT_W
 LDIS r14 SOFT_K
-LEA r13 r0 64
+LDIS r13 64
 .soft_round
-LEA r12 r0 6
+LDIS r12 6
 ROR r9 r5 r12
-LEA r12 r0 11
+LDIS r12 11
 ROR r11 r5 r12
 XOR r9 r9 r11
-LEA r12 r0 25
+LDIS r12 25
 ROR r11 r5 r12
 XOR r9 r9 r11
 AND r11 r5 r6
@@ -1256,12 +1380,12 @@ LDW r11 r14 0
 ADD r9 r9 r11
 LDW r11 r15 0
 ADD r9 r9 r11
-LEA r12 r0 2
+LDIS r12 2
 ROR r10 r1 r12
-LEA r12 r0 13
+LDIS r12 13
 ROR r11 r1 r12
 XOR r10 r10 r11
-LEA r12 r0 22
+LDIS r12 22
 ROR r11 r1 r12
 XOR r10 r10 r11
 AND r11 r1 r2
@@ -1313,16 +1437,16 @@ LDW r2 r15 48
 CMP r1 r2
 BRS.NC .soft_next_block
 LDW r1 r15 40
-LEA r2 r0 8
+LDIS r2 8
 .soft_digest_words
 LDW r3 r15 0
-LEA r4 r0 24
+LDIS r4 24
 SHR r5 r3 r4
 STB r1 r5 0
-LEA r4 r0 16
+LDIS r4 16
 SHR r5 r3 r4
 STB r1 r5 1
-LEA r4 r0 8
+LDIS r4 8
 SHR r5 r3 r4
 STB r1 r5 2
 STB r1 r3 3
