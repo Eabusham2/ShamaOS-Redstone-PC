@@ -76,7 +76,8 @@ class Screen(FirmwareCPU):
             while self.queue:
                 self.retire()
             offset = addr-GPU-0x400
-            assert size in (1, 4) and offset % size == 0 and offset+size <= 256
+            # The VRAM adapter also accepts the CPU's aligned halfword lane mask.
+            assert size in (1, 2, 4) and offset % size == 0 and offset+size <= 256
             self.text_writes.append((offset, size))
             self.gpu.text[offset:offset+size] = value.to_bytes(size, "little")
         elif GPU <= addr < GPU+4096:

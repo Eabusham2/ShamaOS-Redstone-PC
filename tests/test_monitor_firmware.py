@@ -108,7 +108,8 @@ def percent(active, elapsed):
         return "  -"
     n = active * 100 // elapsed
     bars = n * 8 // 100
-    return f"{n:3}% " + "#"*bars + "."*(8-bars)
+    label = " <1%" if active and not n else f"{n:3}%"
+    return label + " " + "#"*bars + "."*(8-bars)
 
 
 def activity(name, elapsed, cpu, sha, gpu):
@@ -188,6 +189,19 @@ def test_live_sampling_keeps_history_and_avoids_repainting_equal_values():
     replay(gpu,m.draws)
     assert old[:50] == gpu.display._rows[:50] and old[57:] == gpu.display._rows[57:]
     assert len(m.views) == 1
+
+
+def test_short_nonzero_intervals_have_a_distinct_label_and_refresh_key():
+    m = Monitor(counters=[(0,)*4, (1000,0,1,10)])
+    m.settle()
+    assert m.rows()[50] == activity("LIVE", 1000, 0, 1, 10)
+    assert m.rows()[50].split()[1::2] == ["0%", "<1%", "1%"]
+    m.draws.clear()
+    m.age((2000,1,1,20))
+    assert m.rows()[50].split()[1::2] == ["<1%", "0%", "1%"]
+    m.draws.clear()
+    m.age((3000,3,1,30))
+    assert not m.draws
 
 
 def test_empty_history_manual_and_idle_intervals():

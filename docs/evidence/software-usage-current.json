@@ -149,16 +149,16 @@
       "workspace_bytes": 1376
     },
     {
-      "all_memory_pools_used_bytes": 191984,
-      "all_memory_pools_used_percent": 59.33049841772152,
+      "all_memory_pools_used_bytes": 191992,
+      "all_memory_pools_used_percent": 59.3329707278481,
       "app": "monitor",
       "assembly_scratch_bytes": 0,
       "available_heap_bytes": 81920,
       "conditional_assembly_staging_bytes": 0,
-      "executable_bytes": 1784,
-      "fast_bytes": 1784,
-      "fast_kib": 1.7421875,
-      "fast_percent": 43.5546875,
+      "executable_bytes": 1788,
+      "fast_bytes": 1788,
+      "fast_kib": 1.74609375,
+      "fast_percent": 43.65234375,
       "heap_bytes_at_peak_workspace": 81920,
       "heap_spans": [
         {
@@ -174,15 +174,15 @@
       "installed_flash_capacity_percent": 3.875,
       "largest_initial_heap_allocation_bytes": 77824,
       "on_demand_document_bytes": 0,
-      "peak_all_memory_pools_used_bytes_without_heap": 191984,
-      "peak_all_memory_pools_used_percent_without_heap": 59.33049841772152,
-      "peak_ram_bytes_with_all_available_heap": 85688,
-      "peak_ram_bytes_without_heap": 3768,
-      "peak_ram_percent_with_all_available_heap": 87.16634114583333,
-      "peak_ram_percent_without_heap": 3.8330078125,
-      "ram_bytes": 3768,
-      "ram_kib": 3.6796875,
-      "ram_percent": 3.8330078125,
+      "peak_all_memory_pools_used_bytes_without_heap": 191992,
+      "peak_all_memory_pools_used_percent_without_heap": 59.3329707278481,
+      "peak_ram_bytes_with_all_available_heap": 85692,
+      "peak_ram_bytes_without_heap": 3772,
+      "peak_ram_percent_with_all_available_heap": 87.17041015625,
+      "peak_ram_percent_without_heap": 3.8370768229166665,
+      "ram_bytes": 3772,
+      "ram_kib": 3.68359375,
+      "ram_percent": 3.8370768229166665,
       "uncached_code_bytes": 0,
       "vram_shared_reserved_bytes": 15680,
       "vram_shared_reserved_percent": 95.703125,
@@ -363,7 +363,7 @@
     "metadata_bytes": 4608,
     "remaining_before_write_limit_bytes": 23808,
     "supervisor_allocated_bytes": 20736,
-    "supervisor_bytes": 20696,
+    "supervisor_bytes": 20704,
     "used_bytes": 170752,
     "used_percent": 83.375,
     "write_limit_bytes": 194560,
@@ -387,7 +387,7 @@
         "category": "sources",
         "description": "Complete editable program sources",
         "files": 11,
-        "logical_file_bytes": 81700
+        "logical_file_bytes": 81774
       },
       {
         "allocated_bytes": 20480,
@@ -395,7 +395,7 @@
         "category": "executables",
         "description": "Separate program executable files",
         "files": 11,
-        "logical_file_bytes": 19224
+        "logical_file_bytes": 19228
       },
       {
         "allocated_bytes": 7936,
@@ -411,7 +411,7 @@
         "category": "supervisor",
         "description": "Shared CPU firmware and read-only tables in os.sys",
         "files": 1,
-        "logical_file_bytes": 20696
+        "logical_file_bytes": 20704
       },
       {
         "allocated_bytes": 32768,
@@ -589,21 +589,21 @@
       {
         "allocated_bytes": 6144,
         "capacity_percent": 3.0,
-        "logical_bytes": 6016,
+        "logical_bytes": 6090,
         "name": "monitor.asm",
         "type": "ASM"
       },
       {
         "allocated_bytes": 1792,
         "capacity_percent": 0.875,
-        "logical_bytes": 1784,
+        "logical_bytes": 1788,
         "name": "monitor.bin",
         "type": "BIN"
       },
       {
         "allocated_bytes": 20736,
         "capacity_percent": 10.125,
-        "logical_bytes": 20696,
+        "logical_bytes": 20704,
         "name": "os.sys",
         "type": "SYS"
       },
@@ -747,11 +747,11 @@
         "attributed_bytes": 7936,
         "capacity_percent": 3.875,
         "executable_allocated_bytes": 1792,
-        "executable_logical_bytes": 1784,
+        "executable_logical_bytes": 1788,
         "packed_loader_record_bytes": 0,
         "persistent_allocated_bytes": 0,
         "source_allocated_bytes": 6144,
-        "source_logical_bytes": 6016
+        "source_logical_bytes": 6090
       },
       "paint": {
         "attributed_bytes": 3584,

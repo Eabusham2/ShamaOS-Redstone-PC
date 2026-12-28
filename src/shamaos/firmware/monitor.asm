@@ -35,10 +35,9 @@ LDI r1 0x54534146
 STW r14 r1 24
 LDI r1 0x58454820
 STW r14 r1 28
+STW r14 r1 44
 LDI r1 0x48534c46
 STW r14 r1 40
-LDI r1 0x58454820
-STW r14 r1 44
 JMPS .table
 .activity
 LDI r1 0x20555043
@@ -66,14 +65,12 @@ CMP r1 r2
 BRS.NC .app
 MOV r1 r2
 .app
-; Read literal words 4,12,... from .names.
-LDIS r2 .names
-LDIS r3 2
-SHL r2 r2 r3
-INC r3
-SHL r1 r1 r3
-ADD r2 r2 r1
-LDW r1 r2 4
+; Literal words at 4,12,...
+ADD r1 r1 r1
+ADDIS r1 .names
+LDIS r2 2
+SHL r1 r1 r2
+LDW r1 r1 4
 STW r14 r1 0
 JMPS .values
 .now
@@ -124,9 +121,9 @@ SYS SYS_YIELD
 RDPMC r1 0
 LDW r2 r15 48
 SUB r1 r1 r2
-LDI r2 1048576
-CMP r1 r2
-BRS.NC .loop
+LDIS r2 20
+SHR r2 r1 r2
+BRS.EQ .loop
 .refresh
 CALLS .take
 CMP r13 r0
@@ -221,7 +218,6 @@ LDIS r1 2
 CMP r13 r1
 BRS.LT .loop
 ADD r1 r12 r4
-CMP r1 r0
 BRS.GE .max
 MOV r1 r0
 .max
@@ -263,12 +259,12 @@ LDI r1 0x58454820
 STW r14 r1 4
 LDI r1 0x524f5720
 STW r14 r1 8
-LDI r1 0x20205344
-STW r14 r1 12
+LDIS r1 0x5344
+STH r14 r1 12
 LDI r1 0x2d2f2b20
 STW r14 r1 16
-LDI r1 0x20204b34
-STW r14 r1 20
+LDIS r1 0x4b34
+STH r14 r1 20
 CALLS .line
 ADD r10 r8 r12
 LDIS r8 8
@@ -363,9 +359,21 @@ LDI r3 42949673
 CMP r1 r3
 BRS.C .wide
 MUL r1 r1 r4
+BRS.EQ .decimal
+CMP r1 r8
+BRS.C .divide
+; A nonzero interval below 1% has its own redraw key.
+LDIS r2 0x3c20
+STH r6 r2 0
+LDIS r2 0x2531
+STH r6 r2 2
+LDIS r1 254
+MOV r5 r0
+JMPS .marks
+.divide
 DIV r1 r1 r8
 JMPS .decimal
-; Avoid overflow when 100 * active needs more than one word.
+; Wide products.
 .wide
 MOV r5 r1
 MOV r1 r0
@@ -391,14 +399,14 @@ LEA r4 r6 2
 MOD r2 r5 r3
 ADDIS r2 48
 STB r4 r2 0
-DIV r5 r5 r3
 DEC r4
-CMP r5 r0
+DIV r5 r5 r3
 BRS.NE .digit
 LDIS r3 3
 SHL r5 r1 r3
 LDIS r3 100
 DIV r5 r5 r3
+.marks
 LDIS r4 8
 .mark
 LDIS r3 '.'
