@@ -201,6 +201,9 @@ BRS.EQ .os_key
 LDIS r12 SYS_GPU_SUBMIT
 CMP r15 r12
 BRS.NC .os_bad_call
+LDIS r12 SYS_GPU_BATCH
+CMP r15 r12
+BRS.EQ .os_batch
 LDIS r12 SYS_UI_CALCULATOR_VIEW
 CMP r12 r15
 BRS.C .os_gui
@@ -560,6 +563,65 @@ STW r5 r4 24
 LDW r4 r14 OS_FLASH_USED
 STW r5 r4 28
 RET
+
+; Submit RAM-backed lists through the same independent GPU FIFO. Each
+; immutable record is one opcode followed by five argument words. Validate
+; the complete range and opcode set before ringing the first doorbell.
+.os_batch
+LDIS r3 256
+CMP r3 r2
+BRS.NC .os_bad_call
+MOV r3 r1
+ANDIS r3 3
+BRS.NE .os_bad_call
+CMP r2 r0
+BRS.EQ .os_zero_result
+MOV r11 r1
+MOV r12 r2
+LDIS r3 24
+MUL r2 r2 r3
+CALLS .fs_range
+CMP r1 r0
+BRS.NE .os_return
+MOV r4 r11
+MOV r5 r12
+LDIS r6 24
+.os_batch_check
+LDW r9 r4 0
+CMP r6 r9
+BRS.NC .os_bad_call
+ADDIS r4 24
+DEC r5
+BRS.NE .os_batch_check
+LDI r7 0x02000000
+LDIS r8 1
+MOV r13 r12
+.os_batch_issue
+LDW r3 r7 0
+ANDIS r3 0x40000
+BRS.NE .os_batch_fault
+LDW r9 r11 0
+LDW r1 r11 4
+LDW r2 r11 8
+LDW r3 r11 12
+LDW r4 r11 16
+LDW r5 r11 20
+STW r7 r1 8
+STW r7 r2 12
+STW r7 r3 16
+STW r7 r4 20
+STW r7 r5 24
+CALLS .gui_submit
+ADDIS r11 24
+DEC r13
+BRS.NE .os_batch_issue
+MOV r1 r12
+MOV r2 r0
+JMPS .os_return
+.os_batch_fault
+LDIS r1 -10
+LDIS r2 -1
+JMPS .os_return
 
 ; Desktop walks only executable records. Keep the selected table slot
 ; one-based, with zero for the position before the first user program.

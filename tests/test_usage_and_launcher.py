@@ -100,3 +100,26 @@ def test_desktop_discovers_real_programs_and_launches_after_reboot(firmware):
     launched=AppCPU(system)
     launched.run(5)
     assert launched.halted and launched.regs[1]==42
+
+def test_ram_command_list_is_snapshotted_before_return(firmware):
+    session=GraphicsSession(firmware)
+    screen=session.display
+    commands=[(2,31,14),(2,190,107),(16,1),(20,)]
+    data=b"".join(struct.pack("<6I", *item, *([0]*(6-len(item)))) for item in commands)
+    src=98304-len(data)
+    session.memory[src:]=data
+    assert session.service("SYS_GPU_BATCH",src,len(commands))==(4,0)
+    assert screen.queue and screen.queue[-1].op == 20
+    session.memory[src:]=bytes(len(data))
+    session.service("SYS_GPU_FENCE")
+    assert screen.gpu.display.get(31,14) and screen.gpu.display.get(190,107)
+    assert screen.gpu.font==1
+    count=len(screen.commands)
+    for address,n in ((src,5),(src+1,3),(0x1ff8,1),(0x2100,1),(0x26f0,2),
+                      (0x2000000,1),(0xfffffff0,1),(0x4000,257)):
+        assert session.service("SYS_GPU_BATCH",address,n)[1]==ERROR
+    session.memory[src:]=data
+    session.memory[-24]=255
+    assert session.service("SYS_GPU_BATCH",src,4)==(ERROR,ERROR)
+    assert len(screen.commands)==count  # no partial submissions
+    assert session.service("SYS_GPU_BATCH",src,0)==(0,0)

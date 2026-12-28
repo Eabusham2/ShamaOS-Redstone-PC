@@ -228,6 +228,7 @@ SYSCALLS: Final[dict[str, int]] = {
     "SYS_UI_PAINT_VIEW": 0x04C,
     "SYS_UI_SETTINGS_VIEW": 0x04D,
     "SYS_UI_CALCULATOR_VIEW": 0x04E,
+    "SYS_GPU_BATCH": 0x04F,
 
     "SYS_ASSEMBLE": 0x060,
     "SYS_RUN_BUFFER": 0x061,

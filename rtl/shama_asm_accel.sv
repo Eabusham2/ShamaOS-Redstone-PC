@@ -277,6 +277,7 @@ module shama_asm_accel(
                 32'h44901835: syscall_value=32'h00000016; // SYS_PEEK_WORD
                 32'h5cb0cf86: syscall_value=32'h00000017; // SYS_MONITOR_SAMPLE
                 32'h9e153869: syscall_value=32'h00000018; // SYS_NEXT_PROGRAM
+                32'h7db48f24: syscall_value=32'h0000004f; // SYS_GPU_BATCH
                 32'h6655e96a: syscall_value=32'h00000020; // SYS_FILE_CREATE
                 32'h3c6dcb0e: syscall_value=32'h00000021; // SYS_FILE_OPEN
                 32'h665b689a: syscall_value=32'h00000022; // SYS_FILE_CLOSE
