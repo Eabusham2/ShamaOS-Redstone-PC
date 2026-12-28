@@ -159,3 +159,16 @@ def test_no_unqualified_faster_fallback_or_missing_holds():
     retime_reports(reports,InputSchedule(1,17))
     assert reports["u_cpu"]["setup_ok"] and not reports["u_cpu"]["hold_ok"]
     assert reports["u_cpu"]["status"]=="violation"
+
+def test_real_counter_normal_turbo_pause_step_and_poweroff(tmp_path):
+    if not shutil.which("iverilog") or not shutil.which("vvp"):
+        pytest.skip("Icarus required for the physical clock logic")
+    root = Path(__file__).resolve().parents[1]
+    rtl=root/"rtl"
+    sim=tmp_path/"clock"
+    files=[rtl/p for p in ("shama_raw_counter.sv","shama_startup_control.sv",
+                            "shama_counter_release.sv","shama_clock_control.sv","shama_soc.sv")]
+    subprocess.run(["iverilog","-g2012","-I",rtl,"-s","clock_profiles","-o",sim,
+                    *files,root/"tests/rtl/clock_profiles.sv"],check=True,timeout=30)
+    result = subprocess.run(["vvp",sim],text=True,capture_output=True,timeout=20)
+    assert result.returncode==0 and "TWO SPEEDS PASS" in result.stdout, result.stdout+result.stderr
