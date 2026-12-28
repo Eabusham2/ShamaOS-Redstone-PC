@@ -73,21 +73,97 @@ def _datapaths():
 DATAPATHS = _datapaths()
 
 
+class _CellFootprint(density.ChunkFootprint):
+    """Track the XZ union of literal gates separately from ports and wires."""
+
+    def __init__(self):
+        super().__init__()
+        self.cells = set()
+        self.positions = set()
+
+    def add_tile(self, tile, offset=None):
+        from shamaos.model import Vec3
+        if offset is None:
+            offset = Vec3(0,0,0)
+        super().add_tile(tile,offset)
+        physical = tile.physical
+        for name, base in physical.cell_origins.items():
+            template = physical.cell_template(name)
+            start = base.offset(offset.x,offset.y,offset.z)
+            for placed in template.emitter(start, name):
+                p = placed.pos
+                self.positions.add(p)
+                self.cells.add((p.x//16,p.z//16))
+
+    def key_rows(self, area):
+        """One character per chunk, from north to south and west to east."""
+        def symbol(x,z):
+            mask = self.regions.get((x//32,z//32),0)
+            used = mask & (1 << (32*(z%32)+x%32))
+            if (x,z) in self.cells:
+                if not used:
+                    raise ValueError("native cell lies outside its routed footprint")
+                return "G"
+            return "W" if used else "."
+        return ["".join(symbol(x,z) for x in range(area["chunk_x_min"],area["chunk_x_max"]+1))
+                for z in range(area["chunk_z_min"],area["chunk_z_max"]+1)]
+
+
+def measure_datapath(path, name, workspace):
+    """Report leftover columns without counting overlapping wiring twice."""
+    period = density.period_for("u_cpu")
+    options = dict(density._variants("u_cpu"))["dense"]
+    pins = density.place_component(path,name,workspace,maximum_y=287,packed_geometry=True,**options)
+    part = density.seal_placement(**pins,cache=workspace/"index",reuse_geometry=True,period_ticks=period)
+    try:
+        timing = part.register_timing()
+        if not all(timing.get(k) for k in ("complete","setup_ok","hold_ok","clock_period_ok")):
+            raise ValueError(f"incomplete routed timing for {name}")
+        mask = _CellFootprint()
+        part.add_footprint(mask)
+        area = mask.report()
+        x,z = area["chunk_width"],area["chunk_depth"]
+        occupied = area["occupied_horizontal_chunks"]
+        native = len(mask.positions)
+        if native != part.native_cell_counts()["literal_unique_cell_blocks"]:
+            raise ValueError("a gate or register was lost or overlapped")
+        if not 0 < len(mask.cells) <= occupied <= x*z or native > part.circuit_blocks:
+            raise ValueError("invalid gate or wire inventory")
+        return dict(x=x,z=z,height_blocks=part.bounds.size.y,occupied_chunks=occupied,
+                    gate_and_register_chunks=len(mask.cells), chunk_rows=mask.key_rows(area),
+                    wire_and_port_only_chunks=occupied-len(mask.cells),unused_chunks=x*z-occupied,
+                    unique_blocks=part.circuit_blocks,gate_and_register_blocks=native,
+                    wire_and_port_blocks=part.circuit_blocks-native,registers=timing["registers"],
+                    minimum_period_ticks=timing["minimum_period_ticks"],
+                    minimum_hold_margin_ticks=timing["minimum_hold_margin_ticks"])
+    finally:
+        part.close()
+
+
 def _route(tree, folder, label, examples):
-    # Import measure_density and shamaos from the same checkout, including
-    # when this tool runs from an editable installation of the newer tree.
+    # Use one reader on both datapaths but load the actual placer from
+    # each checkout, even with the newer tree installed as editable.
+    scripts = Path(__file__).resolve().parent if examples is DATAPATHS else tree/"tools"
     run = subprocess.run([sys.executable, "-B", "-c", """
 from pathlib import Path
 import json, sys
-sys.path[:0] = [str(Path.cwd() / sub) for sub in ("tools", "src")]
+scripts, detailed, folder, label, period, *names = sys.argv[1:]
+sys.path[:0] = [str(Path.cwd()/"src"), scripts]
+import shamaos
 from measure_density import measure, period_for
-folder, label, period, *names = sys.argv[1:]
+if not Path(shamaos.__file__).resolve().is_relative_to((Path.cwd()/"src").resolve()):
+    raise ValueError("the requested placement checkout is not on the import path")
 if period_for("u_cpu") != int(period):
     raise ValueError("reference clock period differs")
 folder = Path(folder)
-rows = {n: measure(folder/(n+".json"), n, folder/label/n, "dense") for n in names}
+if detailed == "yes":
+    from measure_logic_area import measure_datapath
+    rows = {n: measure_datapath(folder/(n+".json"), n, folder/label/n) for n in names}
+else:
+    rows = {n: measure(folder/(n+".json"), n, folder/label/n, "dense") for n in names}
 print(json.dumps(rows))
-""", str(folder), label, str(density.period_for("u_cpu")), *examples],
+""", str(scripts), "yes" if examples is DATAPATHS else "no", str(folder), label,
+                             str(density.period_for("u_cpu")), *examples],
         cwd=tree, check=True, text=True, stdout=subprocess.PIPE)
     return json.loads(run.stdout)
 
@@ -120,6 +196,9 @@ def compare(baseline_tree, yosys, examples=EXAMPLES):
                 raise ValueError(f"mapped bytes changed during {label} routing")
     return dict(scope="Same ABC data maps, dense placement, isolated registers and logic",
                 full_machine_measured=False, in_game_verified=False,
+                **({"chunk_key":{"G":"gate or register, possibly with wiring",
+                                 "W":"only connecting wires, ports and their supports",
+                                 ".":"no blocks in this circuit"}} if examples is DATAPATHS else {}),
                 period_ticks=density.period_for("u_cpu"), tool=tool["version"], examples=rows)
 
 
