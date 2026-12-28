@@ -18,6 +18,7 @@ import tempfile
 from shamaos.flashfs import ShamaFS
 from shamaos.os_image import build_default_os_image
 from shamaos.assembler import assemble
+from shamaos.machine_spec import CACHE_BYTES
 from shamaos.software_resources import software_resource_usage
 from shamaos.machine_build import _sources, _digest
 
@@ -39,8 +40,11 @@ def _setup(fs, name, entry):
         raise ValueError("test entry could overlap the measured loop")
     words = list(program.words)
     words[:len(patch.words)] = patch.words
-    code = "\n".join(f"{'cache' if i < 1024 else 'ram'}_store.memory[{i}]=32'h{v:08x};"
-                     for i,v in enumerate(words))
+    if len(words) * 4 > CACHE_BYTES:
+        raise ValueError("prepared executable exceeds the physical cache")
+    # Prepare the same two physical copies produced by a supervisor load.
+    code = "\n".join(f"{bank}_store.memory[{i}]=32'h{v:08x};"
+                     for i,v in enumerate(words) for bank in ("cache", "ram"))
     return code, program.labels
 
 

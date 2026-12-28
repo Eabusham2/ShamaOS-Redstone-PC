@@ -117,9 +117,9 @@ def verify_session(folder):
         if name in ("typed", "reopened", "source", "assemble"):
             ram += 4096
         lines = {**labels,
-                 144:f"RAM     {ram:08X}/00018000 B HEX",
-                 156:f"FAST    {cache:08X}/00001000 B HEX",
-                 168:f"FLASH   {flash:08X}/00032000 B HEX"}
+                 144:f"RAM     {ram:08X}/{RAM_BYTES:08X} B HEX",
+                 156:f"FAST    {cache:08X}/{CACHE_BYTES:08X} B HEX",
+                 168:f"FLASH   {flash:08X}/{FLASH_BYTES:08X} B HEX"}
         count = sum(check_line(rows,y,value) for y,value in lines.items())
         if name == "monitor":
             # The comparison occupies less than one percent of the Miner

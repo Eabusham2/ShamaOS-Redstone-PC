@@ -46,7 +46,7 @@ module verify(input [31:0] addr,input [1:0] size,input supervisor,output mismatc
         (addr >= 32'h02000000 && stop <= 33'h02010000);
 `ifdef SHAMA_FLASH_OS
     wire restricted = (addr >= 'h2000 && addr < 'h2400) || (addr >= 'h2700 && addr < 'h3000);
-    wire alias_address = (addr >= 'h20000 && addr < 'h21000) ||
+    wire alias_address = (addr >= 'h20000 && addr < 'h20000 + `SHAMA_CACHE_BYTES) ||
                          (addr >= 'h40000 && addr < 'h40000 + `SHAMA_OS_BYTES);
     wire reference = supervisor ? normal || alias_address : normal && !restricted;
 `else

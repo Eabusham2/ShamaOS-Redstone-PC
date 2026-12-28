@@ -1,10 +1,25 @@
     // Follow actual top-level pins. Every stored row is decoded back to its
     // visible logical polarity, with the leftmost pixel in bit 0.
     integer ticks=0, rows=0;
+    reg [1:0] mirrored_banks=0;
     reg [179:0] touched=0;
     reg [319:0] frame[0:179];
     always @(posedge dut.core_clk) begin
         ticks<=ticks+1;
+        // The two controllers accept the same full-word transaction.
+        // Their registered pulses, response and selected pages must agree.
+        if (!dut.rst && dut.cache_req_valid && dut.ram_req_valid) begin
+            if (!dut.supervisor || !dut.cpu_mem_we || dut.cpu_mem_wstrb!==4'hf ||
+                dut.cache_req_ready!==dut.ram_req_ready ||
+                cache_write_commit!==ram_write_commit || cache_read_enable!==ram_read_enable)
+                $fatal(1,"cache and RAM diverged on a loader store");
+            if (cache_write_commit) begin
+                if (!$onehot(cache_bank_select) || ram_bank_select!==cache_bank_select ||
+                    cache_row_address!==ram_row_address || cache_write_data!==ram_write_data)
+                    $fatal(1,"cache mirror changed the selected word");
+                mirrored_banks<=mirrored_banks|cache_bank_select;
+            end
+        end
         if(!dut.rst && dut.display_row_commit) begin
             if(!$onehot(dut.display_row_select) || dut.display_row_index>=180 ||
                     dut.display_row_select!==(180'b1<<dut.display_row_index) ||
@@ -184,9 +199,9 @@
                     ram_store.memory['h20c0>>2]!==1920 ||
                     ram_store.memory['h20c4>>2]!==`SHAMA_MONITOR_BINARY_BYTES ||
                     ram_store.memory['h20c8>>2]!==64 ||
-                    ram_store.memory['h20cc>>2]+dut.debug_ram_used!==98304 ||
-                    ram_store.memory['h20f8>>2]+dut.debug_flash_used!==204800 ||
-                    ram_store.memory['h20fc>>2]+dut.debug_flash_used!==194560)
+                    ram_store.memory['h20cc>>2]+dut.debug_ram_used!==`SHAMA_RAM_BYTES ||
+                    ram_store.memory['h20f8>>2]+dut.debug_flash_used!==`SHAMA_FLASH_BYTES ||
+                    ram_store.memory['h20fc>>2]+dut.debug_flash_used!==(`SHAMA_FS_WRITE_LIMIT_BLOCKS*256))
                 $fatal(1,"Monitor allocations do not match physical meters");
             capture("allocations");
             control(6,0);
@@ -276,6 +291,7 @@
             if($test$plusargs("session") && !$test$plusargs("program")) control(6,0);
             remaining_apps();
         end
+        if (mirrored_banks!==2'b11) $fatal(1,"loader did not initialize both cache banks");
         if(cache_store.committed_writes==0 || ram_store.committed_writes==0 ||
            flash_store.committed_writes==0 || vram_store.committed_writes==0 ||
            cache_store.read_samples==0 || ram_store.read_samples==0 ||
