@@ -38,7 +38,8 @@ FIRMWARE = {
     "settings": ("settings.asm", "settings.bin", FileType.BIN),
 }
 
-BUNDLE_ORDER = (
+BUNDLE_ORDER = ("kernel", "desktop", "editor", "files")
+REFERENCE_BUNDLE_ORDER = (
     "kernel",
     "desktop",
     "editor",
@@ -94,10 +95,10 @@ def build_default_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
 
 def build_reference_os_image(flash_bytes: int = FLASH_BYTES) -> OSImage:
     """App files, immutable loader records and the isolated accelerator test image."""
-    return _factory_files(flash_bytes)[1]
+    return _factory_files(flash_bytes, reference=True)[1]
 
 
-def _factory_files(flash_bytes: int) -> tuple[ShamaFS, OSImage]:
+def _factory_files(flash_bytes: int, *, reference: bool = False) -> tuple[ShamaFS, OSImage]:
     """Prepare fresh media before assigning permanent slots to the installation."""
     fs = ShamaFS(flash_bytes)
 
@@ -117,7 +118,7 @@ def _factory_files(flash_bytes: int) -> tuple[ShamaFS, OSImage]:
     # executable files below; only unused boot-bundle padding is removed.
     bundle = bytearray()
     record_offsets: dict[str, int] = {}
-    for name in BUNDLE_ORDER:
+    for name in REFERENCE_BUNDLE_ORDER:
         binary = binaries[name]
         limit = min(KERNEL_SLOT_BYTES if name == "kernel" else APP_BACKING_BYTES, APP_SLOT_BYTES - 4)
         if len(binary) > limit:
@@ -127,6 +128,8 @@ def _factory_files(flash_bytes: int) -> tuple[ShamaFS, OSImage]:
             )
         if len(binary) % 4:
             raise ValueError(f"{name} executable must be word aligned")
+        if not reference and name not in BUNDLE_ORDER:
+            continue
         record_offsets[name] = len(bundle)
         bundle.extend(len(binary).to_bytes(4, "little"))
         bundle.extend(binary)
@@ -161,7 +164,7 @@ def _factory_files(flash_bytes: int) -> tuple[ShamaFS, OSImage]:
 
     slot_flash_offsets = {
         name: bundle_flash_offset + record_offsets[name]
-        for name in BUNDLE_ORDER
+        for name in record_offsets
     }
 
     return fs, OSImage(
@@ -172,7 +175,7 @@ def _factory_files(flash_bytes: int) -> tuple[ShamaFS, OSImage]:
         bundle_bytes=len(bundle),
         app_pc_words={name: app_pc_word(name) for name in APP_IDS},
         slot_flash_offsets=slot_flash_offsets,
-        slot_binary_lengths={name: len(binaries[name]) for name in BUNDLE_ORDER},
+        slot_binary_lengths={name: len(binaries[name]) for name in REFERENCE_BUNDLE_ORDER},
         file_entry_indices=fs.table_slots(),
     )
 
@@ -181,7 +184,16 @@ def render_boot_parameters(image: OSImage | None = None) -> str:
     """Generate RTL boot/storage constants from the exact serialized image."""
     image = image or build_default_os_image()
     fs = ShamaFS.deserialize(image.image)
+    # Standalone tests of the retired accelerator still build the old full
+    # bundle. Give its record pointers distinct names so no one mistakes them
+    # for protected recovery slots on the production installation.
+    legacy = {}
+    offset = image.bundle_flash_offset
+    for name in REFERENCE_BUNDLE_ORDER:
+        legacy["REFERENCE_" + name.upper() + "_FLASH"] = offset
+        offset += image.slot_binary_lengths[name] + 4
     constants = {
+        **legacy,
         "RAM_BYTES": RAM_BYTES,
         "CACHE_BYTES": CACHE_BYTES,
         "VRAM_BYTES": VRAM_BYTES,

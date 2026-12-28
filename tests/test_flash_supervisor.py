@@ -11,7 +11,8 @@ from shamaos.flash_link import link, KERNEL_ADDRESS, KERNEL_WORD, FLASH_ADDRESS
 from shamaos.flash_os import (OS_FILE, RESIDENT_BYTES, build_flash_os_image,
                               render_flash_parameters, supervisor_manifest, system_inputs)
 from shamaos.flashfs import BootBundleReadOnlyError, ShamaFS
-from shamaos.os_image import APP_IDS, build_default_os_image, build_reference_os_image
+from shamaos.os_image import APP_IDS, build_default_os_image, _factory_files
+from shamaos.machine_spec import FLASH_BYTES
 from shamaos.software_resources import software_resource_usage
 from shamaos.isa import SYSCALLS
 
@@ -32,7 +33,7 @@ class PowerOff(Exception):
 
 @pytest.fixture(scope="module")
 def firmware():
-    base = build_reference_os_image()
+    _, base = _factory_files(FLASH_BYTES)
     return system_inputs(base), build_default_os_image()
 
 
@@ -375,3 +376,28 @@ def test_editor_resize_and_heap_share_the_same_arena(cpu):
     assert cpu.service("SYS_FREE",0x3000)==(0,0)
     assert cpu.state(12)==initial
     assert not any(cpu.memory[0x4000:0x14000])
+
+@pytest.mark.parametrize("name", ["desktop","editor","files","miner","monitor","paint","settings"])
+def test_launch_uses_the_newly_committed_binary_after_relocation_and_reboot(cpu, name):
+    path = (name+".bin").encode()+b"\0"
+    cpu.memory[0x2400:0x2400+len(path)] = path
+    handle, status = cpu.service("SYS_FILE_OPEN",0x2400)
+    assert status == 0
+    expected = assemble("LDI r1 123\nHLT").to_bytes()
+    cpu.memory[0x5000:0x5000+len(expected)]=expected
+    assert cpu.service("SYS_FILE_WRITE",handle,0x5000,len(expected)) == (len(expected),0)
+    cpu.boot()
+    cpu.switch(name)
+    assert cpu.memory[:len(expected)] == expected
+    assert cpu.state(16) == cpu.state(28) == len(expected)
+    assert not any(cpu.memory[len(expected):8192])
+
+
+def test_malformed_rescue_app_uses_immutable_record(cpu):
+    cpu.memory[0x2400:0x240b] = b"editor.bin\0"
+    handle, status = cpu.service("SYS_FILE_OPEN",0x2400)
+    assert status == 0
+    assert cpu.service("SYS_FILE_WRITE",handle,0x5000,3) == (3,0)
+    cpu.switch("editor")
+    expected = ShamaFS.deserialize(cpu.os_image.image).read_file("editor.bin")
+    assert cpu.memory[:len(expected)] == expected

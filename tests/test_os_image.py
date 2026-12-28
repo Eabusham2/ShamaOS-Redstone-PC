@@ -6,6 +6,7 @@ from shamaos.os_image import (
     APP_RAM_BASE,
     APP_SLOT_BYTES,
     BUNDLE_ORDER,
+    REFERENCE_BUNDLE_ORDER,
     FIRMWARE,
     KERNEL_RAM_BASE,
     build_default_os_image,
@@ -98,7 +99,7 @@ def test_packed_boot_removes_padding_from_the_fixed_flash_capacity():
     # Preserve the owner's explicit 200 KiB choice. Packing changes allocated
     # bytes, not flash capacity or the separate editable source/binary files.
     assert fs.flash_bytes == 200 << 10
-    former_bundle_blocks = len(BUNDLE_ORDER) * APP_SLOT_BYTES // fs.block_size
+    former_bundle_blocks = len(REFERENCE_BUNDLE_ORDER) * APP_SLOT_BYTES // fs.block_size
     removed_padding = (former_bundle_blocks - fs.stat("boot.bundle").block_count) * fs.block_size
     assert removed_padding > 128 << 10
     assert fs.used_bytes + fs.free_bytes == fs.flash_bytes

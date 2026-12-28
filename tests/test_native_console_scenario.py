@@ -407,9 +407,11 @@ def test_all_apps_follow_real_desktop_navigation_and_require_rendered_launch_and
     image = build_default_os_image()
     assert scenario["shamaos_app_launch_exit"]["os_image_sha256"] == sha256(image.image).hexdigest()
     for app in ("desktop", *menu):
-        offset = image.slot_flash_offsets[app]
-        size = int.from_bytes(image.image[offset:offset+4], "little")
-        prefix = image.image[offset+4:offset+4+min(size, 4096)]
+        from shamaos.flashfs import ShamaFS
+        entry = ShamaFS.deserialize(image.image).stat(app + ".bin")
+        size = len(entry.data)
+        assert image.slot_binary_lengths[app] == size
+        prefix = entry.data[:4096]
         assert scenario["shamaos_app_launch_exit"]["cache_prefixes"][app] == {
             "binary_bytes": size, "cache_used_bytes": len(prefix), "cache_prefix_sha256": sha256(prefix).hexdigest()}
 

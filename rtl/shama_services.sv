@@ -144,16 +144,16 @@ module shama_services #(
     function automatic [31:0] app_flash(input logic [3:0] app_id);
         begin
             case(app_id)
-                4'd0: app_flash = `SHAMA_DESKTOP_FLASH;
-                4'd1: app_flash = `SHAMA_EDITOR_FLASH;
-                4'd2: app_flash = `SHAMA_FILES_FLASH;
-                4'd3: app_flash = `SHAMA_MINER_FLASH;
-                4'd4: app_flash = `SHAMA_MONITOR_FLASH;
-                4'd5: app_flash = `SHAMA_TERMINAL_FLASH;
-                4'd6: app_flash = `SHAMA_CALCULATOR_FLASH;
-                4'd7: app_flash = `SHAMA_PAINT_FLASH;
-                4'd8: app_flash = `SHAMA_SETTINGS_FLASH;
-                default: app_flash = `SHAMA_DESKTOP_FLASH;
+                4'd0: app_flash = `SHAMA_REFERENCE_DESKTOP_FLASH;
+                4'd1: app_flash = `SHAMA_REFERENCE_EDITOR_FLASH;
+                4'd2: app_flash = `SHAMA_REFERENCE_FILES_FLASH;
+                4'd3: app_flash = `SHAMA_REFERENCE_MINER_FLASH;
+                4'd4: app_flash = `SHAMA_REFERENCE_MONITOR_FLASH;
+                4'd5: app_flash = `SHAMA_REFERENCE_TERMINAL_FLASH;
+                4'd6: app_flash = `SHAMA_REFERENCE_CALCULATOR_FLASH;
+                4'd7: app_flash = `SHAMA_REFERENCE_PAINT_FLASH;
+                4'd8: app_flash = `SHAMA_REFERENCE_SETTINGS_FLASH;
+                default: app_flash = `SHAMA_REFERENCE_DESKTOP_FLASH;
             endcase
         end
     endfunction
@@ -503,7 +503,7 @@ module shama_services #(
                             end
                             SYS_LIFECYCLE_STATUS:begin response<={27'd0,close_shutdown,target_app,lifecycle_error};state<=ST_RESP;end
                             SYS_BOOT_LOAD_OS:begin
-                                copy_source_base<=`SHAMA_KERNEL_FLASH;copy_offset<=0;
+                                copy_source_base<=`SHAMA_REFERENCE_KERNEL_FLASH;copy_offset<=0;
                                 copy_source_flash<=1;copy_is_kernel<=1;
                                 close_shutdown<=0;state<=ST_SLOT_LENGTH;
                             end
@@ -695,7 +695,7 @@ module shama_services #(
                         response<=64'hfffffffffffffff9;lifecycle_error<=32'hfffffff9;
                         if(os_loaded && !copy_is_kernel && target_app!=0) begin
                             recovering_app<=1;recovery_reason<=3;async_switch<=1;target_app<=0;
-                            copy_source_base<=`SHAMA_DESKTOP_FLASH;copy_offset<=0;state<=ST_SLOT_LENGTH;
+                            copy_source_base<=`SHAMA_REFERENCE_DESKTOP_FLASH;copy_offset<=0;state<=ST_SLOT_LENGTH;
                         end else if(async_switch) begin async_switch<=0;state<=ST_IDLE;end else state<=ST_RESP;
                     end else begin copy_bytes<=dma_rdata;copy_source_base<=copy_source_base+`SHAMA_SLOT_DATA_OFFSET;copy_offset<=0;state<=ST_COPY_READ;end
                 end

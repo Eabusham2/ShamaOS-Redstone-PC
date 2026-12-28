@@ -203,13 +203,15 @@ def build_all_apps_scenario(world: Path, manifest: dict, *, initial_ticks: int, 
         raise WorldWriteError("The visible all-app title crop overlaps another declared output.")
     outputs.update(lamps)
     image = build_default_os_image()
+    from .flashfs import ShamaFS
+    installed = ShamaFS.deserialize(image.image)
     prefixes = {}
     for app in ("desktop", *(entry[0] for entry in _APP_MENU)):
-        offset = image.slot_flash_offsets[app]
-        length = int.from_bytes(image.image[offset:offset+4], "little")
+        code = installed.read_file(app + ".bin")
+        length = len(code)
         if length != image.slot_binary_lengths[app] or length <= 0:
-            raise ValueError("OS image executable record differs from its assembled binary.")
-        prefix = image.image[offset+4:offset+4+min(length, CACHE_BYTES)]
+            raise ValueError("Installed executable differs from its assembled binary.")
+        prefix = code[:CACHE_BYTES]
         prefixes[app] = {"binary_bytes": length, "cache_used_bytes": len(prefix),
                          "cache_prefix_sha256": hashlib.sha256(prefix).hexdigest()}
     health = (_word_expect("debug_fault", 0, width=8) | _word_expect("debug_lifecycle", 0)

@@ -27,8 +27,8 @@ def service_source():
 
 
 def _app_table(image):
-    # One record per app. The executable is copied from the immutable
-    # bundle. The reserved page mask reflects its largest legal workspace.
+    # A live file name, optional immutable rescue record and initial
+    # workspace mask. Replacing a .bin does not require relinking os.sys.
     from .software_resources import APP_WORKSPACE_BYTES
     data = bytearray()
     for name in sorted(APP_IDS, key=APP_IDS.get):
@@ -38,8 +38,13 @@ def _app_table(image):
                 base = HEAP_BASE + i*HEAP_PAGE_BYTES
                 if base < start+count and start < base+HEAP_PAGE_BYTES:
                     blocked |= 1<<i
-        data.extend(pack("<4I", FLASH_ADDRESS+image.slot_flash_offsets[name],
-                         image.slot_binary_lengths[name],APP_WORKSPACE_BYTES[name],blocked))
+        path = (name + ".bin").encode("ascii")
+        rescue = image.slot_flash_offsets.get(name)
+        if len(path) > 15:
+            raise ValueError("launcher name exceeds the 32-byte app record")
+        data.extend(pack("<4IB15s", FLASH_ADDRESS + rescue if rescue else 0,
+                         image.slot_binary_lengths[name] if rescue else 0,
+                         APP_WORKSPACE_BYTES[name], blocked, len(path), path))
     return bytes(data)
 
 

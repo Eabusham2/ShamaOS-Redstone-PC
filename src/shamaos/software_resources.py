@@ -12,7 +12,7 @@ from .memory_map import (
     APP_BACKING_BYTES, EDIT_NAME_BYTES, EDIT_CTX_BYTES, EDIT_BUFFER_BYTES,
     HEAP_BASE, HEAP_PAGE_BYTES, HEAP_PAGES, MINER_WORKSPACE_BYTES, app_heap_spans,
 )
-from .os_image import APP_IDS, APP_SLOT_BYTES, BUNDLE_ORDER, FIRMWARE, OSImage
+from .os_image import APP_IDS, APP_SLOT_BYTES, REFERENCE_BUNDLE_ORDER, FIRMWARE, OSImage
 
 
 # The supervisor receives these reservations through its app table.
@@ -49,7 +49,7 @@ def flash_resource_usage(image: OSImage) -> dict[str, object]:
         "metadata": "Filesystem metadata and journal",
         "sources": "Complete editable program sources",
         "executables": "Separate program executable files",
-        "boot_bundle": "Packed boot and application loader bundle",
+        "boot_bundle": "Recovery copies of kernel, Desktop, Editor and Files",
         "supervisor": "Shared CPU firmware and read-only tables in os.sys",
         "miner_history": "Miner history: 256 complete records",
         "miner_state": "Miner saved state",
@@ -88,7 +88,7 @@ def flash_resource_usage(image: OSImage) -> dict[str, object]:
         binary = entries[executable_name]
         source_bytes = source.block_count * fs.block_size
         executable_bytes = binary.block_count * fs.block_size
-        bundle_bytes = 4 + image.slot_binary_lengths[name] if name in BUNDLE_ORDER else 0
+        bundle_bytes = 4 + image.slot_binary_lengths[name] if name in image.slot_flash_offsets else 0
         persistent_bytes = sum(entries[path].block_count * fs.block_size
                                for path in ("miner-state.cfg", "miner-history.log")
                                if name == "miner" and path in entries)
@@ -210,7 +210,7 @@ def software_resource_usage(image: OSImage | None = None) -> dict[str, object]:
             "bundle_bytes": image.bundle_bytes,
             "supervisor_bytes": len(supervisor.data) if supervisor else 0,
             "supervisor_allocated_bytes": supervisor.block_count * fs.block_size if supervisor else 0,
-            "bundle_padding_removed_bytes": len(BUNDLE_ORDER) * APP_SLOT_BYTES - image.bundle_bytes,
+            "bundle_padding_removed_bytes": len(REFERENCE_BUNDLE_ORDER) * APP_SLOT_BYTES - image.bundle_bytes,
             "metadata_bytes": fs.data_start * fs.block_size,
             "entries": len(entries),
             "files": sum(entry.file_type != FileType.DIR for entry in entries),

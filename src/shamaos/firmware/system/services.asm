@@ -763,20 +763,56 @@ LDW r1 r14 OS_STAGED
 CMP r1 r0
 BRS.NE .os_install_staged
 LDW r4 r14 OS_TARGET
-LDIS r5 4
+LDIS r5 5
 SHL r4 r4 r5
-LDIS r5 OS_APP_RECORDS
-ADD r4 r4 r5
-LDW r1 r4 0
-LDW r2 r4 4
+LDIS r10 OS_APP_RECORDS
+ADD r10 r10 r4
+LDW r5 r10 8
+STW r14 r5 OS_SPACE
+LDW r5 r10 12
+STW r14 r5 OS_MASK
+; Always boot the rescue Desktop after a fault. A changed binary can
+; relocate on every save, so resolve it against the mounted namespace.
+LDW r4 r14 OS_RECOVERY
+CMP r4 r0
+BRS.NE .os_rescue
+LEA r1 r10 17
+LDB r2 r10 16
+LDIS r14 0x2700
+CALLS .fs_find
+LDIS r14 OS_STATE
+CMP r1 r0
+BRS.EQ .os_rescue
+MOV r12 r2
+CALLS .fs_validate_entry
+CMP r1 r0
+BRS.NE .os_rescue
+LDB r3 r12 1
+SUBIS r3 3
+BRS.NE .os_rescue
+LDW r2 r12 4
+LDIS r3 OS_EXEC
+CMP r3 r2
+BRS.NC .os_rescue
+CMP r2 r0
+BRS.EQ .os_rescue
+MOV r3 r2
+ANDIS r3 3
+BRS.NE .os_rescue
+LDW r1 r12 8
+LDIS r3 8
+SHL r1 r1 r3
+ORI r1 OS_FLASH
+JMPS .os_install_copy
+.os_rescue
+LDW r1 r10 0
+CMP r1 r0
+BRS.EQ .os_bad_slot
+LDW r2 r10 4
 LDW r5 r1 0
 CMP r5 r2
 BRS.NE .os_bad_slot
 ADDIS r1 4
-LDW r5 r4 8
-STW r14 r5 OS_SPACE
-LDW r5 r4 12
-STW r14 r5 OS_MASK
 JMPS .os_install_copy
 .os_install_staged
 LDW r2 r14 OS_LENGTH
