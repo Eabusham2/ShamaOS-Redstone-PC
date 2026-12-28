@@ -44,7 +44,8 @@ define OS_LAST_SHA 88
 define OS_LAST_GPU 92
 define OS_INTERVAL_HEAD 96
 define OS_INTERVAL_COUNT 100
-define OS_SAMPLES 0x2200
+; Supervisor PUSH and POP use the entire page at 0x2200.
+define OS_SAMPLES 0x2300
 define OS_ALLOCATIONS 128
 
 .os_boot
@@ -485,7 +486,7 @@ LDW r1 r1 0
 MOV r2 r0
 JMPS .os_return
 
-; Eight complete app intervals live in the existing protected 0x2200 page.
+; Eight complete app intervals live in the protected 0x2300 page.
 ; Counter differences are modulo 2^32. Reading TOTAL latches all three
 ; concurrent hardware activity counters on the same admitted core edge.
 .os_monitor_sample

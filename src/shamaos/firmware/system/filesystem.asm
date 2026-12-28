@@ -30,8 +30,11 @@ define FS_QUERY 384
 define FS_NEXT 448
 define FS_ENTRIES 512
 define FS_BUCKETS 768
-define FS_PARENT 1024
-define FS_SCRATCH_BYTES 1088
+; Mount validates parent paths before accepting queries, so the two
+; 64-byte work areas can share one address. Keep all 64 entries and links.
+define FS_PARENT 384
+define FS_BUCKET_MASK 127
+define FS_SCRATCH_BYTES 896
 define FS_BLOCK_COUNT 800
 define FS_FLASH_BYTES 204800
 define FS_THRESHOLD 194560
@@ -1289,12 +1292,13 @@ CMP r1 r0
 BRS.NE .fs_bad_media
 JMPS .fs_ok
 
-; Per-name lookup uses 256 bucket heads and 64 slot links in RAM. The
+; Per-name lookup uses 128 bucket heads and 64 slot links in RAM. The
 ; first byte and path length choose a bucket. Compare every byte on a hit.
 ; r1 bytes, r2 length -> r1 handle (0 missing), r2 address. Preserve r10+.
 .fs_find
 LDB r3 r1 0
 XOR r3 r3 r2
+ANDIS r3 FS_BUCKET_MASK
 ADD r3 r3 r14
 LDB r3 r3 FS_BUCKETS
 .fs_find_next
@@ -1332,6 +1336,7 @@ JMPS .fs_find_next
 LDB r1 r12 20
 LDB r2 r12 21
 XOR r1 r1 r2
+ANDIS r1 FS_BUCKET_MASK
 ADD r1 r1 r14
 ADDIS r1 FS_BUCKETS
 ADD r3 r14 r11

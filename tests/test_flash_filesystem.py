@@ -270,6 +270,26 @@ def test_miner_records_and_state_use_exact_slots_and_keep_untouched_bytes():
     assert cpu.enter("MINER_LOG_RESULT",DATA,8,1) == error(5)
     cpu.check()
 
+def test_mounted_parent_scratch_and_utf8_bucket_collisions_are_bounded():
+    # Both names hash to the same low seven bits. Reuse the mount-only
+    # parent scratch for a new query without damaging either chain.
+    pair = ("Ca", "é")
+    assert {((s.encode()[0] ^ len(s.encode())) & 127) for s in pair} == {65}
+    cpu = FilesystemCPU(files=[(s, s.encode()) for s in pair])
+    stop = 0x2700 + 896
+    guard = b"!" * 256
+    cpu.memory[stop:stop+len(guard)] = guard
+    assert cpu.mount()[1] == 0
+    a,b = map(cpu.open, pair)
+    assert a != b
+    assert cpu.enter("FILE_RENAME",b,cpu.path("docs/é")) == (0,0)
+    assert cpu.open("docs/é") == b and cpu.open("Ca") == a
+    assert cpu.mount()[1] == 0 and cpu.open("docs/é") == b
+    assert cpu.open("docs/hi") != b and cpu.open("Ca") == a
+    assert cpu.memory[stop:stop+len(guard)] == guard
+    cpu.check()
+
+
 def test_full_table_all_handles_and_bucket_collisions():
     # Populate one chain (same first character and byte length).
     cpu = FilesystemCPU(files=[(f"a{i:02d}",bytes([i])) for i in range(58)])

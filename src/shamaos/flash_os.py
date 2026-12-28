@@ -16,8 +16,8 @@ from .softfs import filesystem_tables
 from .softgui import gui_tables
 
 OS_FILE = "os.sys"
-# Saved registers and supervisor stacks, control pages, FS workspace.
-RESIDENT_BYTES = 0x300 + 0x480
+# Frame, both stacks and control state, eight Monitor records, ShamaFS scratch.
+RESIDENT_BYTES = 0x300 + 0x100 + 0x380
 SOURCES = ("services.asm", "filesystem.asm", "assembler.asm", "gui.asm")
 
 
