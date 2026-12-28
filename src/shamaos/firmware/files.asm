@@ -45,16 +45,17 @@ BRS.NE .redraw_ui
 LEA r4 r0 1
 CALLS .find_entry
 .redraw_ui
-MOV r1 r8
+LEA r1 r8 512
 MOV r2 r9
 LDIS r14 EDIT_CTX
 LDW r3 r14 36
 LDW r4 r14 32
 SYS SYS_UI_FILE_LIST
-; The kernel has presented its base view. Compose all file details in one
-; back buffer and present it once before redrawing the status bar.
-LEA r1 r0 0x13
+CMP r2 r0
+BRS.NE .content_ready
+LDIS r1 19
 SYS SYS_GPU_SUBMIT
+.content_ready
 LEA r12 r0 3
 CMP r9 r12
 BRS.EQ .redraw_rename
@@ -187,12 +188,14 @@ SUBIS r1 32
 LDIS r13 EDIT_CTX
 LDW r2 r13 44
 CMP r1 r2
-BRS.EQ .redraw
+BRS.EQ .selection
 INC r8
 JMPS .jump_scan
 .jump_missing
 MOV r8 r6
-JMPS .redraw
+LDIS r4 1
+CALLS .find_entry
+JMPS .loop
 
 .new_folder
 LEA r9 r0 5
@@ -214,9 +217,38 @@ LEA r4 r0 1
 .move_selection
 CALLS .find_entry
 CMP r10 r0
-BRS.NE .redraw
-MOV r8 r6
-JMPS .redraw
+BRS.EQ .jump_missing
+.selection
+CMP r6 r8
+BRS.EQ .loop
+; Only the highlighted name and metadata can change within this directory.
+LDIS r3 48
+LDIS r4 288
+CALLS .wipe
+LDIS r3 60
+LDIS r4 160
+CALLS .band
+CALLS .white
+CALLS .draw_selected_name
+CALLS .draw_metadata
+JMPS .redraw_status
+.wipe
+LDIS r1 19
+SYS SYS_GPU_SUBMIT
+MOV r2 r0
+CALLS .color
+.band
+LDIS r1 8
+MOV r2 r0
+LDIS r5 7
+SYS SYS_GPU_SUBMIT
+RET
+.white
+LDIS r2 1
+.color
+LDIS r1 17
+SYS SYS_GPU_SUBMIT
+RET
 
 .up_directory
 LDIS r13 EDIT_CTX
@@ -276,14 +308,20 @@ SYS SYS_APP_EVENT
 JMPS .redraw
 
 .cancel_choice
-LDIS r13 EDIT_CTX
-STW r13 r0 36
-JMPS .redraw
+MOV r3 r0
+JMPS .choice
 .delete_choice
+LDIS r3 1
+.choice
 LDIS r13 EDIT_CTX
-LEA r14 r0 1
-STW r13 r14 36
-JMPS .redraw
+LDW r1 r13 36
+CMP r1 r3
+BRS.EQ .loop
+STW r13 r3 36
+LEA r1 r8 256
+MOV r2 r9
+SYS SYS_UI_FILE_LIST
+JMPS .loop
 .confirm_choice
 LDIS r13 EDIT_CTX
 LDW r13 r13 36
@@ -325,7 +363,7 @@ JMPS .redraw
 
 .viewer_up
 CMP r7 r0
-BRS.EQ .redraw
+BRS.EQ .loop
 LDIS r14 EDIT_CTX
 LDW r4 r14 48
 LEA r13 r7 -1
@@ -347,7 +385,7 @@ CALLS .next_text_row
 CMP r13 r7
 BRS.LT .viewer_previous_row
 MOV r7 r6
-JMPS .redraw
+JMPS .page
 
 .viewer_down
 LDIS r14 EDIT_CTX
@@ -355,9 +393,21 @@ LDW r4 r14 48
 MOV r13 r7
 CALLS .next_text_row
 CMP r13 r11
-BRS.GE .redraw
+BRS.GE .loop
 MOV r7 r13
-JMPS .redraw
+.page
+LDIS r3 60
+LDIS r4 320
+CALLS .wipe
+.next_band
+ADDIS r3 10
+CALLS .band
+LDIS r1 130
+CMP r3 r1
+BRS.LT .next_band
+CALLS .white
+CALLS .draw_text_page
+JMPS .redraw_status
 
 .next_text_row
 ; Match drawing: LF ends a row, CR is invisible, and other bytes occupy one
@@ -397,27 +447,49 @@ BRS.EQ .rename_backspace
 
 LEA r13 r0 0x20
 CMP r14 r13
-BRS.LT .redraw
+BRS.LT .loop
 LEA r13 r0 0x7e
 CMP r14 r13
-BRS.GT .redraw
+BRS.GT .loop
 LEA r13 r0 43
 CMP r7 r13
-BRS.GE .redraw
+BRS.GE .loop
 
 LDIS r13 RENAME_PTR
 ADD r13 r13 r7
 STB r13 r14 0
+MOV r3 r7
 INC r7
-JMPS .redraw
-
+LDIS r12 1
+JMPS .name_glyph
 .rename_backspace
 LDIS r13 EDIT_CTX
 LDW r13 r13 40
 CMP r7 r13
-BRS.LE .redraw
+BRS.LE .loop
 DEC r7
-JMPS .redraw
+MOV r3 r7
+LDIS r13 RENAME_PTR
+ADD r13 r13 r7
+LDB r14 r13 0
+MOV r12 r0
+.name_glyph
+LDIS r1 32
+CMP r14 r1
+BRS.EQ .loop
+LDIS r1 19
+SYS SYS_GPU_SUBMIT
+MOV r2 r12
+CALLS .color
+LDIS r1 6
+MUL r3 r3 r1
+ADDIS r3 4
+LDIS r1 11
+MOV r2 r14
+LDIS r4 48
+SYS SYS_GPU_SUBMIT
+CALLS .white
+JMPS .redraw_status
 
 .rename_commit
 LDIS r13 EDIT_CTX
@@ -663,17 +735,15 @@ LDIS r3 RENAME_PTR
 .draw_name
 CMP r6 r0
 BRS.EQ .draw_selected_done
-MOV r5 r0
-.draw_selected_copy
-CMP r5 r6
-BRS.GE .draw_selected_submit
-ADD r13 r3 r5
-LDB r4 r13 0
+MOV r5 r6
 LDI r14 GPU_TEXT_CONTENT
-ADD r14 r14 r5
-STB r14 r4 0
-INC r5
-JMPS .draw_selected_copy
+.draw_selected_copy
+LDW r4 r3 0
+STW r14 r4 0
+ADDIS r3 4
+ADDIS r14 4
+SUBIS r5 4
+BRS.GT .draw_selected_copy
 
 .draw_selected_submit
 MOV r3 r6
@@ -863,53 +933,15 @@ LEA r3 r0 12
 LEA r6 r0 48
 CALLS .draw_static
 .directory_hints
-LDI r12 GPU_TEXT_CONTENT
-LDI r1 0x442f5055
-STW r12 r1 0
-LDI r1 0x204e574f
-STW r12 r1 4
-LDI r1 0x454c4553
-STW r12 r1 8
-LDI r1 0x20205443
-STW r12 r1 12
-LDI r1 0x41502042
-STW r12 r1 16
-LDI r1 0x544e4552
-STW r12 r1 20
-LDI r1 0x4958452f
-STW r12 r1 24
-LDI r1 0x20202054
-STW r12 r1 28
-LEA r3 r0 29
-LEA r6 r0 96
-CALLS .draw_static
-LDI r12 GPU_TEXT_CONTENT
-LDI r1 0x4259454b
-STW r12 r1 0
-LDI r1 0x4452414f
-STW r12 r1 4
-LDI r1 0x46204e20
-STW r12 r1 8
-LDI r1 0x45444c4f
-STW r12 r1 12
-LDI r1 0x52202052
-STW r12 r1 16
-LDI r1 0x4e455220
-STW r12 r1 20
-LDI r1 0x20454d41
-STW r12 r1 24
-LEA r3 r0 27
-LEA r6 r0 108
-JMPS .draw_static
+RET
 
 .draw_static
-; Each row shares the same text staging area. Fence before its next reuse.
+; The text window interlocks reuse. Fence at the final swap.
 MOV r2 r3
 MOV r4 r6
 LEA r1 r0 0xa0
 LEA r3 r0 4
 SYS SYS_DRAW_TEXT
-SYS SYS_GPU_FENCE
 RET
 
 .draw_metadata
@@ -917,36 +949,12 @@ RET
 CMP r10 r0
 BRS.EQ .metadata_done
 MOV r1 r10
-ANDIS r1 255
-LDI r3 0x41544144
-DEC r1
-BRS.NE .meta_type_1
-LDI r3 0x20545854
-.meta_type_1
-DEC r1
-BRS.NE .meta_type_2
-LDI r3 0x204d5341
-.meta_type_2
-DEC r1
-BRS.NE .meta_type_3
-LDI r3 0x204e4942
-.meta_type_3
-DEC r1
-BRS.NE .meta_type_4
-LDI r3 0x20535953
-.meta_type_4
-DEC r1
-BRS.NE .meta_type_5
-LDI r3 0x20474f4c
-.meta_type_5
-DEC r1
-BRS.NE .meta_type_6
-LDI r3 0x20474643
-.meta_type_6
-DEC r1
-BRS.NE .meta_type_7
-LDI r3 0x20524944
-.meta_type_7
+ANDIS r1 7
+ADD r1 r1 r1
+ADDIS r1 .types
+LDIS r2 2
+SHL r1 r1 r2
+LDW r3 r1 4
 LDI r12 GPU_TEXT_CONTENT
 STW r12 r3 0
 LDI r3 0x455a4953
@@ -984,3 +992,14 @@ LEA r6 r0 60
 JMPS .draw_static
 .metadata_done
 RET
+
+; One literal word per on-media type.
+.types
+LDI r0 0x41544144
+LDI r0 0x20545854
+LDI r0 0x204d5341
+LDI r0 0x204e4942
+LDI r0 0x20535953
+LDI r0 0x20474f4c
+LDI r0 0x20474643
+LDI r0 0x20524944

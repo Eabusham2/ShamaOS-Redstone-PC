@@ -8,10 +8,11 @@ define GPU_BASE 0x02000000
 define GPU_TEXT 0x02000400
 CALLS .clear_state
 .redraw
-MOV r1 r11
+LEA r1 r11 512
 MOV r2 r10
 MOV r3 r5
 SYS SYS_UI_CALCULATOR_VIEW
+MOV r15 r2
 CALLS .draw_value
 .loop
 SYS SYS_GET_EVENT
@@ -144,7 +145,7 @@ MOV r7 r0
 JMPS .redraw
 .enter
 CMP r7 r0
-BRS.EQ .redraw
+BRS.EQ .loop
 LEA r14 r0 1
 CMP r11 r14
 BRS.NE .single_value
@@ -326,11 +327,11 @@ JMPS .loop
 ; Signed decimal operand/result, or an explicit arithmetic error. The current
 ; binary operator remains visible next to the second operand.
 LDI r12 GPU_TEXT
-LEA r1 r0 32
-LEA r2 r0 ' '
+LDIS r1 8
+LDI r2 0x20202020
 .clear_line
-STB r12 r2 0
-INC r12
+STW r12 r2 0
+ADDIS r12 4
 DEC r1
 BRS.NE .clear_line
 CMP r5 r0
@@ -392,10 +393,13 @@ LEA r1 r0 ')'
 STB r12 r1 20
 .submit
 LDI r12 GPU_BASE
+CMP r15 r0
+BRS.NE .value_ready
 LEA r14 r0 0x13
 STW r12 r14 4
 LEA r14 r0 1
 STW r12 r14 40
+.value_ready
 STW r12 r0 8
 LEA r14 r0 32
 STW r12 r14 12

@@ -23,9 +23,14 @@ class MinerMachine(FirmwareMachine):
             fs.create_file('miner-history.log',bytes(32768),FileType.LOG)
         self.stop_after=None
         super().__init__('miner',fs)
-        # Data reads observe the same program words as instruction fetch.
-        data = assemble((ROOT/'src/shamaos/firmware/miner.asm').read_text()).to_bytes()
-        self.memory[:len(data)] = data
+
+    def read_memory(self,addr,size):
+        if addr==0x02001014 and size==4:
+            if self.stop_after is not None and self.word(BASE+16)>=self.stop_after:
+                return 0x15
+            return self.events[0] if self.events else 0
+        return super().read_memory(addr,size)
+
     def step(self):
         # The reference executes one instruction/step. A changing time source
         # lets the firmware's elapsed/rate calculation be exercised separately

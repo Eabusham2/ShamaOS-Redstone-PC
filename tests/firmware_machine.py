@@ -47,6 +47,9 @@ class FirmwareMachine(CPUReference):
         self.call_stack.clear()
         self.data_stack.clear()
         self.load_program(result.words)
+        # The real CPU can also read inline literals through the data bus.
+        binary = result.to_bytes()
+        self.memory[:len(binary)] = binary
         self.pending_app = None
 
     def read_memory(self, addr, size):

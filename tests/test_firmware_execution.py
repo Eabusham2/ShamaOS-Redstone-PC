@@ -327,7 +327,7 @@ def test_settings_survive_power_cycle_and_paint_restores_cursor_style():
     assert not any(op in (1,2,3,4,0x13,0x14) for op,args,data in changed)
     paint.event(A)
     ops=[op for op,args,data in paint.draws]
-    assert ops[-5:]==[0x13,2,0x14,0x12,0x15]
+    assert ops[before:]==[0x12,0x15,0x13,2,0x14]  # moving presents the cursor once, drawing once
 
 
 @pytest.mark.parametrize('record', [

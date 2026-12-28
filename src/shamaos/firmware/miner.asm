@@ -81,14 +81,20 @@ CALLS .save_state
 .redraw
 CALLS .draw
 .loop
+LDW r1 r15 24
+DEC r1
+BRS.NE .poll
+; A peek cannot acknowledge a key. Trap only for a real event when running.
+LDI r1 0x02001000
+LDW r1 r1 20
+CMP r1 r0
+BRS.EQ .running
+.poll
 SYS SYS_GET_EVENT
 CMP r1 r0
 BRS.NE .event
-LDW r1 r15 24
-LDIS r2 1
-CMP r1 r2
-BRS.NE .idle
-; Check for work before touching the GPU's live slots.
+JMPS .idle
+.running
 RDPMC r1 0
 SUB r1 r1 r7
 LDIS r2 REFRESH_CYCLES
@@ -418,18 +424,14 @@ JMPS .snapshot_save_redraw
 .hash_once
 CALLS .begin_update
 LDIS r1 HEADER
-LDW r2 r1 76
-STW r15 r2 12
-RDPMC r2 0
-STW r15 r2 224
-RDPMC r2 2
-STW r15 r2 248
-RDTIME r2
-STW r15 r2 228
-RDPMC r2 5
-STW r15 r2 44
-LDW r2 r15 28
-CMP r2 r0
+LDW r6 r1 76
+STW r15 r6 12
+LDW r12 r15 28
+RDTIME r10
+RDPMC r11 5
+RDPMC r8 0
+RDPMC r9 2
+CMP r12 r0
 BRS.NE .hash_software
 LDIS r2 HASHBUF
 DSHA256 r2 r1
@@ -440,12 +442,11 @@ CALLS .soft_dsha256
 .hash_computed
 RDPMC r1 0
 RDPMC r4 2
-LDW r2 r15 224
-SUB r1 r1 r2
-LDW r2 r15 248
-SBC r4 r4 r2
-LDW r2 r15 28
-CMP r2 r0
+SUB r1 r1 r8
+SBC r4 r4 r9
+RDTIME r8
+RDPMC r9 5
+CMP r12 r0
 BRS.NE .hash_soft_cost
 STW r15 r1 112
 JMPS .hash_account
@@ -458,12 +459,8 @@ LDW r3 r15 36
 ADC r3 r3 r4
 STW r15 r2 32
 STW r15 r3 36
-RDTIME r1
-RDPMC r4 5
-LDW r2 r15 228
-SUB r1 r1 r2
-LDW r2 r15 44
-SBC r4 r4 r2
+SUB r1 r8 r10
+SBC r4 r9 r11
 STW r15 r1 232
 STW r15 r4 248
 LDW r2 r15 120
@@ -484,14 +481,10 @@ LDIS r2 TARGET
 HASHCMP r1 r2
 BRS.VALID .hash_found
 LDIS r1 HEADER
-LDW r2 r1 76
-LDIS r3 -1
-CMP r2 r3
+INC r6
 BRS.EQ .hash_exhausted
 INCNONCE r1
-; Publish the changed digest and nonce before releasing close.
-INC r2
-STW r15 r2 204
+STW r15 r6 204
 LDW r2 r15 -96
 STW r15 r2 48
 LDW r2 r15 -92
@@ -680,11 +673,20 @@ MOV r11 r15
 JMPS .draw_record
 .draw
 MOV r6 r0
+LDW r1 r15 208
+LDW r2 r15 220
+SUBIS r2 2
+BRS.NE .compose_mode
+LDIS r1 3
+.compose_mode
+ADDIS r1 512
 SYS SYS_UI_MINER_VIEW
+CMP r2 r0
+BRS.NE .compose
 CALLS .gpu_fence
-; Keep the title and meters.
 LDIS r1 0x13
 CALLS .gpu_cmd
+.compose
 LDW r1 r15 208
 CMP r1 r0
 BRS.NE .draw_config
@@ -1142,9 +1144,6 @@ LDIS r4 0x0c
 STW r3 r4 4
 LDIS r4 1
 STW r3 r4 40
-LDIS r3 HISTORY
-CMP r6 r3
-BRS.NC .gpu_fence
 RET
 
 .gpu_fence

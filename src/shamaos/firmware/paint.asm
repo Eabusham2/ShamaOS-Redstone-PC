@@ -128,6 +128,9 @@ CMP r8 r14
 BRS.GE .loop
 INC r8
 .moved
+MOV r1 r11
+ANDIS r1 1
+BRS.EQ .loop
 CALLS .cursor
 JMPS .loop
 .draw
@@ -149,7 +152,6 @@ STW r12 r1 4
 LEA r1 r0 1
 STW r12 r1 40
 SYS SYS_GPU_FENCE
-CALLS .cursor
 JMPS .loop
 .pixel
 LDI r12 GPU
@@ -166,7 +168,7 @@ STW r12 r1 4
 LEA r1 r0 1
 STW r12 r1 40
 SYS SYS_GPU_FENCE
-JMPS .cursor
+RET
 .cursor
 LDI r12 GPU
 STW r12 r8 8

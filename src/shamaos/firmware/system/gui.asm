@@ -113,6 +113,15 @@ RET
 
 ; Select the text in flash before touching GPU staging.
 .gui_view
+; r1+256 selects within a stable view. r1+512 asks for a prepared
+; back plane. Only the final app swap publishes that transaction.
+MOV r5 r1
+ANDIS r5 -256
+LDIS r9 512
+CMP r5 r9
+BRS.NE .gui_view_kind
+ANDIS r1 255
+.gui_view_kind
 LDIS r9 SYS_UI_STATUSBAR
 CMP r15 r9
 BRS.EQ .gui_refresh
@@ -142,8 +151,7 @@ LDIS r9 GUI_METERS
 LDW r9 r9 0
 SUBIS r9 4
 BRS.NE .gui_simple_view
-; A private view ID preserves the normal title/help cache on other pages.
-LDIS r15 -1
+; Use the same Monitor frame cache across all seven pages.
 LDIS r12 GUI_ALLOC_TITLE
 LDIS r13 GUI_ALLOC_HELP
 JMPS .gui_full
@@ -161,6 +169,20 @@ LDIS r12 GUI_SIMPLE
 ADD r12 r12 r10
 LDIS r13 GUI_SIMPLE_HELP
 ADD r13 r13 r10
+LDIS r9 SYS_UI_MINER_VIEW
+CMP r15 r9
+BRS.NE .gui_maybe_terminal
+LDIS r9 512
+CMP r5 r9
+BRS.NE .gui_full
+CMP r1 r0
+BRS.EQ .gui_full
+LDIS r13 GUI_MINER_KEYS
+SUBIS r1 3
+BRS.NE .gui_full
+ADDIS r13 4
+JMPS .gui_full
+.gui_maybe_terminal
 LDIS r9 SYS_UI_TERMINAL_VIEW
 CMP r15 r9
 BRS.NE .gui_full
@@ -174,6 +196,7 @@ LDIS r2 -1
 RET
 
 .gui_desktop
+MOV r5 r0
 LDIS r12 GUI_DESKTOP
 LDIS r13 GUI_DESKTOP_HELP
 ANDIS r1 15
@@ -304,10 +327,21 @@ ADD r12 r12 r10
 ; The 24-byte cache fits the end of the existing OS control page.
 define GUI_PREVIOUS 0x2168
 .gui_full
+LDIS r14 GUI_PREVIOUS
+LDIS r9 SYS_UI_SETTINGS_VIEW
+CMP r15 r9
+BRS.NE .gui_hide_cursor
+LDW r9 r14 0
+CMP r9 r15
+BRS.NE .gui_hide_cursor
+LDIS r9 256
+CMP r5 r9
+BRS.EQ .gui_keep_cursor
+.gui_hide_cursor
 STW r7 r0 16
 LDIS r9 18
 CALLS .gui_submit
-LDIS r14 GUI_PREVIOUS
+.gui_keep_cursor
 LDIS r11 31
 LDIS r9 GUI_METERS
 LDW r9 r9 0
@@ -379,6 +413,104 @@ CMP r9 r10
 BRS.NE .gui_remember
 JMPS .gui_one_line
 .gui_other_content
+; Bit 8 requests a selection change inside an existing menu.
+; The caller preserves the filename and canvas on these transitions.
+LDIS r9 SYS_UI_FILE_LIST
+CMP r15 r9
+BRS.EQ .gui_reselect
+LDIS r9 SYS_UI_EDITOR_VIEW
+CMP r15 r9
+BRS.NE .gui_dynamic
+.gui_reselect
+LDIS r9 256
+CMP r5 r9
+BRS.EQ .gui_remember
+LDIS r9 512
+CMP r5 r9
+BRS.NE .gui_dynamic
+; Remove only old body rows. Blank gutters, the help strip and
+; allocation counters are independent of the foreground data.
+LDW r3 r14 4
+LDIS r9 SYS_UI_FILE_LIST
+CMP r15 r9
+BRS.EQ .gui_old_file
+LDIS r1 44
+CALLS .gui_clear_row
+LDIS r9 GUI_EDITOR_TITLES
+SUB r3 r3 r9
+SUBIS r3 12
+BRS.EQ .gui_old_document
+SUBIS r3 20
+BRS.NE .gui_remember
+LDIS r1 56
+CALLS .gui_clear_row
+JMPS .gui_remember
+.gui_old_document
+LDIS r3 56
+JMPS .gui_eight_rows
+
+.gui_old_file
+LDIS r1 48
+CALLS .gui_clear_row
+LDIS r9 GUI_FILE_TITLES
+SUB r3 r3 r9
+BRS.EQ .gui_old_directory
+SUBIS r3 8
+BRS.NE .gui_remember
+LDIS r3 60
+JMPS .gui_eight_rows
+.gui_old_directory
+LDIS r1 60
+CALLS .gui_clear_row
+LDIS r3 84
+LDIS r4 3
+JMPS .gui_twelve_pitch
+.gui_dynamic
+LDIS r9 512
+CMP r5 r9
+BRS.NE .gui_regular
+LDIS r9 SYS_UI_MINER_VIEW
+CMP r15 r9
+BRS.EQ .gui_old_miner
+LDIS r9 SYS_UI_MONITOR_VIEW
+CMP r15 r9
+BRS.NE .gui_regular
+LDIS r3 40
+LDIS r4 10
+JMPS .gui_ten_pitch
+.gui_old_miner
+LDW r3 r14 8
+LDIS r9 GUI_MINER_KEYS
+SUB r3 r3 r9
+BRS.EQ .gui_old_config
+SUBIS r3 4
+BRS.NE .gui_old_run
+LDIS r1 64
+CALLS .gui_clear_row
+JMPS .gui_remember
+.gui_old_run
+LDIS r3 44
+LDIS r4 8
+.gui_twelve_pitch
+LDIS r6 12
+JMPS .gui_old_rows
+.gui_old_config
+LDIS r3 48
+LDIS r4 5
+LDIS r6 16
+JMPS .gui_old_rows
+.gui_eight_rows
+LDIS r4 8
+.gui_ten_pitch
+LDIS r6 10
+.gui_old_rows
+MOV r1 r3
+CALLS .gui_clear_row
+ADD r3 r3 r6
+DEC r4
+BRS.NE .gui_old_rows
+JMPS .gui_remember
+.gui_regular
 LDIS r9 SYS_UI_CALCULATOR_VIEW
 CMP r15 r9
 BRS.EQ .gui_one_line
@@ -426,6 +558,7 @@ JMPS .gui_white
 ; A status refresh keeps the canvas. Copy the front to the back and
 ; black out only the bottom forty rows before redrawing the counters.
 .gui_refresh
+MOV r5 r0
 LDIS r11 28
 LDIS r14 GUI_PREVIOUS
 STW r14 r0 0
@@ -444,8 +577,13 @@ STW r7 r0 24
 LDIS r9 8
 CALLS .gui_submit
 .gui_white
-; Text expansion uses r11 as a word temporary. Keep the row mask in r14.
+; Preserve both the row mask and the deferred-present request.
 MOV r14 r11
+LDIS r9 512
+CMP r5 r9
+BRS.NE .gui_color
+ORIS r14 32
+.gui_color
 STW r7 r8 8
 LDIS r9 17
 CALLS .gui_submit
@@ -513,9 +651,44 @@ CALLS .gui_line
 LDIS r3 28
 CALLS .gui_draw_line
 .gui_present
-CMP r15 r0
-BRS.NEG .gui_allocations
+LDIS r9 SYS_UI_MONITOR_VIEW
+CMP r15 r9
+BRS.NE .gui_maybe_folder
+LDIS r9 GUI_ALLOC_HELP
+CMP r13 r9
+BRS.EQ .gui_allocations
+.gui_maybe_folder
+; Folder instructions belong to the directory screen. Keep them in
+; shared flash with the other fixed labels, outside the app executable.
+LDIS r9 SYS_UI_FILE_LIST
+CMP r15 r9
+BRS.NE .gui_swap
+LDIS r9 GUI_FILES_HELP
+CMP r13 r9
+BRS.NE .gui_swap
+LDIS r9 GUI_METERS
+LDW r9 r9 0
+SUBIS r9 2
+BRS.NE .gui_swap
+LDIS r3 GUI_FOLDER_KEYS
+LDIS r4 160
+CALLS .gui_line
+ADDIS r3 4
+LDIS r4 192
+CALLS .gui_line
+LDIS r3 96
+LDIS r4 160
+CALLS .gui_draw_line
+LDIS r3 108
+LDIS r4 192
+CALLS .gui_draw_line
 .gui_swap
+ANDIS r14 32
+BRS.EQ .gui_swap_now
+MOV r1 r0
+LDIS r2 1
+RET
+.gui_swap_now
 LDIS r9 20
 CALLS .gui_submit
 JMPS .gui_fence_wait
@@ -617,7 +790,7 @@ ADDIS r14 10
 LDIS r9 140
 CMP r14 r9
 BRS.NE .gui_alloc_row
-JMPS .gui_swap
+JMPS .gui_swap_now
 
 ; Each four-byte row in flash selects four shared eight-byte text runs.
 ; Expand them directly into the GPU slot at r4, with no RAM buffer.

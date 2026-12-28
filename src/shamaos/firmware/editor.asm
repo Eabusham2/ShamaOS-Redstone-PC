@@ -67,7 +67,7 @@ STW r14 r0 32
 STW r14 r0 36
 .redraw
 CALLS .sync
-MOV r1 r8
+LEA r1 r8 512
 MOV r2 r9
 LDIS r14 CTX
 LDW r3 r14 32
@@ -119,15 +119,12 @@ SYS SYS_APP_LAUNCH
 JMPS .loop
 .menu_up
 CMP r9 r0
-BRS.EQ .redraw
+BRS.EQ .unchanged
 DEC r9
-JMPS .redraw
+JMPS .select
 .menu_down
 LDIS r14 2
-CMP r9 r14
-BRS.GE .redraw
-INC r9
-JMPS .redraw
+JMPS .advance
 .new_text
 LDIS r4 1
 JMPS .new_document
@@ -168,10 +165,10 @@ CMP r13 r14
 BRS.EQ .name_backspace
 LDIS r14 32
 CMP r13 r14
-BRS.LT .redraw
+BRS.LT .unchanged
 LDIS r14 126
 CMP r13 r14
-BRS.GT .redraw
+BRS.GT .unchanged
 LDIS r14 43
 CMP r4 r14
 BRS.GE .capacity_error
@@ -592,10 +589,16 @@ SYS SYS_EXIT
 JMPS .loop
 .action_down
 LDIS r14 8
+.advance
 CMP r9 r14
-BRS.GE .redraw
+BRS.GE .unchanged
 INC r9
-JMPS .redraw
+.select
+CALLS .sync
+LEA r1 r8 256
+MOV r2 r9
+SYS SYS_UI_EDITOR_VIEW
+JMPS .loop
 .save_action
 CALLS .save
 CMP r2 r0
@@ -739,11 +742,15 @@ LDIS r14 CTX
 STW r14 r0 20
 JMPS .release
 .cancel_select
+CMP r9 r0
+BRS.EQ .unchanged
 MOV r9 r0
-JMPS .redraw
+JMPS .select
 .delete_select
+CMP r9 r0
+BRS.NE .unchanged
 LDIS r9 1
-JMPS .redraw
+JMPS .select
 .back_edit
 LDIS r8 3
 MOV r9 r0
@@ -993,10 +1000,13 @@ LDIS r1 BIN_NAME
 RET
 
 .draw_content
-; UI kernel has fenced its full redraw. All following text writes are fenced
-; before reusing the 96-byte content scratch at GPU text offset 160.
+; The GPU grants text access only after the last command finishes.
+; Fence at presentation, not between successive staging writes.
+CMP r2 r0
+BRS.NE .content_ready
 LDIS r1 0x13
 CALLS .command
+.content_ready
 LDIS r2 44
 LDIS r3 NAME
 MOV r4 r6
@@ -1130,8 +1140,8 @@ INC r3
 SUBIS r2 4
 CMP r2 r0
 BRS.GE .diag_hex
-LDIS r2 19
-LDIS r4 56
+LDIS r4 19
+LDIS r2 56
 CALLS .submit_text
 
 .draw_finish
@@ -1148,33 +1158,24 @@ ADD r3 r3 r14
 .draw_span
 ; RAM pointer r3, count r4, y r2. Only r1/r2 carry caller row/index state.
 ; The private renderer may overwrite r3/r4 and r12-r14.
-PUSH r1
-PUSH r2
 CMP r4 r0
-BRS.LE .span_return
-MOV r1 r0
+BRS.LE .skip_span
+PUSH r1
+LDI r12 GPU_TEXT
+ADD r1 r3 r4
 .span_copy
-ADD r12 r3 r1
-LDB r13 r12 0
+LDB r13 r3 0
 LDIS r14 9
 CMP r13 r14
 BRS.NE .span_char
 LDIS r13 32
 .span_char
-LDI r12 GPU_TEXT
-ADD r12 r12 r1
 STB r12 r13 0
-INC r1
-CMP r1 r4
+INC r3
+INC r12
+CMP r3 r1
 BRS.LT .span_copy
-.span_submit
-MOV r12 r2
-MOV r2 r4
-MOV r4 r12
 CALLS .submit_text
-SYS SYS_GPU_FENCE
-.span_return
-POP r2
 POP r1
 .skip_span
 RET
@@ -1183,10 +1184,10 @@ RET
 LDI r12 0x02000000
 LDIS r1 160
 STW r12 r1 8
-STW r12 r2 12
+STW r12 r4 12
 LDIS r1 4
 STW r12 r1 16
-STW r12 r4 20
+STW r12 r2 20
 LDIS r1 12
 JMPS .issue
 ; The GPU snapshots arguments on submit. Keep each full frame fenced.

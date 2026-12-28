@@ -8,13 +8,16 @@ CALLS .take
 .page
 MOV r12 r0
 .view
-MOV r1 r13
+LEA r1 r13 512
 SYS SYS_UI_MONITOR_VIEW
 LDIS r1 6
 CMP r13 r1
 BRS.EQ .schedule
+CMP r2 r0
+BRS.NE .compose
 LDIS r1 19
 SYS SYS_GPU_SUBMIT
+.compose
 LDIS r11 40
 CALLS .clear
 CMP r13 r0

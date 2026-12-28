@@ -24,31 +24,24 @@ CMP r1 r0
 BRS.EQ .idle
 
 ; Extract event code: (r1 >> 10) & 0xff.
-MOV r9 r1
-LEA r10 r0 10
-SHR r9 r9 r10
-LEA r10 r0 0xff
-AND r9 r9 r10
+LDIS r10 10
+SHR r9 r1 r10
+ANDIS r9 255
 
-LEA r10 r0 EVT_UP
-CMP r9 r10
+SUBIS r9 EVT_UP
 BRS.EQ .prev
-LEA r10 r0 EVT_LEFT
-CMP r9 r10
+DEC r9
+BRS.EQ .next
+DEC r9
 BRS.EQ .prev
-LEA r10 r0 EVT_DOWN
-CMP r9 r10
+DEC r9
 BRS.EQ .next
-LEA r10 r0 EVT_RIGHT
-CMP r9 r10
-BRS.EQ .next
-LEA r10 r0 EVT_A
-CMP r9 r10
+DEC r9
 BRS.EQ .open
 
 ; Kernel handles universal Home/Exit/Editor/Files.
 SYS SYS_APP_EVENT
-JMPS .redraw
+JMPS .loop
 
 .prev
 CMP r6 r0
@@ -62,7 +55,7 @@ MOV r6 r0
 .prev_menu
 LEA r10 r0 1
 CMP r8 r10
-BRS.LE .redraw
+BRS.LE .loop
 DEC r8
 JMPS .redraw
 

@@ -102,15 +102,20 @@ BRS.EQ .monitor
 JMPS .exit
 .up
 CMP r8 r0
-BRS.EQ .redraw
+BRS.EQ .loop
 DEC r8
-JMPS .redraw
+JMPS .select
 .down
 LEA r14 r0 4
 CMP r8 r14
-BRS.GE .redraw
+BRS.GE .loop
 INC r8
-JMPS .redraw
+.select
+LEA r1 r8 256
+MOV r2 r11
+MOV r3 r9
+SYS SYS_UI_SETTINGS_VIEW
+JMPS .loop
 .toggle_enabled
 LEA r14 r0 1
 XOR r11 r11 r14
@@ -122,8 +127,6 @@ XOR r11 r11 r14
 LDIS r12 CONFIG
 STW r12 r11 4
 CALLS .save
-CMP r9 r0
-BRS.NE .redraw
 JMPS .redraw
 .preview
 ; Show the chosen cursor immediately; subsequent Paint launches restore it.
@@ -163,7 +166,7 @@ SYS SYS_EXIT
 JMPS .loop
 .universal
 SYS SYS_APP_EVENT
-JMPS .redraw
+JMPS .loop
 .idle
 SYS SYS_YIELD
 JMPS .loop

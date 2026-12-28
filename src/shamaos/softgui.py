@@ -36,6 +36,7 @@ def gui_tables() -> dict[str, bytes]:
                               "DESKTOP > BITCOIN MINER", "DESKTOP > SYSTEM MONITOR",
                               "DESKTOP > TERMINAL", "DESKTOP > CALCULATOR", "DESKTOP > PAINT",
                               "DESKTOP > SETTINGS", "DESKTOP > INSTALLED PROGRAM"),
+        "GUI_FOLDER_KEYS": _lines("UP/DOWN SELECT  B PARENT/EXIT", "KEYBOARD N FOLDER  R RENAME"),
         "GUI_FILE_TITLES": _lines("FILE EXPLORER", "DELETE > CANCEL   A SELECT",
                                   "TEXT VIEW  UP/DOWN SCROLL", "RENAME  TYPE NAME ENTER",
                                   "ERROR - A/B BACK; FILE PRESERVED", "NEW FOLDER - TYPE PATH ENTER"),
@@ -66,6 +67,7 @@ def gui_tables() -> dict[str, bytes]:
         "GUI_CALC_HELP": _lines("SIGNED + - * / % ENTER B CLEAR", "ZERO DIVISOR - BACKSPACE/B CLEAR",
                                 "OVERFLOW - BACKSPACE OR B CLEAR"),
         # Entries 0..3 correspond to SYS_UI_MINER_VIEW through SYS_UI_PAINT_VIEW.
+        "GUI_MINER_KEYS": _lines("ENTER SAVE  ESC CANCEL  BKSP", "L/R HISTORY    DOWN LIVE"),
         "GUI_SIMPLE": _lines("BITCOIN MINER", "SYSTEM MONITOR", "TERMINAL", "PAINT"),
         "GUI_SIMPLE_HELP": _lines("A START  B STOP  RUNS  EXIT", "L/R PAGE  U/D SCROLL  A SAMPLE",
                                   "TYPE COMMAND  ENTER  EXIT", "DPAD MOVE  A DRAW  B ERASE",
