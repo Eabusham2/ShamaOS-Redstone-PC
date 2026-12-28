@@ -55,36 +55,51 @@ assign gpu_mmio_wstrb = cpu_mem_wstrb;
 // Usage is measured over intervals, including time while the Monitor
 // is not on screen. The total read latches the three activity counts on
 // exactly the edge that produced its value. Subtract readings modulo 2^32.
-logic [31:0] total_ticks, executing_ticks, hashing_ticks, drawing_ticks;
-logic [31:0] executing_sample, hashing_sample, drawing_sample;
 wire sample_total = is_input && cpu_mem_addr[11:0] == 12'd64;
 wire sample_cpu   = is_input && cpu_mem_addr[11:0] == 12'd52;
 wire sample_sha   = is_input && cpu_mem_addr[11:0] == 12'd56;
 wire sample_gpu   = is_input && cpu_mem_addr[11:0] == 12'd60;
-wire [31:0] activity_data = ({32{sample_total}} & total_ticks)
-                         | ({32{sample_cpu}}   & executing_sample)
-                         | ({32{sample_sha}}   & hashing_sample)
-                         | ({32{sample_gpu}}   & drawing_sample);
-always_ff @(posedge core_clk) begin
-    if (rst) begin
-        total_ticks <= 0;
-        executing_ticks <= 0;
-        hashing_ticks <= 0;
-        drawing_ticks <= 0;
-        executing_sample <= 0;
-        hashing_sample <= 0;
-        drawing_sample <= 0;
-    end else begin
-        total_ticks <= total_ticks + 1'b1;
-        if (!halted && !debug_stall) executing_ticks <= executing_ticks + 1'b1;
-        if (sha_busy) hashing_ticks <= hashing_ticks + 1'b1;
-        if (gpu_busy) drawing_ticks <= drawing_ticks + 1'b1;
-        if (sample_total && cpu_mem_ready && !cpu_mem_we) begin
-            executing_sample <= executing_ticks;
-            hashing_sample <= hashing_ticks;
-            drawing_sample <= drawing_ticks;
-        end
+wire capture_activity = sample_total && cpu_mem_ready && !cpu_mem_we;
+// One local hold/count pair per activity word. The fourth counter
+// advances every cycle. Snapshot enables reach all three words on the
+// same core clock edge through individual control repeaters.
+wire [2:0] activity = {gpu_busy, sha_busy, !halted && !debug_stall};
+wire [31:0] live [0:3], sampled [0:2];
+wire clear_ticks;
+BUF counter_clear(.A(rst),.Y(clear_ticks));
+for (genvar k=0;k<4;k++) begin : monitor_bank
+    logic [31:0] value;
+    wire [31:0] incremented = value+1'b1;
+    wire [31:0] count_next;
+    assign live[k] = value;
+    for (genvar b=0;b<32;b++) begin : bits
+        if (k<3)
+            AO22 apply(.A(value[b]),.B(!rst && !activity[k]),
+                       .C(incremented[b]),.D(!rst && activity[k]),.Y(count_next[b]));
+        else
+            WRITE_GUARD clear_total(.A(incremented[b]),.B(clear_ticks),.Y(count_next[b]));
     end
+    always_ff @(posedge core_clk) value <= count_next;
+
+    if (k<3) begin : snapshot
+        logic [31:0] saved;
+        wire [31:0] saved_next;
+        wire load, keep;
+        BUF write_gate(.A(!rst && capture_activity),.Y(load));
+        BUF hold_gate(.A(!rst && !capture_activity),.Y(keep));
+        for (genvar b=0;b<32;b++) begin : bits
+            AO22 capture(.A(saved[b]),.B(keep),.C(value[b]),.D(load),.Y(saved_next[b]));
+        end
+        always_ff @(posedge core_clk) saved <= saved_next;
+        assign sampled[k] = saved;
+    end
+end
+wire [31:0] activity_data;
+for (genvar b=0;b<32;b++) begin : monitor_reply
+    wire first,second;
+    AO22 counts(.A(live[3][b]),.B(sample_total),.C(sampled[0][b]),.D(sample_cpu),.Y(first));
+    AO22 engines(.A(sampled[1][b]),.B(sample_sha),.C(sampled[2][b]),.D(sample_gpu),.Y(second));
+    assign activity_data[b] = first || second;
 end
 
 // All selects are mutually exclusive. Parallel responses avoid a priority
@@ -97,9 +112,15 @@ wire adapters_wait = (is_cache && !cache_req_ready) || (is_ram && !ram_req_ready
                      (flash_selected && !raw_flash_write_blocked && !flash_req_ready) ||
                      (is_gpu && !gpu_mmio_ready);
 assign cpu_mem_ready = cpu_active && !adapters_wait;
-assign cpu_mem_rdata = (({32{is_cache}} & cache_req_rdata) | ({32{is_ram}} & ram_req_rdata)) |
-                       (({32{flash_selected}} & flash_req_rdata) | ({32{is_gpu}} & gpu_mmio_rdata)) |
-                       activity_data | ({32{lifecycle_read}} & debug_lifecycle) | {28'd0,{4{status_read}} & status_word};
+for (genvar b=0;b<32;b++) begin : bus_reply
+    wire main_word,device_word,service_word;
+    AO22 main(.A(cache_req_rdata[b]),.B(is_cache),.C(ram_req_rdata[b]),.D(is_ram),.Y(main_word));
+    AO22 devices(.A(flash_req_rdata[b]),.B(flash_selected),.C(gpu_mmio_rdata[b]),.D(is_gpu),.Y(device_word));
+    if (b<4)
+        AO22 services(.A(debug_lifecycle[b]),.B(lifecycle_read),.C(status_word[b]),.D(status_read),.Y(service_word));
+    else assign service_word = debug_lifecycle[b] && lifecycle_read;
+    assign cpu_mem_rdata[b] = main_word || device_word || service_word || activity_data[b];
+end
 
 // Preserve the real remote STEP receipt, now sampling whether the sole
 // master owns a transaction that must not be interrupted by a guard.
@@ -117,22 +138,21 @@ wire control = finished_store && is_input && cpu_mem_addr[11:0] == 12'd36;
 wire state_store = finished_store && cpu_mem_addr[31:5] == (32'h2100 >> 5);
 // Share write and hold enables across the 32 bits of each meter.
 // Reset suppresses both terms. Unaccepted stores never reach the panel.
-wire publish_flash_used = state_store && cpu_mem_addr[4:0] == 5'h04;
+wire [3:0] publish = {state_store && cpu_mem_addr[4:0]==5'h14,
+                      state_store && cpu_mem_addr[4:0]==5'h10,
+                      state_store && cpu_mem_addr[4:0]==5'h0c,
+                      state_store && cpu_mem_addr[4:0]==5'h04};
+wire [127:0] meter_next;
+wire [127:0] meters = {debug_lifecycle,debug_cache_used,debug_ram_used,debug_flash_used};
+for (genvar k=0;k<4;k++) begin : usage_meter
+    for (genvar b=0;b<32;b++) begin : bits
+        localparam integer N = 32*k+b;
+        AO22 retain(.A(meters[N]),.B(!rst && !publish[k]),
+                    .C(cpu_mem_wdata[b]),.D(!rst && publish[k]),.Y(meter_next[N]));
+    end
+end
 always_ff @(posedge core_clk)
-    debug_flash_used <= ({32{!rst && publish_flash_used}} & cpu_mem_wdata) |
-                    ({32{!rst && !publish_flash_used}} & debug_flash_used);
-wire publish_ram_used = state_store && cpu_mem_addr[4:0] == 5'h0c;
-always_ff @(posedge core_clk)
-    debug_ram_used <= ({32{!rst && publish_ram_used}} & cpu_mem_wdata) |
-                    ({32{!rst && !publish_ram_used}} & debug_ram_used);
-wire publish_cache_used = state_store && cpu_mem_addr[4:0] == 5'h10;
-always_ff @(posedge core_clk)
-    debug_cache_used <= ({32{!rst && publish_cache_used}} & cpu_mem_wdata) |
-                    ({32{!rst && !publish_cache_used}} & debug_cache_used);
-wire publish_lifecycle = state_store && cpu_mem_addr[4:0] == 5'h14;
-always_ff @(posedge core_clk)
-    debug_lifecycle <= ({32{!rst && publish_lifecycle}} & cpu_mem_wdata) |
-                    ({32{!rst && !publish_lifecycle}} & debug_lifecycle);
+    {debug_lifecycle,debug_cache_used,debug_ram_used,debug_flash_used} <= meter_next;
 
 // One-shot requests survive an instruction, a stalled adapter and a
 // paused CPU. Only a completed supervisor store acknowledges them.

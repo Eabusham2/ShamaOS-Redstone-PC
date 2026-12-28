@@ -29,7 +29,8 @@ def _ports(tmp_path):
     text = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
     declarations = {name: rest for name, rest in re.findall(r"\bmodule\s+(\w+)\b(.*?)\bendmodule\b", text, re.S)}
     names = [top for _, top in (*system.PARTITION_SPECS, *system.INPUT_HELPERS)]
-    names.extend(("shama_stack_bank", "shama_input_latch_bank", "DFF_CLOCK_RECEIPT"))
+    names.extend(("shama_stack_bank", "shama_input_latch_bank", "DFF_CLOCK_RECEIPT",
+                  "AO22", "BUF", "WRITE_GUARD"))
     source = tmp_path / "ports.sv"
     with source.open("w") as stream:
         for name in names:
