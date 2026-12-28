@@ -29,7 +29,7 @@ def test_compact_capacity_wrappers(tmp_path, kind):
     assert f"MEMORY ADAPTER LAYERED BOUNDARIES PASS kind={kind}" in output
 
 
-@pytest.mark.parametrize("kind,banks", [(0,1), (1,24), (2,50), (3,4)],
+@pytest.mark.parametrize("kind,banks", [(0,2), (1,32), (2,64), (3,8)],
                          ids=["cache", "ram", "flash", "vram"])
 def test_mixed_held_requests_on_word_links(tmp_path, kind, banks):
     fixture = Path(__file__).parent / "rtl"

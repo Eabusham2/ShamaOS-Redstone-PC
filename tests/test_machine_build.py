@@ -392,7 +392,7 @@ def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, m
     assert report["supervisor_file"] == "os.sys" and 0 < report["supervisor_bytes"] < 65536
     assert report["stack_depth_each"] == report["gpu_commands"] == 256
     assert (report["minimum_block_y"], report["maximum_block_y"]) == (-60, 319)
-    assert report["physical_bytes"] == {"ram":98304, "vram":16384, "flash":204800, "cache":4096}
+    assert report["physical_bytes"] == {"ram":131072, "vram":32768, "flash":262144, "cache":8192}
     assert not report["world_written"] and not report["geometry_generated"]
     assert not list(tmp_path.iterdir())
 

@@ -15,7 +15,7 @@ module compact_word_stream #(parameter integer KIND=0);
     wire [31:0] write_data,req_rdata,selected_word;
     wire req_ready,write_commit,read_enable;
     always #5 clk=~clk;
-    if(KIND==0) shama_cache_adapter dut(.req_addr(address[9:0]),.*);
+    if(KIND==0) shama_cache_adapter dut(.req_addr(address[10:0]),.*);
     else if(KIND==1) shama_ram_adapter dut(.req_addr(address[14:0]),.*);
     else if(KIND==2) shama_flash_adapter dut(.req_addr(address),.*);
     else shama_vram_adapter dut(.req_addr(address[12:0]),.*);

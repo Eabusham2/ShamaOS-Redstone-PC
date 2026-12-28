@@ -596,7 +596,7 @@ module shama_cpu (
                 (io_region && !(end_word && (&addr[15:13])));
 `ifdef SHAMA_FLASH_OS
             if (supervisor) begin
-                if (addr[31:12]==20'h00020 || (addr[31:16]==16'h0004
+                if (addr[31:13]==19'h00010 || (addr[31:16]==16'h0004
 `ifdef SHAMA_OS_BYTES
                     && addr[15:0] < `SHAMA_OS_BYTES
 `endif

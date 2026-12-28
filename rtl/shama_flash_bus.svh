@@ -5,10 +5,13 @@ wire cpu_active = cpu_mem_valid && !shutdown_ready;
 // The four physical capacities are whole 4 KiB banks. Decode the
 // original full address first, before reducing any local word address.
 wire [19:0] page = cpu_mem_addr[31:12];
-wire is_cache = page == 0;
-wire is_backing = supervisor && page == 20'h00020;
-wire is_ram = (page <= RAM_END[31:12] && !is_cache) || is_backing;
-wire is_flash = page[19:6] == FLASH_BASE[31:18] && page[5:0] <= FLASH_END[17:12];
+// The two cache banks cover the whole executable window. The high
+// address bits select the full RAM and flash apertures without a range
+// comparator on the lower address or an alias on either upper boundary.
+wire is_cache = page[19:1] == 0;
+wire is_backing = supervisor && page[19:1] == 19'h00010;
+wire is_ram = (page[19:5] == 0 && !is_cache) || is_backing;
+wire is_flash = page[19:6] == FLASH_BASE[31:18];
 wire is_kernel = supervisor && cpu_mem_addr[31:16] == 16'h0004;
 wire is_gpu = page == GPU_BASE[31:12];
 wire is_input = page == INPUT_BASE[31:12];
@@ -33,9 +36,15 @@ assign cache_req_addr = cpu_mem_addr;
 assign cache_req_wdata = cpu_mem_wdata;
 assign cache_req_wstrb = cpu_mem_wstrb;
 
-assign ram_req_valid = cpu_active && is_ram;
+// A loader or teardown store feeds both independent write ports on
+// one request. Both controllers use the same registered full-word path.
+// App writes, partial updates and the supervisor's scratch alias stay local.
+wire mirror_cache = supervisor && is_cache && cpu_mem_we &&
+                    (&cpu_mem_wstrb) && cpu_mem_addr[1:0] == 2'b00;
+wire ram_selected = is_ram || mirror_cache;
+assign ram_req_valid = cpu_active && ram_selected;
 assign ram_req_we = cpu_mem_we;
-// The backing alias differs from the hidden page only at address bit 17.
+// Both hidden RAM pages have a supervisor-only alias at bit 17.
 assign ram_req_addr = {15'd0,cpu_mem_addr[16:0]};
 assign ram_req_wdata = cpu_mem_wdata;
 assign ram_req_wstrb = cpu_mem_wstrb;
@@ -108,7 +117,7 @@ wire flash_selected = is_kernel || is_flash;
 wire lifecycle_read = is_input && cpu_mem_addr[11:0] == 12'd16;
 wire status_read = is_input && cpu_mem_addr[11:0] == 12'd40;
 wire [3:0] status_word = {flash_notice,gpu_capacity_fault,shutdown_pending,power_switch};
-wire adapters_wait = (is_cache && !cache_req_ready) || (is_ram && !ram_req_ready) ||
+wire adapters_wait = (is_cache && !cache_req_ready) || (ram_selected && !ram_req_ready) ||
                      (flash_selected && !raw_flash_write_blocked && !flash_req_ready) ||
                      (is_gpu && !gpu_mmio_ready);
 assign cpu_mem_ready = cpu_active && !adapters_wait;

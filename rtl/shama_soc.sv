@@ -279,7 +279,7 @@ module shama_soc #(
     end
 `endif
 
-    // ---------------- Dedicated physical 16 KiB VRAM ----------------
+    // ---------------- Dedicated physical 32 KiB VRAM ----------------
     shama_vram_adapter u_vram(
         .clk(core_clk),.rst,
         .req_valid(gpu_vram_valid),.req_we(gpu_vram_we),
@@ -430,7 +430,7 @@ module shama_soc #(
         .clk(core_clk),.rst,
         .req_valid(cache_req_valid),.req_we(cache_req_we),
 `ifdef SHAMA_WORD_LINKS
-        .req_addr(cache_req_addr[11:2]),
+        .req_addr(cache_req_addr[12:2]),
 `else
         .req_addr(cache_req_addr),
 `endif

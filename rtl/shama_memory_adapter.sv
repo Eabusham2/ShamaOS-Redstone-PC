@@ -201,7 +201,7 @@ module shama_cache_adapter(
     input  logic clk,rst,
     input  logic req_valid,req_we,
 `ifdef SHAMA_WORD_LINKS
-    input  logic [9:0] req_addr,
+    input  logic [10:0] req_addr,
 `else
     input  logic [31:0] req_addr,
 `endif
@@ -216,12 +216,11 @@ module shama_cache_adapter(
     input  logic [31:0] selected_word
 );
 `ifdef SHAMA_WORD_LINKS
-    wire [31:0] byte_address = {20'b0,req_addr,2'b00};
+    wire [31:0] byte_address = {19'b0,req_addr,2'b00};
 `else
     wire [31:0] byte_address = req_addr;
 `endif
-    // Keep the bank field legal for a single physical bank. Capacity checking
-    // guarantees its selected value is zero; synthesis can fold it away.
+    // Bit 10 of the word address selects the second 4 KiB bank.
     shama_memory_adapter #(.BANK_BITS((`SHAMA_CACHE_BANKS > 1) ? $clog2(`SHAMA_CACHE_BANKS) : 1),.ROW_BITS(10),.BANK_COUNT(`SHAMA_CACHE_BANKS),.CAPACITY_BYTES(`SHAMA_CACHE_BYTES),.GUARDED_WRITE(1)) u(
         .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,

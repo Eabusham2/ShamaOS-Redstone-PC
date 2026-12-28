@@ -121,9 +121,9 @@ PRIVATE_BANKS = {
 }
 INPUT_HELPERS = (("u_panel_sample", "shama_panel_sample"), ("u_input_capture", "shama_input_capture"))
 MEMORY_ADAPTERS = {f"u_{key}": f"shama_{key}_adapter" for key in ("cache", "ram", "vram", "flash")}
-# The compact SoC routes local word numbers. VRAM retains its out-of-range
-# bit so a rejected GPU request cannot wrap into the front buffer.
-WORD_LINK_WIDTHS = {"u_cache": 10, "u_ram": 15, "u_vram": 13, "u_flash": 16}
+# All four physical apertures are powers of two. The compact bus sends
+# local word numbers only after the full byte address has been checked.
+WORD_LINK_WIDTHS = {"u_cache": 11, "u_ram": 15, "u_vram": 13, "u_flash": 16}
 
 
 def _private_stack_sources(sources, root):

@@ -58,8 +58,9 @@ module verify(
  wire [31:0] a = cpu_mem_addr, f = a - FLASH_BASE;
  wire active = cpu_mem_valid && !shutdown_ready;
  wire cache = a < `SHAMA_CACHE_BYTES;
- wire backing = supervisor && a >= 'h20000 && a < 'h21000;
+ wire backing = supervisor && a >= 'h20000 && a < 'h20000 + `SHAMA_CACHE_BYTES;
  wire ram = (!cache && a < `SHAMA_RAM_BYTES) || backing;
+ wire mirror = supervisor && a < `SHAMA_CACHE_BYTES && a[1:0]==0 && cpu_mem_we && cpu_mem_wstrb==4'b1111;
  wire flash = a >= FLASH_BASE && a < FLASH_BASE + `SHAMA_FLASH_BYTES;
  wire kernel = supervisor && a >= 'h40000 && a < 'h50000;
  wire gpu = a >= GPU_BASE && a <= GPU_END;
@@ -69,7 +70,7 @@ module verify(
         (private_range || (!supervisor && (flash_write_protected || f<`SHAMA_BUNDLE_FLASH_OFFSET)));
  wire [31:0] ram_byte = backing ? a-'h20000 : a;
  wire [31:0] flash_byte = kernel ? a-'h40000+`SHAMA_OS_FLASH : f;
- wire ready = active && (cache ? cache_req_ready : ram ? ram_req_ready :
+ wire ready = active && (cache ? (cache_req_ready && (!mirror || ram_req_ready)) : ram ? ram_req_ready :
      (kernel || flash) ? (blocked || flash_req_ready) : gpu ? gpu_mmio_ready : 1'b1);
  wire [31:0] data = cache ? cache_req_rdata : ram ? ram_req_rdata :
      (kernel || flash) ? flash_req_rdata : gpu ? gpu_mmio_rdata :
@@ -79,10 +80,10 @@ module verify(
      a==INPUT_BASE+60 ? sampled[2] : a==INPUT_BASE+64 ? live[3] : 0;
  wire committed = ready && supervisor && cpu_mem_we && (&cpu_mem_wstrb);
  assign mismatch =
-     (cache_req_valid != (active && cache)) || (ram_req_valid != (active && ram)) ||
+     (cache_req_valid != (active && cache)) || (ram_req_valid != (active && (ram || mirror))) ||
      (flash_req_valid != (active && (flash || kernel) && !blocked)) ||
      (gpu_mmio_valid != (active && gpu)) || raw_flash_write_blocked != blocked ||
-     (cache_req_valid && {20'd0,cache_req_addr[11:2]} != a[31:2]) ||
+     (cache_req_valid && {19'd0,cache_req_addr[12:2]} != a[31:2]) ||
      (ram_req_valid && {15'd0,ram_req_addr[16:2]} != ram_byte[31:2]) ||
      (flash_req_valid && {14'd0,flash_req_addr[17:2]} != flash_byte[31:2]) ||
      (gpu_mmio_valid && gpu_mmio_addr != a-GPU_BASE) ||

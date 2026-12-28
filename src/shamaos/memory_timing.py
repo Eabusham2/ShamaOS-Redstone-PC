@@ -7,8 +7,9 @@ from .hardware.bus_timing import _family, shell_offsets
 from .hardware.logic import template_for
 from .hardware.memory_backbone import fabric_tile_ports
 from .layout import default_origins, memory_specs, vram_spec
+from .machine_spec import BANK_BYTES, CACHE_BANKS, FLASH_BANKS, RAM_BANKS, VRAM_BYTES
 
-_BANKS = dict(cache=1, ram=24, flash=50, vram=4)
+_BANKS = dict(cache=CACHE_BANKS, ram=RAM_BANKS, flash=FLASH_BANKS, vram=VRAM_BYTES // BANK_BYTES)
 _FIELDS = dict(row_address=10, write_data=32, selected_word=32, read_enable=1, write_commit=1)
 
 
@@ -82,7 +83,7 @@ def _bound_paths(name, fabric, origin, ports, timing, routes, offsets):
         label, central, field, index = link
         key = (field, index)
         stage = (receive if field == "selected_word" else launch).get(key)
-        if name == "cache" and key == ("bank_select",0) and ties.get(key) == "1":
+        if fabric.bank_count == 1 and key == ("bank_select",0) and ties.get(key) == "1":
             # This one-bank select is continuously asserted. There is no
             # clock edge on it and no launch register to invent.
             continue

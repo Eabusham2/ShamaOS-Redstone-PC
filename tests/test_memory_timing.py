@@ -27,7 +27,7 @@ def _case(monkeypatch):
                 p = Vec3(len(offsets)*5,-59,-2500)
                 vector.append(p)
                 offsets[p] = 10 + i
-                if name == "cache" and field == "bank_select":
+                if width == 1 and field == "bank_select":
                     timing["constant_outputs"].append(dict(port=field, index=0, value="1"))
                     continue
                 stage = "input_to_register" if field == "selected_word" else "register_to_output"
@@ -49,12 +49,15 @@ def test_independent_bank_taps_and_reversed_readbacks(monkeypatch):
     prepared,g,reports,rows = _case(monkeypatch)
     result = mt.memory_timing(prepared,g,reports,period=500_000)
     assert all(r["phase_ok"] for r in result.values())
-    assert len(rows) == 459
-    assert result["flash"]["device_contacts"] == 202
-    assert result["flash"]["paths"]["selected_word"]["paths"] == 64
-    assert result["flash"]["paths"]["bank_select"]["paths"] == 50
-    assert result["ram"]["paths"]["row_address"]["paths"] == 10
-    assert "bank_select" not in result["cache"]["paths"]
+    cache, ram, flash = memory_specs(g)
+    # Each group shares its 76 control, address and data pins. Bank
+    # selects are distinct, including both banks of executable cache.
+    assert len(rows) == 106 + 76*sum(f.group_count for f in (cache, ram, flash, vram_spec(g)))
+    assert result["flash"]["device_contacts"] == 64 + 76*flash.group_count
+    assert result["flash"]["paths"]["selected_word"]["paths"] == 32*flash.group_count
+    assert result["flash"]["paths"]["bank_select"]["paths"] == 64
+    assert result["ram"]["paths"]["row_address"]["paths"] == 10*ram.group_count
+    assert result["cache"]["paths"]["bank_select"]["paths"] == 2
     assert result["vram"]["paths"]["write_data"]["latest"] == 246
     assert result["vram"]["paths"]["selected_word"]["earliest"] == 186
     for row in result.values():
@@ -97,7 +100,10 @@ def test_missing_reversed_mistimed_and_unknown_bank_signals(monkeypatch, fault):
     elif fault == "clock":
         reports["u_vram"]["input_to_register"][0]["clock"]["index"] = 1
     elif fault == "low":
-        reports["u_cache"]["constant_outputs"][0]["value"] = "0"
+        dev = reports["u_cache"]
+        dev["register_to_output"] = [r for r in dev["register_to_output"]
+                                     if (r["port"], r["index"]) != ("bank_select", 0)]
+        dev["constant_outputs"].append(dict(port="bank_select", index=0, value="0"))
     elif fault == "early_write":
         stage = next(r for r in reports["u_flash"]["register_to_output"] if r["port"]=="write_data")
         stage["max_ticks"] = 1000000
