@@ -1,0 +1,235 @@
+{
+  "clock_templates": {
+    "after": {
+      "blocks_x": 20709,
+      "blocks_y": 213,
+      "blocks_z": 2314,
+      "checked_alignments": 256,
+      "greatest_stored_chunks": 18025,
+      "least_stored_chunks": 16785,
+      "maximum_chunk_depth": 146,
+      "maximum_chunk_width": 1296,
+      "minimum_chunk_depth": 145,
+      "minimum_chunk_width": 1295
+    },
+    "before": {
+      "blocks_x": 20709,
+      "blocks_y": 213,
+      "blocks_z": 2314,
+      "checked_alignments": 256,
+      "greatest_stored_chunks": 18009,
+      "least_stored_chunks": 16771,
+      "maximum_chunk_depth": 146,
+      "maximum_chunk_width": 1296,
+      "minimum_chunk_depth": 145,
+      "minimum_chunk_width": 1295
+    },
+    "folded_controller_sha256": "0978c4eb8428cae821a7a8dc56d1aea4de0b60b5cdca6cfa2a59c4b204ef4870",
+    "folded_runtime_verified": false,
+    "folded_sha256": "969d47d63eb833d4206cc9be7bf34e0a61b13b6894d09b1a624256e28ed37ca8",
+    "scope": "Same stored templates. The new count includes the physical speed selector and leads. Excludes three other controller children."
+  },
+  "comparison_base": "ef3da39a0673ecfec593f625928c2069f86a8281",
+  "current": {
+    "device_wires": {
+      "occupied": 43102,
+      "x": 477,
+      "z": 171
+    },
+    "hierarchy": "65266b17856db5efae96ea552a12c853916477b31db6f526e11bbed9a45e7bd2",
+    "inter_module": {
+      "occupied": 314540,
+      "x": 1910,
+      "z": 1495
+    },
+    "operator_weight": {
+      "u_cpu": 34513.65,
+      "u_display_bridge": 1431.95,
+      "u_gpu": 31906.2,
+      "u_input": 6284.7,
+      "u_input_capture": 6103.45
+    },
+    "planning_digest": "936f3fef1216b82b407954bd0367568869c44a8da068c087d8670ace4a9572ce",
+    "register_bits": {
+      "u_cpu": 2469,
+      "u_display_bridge": 331,
+      "u_gpu": 1664,
+      "u_input": 344,
+      "u_input_capture": 1156
+    },
+    "space": {
+      "bounding_rectangle": 7467048,
+      "component_bodies_with_internal_wiring": 3948421,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 27018,
+      "extra_inter_component_routes": 146317,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 464830,
+      "unused_in_device_and_clearance_rows": 332387,
+      "unused_inside_component_envelopes": 2525952
+    },
+    "whole_pc": {
+      "occupied": 4143879,
+      "x": 3028,
+      "z": 2466
+    },
+    "wire_steps": 27751276,
+    "wires_outside_envelopes": 24515
+  },
+  "devices": {
+    "after": {
+      "approach_blocks": 16,
+      "connections": {
+        "device_contacts": 1998,
+        "external_nets": 1921,
+        "shell_bits": 1921,
+        "unwired_shell_bits": 0
+      },
+      "contact_y": 291,
+      "direct_columns": 1504,
+      "emitted_route_placements": 12018270,
+      "endpoints": 3919,
+      "folded_memory_stairs": 232,
+      "full_logic_present": false,
+      "keepout_chunks": [
+        3028,
+        2340
+      ],
+      "matched_groups": 23,
+      "maximum_wire_ticks": 653,
+      "native_timing_verified": false,
+      "receiver_paths": 1998,
+      "reference": {
+        "extra": 30191,
+        "occupied": 46275,
+        "steps": 6092423,
+        "x": 477,
+        "z": 187
+      },
+      "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+      "selected": {
+        "extra": 27018,
+        "occupied": 43102,
+        "steps": 6006303,
+        "x": 477,
+        "z": 171
+      },
+      "track_pitch": 3
+    },
+    "before": {
+      "approach_blocks": 16,
+      "connections": {
+        "device_contacts": 1996,
+        "external_nets": 1919,
+        "shell_bits": 1919,
+        "unwired_shell_bits": 0
+      },
+      "contact_y": 291,
+      "direct_columns": 1503,
+      "emitted_route_placements": 11996260,
+      "endpoints": 3915,
+      "folded_memory_stairs": 232,
+      "full_logic_present": false,
+      "keepout_chunks": [
+        3067,
+        2323
+      ],
+      "matched_groups": 23,
+      "maximum_wire_ticks": 652,
+      "native_timing_verified": false,
+      "receiver_paths": 1996,
+      "reference": {
+        "extra": 30133,
+        "occupied": 46181,
+        "steps": 6081834,
+        "x": 477,
+        "z": 187
+      },
+      "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+      "selected": {
+        "extra": 26974,
+        "occupied": 43022,
+        "steps": 5995302,
+        "x": 477,
+        "z": 171
+      },
+      "track_pitch": 3
+    }
+  },
+  "firmware_sha256": "39398326e45cf128178c758bbc14958fa36514fb945f35530be37503dccdf465",
+  "full_placement": false,
+  "hardware_revision": "d01678971069fdd1aac38d6899549752f47d61f2",
+  "in_game_verified": false,
+  "matched_layouts": {
+    "counts": {
+      "after": {
+        "gate_and_register_blocks": 102044,
+        "gate_and_register_chunks": 771,
+        "occupied_chunks": 2273,
+        "registers": 766,
+        "unique_blocks": 818250,
+        "unused_chunks": 267,
+        "wire_and_port_blocks": 716206,
+        "wire_and_port_only_chunks": 1502
+      },
+      "before": {
+        "gate_and_register_blocks": 102044,
+        "gate_and_register_chunks": 812,
+        "occupied_chunks": 2399,
+        "registers": 766,
+        "unique_blocks": 825296,
+        "unused_chunks": 313,
+        "wire_and_port_blocks": 723252,
+        "wire_and_port_only_chunks": 1587
+      }
+    },
+    "source": "optimized-wiring.json"
+  },
+  "previous": {
+    "device_wires": {
+      "occupied": 43022,
+      "x": 477,
+      "z": 171
+    },
+    "hierarchy": "b36d08ae8b2b5975893d7e751a8e26a578bdcf40c136e6dd55aea1d997f24b47",
+    "inter_module": {
+      "occupied": 318585,
+      "x": 2124,
+      "z": 1485
+    },
+    "operator_weight": {
+      "u_cpu": 35405.1,
+      "u_display_bridge": 1431.95,
+      "u_gpu": 31721.05,
+      "u_input": 6284.7,
+      "u_input_capture": 6103.45
+    },
+    "planning_digest": "7a283b7d00d690a35e595f0c94dc697aa13c76bff8c0103d726115233bf35bb3",
+    "register_bits": {
+      "u_cpu": 2082,
+      "u_display_bridge": 331,
+      "u_gpu": 1662,
+      "u_input": 344,
+      "u_input_capture": 1156
+    },
+    "space": {
+      "bounding_rectangle": 7511083,
+      "component_bodies_with_internal_wiring": 4010518,
+      "contact_strip_allowance": 1496,
+      "extra_device_routes": 26974,
+      "extra_inter_component_routes": 143541,
+      "fixed_devices": 20627,
+      "unused_between_logic_components": 410779,
+      "unused_in_device_and_clearance_rows": 337345,
+      "unused_inside_component_envelopes": 2559803
+    },
+    "whole_pc": {
+      "occupied": 4203156,
+      "x": 3067,
+      "z": 2449
+    },
+    "wire_steps": 29280812,
+    "wires_outside_envelopes": 18725
+  },
+  "scope": "Planner forecast under unchanged density assumptions. The controller and device fixtures and the 13 isolated circuits are separate measurements."
+}

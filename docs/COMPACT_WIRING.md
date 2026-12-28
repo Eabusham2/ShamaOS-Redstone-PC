@@ -5,11 +5,34 @@ the connecting logic, fixed devices and wires. The model keeps the earlier
 density coefficients so the following small circuit measurements can be
 read independently of the whole-machine forecast.
 
+## Current clock, bus and placement changes
+
+The [current comparison](evidence/speed-comparison.json) starts at
+`ef3da39`. The [board map](evidence/chunk-map.html) includes the new
+controllers, monitor registers, clock selection and matched small circuits.
+The CPU now has 2,469 register bits in the model, including the pipeline
+and automatic caches. The GPU has 1,664, excluding the four queue banks.
+It generates its second font from the existing glyph data and skips
+unchanged rows when copying the framebuffer.
+
+The generator groups 352 activity and status registers with their update
+logic. This removes 576 modeled signal crossings. The STEP and clock
+crossings remain separate. See [clock selection and
+performance](PERFORMANCE.md) for the register and transaction constraints.
+
+For an eligible pair of data endpoints, the router can shift the middle
+of the wire while retaining its two ends, total length and track pitch.
+It tries wide spans first and revisits each bend with later wires present.
+The new trial only wins with a smaller union of occupied chunks. Fixed
+clock and control paths stay in place. The router checks actual receiver
+delays again after moving the stairs. A [12-wire example](../tests/test_cross_row_routes.py)
+drops from 281 to 249 projected chunks, with the protected wire fixed.
+
 ## Shorter processor data paths
 
 The [comparison](evidence/datapath-comparison.json) and
-[interactive circuit maps](evidence/chunk-map.html) compare this change
-with 97d51e8. The layout uses the [original tutorial notes](REFERENCE_VIDEOS.md)
+[archived circuit maps](evidence/internal-wiring.json) describe the earlier
+change from 97d51e8 to ef3da39. The layout uses the [original tutorial notes](REFERENCE_VIDEOS.md)
 on register selection, local enable lines, shared ALU paths and separate
 scanout. The general-purpose CPU still executes ShamaFS, the assembler
 and the GUI from flash.
@@ -251,7 +274,7 @@ directed wire and reduced the longest path from 83 to 61 ticks.
 The memory approach uses each tile's actual height. All four storage
 systems move twelve chunks closer to the console while keeping the
 same bank order and alignment. The [device fixture](../tools/device_floorplan.py)
-checks all 1,919 external signals against 1,996 device terminals. The
+now checks 1,921 external signals against 1,998 device terminals. The
 [component table](CHUNK_ESTIMATE.md#component-breakdown) distinguishes
 these physical device counts from estimates of the unplaced logic.
 
@@ -526,7 +549,7 @@ fetch. Exclusive device selects allow parallel return paths. The four
 The [address comparison](../tests/test_word_links.py) covers every address,
 device-ready combination, write mask, privilege and flash guard setting.
 The source and mapped shell verify pin widths and bus order. External
-interfaces still have 1,919 pins, including all 383 memory connections
+interfaces now have 1,921 pins, including all 383 memory connections
 and 510 panel connections.
 
 ### Earlier placement and clocks

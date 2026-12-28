@@ -1,4 +1,6 @@
 """Planning estimates must stay separate from placed machine geometry."""
+import pytest
+
 from tools import estimate_chunks as model
 
 
@@ -163,7 +165,7 @@ def test_recorded_device_handoff_and_routing_savings_have_distinct_scopes():
     assert demo["connections"]["unwired_shell_bits"] == 0
     assert demo["connections"]["external_nets"] == demo["connections"]["shell_bits"] == 1921
     assert demo["connections"]["device_contacts"] + 1921 == demo["endpoints"] == 3919
-    assert demo["direct_columns"] == 1503 and demo["matched_groups"] == 23
+    assert demo["direct_columns"] == 1504 and demo["matched_groups"] == 23
     assert demo["approach_blocks"] == 16 and demo["folded_memory_stairs"] > 0
     assert demo["selected"]["steps"] < demo["reference"]["steps"]
     assert demo["selected"]["extra"] < demo["reference"]["extra"]
@@ -189,7 +191,7 @@ def test_map_overlay_counts_and_prior_dimensions_follow_the_two_estimates():
     import zlib
 
     folder = Path(__file__).resolve().parents[1] / "docs/evidence"
-    comparison = json.loads((folder/"datapath-comparison.json").read_bytes())
+    comparison = json.loads((folder/"speed-comparison.json").read_bytes())
     current = json.loads((folder/"flash-chunk-estimate.json").read_bytes())
     assert comparison["current"]["planning_digest"] == current["planning_digest"]
     with (folder/"chunk-sizes.csv").open(encoding="utf-8-sig") as file:
@@ -260,7 +262,7 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
 
     source = Path(__file__).resolve().parents[1] / "docs/evidence"
     report = json.loads((source/"flash-chunk-estimate.json").read_bytes())
-    proof = json.loads((source/"datapath-comparison.json").read_bytes())
+    proof = json.loads((source/"speed-comparison.json").read_bytes())
     central = report["scenarios"]["central"]
     clock = central["modules"]["u_clock_control"]
     cells = _stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())
@@ -276,7 +278,13 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
     assert proof["current"]["wire_steps"] == central["layout_trials"][central["layout"]]["wire_steps"]
     assert proof["current"]["inter_module"]["occupied"] == central["internal_routes"]["occupied"]
     historical = json.loads((source/"packing-comparison.json").read_bytes())
-    assert historical["current"]["whole_pc"] == proof["previous"]["whole_pc"]
+    earlier = json.loads((source/"datapath-comparison.json").read_bytes())
+    assert historical["current"]["whole_pc"] == earlier["previous"]["whole_pc"]
+    assert earlier["current"] == proof["previous"]
+    assert proof["clock_templates"]["before"] == earlier["clock_templates"]["after"]
+    for field, value in cells.items():
+        if field != "counts":
+            assert proof["clock_templates"]["after"][field] == value
     for n in (4,8,16):
         sample = historical["registered_lane_examples"]
         prev, now = sample[f"lane{n}_0"],sample[f"lane{n}_1"]
@@ -286,7 +294,11 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
         assert now["occupied_chunks"] < prev["occupied_chunks"]
 
 
-def test_occupied_gate_wiring_and_empty_cells_are_distinct_in_every_small_map():
+@pytest.mark.parametrize("source_map,record,smaller", [
+    ("internal-wiring.json", "datapath-comparison.json", 13),
+    ("optimized-wiring.json", "speed-comparison.json", 10),
+])
+def test_occupied_gate_wiring_and_empty_cells_are_distinct_in_every_small_map(source_map,record,smaller):
     from collections import Counter
     from hashlib import sha256
     from pathlib import Path
@@ -294,15 +306,21 @@ def test_occupied_gate_wiring_and_empty_cells_are_distinct_in_every_small_map():
     from tools.measure_logic_area import DATAPATHS
 
     source = Path(__file__).resolve().parents[1]/"docs/evidence"
-    comparison = json.loads((source/"datapath-comparison.json").read_bytes())
-    measurements = json.loads((source/"internal-wiring.json").read_bytes())
+    comparison = json.loads((source/record).read_bytes())
+    measurements = json.loads((source/source_map).read_bytes())
+    prior = json.loads((source/"internal-wiring.json").read_bytes())["examples"]
+    assert sum(row["after"]["occupied_chunks"] < row["before"]["occupied_chunks"]
+               for row in measurements["examples"].values()) == smaller
     assert measurements["full_machine_measured"] is measurements["in_game_verified"] is False
     assert measurements["examples"].keys() == DATAPATHS.keys()
     totals = comparison["matched_layouts"]["counts"]
     for name,item in measurements["examples"].items():
         rtl = f"module {name} {DATAPATHS[name]}\nendmodule\n".encode()
         assert sha256(rtl).hexdigest() == item["rtl_sha256"]
-        assert item["after"]["occupied_chunks"] < item["before"]["occupied_chunks"]
+        assert item["after"]["occupied_chunks"] <= item["before"]["occupied_chunks"]
+        if source_map == "optimized-wiring.json":
+            assert item["before"] == prior[name]["after"]
+            assert item["after"]["minimum_period_ticks"] <= item["before"]["minimum_period_ticks"]
         for key in ("before","after"):
             row = item[key]
             grid = row["chunk_rows"]
