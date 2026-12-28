@@ -182,7 +182,11 @@ The pink **Turbo** lever is at the northeast corner beside Exit. Stand one
 block south of it on the deck and look toward its pink backing. Off requests
 Normal. On requests Turbo. The lever stays in the selected position. Its own
 eastbound repeater sends the level directly to a separate output pin.
-The lever does not consume a keyboard or controller event.
+The lever does not consume a keyboard or controller event. The generator
+selects the base interval from routed timing checks. Normal admits every
+second eligible pulse and Turbo admits every pulse. The level stays fixed
+during each high phase. [Clock tests](PERFORMANCE.md#how-the-generator-chooses-a-clock)
+cover switching, Pause, Step and shutdown.
 
 A connected deck and four ordinary steps provide access from the grass, with
 two blocks of player headroom. The physical pulse circuits are stacked behind

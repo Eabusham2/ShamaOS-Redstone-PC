@@ -1,77 +1,77 @@
 # Whole computer size estimate
 
-[Interactive board and circuit maps](evidence/chunk-map.html) · [34 component rows](evidence/chunk-sizes.csv) · [Calculation](evidence/flash-chunk-estimate.json) · [Comparison](evidence/speed-comparison.json)
+[Interactive board and circuit maps](evidence/chunk-map.html) · [34 component rows](evidence/chunk-sizes.csv) · [Calculation](evidence/flash-chunk-estimate.json) · [Comparison](evidence/processor-comparison.json)
 
-The central estimate is **3,028 × 2,466 chunks** or 48,448 ×
-39,456 blocks of horizontal coverage. An estimated **4,143,879
+The central estimate is **2,982 × 2,405 chunks** or 47,712 ×
+38,480 blocks of horizontal coverage. An estimated **3,929,853
 chunks** contain hardware or wiring, counting each X/Z position once
 across all heights.
 
-Compared with [ef3da39](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/ef3da39a0673ecfec593f625928c2069f86a8281),
-the estimate saves **59,277 occupied chunks** and **1,529,536 horizontal
-wire steps**. The new rectangle is 39 columns narrower and 17 rows deeper.
-The area shrank by 0.6%. The estimate still depends on the same assumed
-density, fill and height. The actual layout needs a complete route.
+Compared with [8daaf8b](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/8daaf8b1fe5af0b0e5928259e2c6ee92c461933b),
+the estimate saves **214,026 occupied chunks** and **29,637 horizontal
+wire steps**. The rectangle is 46 columns narrower and 61 rows shallower.
+This is a 4.0% reduction in bounding area and a 5.2% reduction in occupied
+chunks. The estimates use the same density, fill and height assumptions.
+Only a complete placement can establish actual dimensions.
 
 ## Where the space went
 
 | Measure | Previous | Current | Change |
 |---|---:|---:|---:|
-| Area of enclosing rectangle | 7,511,083 | 7,467,048 | -0.6% |
-| Occupied chunks | 4,203,156 | 4,143,879 | -1.4% |
-| Empty positions inside outlines | 2,559,803 | 2,525,952 | -1.3% |
-| Gaps between modules | 410,779 | 464,830 | +13.2% |
-| Inter-module wire steps in X and Z | 29,280,812 | 27,751,276 | -5.2% |
-| Chunks touched by inter-module wires | 318,585 | 314,540 | -1.3% |
-| Extra occupied chunks from those wires | 143,541 | 146,317 | +1.9% |
-| Wire chunks outside all module outlines | 18,725 | 24,515 | +30.9% |
+| Area of enclosing rectangle | 7,467,048 | 7,171,710 | -4.0% |
+| Occupied chunks | 4,143,879 | 3,929,853 | -5.2% |
+| Empty positions inside outlines | 2,525,952 | 2,389,347 | -5.4% |
+| Gaps between modules | 464,830 | 525,919 | +13.1% |
+| Inter-module wire steps in X and Z | 27,751,276 | 27,721,639 | -0.1% |
+| Chunks touched by inter-module wires | 314,540 | 309,102 | -1.7% |
+| Extra occupied chunks from those wires | 146,317 | 145,039 | -0.9% |
+| Wire chunks outside all module outlines | 24,515 | 25,705 | +4.9% |
 
-The CPU starts 229 chunks behind the connector face and the GPU starts
-1,491 chunks behind it. The VRAM controller and queue banks sit close to
-the GPU above the low part of the clock. The routing pass can move a bend
-once later wires are in place. See [generator changes](COMPACT_WIRING.md).
+The CPU starts 229 chunks behind the connector face. The GPU begins
+1,478 chunks behind it. The design puts the command banks and VRAM
+controller near the GPU above the short section of the clock circuit.
+The router tests a partial alignment of the actual GPU and display
+contacts and tries reserving the crossing lanes from either side.
+See [generator changes](COMPACT_WIRING.md).
 
-In the same layout, the interior routes initially touched 381,173
-positions. Bundling brought that down to 314,540 at the same horizontal
-length. A separate candidate shortened the wires to 27,475,144 steps,
-but touched 358,091 positions. The selected layout saves 43,551 wire
-positions over that alternative. Compared with the previous design,
-more wire passes outside the smaller module outlines. This adds 2,776
-occupied positions after overlap despite the shorter routes.
+In the selected layout, routing the connections separately would touch
+375,812 positions. Bundling brings that down to 309,102 at the same
+horizontal length. A different candidate used 27,383,664 steps but
+touched 347,597 positions. The chosen route saves 38,495 wiring
+positions at the cost of 337,975 steps compared with that candidate.
 
 ## Current rectangle
 
 | Use of horizontal space | Chunk positions |
 |---|---:|
-| Component bodies and local wires across all levels | 3,948,421 |
-| Additional inter-module wiring | 146,317 |
+| Component bodies and local wires across all levels | 3,735,673 |
+| Additional inter-module wiring | 145,039 |
 | Fixed devices | 20,627 |
 | Additional device wiring | 27,018 |
 | Contact strip allowance | 1,496 |
-| Occupied | 4,143,879 |
-| Gaps inside component outlines | 2,525,952 |
-| Gaps between logic modules | 464,830 |
-| Around devices and their connections | 332,387 |
-| Whole rectangle | 7,467,048 |
+| Occupied | 3,929,853 |
+| Gaps inside component outlines | 2,389,347 |
+| Gaps between logic modules | 525,919 |
+| Around devices and their connections | 326,591 |
+| Whole rectangle | 7,171,710 |
 
-The CPU and shared SHA account for 38.9% of projected occupancy and the
-GPU accounts for 36.0%. Both estimates include local wiring. The model
-reduced the CPU by 41,663 positions. The GPU grew by 8,654 with its
-second font and changed-row copy path. The connecting logic grew by
-29,593 with the new counter banks and status reads. Four smaller
-controllers kept the memory capacities unchanged.
+The CPU and its shared SHA unit account for 39.8% of projected occupancy
+and the GPU accounts for 33.7%. The CPU uses 47,877 fewer positions and
+the GPU uses 164,917 fewer. The latter includes both fonts and the changed-row
+copy circuit. Their private banks appear separately below.
 
-The estimated 2,525,952 gaps inside outlines come from the fill
-assumptions. The maps below distinguish physical gates from wires and
-empty space on isolated circuits. Only a full route would show how much
-clearance the entire machine actually needs.
+Fewer occupied positions do not automatically close every gap. The
+estimated empty space inside outlines fell by 136,605 positions. Between
+modules, the estimate grew by 61,089 positions as the GPU became narrower
+than the longest row. Total unoccupied space fell by 81,312 positions.
+The 2,389,347 gaps inside outlines follow from the assumed fill. The
+individual circuit maps show actual clearances on smaller examples.
 
-The [device fixture](../tools/device_floorplan.py) routed 1,921 shell
-signals to 1,998 device contacts with 1,504 direct columns and 23 matched
-groups. Tightening the rows reduced its footprint from 46,275 to 43,102
-chunks. Of these, 27,018 lie outside the fixed devices. The fixture used
-an empty logic envelope with contacts at Y291 and zero internal delay.
-The connected machine still needs timing checks against its own routes.
+The [device fixture](../tools/device_floorplan.py) routes 1,921 shell
+signals to 1,998 contacts, with 1,504 direct columns and 23 matched groups.
+It still touches 43,102 chunks, of which 27,018 lie outside the fixed
+devices. The fixture uses an empty logic envelope, contacts at Y291 and
+zero internal delay. The full machine needs its own timing checks.
 
 ## Component breakdown
 
@@ -83,8 +83,8 @@ come from the regular hardware geometry.
 
 | Group | Component | X × Z in chunks | Occupied | Basis |
 |---|---|---:|---:|---|
-| Processing and display | CPU and shared hash engine | 3,028 × 883 | 1,613,049 | Model |
-| Processing and display | GPU | 2,911 × 849 | 1,491,186 | Model |
+| Processing and display | CPU and shared hash engine | 2,982 × 870 | 1,565,172 | Model |
+| Processing and display | GPU | 2,745 × 801 | 1,326,269 | Model |
 | Processing and display | Display bridge | 617 × 180 | 66,924 | Model |
 | Processing and display | Clock controller | 1,296 × 146 | 17,974 | Clock allowance |
 | Input | Input queue | 1,292 × 377 | 293,725 | Model |
@@ -110,13 +110,13 @@ come from the regular hardware geometry.
 | Storage and devices | Debug lamps | 9 × 1 | 9 | Geometry |
 | Storage and devices | Oscillator | 7 × 4 | 17 | Geometry |
 | Connections | Connecting logic | 783 × 228 | 107,933 | Model |
-| Connections | Between hardware modules | 1,910 × 1,495 | 314,540 | Model |
+| Connections | Between hardware modules | 1,907 × 1,488 | 309,102 | Model |
 | Connections | To fixed devices | 477 × 171 | 43,102 | Connector fixture |
 | Combined footprints | Cache, RAM and VRAM together | 386 × 20 | 7,330 | Geometry |
 | Combined footprints | All four memory fabrics | 388 × 58 | 20,446 | Geometry |
 | Combined footprints | All fixed devices | 388 × 122 | 20,627 | Geometry |
-| Combined footprints | Logic with internal routes | 3,028 × 2,340 | 4,094,738 | Model |
-| Combined footprints | Whole PC | 3,028 × 2,466 | 4,143,879 | Model |
+| Combined footprints | Logic with internal routes | 2,982 × 2,279 | 3,880,712 | Model |
+| Combined footprints | Whole PC | 2,982 × 2,405 | 3,929,853 | Model |
 
 The CPU executes the supervisor, GUI, ShamaFS and assembler from the
 [flash image](FLASH_OS.md). They need no separate hardware rectangles.
@@ -124,38 +124,43 @@ Component cases and colored supports remain enabled in the generator.
 
 ## Measured circuits
 
-Each [map](evidence/optimized-wiring.json) uses one character per chunk.
+Each [map](evidence/processor-wiring.json) uses one character per chunk.
 G marks a gate or register, W marks wiring and ports only, and a dot
 marks an empty position. Each circuit used the same mapped gates for both
-placements. The [earlier maps](evidence/internal-wiring.json) end where
+placements. The [earlier maps](evidence/optimized-wiring.json) end where
 this comparison begins.
 
-Ten of the 13 circuits shrank. The other three kept their occupied size.
-The sum fell from **2,399 to 2,273**. Wire-only chunks fell from **1,587
-to 1,502** and empty positions from **313 to 267**. Wire and port blocks
-fell from 723,252 to 716,206. These sums describe separate circuits, each
-with its own origin.
+All 13 circuits shrank. Across the separate examples the occupied
+count fell from **2,273 to 1,918**. Wire-only positions fell from
+**1,502 to 1,255** and empty positions from **267 to 186**.
+Wire and port blocks fell from 716,206 to 603,438. The savings include
+shorter turns within the gate rows and new shapes for the same logical cells.
+[Literal route checks](evidence/processor-wire-paths.json) followed the
+4,046 source-to-receiver paths inside 31 gate rows before and after
+translation. Every path retained its programmed delay after translation.
 
 | Circuit | Occupied chunks | Wiring only | Empty positions | Minimum period in ticks |
 |---|---:|---:|---:|---:|
-| 32-bit adder | 417 → 401 | 283 → 269 | 78 → 61 | 558 → 544 |
-| 32-bit variable shifter | 497 → 497 | 413 → 413 | 105 → 105 | 432 → 432 |
-| 32-bit masked pixel write | 94 → 79 | 36 → 27 | 8 → 5 | 51 → 43 |
-| 16-bit four-way selector | 142 → 134 | 91 → 86 | 13 → 11 | 166 → 166 |
-| 16-bit majority | 107 → 96 | 79 → 71 | 9 → 8 | 65 → 64 |
-| 16-bit two-way selector | 80 → 57 | 43 → 23 | 8 → 3 | 128 → 105 |
-| 32-bit enabled register | 155 → 155 | 77 → 77 | 1 → 1 | 40 → 40 |
-| 16-bit XOR | 108 → 96 | 36 → 32 | 0 → 0 | 37 → 37 |
-| 16-bit adder | 229 → 229 | 175 → 175 | 35 → 35 | 359 → 359 |
-| 16-bit variable shifter | 288 → 270 | 218 → 200 | 16 → 10 | 240 → 240 |
-| 16-bit masked pixel write | 65 → 58 | 21 → 20 | 4 → 2 | 36 → 35 |
-| 8-bit adder | 136 → 131 | 80 → 79 | 25 → 16 | 236 → 230 |
-| 8-bit combined logic | 81 → 70 | 35 → 30 | 11 → 10 | 54 → 54 |
+| 32-bit adder | 401 → 363 | 269 → 209 | 61 → 37 | 544 → 490 |
+| 32-bit variable shifter | 497 → 484 | 413 → 445 | 105 → 76 | 432 → 432 |
+| 32-bit masked pixel write | 79 → 77 | 27 → 27 | 5 → 4 | 43 → 43 |
+| 16-bit four-way selector | 134 → 124 | 86 → 76 | 11 → 1 | 166 → 153 |
+| 16-bit majority | 96 → 89 | 71 → 66 | 8 → 7 | 64 → 64 |
+| 16-bit two-way selector | 57 → 54 | 23 → 22 | 3 → 3 | 105 → 104 |
+| 32-bit enabled register | 155 → 115 | 77 → 57 | 1 → 1 | 40 → 39 |
+| 16-bit XOR | 96 → 81 | 32 → 27 | 0 → 0 | 37 → 36 |
+| 16-bit adder | 229 → 139 | 175 → 93 | 35 → 5 | 359 → 283 |
+| 16-bit variable shifter | 270 → 195 | 200 → 134 | 10 → 36 | 240 → 219 |
+| 16-bit masked pixel write | 58 → 50 | 20 → 18 | 2 → 1 | 35 → 35 |
+| 8-bit adder | 131 → 82 | 79 → 52 | 16 → 8 | 230 → 178 |
+| 8-bit combined logic | 70 → 65 | 30 → 29 | 10 → 7 | 54 → 53 |
 
-All 766 registers remain. The static checks passed for setup and hold,
-and no minimum period increased. The 32-bit adder trades 148 additional
-blocks for 16 fewer occupied chunks and a 14-tick shorter minimum period.
-The full processors still need their own placement and timing analysis.
+All 766 registers remain. Every circuit passed static setup and hold checks.
+Nine minimum periods fell and four stayed unchanged. The 32-bit shifter
+lost 46,280 wiring blocks but increased its wire-only count by 32 because
+less wiring now overlaps gate positions. The 16-bit shifter left 26 more
+empty positions while saving 75 occupied ones. None of these isolated
+results is applied as a multiplier to the whole PC.
 
 ### Earlier register and bus samples at 97d51e8
 
@@ -241,8 +246,8 @@ Python implementation is executed on the same isolated circuits.
 
 ```sh
 reference="$(mktemp -d)"
-git archive ef3da39 src rtl tools configs synth | tar -x -C "$reference"
-python tools/measure_logic_area.py --datapaths --baseline-tree "$reference" --report build/optimized-wiring.json
+git archive 8daaf8b src rtl tools configs synth | tar -x -C "$reference"
+python tools/measure_logic_area.py --datapaths --baseline-tree "$reference" --report build/processor-wiring.json
 ```
 
 The [recorded estimate](evidence/flash-chunk-estimate.json) binds the
@@ -255,9 +260,9 @@ The scenarios vary area, aspect ratio and assumed height.
 
 | Scenario | Relative logic area | Enclosing X × Z chunks | Occupied chunks |
 |---|---:|---:|---:|
-| Dense | 65% | 2,114 × 2,311 | 2,698,701 |
-| Central | 100% | 3,028 × 2,466 | 4,143,879 |
-| Spread | 140% | 4,541 × 3,108 | 5,749,889 |
+| Dense | 65% | 2,082 × 2,254 | 2,557,396 |
+| Central | 100% | 2,982 × 2,405 | 3,929,853 |
+| Spread | 140% | 4,511 × 3,042 | 5,463,197 |
 
 The scenarios show sensitivity to alternative sizes and shapes. They
 do not guarantee a range. With the standard geometry the fixed devices

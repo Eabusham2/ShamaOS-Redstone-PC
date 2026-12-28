@@ -1,0 +1,291 @@
+{
+  "folded_cell_counts": {
+    "DFF": 370,
+    "MUX": 130,
+    "XNOR": 19,
+    "XOR": 65
+  },
+  "leaf_count": 31,
+  "leaves": {
+    "add16-leaf0": {
+      "blocks": 15384,
+      "folded": {
+        "DFF": 14,
+        "XNOR": 4,
+        "XOR": 7
+      },
+      "max_ticks": 35,
+      "paths": 111,
+      "total_ticks": 1743
+    },
+    "add16-leaf1": {
+      "blocks": 14996,
+      "folded": {
+        "DFF": 8,
+        "XNOR": 3,
+        "XOR": 9
+      },
+      "max_ticks": 26,
+      "paths": 114,
+      "total_ticks": 1456
+    },
+    "add16-leaf2": {
+      "blocks": 14056,
+      "folded": {
+        "DFF": 27,
+        "XNOR": 4,
+        "XOR": 4
+      },
+      "max_ticks": 51,
+      "paths": 122,
+      "total_ticks": 2163
+    },
+    "add32-leaf0": {
+      "blocks": 26068,
+      "folded": {},
+      "max_ticks": 57,
+      "paths": 138,
+      "total_ticks": 2813
+    },
+    "add32-leaf1": {
+      "blocks": 21708,
+      "folded": {},
+      "max_ticks": 54,
+      "paths": 143,
+      "total_ticks": 2528
+    },
+    "add32-leaf2": {
+      "blocks": 31726,
+      "folded": {},
+      "max_ticks": 75,
+      "paths": 149,
+      "total_ticks": 2954
+    },
+    "add32-leaf3": {
+      "blocks": 18510,
+      "folded": {
+        "DFF": 12,
+        "XNOR": 4,
+        "XOR": 11
+      },
+      "max_ticks": 30,
+      "paths": 139,
+      "total_ticks": 1915
+    },
+    "add32-leaf4": {
+      "blocks": 19648,
+      "folded": {},
+      "max_ticks": 65,
+      "paths": 153,
+      "total_ticks": 3347
+    },
+    "add8-leaf0": {
+      "blocks": 9006,
+      "folded": {
+        "DFF": 13,
+        "XNOR": 2,
+        "XOR": 7
+      },
+      "max_ticks": 31,
+      "paths": 77,
+      "total_ticks": 1041
+    },
+    "add8-leaf1": {
+      "blocks": 10240,
+      "folded": {
+        "DFF": 12,
+        "XNOR": 2,
+        "XOR": 4
+      },
+      "max_ticks": 33,
+      "paths": 77,
+      "total_ticks": 1131
+    },
+    "combined8-leaf0": {
+      "blocks": 9234,
+      "folded": {
+        "DFF": 23,
+        "XOR": 7
+      },
+      "max_ticks": 35,
+      "paths": 95,
+      "total_ticks": 1298
+    },
+    "enable32-leaf0": {
+      "blocks": 18692,
+      "folded": {
+        "DFF": 32,
+        "MUX": 32
+      },
+      "max_ticks": 50,
+      "paths": 192,
+      "total_ticks": 3446
+    },
+    "maj16-leaf0": {
+      "blocks": 14728,
+      "folded": {
+        "DFF": 32
+      },
+      "max_ticks": 45,
+      "paths": 128,
+      "total_ticks": 2328
+    },
+    "maj16-leaf1": {
+      "blocks": 14728,
+      "folded": {
+        "DFF": 32
+      },
+      "max_ticks": 45,
+      "paths": 128,
+      "total_ticks": 2328
+    },
+    "pixel16-leaf0": {
+      "blocks": 7754,
+      "folded": {
+        "DFF": 32,
+        "MUX": 8
+      },
+      "max_ticks": 38,
+      "paths": 96,
+      "total_ticks": 1489
+    },
+    "pixel16-leaf1": {
+      "blocks": 7754,
+      "folded": {
+        "DFF": 32,
+        "MUX": 8
+      },
+      "max_ticks": 38,
+      "paths": 96,
+      "total_ticks": 1489
+    },
+    "pixel32-leaf0": {
+      "blocks": 10870,
+      "folded": {
+        "MUX": 11
+      },
+      "max_ticks": 50,
+      "paths": 130,
+      "total_ticks": 2514
+    },
+    "pixel32-leaf1": {
+      "blocks": 10870,
+      "folded": {
+        "MUX": 11
+      },
+      "max_ticks": 50,
+      "paths": 130,
+      "total_ticks": 2514
+    },
+    "pixel32-leaf2": {
+      "blocks": 10528,
+      "folded": {
+        "MUX": 10
+      },
+      "max_ticks": 50,
+      "paths": 126,
+      "total_ticks": 2448
+    },
+    "sel16-leaf0": {
+      "blocks": 10552,
+      "folded": {
+        "DFF": 26,
+        "MUX": 17
+      },
+      "max_ticks": 42,
+      "paths": 111,
+      "total_ticks": 1694
+    },
+    "sel16-leaf1": {
+      "blocks": 11014,
+      "folded": {
+        "DFF": 27,
+        "MUX": 17
+      },
+      "max_ticks": 39,
+      "paths": 112,
+      "total_ticks": 1727
+    },
+    "sel16-leaf2": {
+      "blocks": 11486,
+      "folded": {},
+      "max_ticks": 49,
+      "paths": 111,
+      "total_ticks": 2093
+    },
+    "select16-leaf0": {
+      "blocks": 6888,
+      "folded": {
+        "MUX": 9
+      },
+      "max_ticks": 35,
+      "paths": 84,
+      "total_ticks": 1188
+    },
+    "select16-leaf1": {
+      "blocks": 6732,
+      "folded": {
+        "MUX": 7
+      },
+      "max_ticks": 36,
+      "paths": 82,
+      "total_ticks": 1214
+    },
+    "shift16-leaf0": {
+      "blocks": 29626,
+      "folded": {},
+      "max_ticks": 53,
+      "paths": 167,
+      "total_ticks": 3041
+    },
+    "shift16-leaf1": {
+      "blocks": 17449,
+      "folded": {},
+      "max_ticks": 61,
+      "paths": 157,
+      "total_ticks": 3156
+    },
+    "shift32-leaf0": {
+      "blocks": 29723,
+      "folded": {},
+      "max_ticks": 56,
+      "paths": 183,
+      "total_ticks": 3476
+    },
+    "shift32-leaf1": {
+      "blocks": 38523,
+      "folded": {},
+      "max_ticks": 77,
+      "paths": 203,
+      "total_ticks": 4294
+    },
+    "shift32-leaf2": {
+      "blocks": 28029,
+      "folded": {},
+      "max_ticks": 57,
+      "paths": 174,
+      "total_ticks": 3449
+    },
+    "shift32-leaf3": {
+      "blocks": 24660,
+      "folded": {},
+      "max_ticks": 70,
+      "paths": 174,
+      "total_ticks": 4376
+    },
+    "xor16-leaf0": {
+      "blocks": 11788,
+      "folded": {
+        "DFF": 48,
+        "XOR": 16
+      },
+      "max_ticks": 53,
+      "paths": 144,
+      "total_ticks": 2880
+    }
+  },
+  "physical_world_generated": false,
+  "runtime_verified": false,
+  "scope": "Literal interconnect of each gate leaf, repeated at a fixed offset. Excludes connections outside the leaf.",
+  "verified_paths": 4046
+}

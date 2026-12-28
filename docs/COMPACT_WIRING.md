@@ -5,15 +5,82 @@ the connecting logic, fixed devices and wires. The model keeps the earlier
 density coefficients so the following small circuit measurements can be
 read independently of the whole-machine forecast.
 
-## Current clock, bus and placement changes
+## Current CPU, GPU and wiring changes
 
-The [current comparison](evidence/speed-comparison.json) starts at
-`ef3da39`. The [board map](evidence/chunk-map.html) includes the new
-controllers, monitor registers, clock selection and matched small circuits.
-The CPU now has 2,469 register bits in the model, including the pipeline
-and automatic caches. The GPU has 1,664, excluding the four queue banks.
-It generates its second font from the existing glyph data and skips
-unchanged rows when copying the framebuffer.
+The [current comparison](evidence/processor-comparison.json) uses
+`8daaf8b` as the reference. The [board map](evidence/chunk-map.html)
+has a circuit selector and an interactive comparison of 19 isolated paths.
+The CPU keeps 2,469 register bits including the integrated SHA, pipeline
+and automatic caches. The GPU has 1,663, excluding its four command banks.
+
+### Shorter internal connections
+
+The CPU uses local word enables, a shared address check and paired paths
+for device replies. SHA carries and sums travel in parallel before the
+last addition. The GPU shares clipping and traversal logic and puts
+related command tags and pixel choices together. The largest register
+control load in the isolated CPU bank fell from 256 to 33 sinks. Peak
+fanout across the pre-mapping GPU fell from 111 to 81.
+
+| Isolated path | Gates | Input connections | Longest logic delay in ticks |
+|---|---:|---:|---:|
+| Integer ALU and shifts | 1,522 → 1,380 | 3,576 → 3,399 | 157 → 154 |
+| Load and input responses | 385 → 238 | 989 → 679 | 60 → 55 |
+| SHA round | 1,870 → 1,421 | 3,942 → 3,171 | 247 → 133 |
+| SHA round with both final additions | 2,350 → 1,887 | 4,892 → 4,070 | 283 → 181 |
+| SHA schedule | 775 → 529 | 1,635 → 1,111 | 124 → 101 |
+| GPU clipping and traversal | 1,831 → 1,613 | 4,182 → 3,647 | 225 → 192 |
+| GPU command tags | 1,261 → 1,039 | 2,676 → 2,459 | 29 → 24 |
+| Scroll mask | 243 → 131 | 583 → 327 | 41 → 34 |
+| Display output | 196 → 69 | 430 → 177 | 21 → 19 |
+
+The [CPU comparison](evidence/cpu-paths.json) checked 100,000 edges
+including all 256 opcode bytes. The [GPU comparison](evidence/gpu-paths.json)
+checked 91,075 edges across three configurations including the production
+320 × 180 panel and 256-command queue. These tests compare behavior with
+the prior RTL. Run `python tools/compare_processor_cycles.py` from a
+checkout containing the reference commit and test dependencies to repeat
+the comparisons with identical headers. The tool uses Icarus and the local
+Git objects. It creates temporary testbenches and never starts a world build.
+
+The mapped circuits in the table overlap. Their gate delays exclude
+connections, setup and hold, so they cannot set the system clock.
+
+### Choosing physical gates and routes
+
+* The gate order favors connections whose other ends are already nearby.
+  Congested rows can reverse direction or add a six-block landing strip.
+* The folded selector puts both data inputs and the control within seven
+  columns. A MUX shrinks from 75 to 48 blocks with the same six-tick path.
+  XOR and XNOR use the space above their input lanes. A five-column
+  register puts both clock branches in its center and keeps its two latches.
+* Reversing an eight-register feedback row put its contacts on the
+  accessible side. The [joined circuit](../tests/test_shared_data_lanes.py)
+  then used 36 occupied chunks, 5,848 blocks and a 38-tick minimum period.
+  The corresponding separate gates used 57, 10,926 and 62 respectively.
+* The generator reroutes the surrounding group of up to four children.
+  A smaller gate body can block the next set of stairs or lengthen a
+  handoff. The original group remains available when that happens.
+  The root check includes complete register timing. Intermediate checks
+  bound the parent wiring and leave end-to-end validation to the full route.
+* The GPU, bridge and private command banks can move closer to their
+  corresponding data contacts. The router tries allocating rows from either
+  side of the paired layout. It checks the real shelf and reset-rail bounds.
+* On each clock change the generator rebinds the tap and time publications.
+  It reapplies shorter bus and clock routes when the connected checks allow.
+  Core branches stay synchronous for the shared bus and manual Step. The
+  input mailbox has a separate, locally selected capture clock.
+
+The [13 routed circuits](CHUNK_ESTIMATE.md#measured-circuits) dropped from
+818,250 to 698,714 unique blocks, including 112,768 fewer wire and port
+blocks. The [path check](evidence/processor-wire-paths.json) also translated
+every gate row and walked a total of 4,046 paths in each position.
+No measured minimum register period rose.
+
+### Previous controller and routing work
+
+The [preceding comparison](evidence/speed-comparison.json) covers the
+automatic caches, second font, changed-row copy and speed selector.
 
 The generator groups 352 activity and status registers with their update
 logic. This removes 576 modeled signal crossings. The STEP and clock

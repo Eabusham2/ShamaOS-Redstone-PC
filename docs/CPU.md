@@ -54,10 +54,14 @@ Architectural requirements:
 
 ## Register file
 
-- sixteen 32-bit registers.
-- `r0` reads zero and ignores writes if the physical layout supports it without disproportionate cost.
-- enough read ports/microcycles to satisfy ALU/SHA operand needs.
-- writeback arbitration for integer/load/SHA results.
+There are sixteen 32-bit register numbers. Register `r0` reads as zero
+and discards writes. Integer, load and SHA results share the writeback
+controls. The CPU reads operands through paired word selectors.
+Local enables feed
+the scalar write path, the fixed SHA lanes and trap state. The
+[isolated bank comparison](evidence/cpu-paths.json) measured a peak
+data fanout of 33 sinks, down from 256, with the same 27-tick logic delay.
+External wiring is measured separately during placement.
 
 ## Flags
 
@@ -90,7 +94,12 @@ Required sub-blocks:
 - 256-bit target comparator.
 - nonce increment path.
 
-The unit may pipeline/reuse arithmetic to reduce physical size. Higher latency is acceptable; incorrect math is not.
+The block engine uses a rolling schedule. The round network carries sums
+and carry bits separately until a final pair of parallel additions. This
+keeps one shared execution unit and the same retirement schedule for the
+manual round instruction and the streaming block operations. The
+[isolated timing comparison](COMPACT_WIRING.md#shorter-internal-connections)
+excludes physical wire delay.
 
 ## Debug visibility
 

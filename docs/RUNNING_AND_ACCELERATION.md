@@ -7,7 +7,9 @@ report. Look for `clock_profile.normal_period_ticks` and
 `clock_profile.turbo_period_ticks` in `wired-timing.json`.
 
 The previous fixed delay of 18,350,080 redstone ticks per core cycle is now
-the upper bound for the Turbo search. Even much shorter intervals can make
+the upper bound for the Turbo search. The first connection uses the local
+register and capture limits. The search tries longer intervals if the
+exterior checks require them. Even much shorter intervals can make
 normal game speed impractical. [Performance evidence](PERFORMANCE.md)
 distinguishes measured logical work from the unverified full installation.
 

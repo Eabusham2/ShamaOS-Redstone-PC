@@ -7,12 +7,12 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
-The [whole-PC forecast](CHUNK_ESTIMATE.md) is 3,028 × 2,466 chunks with
-4,143,879 occupied. The generator connects a speed lever, tries earlier
-divider taps and checks the resulting paths before accepting a faster
-clock. The [timing report](PERFORMANCE.md) distinguishes core cycles
-from physical elapsed time. Actual clock speed, wiring integrity and
-a complete running save still require native testing.
+The [whole-PC forecast](CHUNK_ESTIMATE.md) is 2,982 × 2,405 chunks with
+3,929,853 occupied. The generator derives the starting tap from the placed
+local paths, then rechecks the connected circuit and both clock settings.
+The [timing report](PERFORMANCE.md) separates core cycle counts from elapsed
+time. Full-machine timing, wiring integrity and a running Minecraft save
+still require verification.
 
 The production CPU resets into [flash firmware](FLASH_OS.md). Boot,
 lifecycle services, GUI drawing requests, ShamaFS and assembly share
@@ -29,7 +29,10 @@ including a saved and reopened document, an assembled user program and
 a return to Desktop. The hardware counters track active CPU, SHA and GPU
 cycles over the same interval. The firmware supports an eight-session
 history, four memory views, on-demand Editor pages and installation of
-new or updated executables.
+new or updated executables. The periodic Miner run completed another 42
+native attempts while the GPU rendered a queued snapshot. A register-only
+input path returns ordinary events without spilling a full supervisor frame.
+In the typing session, File Explorer needed 14 rows to select the document.
 
 ### Generator wiring and compaction
 
@@ -37,7 +40,7 @@ The generator aligns the GPU queue and VRAM above a low part of the
 clock. It checks the reset rail and keeps earlier placements as options.
 It then tries moving eligible data bends into columns already used by
 another wire. In [13 isolated checks](CHUNK_ESTIMATE.md#measured-circuits),
-the total number of wire-only chunks fell from 1,587 to 1,502. All 766
+wire-only chunks fell from 1,502 to 1,255. All 766
 registers and signal endpoints remain present. No minimum register period
 increased. The PC forecast uses the same density assumptions as before.
 
@@ -66,7 +69,7 @@ and checks the interfaces of six physical storage banks and the input latch
 bank. A separate test maps the
 outer logic with only their port declarations, partitions the connecting
 gates and checks the complete wiring again after setting the input clock.
-The [device fixture](evidence/speed-comparison.json) covers 1,921
+The [device fixture](evidence/processor-comparison.json) covers 1,921
 top-level bits and 1,998 physical device contacts. This includes input
 busy, SHA busy and Turbo. Earlier checkpoints predate one or more of
 these controls and lamps.
