@@ -12,6 +12,17 @@ module WRITE_GUARD(input wire A, B, output wire Y);
 `endif
 endmodule
 
+// A positive sum of two independent products. Both enables low gives
+// zero, so the same gate handles a cleared lane without an extra mux.
+`ifdef SYNTHESIS
+(* blackbox *)
+`endif
+module AO22(input wire A, B, C, D, output wire Y);
+`ifndef SYNTHESIS
+    assign Y = (A & B) | (C & D);
+`endif
+endmodule
+
 // Preserve the directional, unpowered join when ABC maps the surrounding logic.
 `ifdef SYNTHESIS
 (* blackbox *)

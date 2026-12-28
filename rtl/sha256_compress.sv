@@ -1,3 +1,7 @@
+`ifdef SYNTHESIS
+`include "shama_native_cells.svh"
+`endif
+
 module sha256_compress (
     input  logic         clk,
     input  logic         rst,
@@ -103,11 +107,11 @@ module sha256_datapath #(
     endfunction
 
     function automatic logic [31:0] ch(input logic [31:0] x,y,z);
-        ch = (x & y) ^ ((~x) & z);
+        ch = (x & y) | ((~x) & z);
     endfunction
 
     function automatic logic [31:0] maj(input logic [31:0] x,y,z);
-        maj = (x & y) ^ (x & z) ^ (y & z);
+        maj = (x & y) | ((x | y) & z);
     endfunction
 
     function automatic logic [31:0] bsig0(input logic [31:0] x);
@@ -147,6 +151,41 @@ module sha256_datapath #(
         endcase
     endfunction
 
+    // The 64 constant words form an 8 by 8 ROM. Decode the two halves
+    // once and keep the local selects beside each output lane. The
+    // standalone compressor keeps its original case lookup.
+    wire [31:0] round_k;
+    if (CPU_STREAM) begin : round_constants
+        wire [7:0] col, bank;
+        wire [255:0] masks;
+        for (genvar j=0; j<8; j=j+1) assign col[j] = round[2:0]==j;
+        for (genvar i=0; i<8; i=i+1) begin : lines
+            assign bank[i] = round[5:3]==i;
+            wire [255:0] selected;
+            for (genvar j=0; j<8; j=j+1) begin : constants
+                localparam [31:0] VALUE = kval(i*8+j);
+                for (genvar b=0; b<32; b=b+1)
+                    assign selected[b*8+j] = VALUE[b] && col[j];
+            end
+            for (genvar b=0; b<32; b=b+1)
+                assign masks[b*8+i] = |selected[b*8 +: 8];
+        end
+        for (genvar b=0; b<32; b=b+1) begin : lane
+            wire [3:0] terms;
+            for (genvar i=0; i<8; i=i+2) begin : select_two
+`ifdef SYNTHESIS
+                AO22 select_bank(.A(masks[b*8+i]), .B(bank[i]),
+                                 .C(masks[b*8+i+1]), .D(bank[i+1]), .Y(terms[i/2]));
+`else
+                assign terms[i/2] = (masks[b*8+i] & bank[i]) | (masks[b*8+i+1] & bank[i+1]);
+`endif
+            end
+            assign round_k[b] = |terms;
+        end
+    end else begin : standalone_constants
+        assign round_k = kval(round);
+    end
+
     // While consuming W[t], append W[t+16]. The final sixteen rounds
     // only drain the valid prefix. All lanes reload on the next start.
     assign new_w = (ssig1(schedule[63:32]) + schedule[223:192])
@@ -154,7 +193,7 @@ module sha256_datapath #(
 
     always_comb begin
         t1 = rh + bsig1(re) + ch(re,rf,rg) +
-             (from_registers ? operands[63:32] : kval(round)) +
+             (from_registers ? operands[63:32] : round_k) +
              (from_registers ? operands[31:0] : wt);
         t2 = bsig0(ra) + maj(ra,rb,rc);
         next_a = t1 + t2;

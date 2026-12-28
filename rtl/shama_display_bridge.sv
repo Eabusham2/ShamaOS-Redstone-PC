@@ -68,9 +68,12 @@ module shama_display_bridge #(
         wire write_word = accept && slot == i;
         wire keep_word = retain && !write_word;
         logic [SCAN_BITS-1:0] word_data;
-        always_ff @(posedge clk)
-            word_data <= (word_data & {SCAN_BITS{keep_word}}) |
-                         (encoded & {SCAN_BITS{write_word}});
+        wire [SCAN_BITS-1:0] next_word;
+        for (genvar b=0; b<SCAN_BITS; b=b+1) begin : data_lane
+            AO22 select_word(.A(word_data[b]), .B(keep_word),
+                             .C(encoded[b]), .D(write_word), .Y(next_word[b]));
+        end
+        always_ff @(posedge clk) word_data <= next_word;
         assign row_data[i*SCAN_BITS +: SCAN_BITS] = word_data;
     end
 

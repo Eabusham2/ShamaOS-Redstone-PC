@@ -501,8 +501,14 @@ module shama_input #(
         else assign second=0;
         // Two removals affect distinct records. If both precede slot+2,
         // at least one precedes slot+1, so both moves share one enable.
-        wire [16:0] old_record=(compact_fifo[slot] & {17{!rst && !shift}}) |
-                               ((skip_two ? second : following) & {17{!rst && shift}});
+        wire [16:0] moved = skip_two ? second : following;
+        wire [16:0] old_record;
+        wire keep_slot = !rst && !shift;
+        wire move_slot = !rst && shift;
+        for(genvar b=0; b<RECORD_BITS; b=b+1) begin : select_lane
+            AO22 select_record(.A(compact_fifo[slot][b]), .B(keep_slot),
+                               .C(moved[b]), .D(move_slot), .Y(old_record[b]));
+        end
 
         wire [10:0] write_arrival;
         for(genvar a=0;a<11;a=a+1) begin : append_choice

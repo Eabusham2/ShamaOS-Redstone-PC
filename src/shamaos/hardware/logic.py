@@ -255,7 +255,7 @@ def emit_ornot(origin, component):
     yield from _one_inverted(origin, component, conjunction=False)
 
 
-def _compound(origin, component, *, pairs, conjunction, pitch=4):
+def _compound(origin, component, *, pairs, conjunction, pitch=4, positive=False):
     """Compute one or two products, or their duals, on separate short lines."""
     for left in range(0, 2*pitch*pairs, 2*pitch):
         for x in (left,left+pitch):
@@ -284,7 +284,7 @@ def _compound(origin, component, *, pairs, conjunction, pitch=4):
     output = 2*pitch+4 if pairs == 1 else 4*pitch
     for x in range(2,output-3):
         yield from _dust(origin, x, -8, component)
-    yield from _return_bus(origin, component, output, -8, invert=conjunction)
+    yield from _return_bus(origin, component, output, -8, invert=conjunction and not positive)
 
 
 def _select(origin: Vec3, component: str, *, invert: bool, pitch=4):
@@ -523,6 +523,12 @@ for _size in (3, 4):
             partial(_compound, pairs=_size-2, conjunction=_prefix=="AOI"))
 
 
+# Two independently enabled data lanes. Both diodes drive the same
+# output bus after four ticks. The return repeater adds the fifth.
+TEMPLATES["AO22"] = replace(TEMPLATES["AOI4"], cell_type="AO22",
+    emitter=partial(_compound, pairs=2, conjunction=True, positive=True))
+
+
 def _reduction(origin, component, *, size, negative, invert):
     """One isolated OR bus. Inverted input lanes precede positive lanes."""
     out = 3*size
@@ -582,7 +588,7 @@ def normalize_cell_type(cell_type: str) -> str:
         "$_NOR_": "NOR", "$_AND_": "AND", "$_DFF_P_": "DFF",
         "$_OR_": "OR", "$_XOR_": "XOR", "$_XNOR_": "XNOR", "$_MUX_": "MUX",
         "$_NMUX_": "NMUX", "$_ANDNOT_": "ANDNOT", "$_ORNOT_": "ORNOT",
-        "$_AOI3_": "AOI3", "$_OAI3_": "OAI3", "$_AOI4_": "AOI4", "$_OAI4_": "OAI4",
+        "$_AOI3_": "AOI3", "$_OAI3_": "OAI3", "$_AOI4_": "AOI4", "$_OAI4_": "OAI4", "$_AO22_": "AO22",
     }
     # Negative clocks/resets/enables must be semantically lowered before use.
     return aliases.get(key, key)
@@ -661,6 +667,10 @@ for _size in (3,4):
         _pins["Y"] = 10 if _size==3 else 12
         PACKED_TEMPLATES[_kind] = _short_template(_kind,_pins,
             partial(_compound,pairs=_size-2,conjunction=_prefix=="AOI",pitch=3))
+
+
+PACKED_TEMPLATES["AO22"] = replace(PACKED_TEMPLATES["AOI4"], cell_type="AO22",
+    emitter=partial(_compound, pairs=2, conjunction=True, pitch=3, positive=True))
 
 
 def template_for(cell_type: str, *, narrow: bool = False, packed: bool = False) -> LogicTemplate:
