@@ -351,7 +351,7 @@ class ShellWiring:
             raise ValueError("missing shell repeater positions")
 
 
-def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False):
+def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False, from_east=False):
     """Use one shared layout for timing, resource accounting and physical emission."""
     from .external_router import ExternalNet
     from .fabric_routes import plan_fabric_routes
@@ -364,7 +364,7 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False)
     def program(plan):
         if physical.track_pitch == 3:
             from .compact_links import close_shell_tracks
-            plan = close_shell_tracks(plan, routing)
+            plan = close_shell_tracks(plan, routing, from_east=from_east)
         return _program_shell(physical, partitions, plan)
 
     if compact_links:

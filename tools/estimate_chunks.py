@@ -416,18 +416,18 @@ def _layouts(names, nets, sizes, port_x=None):
                     for k,(x,z) in packed.items()}, raised
 
 
-def _trunks(contact_groups, *, pitch=4):
+def _trunks(contact_groups, *, pitch=4, from_east=False):
     spans = []
     for i, group in enumerate(contact_groups):
         xs, zs = zip(*group)
         spans.append((min(xs), max(xs), min(zs)-12, i))
     rows = (_assign(spans,4) if pitch == 4 else
-            _nearest_rows(spans,[len(points) for points in contact_groups],pitch))
+            _nearest_rows(spans,[len(points) for points in contact_groups],pitch,from_east=from_east))
     return [(left, right, track) for (left,right,_,_),track in zip(spans,rows,strict=True)]
 
 
 def _project(sizes, position, nets, *, interior=False, metrics=None, pitch=4, bundle=False,
-             counter_leads=(), port_x=None):
+             counter_leads=(), port_x=None, from_east=False):
     """Union trunk/branch chunk rows with the estimated stack densities."""
     rects = {}
     for n,(x,z) in position.items():
@@ -441,7 +441,7 @@ def _project(sizes, position, nets, *, interior=False, metrics=None, pitch=4, bu
         return ((1 << (b-a))-1) << (a-west)
 
     points = _contacts(sizes,position,nets,pitch,port_x)
-    tracks = _trunks(points,pitch=pitch)
+    tracks = _trunks(points,pitch=pitch,from_east=from_east)
     if interior:
         protected = {"u_clock_control", "u_panel_pulse", "u_panel_sample", "u_input_capture", "u_input"}
         keep = {i for i, n in enumerate(nets) if protected.intersection(n)}
@@ -542,7 +542,7 @@ def _choose_layout(names,nets,sizes,leads,pin_orders):
         metrics = {}
         trial = label + ("-bundled" if bundle else "-interior" if interior else "")
         projection = _project(sizes, placement, nets, interior=interior, metrics=metrics,
-                              pitch=pitch, bundle=bundle, port_x=pin_orders[pitch],
+                              pitch=pitch, bundle=bundle, port_x=pin_orders[pitch], from_east=label.endswith("-east"),
                               counter_leads=leads if label.startswith("counter-") else ())
         logic,wiring,_ = projection
         trials[trial] = dict(**metrics,**logic.report(),raised=elevated,track_pitch=pitch,
@@ -554,6 +554,8 @@ def _choose_layout(names,nets,sizes,leads,pin_orders):
     for layout,placement,elevated in _layouts(names,nets,sizes,pin_orders[3]):
         if layout.startswith("counter-"):
             decks.append((layout,placement,elevated))
+            if layout == "counter-paired":
+                decks.append((layout+"-east",placement,elevated))
             continue
         for interior in (False,True):
             option = score(layout,placement,elevated,interior,4)

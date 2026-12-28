@@ -9,18 +9,25 @@ from .fabric_routes import _assign, _bounds, _check_upper, _split_escapes, _wire
 from ..worldio import WorldWriteError
 
 
-def _nearest_rows(spans, weights, pitch):
+def _nearest_rows(spans, weights, pitch, *, from_east=False):
     """Try both sweep directions and each distinct landing phase.
 
     Moving a trunk toward the contacts saves one step per branch, so a
     long bus with several receivers benefits more than a point-to-point net.
     """
+    mirrored = [(-right,-left,ceiling,i) for left,right,ceiling,i in spans]
+    if from_east:
+        # This is an independent candidate with its own timing checks.
+        # A phase up to one pitch behind the extreme landing can still
+        # coalesce many returns over the same group of chunks.
+        def rank(rows):
+            return sum(z*n for z,n in zip(rows,weights,strict=True)), min(rows)
+        return max((_assign(mirrored,pitch,phase=phase) for phase in range(pitch)),key=rank)
     base = _assign(spans, pitch)
     limit = min(base)
     def score(rows):
         return sum(z * n for z, n in zip(rows, weights, strict=True)), min(rows)
     best = score(base)
-    mirrored = [(-right, -left, ceiling, i) for left, right, ceiling, i in spans]
     for phase in sorted({ceiling % pitch for _, _, ceiling, _ in spans}):
         for sweep in (spans, mirrored):
             trial = _assign(sweep, pitch, phase=phase)
@@ -32,7 +39,7 @@ def _nearest_rows(spans, weights, pitch):
     return base
 
 
-def close_shell_tracks(plan, routing):
+def close_shell_tracks(plan, routing, *, from_east=False):
     """Pack unprogrammed trunks one block closer, keeping the full stair rise.
 
     At three rows apart, a crossing stair is three blocks below the
@@ -53,7 +60,7 @@ def close_shell_tracks(plan, routing):
         xs = [e.branch_x for e in ends]
         spans.append((min(xs),max(xs),min(e.escape_z for e in ends)-12,i))
         weights.append(len(ends))
-    rows = _nearest_rows(spans,weights,3) if spans else ()
+    rows = _nearest_rows(spans,weights,3,from_east=from_east) if spans else ()
     trial = replace(plan, track_spacing=3, track_zs=rows,
                     bounds=_bounds(plan.escapes, rows, plan.branch_y, plan.trunk_y))
     _check_upper(trial, [p for p in routing.obstacles if p.pos.y >= plan.branch_y-2],

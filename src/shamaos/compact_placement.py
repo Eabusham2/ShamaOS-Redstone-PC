@@ -509,6 +509,29 @@ def handoff_trials(boxes, links, clearance, *, shelf=None, bank_gap=16):
     if spine != aligned and _bank_clearance(boxes, banks, spine, clearance, bank_gap):
         yield "spine", spine
 
+        # The bridge and GPU may still face opposite ends of a wide data
+        # strip. Bring the GPU halfway toward the median of its *paired*
+        # contacts. Leave the queue directly over the reserved clock shelf.
+        offsets = []
+        for link in links:
+            if len(link) != 2:
+                continue
+            pins = dict(link)
+            if "u_display_bridge" in pins and "u_gpu" in pins:
+                offsets.append(pins["u_display_bridge"] - pins["u_gpu"])
+        limits = _slide_range(boxes, {"u_gpu"})
+        if not offsets or limits is None:
+            return
+        gpu_dx = spine.get("u_gpu",Vec3(0,0,0)).x
+        display_dx = spine.get("u_display_bridge",Vec3(0,0,0)).x
+        distance = median_low(offsets) + display_dx - gpu_dx
+        dx = _chunk_step(gpu_dx + distance//2, *limits)
+        if dx == gpu_dx:
+            return
+        paired = dict(spine, u_gpu=Vec3(dx,0,0))
+        if _bank_clearance(boxes, banks, paired, clearance, bank_gap):
+            yield "paired", paired
+
 
 def _video_candidates(parts, provisional, shell):
     bounds = {n:(p.bounds.min.x, p.bounds.max.x, p.bounds.min.z, p.bounds.max.z)

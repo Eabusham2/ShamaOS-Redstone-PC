@@ -161,3 +161,54 @@ def test_adapter_follows_queue_without_cutting_the_rail_or_the_shared_request():
     assert "spine" not in dict(handoff_trials(boxes, links, 16, shelf=bounds))
     assert "spine" not in dict(handoff_trials(boxes, [*links, shared], 16, shelf=(-192,192)))
     assert "spine" not in dict(handoff_trials(boxes, [*links, shared], 16, shelf=bounds, bank_gap=10))
+
+
+def test_paired_gpu_endpoints_and_alternate_tracks_keep_all_signals_and_phases():
+    # The GPU and bridge have landed on opposite sides of the connector
+    # strip. Keep a real two-sink request to the flash controller as well.
+    boxes, raw = _pose()
+    boxes["u_flash"] = (-344,-160,-140,-4)
+    links = [tuple((name,x+80 if name=="u_display_bridge" else x) for name,x in link)
+             for link in raw]
+    links.append((("u_cpu",16),("u_gpu",-208),("u_flash",-200)))
+    trials = dict(handoff_trials(boxes,links,16,shelf=(-400,399),bank_gap=26))
+    assert trials == dict(handoff_trials(boxes,reversed(links),16,shelf=(-400,399),bank_gap=26))
+    assert trials["spine"].keys()==trials["paired"].keys()
+    assert all(trials["spine"][n]==v for n,v in trials["paired"].items() if n!="u_gpu")
+    assert "paired" not in dict(handoff_trials(boxes,links,16,shelf=(-191,191)))
+
+    def measure(shifts, *, east=False):
+        def terminal(i, name, x, drive):
+            p=Vec3(x,2,boxes[name][3] if name else 0)
+            movement=shifts.get(name,Vec3(0,0,0))
+            p=p.offset(movement.x,0,movement.z)
+            return Endpoint(f"macro:{name}[{i}]" if name else f"port:external[{i}]", "data",p,drive)
+        nets=tuple(RoutedNet(i+2,terminal(i,*link[0],True),
+                      tuple(terminal(i,*p,False) for p in link[1:]),i) for i,link in enumerate(links))
+        board=PhysicalNetlist("paired",Vec3(0,-60,0),{},{},{},{},nets,(),
+            routing_branch_y=36,routing_trunk_y=40,minimum_build_y=-60,track_pitch=3)
+        faces={end.pos:("south",) for n in nets for end in (n.source,*n.sinks)}
+        routing=RoutingInterfaces(faces,(),{},(),-60)
+        original=wire_shell(board,routing,{},maximum_y=319,compact_links=True,from_east=east)
+        choices=[original]+[shorten_data_trunks(original,routing,maximum_y=319,bundle=b)
+                            for b in (False,True)]
+        wired=min(choices,key=lambda w:(w.resources["exact_chunk_count"],w.resources["emitted_route_placements"]))
+        _check_emission(wired.routes)
+        _check_isolation(wired.routes,())
+        literal=_literal_states(wired.iter_placements("paired"))
+        paths=[]
+        for n in nets:
+            for path in iter_net_delays(wired.tile,n):
+                delay=_literal_ticks(literal,path.source.pos,path.sink.pos)
+                assert delay==path.ticks
+                paths.append(delay)
+        assert len(paths)==14
+        chunks=len({(p.x//16,p.z//16) for p in literal})
+        assert chunks==wired.resources["exact_chunk_count"]
+        return chunks,len(literal),max(paths),sum(paths)
+
+    base=measure(trials["spine"])
+    normal=measure(trials["paired"])
+    other=measure(trials["paired"],east=True)
+    assert all(a<=b for a,b in zip(other,normal,strict=True))
+    assert all(a<b for a,b in zip(other,base,strict=True))

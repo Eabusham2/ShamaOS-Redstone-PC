@@ -398,7 +398,7 @@ class BoundedSystemLogic:
 def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, BoundedPartition],
                           shell_origin: Vec3, branch_y=300, trunk_y=304,
                           maximum_y=319, track_base_z=None, front_clearance=96, compact_routes=False,
-                          compact_links=False, close_tracks=False, device_geometry=None):
+                          compact_links=False, close_tracks=False, device_geometry=None, from_east=False):
     """Return the same ports/manifest/emitter seam consumed by system_build.
 
     All child artifacts must already be fully placed. Their original mapped
@@ -415,6 +415,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         raise ValueError("compact shell routing uses automatic tracks and four-block planes")
     if type(close_tracks) is not bool or close_tracks and not (compact_links and compact_routes):
         raise ValueError("close tracks require compact automatic shell wiring")
+    if type(from_east) is not bool or (from_east and not close_tracks):
+        raise ValueError("alternate trunk order requires close tracks")
     for part in partitions.values(): part.audit()
     if len({part.surface_y for part in partitions.values()}) != 1:
         raise ValueError("complete system partitions must share one protected grass surface")
@@ -475,7 +477,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             break
         from .hardware.shell_clock import wire_shell
         try:
-            wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y, compact_links=compact_links)
+            wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
+                                compact_links=compact_links, from_east=from_east)
         except ValueError as exc:
             if "cannot isolate physical endpoint" not in str(exc) or gap >= 6 * len(routing.access) + 32:
                 raise
@@ -493,6 +496,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     if compact_routes:
         source["front_clearance_blocks"] = gap
         source["raised_device_ports"] = compact_links
+        if from_east:
+            source["east_sweep"] = True
         if close_tracks:
             source["shell_track_pitch"] = physical.track_pitch
     return BoundedSystemLogic(BoundedShell(physical, routing, source, maximum_y, track_base_z, wiring),
