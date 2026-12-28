@@ -112,7 +112,6 @@ module sha256_datapath #(
 
     wire [31:0] wt = schedule[511:480];
     wire [31:0] new_w, lookahead;
-    logic [31:0] t1, t2;
 
     function automatic logic [31:0] rotr(input logic [31:0] x, input integer n);
         rotr = (x >> n) | (x << (32-n));
@@ -198,18 +197,64 @@ module sha256_datapath #(
         assign round_k = kval(round);
     end
 
+    // A 3:2 compressor sends its sum straight ahead and its carry only
+    // to the next lane. When x and y agree that bit is the carry. When
+    // they differ z is the carry. The word addition wraps modulo 2^32.
+    function automatic [63:0] carry_pair(input logic [31:0] x, y, z);
+        logic [31:0] parity;
+        logic [30:0] carry;
+        begin
+            parity = x ^ y;
+`ifdef SYNTHESIS
+            for (integer i=0; i<31; i=i+1)
+                carry[i] = parity[i] ? z[i] : x[i];
+`else
+            // Simulate all 31 selectors together. The last term also
+            // preserves a shared high input when the select is unknown.
+            carry = (parity[30:0] & z[30:0]) | (~parity[30:0] & x[30:0])
+                  | (x[30:0] & z[30:0]);
+`endif
+            carry_pair = {carry,1'b0,parity ^ z};
+        end
+    endfunction
+
     // While consuming W[t], append W[t+16]. The final sixteen rounds
     // only drain the valid prefix. All lanes reload on the next start.
-    assign new_w = (ssig1(schedule[63:32]) + schedule[223:192])
-                 + (ssig0(lookahead) + wt);
+    if (CPU_STREAM) begin : carry_save
+        // The schedule and round logic run independently. Each schedule
+        // word needs just one final carry-propagating adder.
+        wire [31:0] w_sum, w_carry, w_last, w_shift;
+        assign {w_carry,w_sum} = carry_pair(wt,schedule[223:192],ssig1(schedule[63:32]));
+        assign {w_shift,w_last} = carry_pair(w_sum,w_carry,ssig0(lookahead));
+        assign new_w = w_shift + w_last;
 
-    always_comb begin
-        t1 = rh + bsig1(re) + ch(re,rf,rg) +
-             (from_registers ? operands[63:32] : round_k) +
-             (from_registers ? operands[31:0] : wt);
-        t2 = bsig0(ra) + maj(ra,rb,rc);
-        next_a = t1 + t2;
-        next_e = rd + t1;
+        // The manual instruction and streaming rounds use the same tree.
+        // Keep the common T1 in two words until it branches. Both final
+        // additions run simultaneously with no new state or stalls.
+        wire [31:0] k_word = from_registers ? operands[63:32] : round_k;
+        wire [31:0] w_word = from_registers ? operands[31:0] : wt;
+        wire [31:0] choose = ch(re,rf,rg);
+        wire [31:0] upper_sum = bsig0(ra) + maj(ra,rb,rc);
+        wire [31:0] s0,c0,s1,c1,s2,c2;
+        assign {c0,s0} = carry_pair(k_word,choose,w_word);
+        assign {c1,s1} = carry_pair(s0,rh,bsig1(re));
+        assign {c2,s2} = carry_pair(s1,c1,c0);
+
+        wire [31:0] sum_a, carry_a, sum_e, carry_e;
+        assign {carry_a,sum_a} = carry_pair(s2,c2,upper_sum);
+        assign {carry_e,sum_e} = carry_pair(s2,c2,rd);
+        assign next_a = sum_a + carry_a;
+        assign next_e = sum_e + carry_e;
+    end else begin : parallel_round
+        // Preserve the parallel loader's independent specification.
+        wire [31:0] t1 = rh + bsig1(re) + ch(re,rf,rg)
+                       + (from_registers ? operands[63:32] : round_k)
+                       + (from_registers ? operands[31:0] : wt);
+        wire [31:0] t2 = bsig0(ra) + maj(ra,rb,rc);
+        assign next_a = t1 + t2;
+        assign next_e = rd + t1;
+        assign new_w = (ssig1(schedule[63:32]) + schedule[223:192])
+                     + (ssig0(lookahead) + wt);
     end
 
     // The CPU has no consumer of state_out while a request is active.
