@@ -25,17 +25,17 @@ The flash supervisor accepts this version-1 geometry:
 | Region | Blocks | Byte offset | Size |
 |---|---:|---:|---:|
 | Superblock and transaction journal | 0 | `0x000000` | 256 bytes |
-| Allocation bitmap | 1 | `0x000100` | 256 bytes (100 meaningful) |
+| Allocation bitmap | 1 | `0x000100` | 256 bytes (128 meaningful) |
 | File table | 2–17 | `0x000200` | 4,096 bytes |
-| File data | 18–799 | `0x001200` | 200,192 bytes |
+| File data | 18–1023 | `0x001200` | 257,536 bytes |
 
-Flash is **200 KiB**, divided into 800 blocks of 256 bytes. The table contains
+Flash is **256 KiB**, divided into 1,024 blocks of 256 bytes. The table contains
 64 fixed-size entries, including directories. Metadata reserves 4,608 bytes;
 installed files consume additional data blocks. Used space includes reserved
 metadata and allocated file blocks, so it is not the sum of logical file sizes.
 There is no second superblock or redundant metadata copy in this format.
 
-The 800-bit bitmap occupies 25 complete 32-bit controller words. Other supported
+The 1,024-bit bitmap occupies 32 complete 32-bit controller words. Other supported
 test capacities can end with a partial word; bits outside their physical flash
 must never be allocated or counted as free capacity.
 
@@ -53,7 +53,7 @@ Python layout `<8sIIIIIIII`:
 | 0 | 8 | Magic `SHAMAFS1` |
 | 8 | 4 | Format version: 1 |
 | 12 | 4 | Block size: 256 |
-| 16 | 4 | Block count: 800 |
+| 16 | 4 | Block count: 1,024 |
 | 20 | 4 | Bitmap start block: 1 |
 | 24 | 4 | Table start block: 2 |
 | 28 | 4 | Data start block: 18 |
@@ -158,8 +158,8 @@ use the filesystem API so allocation and journaling stay consistent.
 
 ## 95% write protection
 
-The configured threshold is **760 of 800 blocks**, or **194,560 bytes
-(190 KiB / 95%)**, including metadata. Before reserving a copy-on-write extent,
+The configured threshold is **972 of 1,024 blocks**, or **248,832 bytes
+(243 KiB, 95% rounded down to whole blocks)**, including metadata. Before reserving a copy-on-write extent,
 the controller checks current allocation plus the complete temporary extent.
 A reservation above the limit returns **`E_PROTECTED = -8`** before any bitmap,
 file data or journal write. A transaction admitted exactly at the limit can
@@ -285,12 +285,9 @@ namespace as for other transactions. This guarantees complete old-or-new
 records at the acknowledged DMA-write interruption boundaries exercised by the
 tests; it does not promise recovery from arbitrary flash-bit corruption.
 
-The current 200 KiB image allocates 147,968 bytes (144.50 KiB, 72.250%).
-The journal updates one history record within that allocation. The earlier
-image allocated 162,304 bytes. Copying its entire 32 KiB history would have
-reached 195,072 bytes, 512 bytes above the 194,560-byte write guard. The
-separate 256-byte Miner state save still uses ordinary copy-on-write.
-[Earlier resource ledger](evidence/software-usage-2026-11-25.json); regenerate current usage with `shamaos software-usage`.
+The [installed 256 KiB image](evidence/software-usage-current.json) allocates
+168,960 bytes (165 KiB, 64.45%). The history journal updates one record in
+place. Saving Miner state needs one additional 256-byte block until commit.
 
 ## Paired Miner checkpoint
 
@@ -325,8 +322,7 @@ a BIN only after successful assembly. Diagnostic failures and destination-type
 collisions preserve the previous executable. Editor can hold 65,535 content
 bytes, enough for every shipped app source; it explicitly refuses larger files.
 Assembly output and saved binaries can contain up to 16,380 bytes. The executable
-window is **8,192 bytes**. The first 4,096 bytes use cache and the remainder
-execute from RAM. A larger binary triggers a capacity-recovery notice before
+window is **8,192 bytes**. The entire program fits in two cache banks. A larger binary triggers a capacity-recovery notice before
 the loader copies it.
 
 TXT contents are plain bytes. Settings uses a versioned 16-byte `settings.cfg`

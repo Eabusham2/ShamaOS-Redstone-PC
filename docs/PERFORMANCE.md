@@ -13,28 +13,27 @@ slack. Selecting a tap in the viewer only changes the calculation.
 
 ## Work per operation
 
-| Operation | 8daaf8b | Current |
-|---|---:|---:|
-| Boot to Desktop event loop | 204,977 cycles | 204,807 cycles |
-| Boot through editing, reboot, assembly, run and Home | 2,222,164 cycles | 1,863,251 cycles |
-| Boot through the six other apps to Paint | 2,446,198 cycles | 2,313,981 cycles |
-| Create the named document and enter editing | 46,070 cycles | 20,526 cycles |
-| Type A in the open Editor document | 3,640 cycles | 2,994 cycles |
-| Explorer jumps to X.TXT | 141,790 cycles, 135 rows | 110,870 cycles, 14 rows |
-| Terminal types A after C | 6,603 cycles, 14 rows | 3,225 cycles, 7 rows |
-| Native comparison section | 361 cycles | 361 cycles |
-| Software comparison section | 79,243 cycles | 78,385 cycles |
+| Operation | 8daaf8b | ce55caa | Expanded memory |
+|---|---:|---:|---:|
+| Boot to Desktop event loop | 204,977 | 204,807 | 191,204 |
+| Boot through editing, reboot, assembly, run and Home | 2,222,164 | 1,863,251 | 1,712,198 |
+| Boot through the six other apps to Paint | 2,446,198 | 2,313,981 | 2,154,344 |
+| Create the named document and enter editing | 46,070 | 20,526 | 20,526 |
+| Type A in the open Editor document | 3,640 | 2,994 | 2,994 |
+| Explorer jumps to X.TXT | 141,790 | 110,870 | 110,870 |
+| Terminal types A after C | 6,603 | 3,225 | 3,225 |
+| Native comparison section | 361 | 361 | 361 |
+| Software comparison section | 79,243 | 78,385 | 78,385 |
 
-The [earlier sessions](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/8daaf8b1fe5af0b0e5928259e2c6ee92c461933b/docs/evidence)
-and [current sessions](COMPACT_RTL.md) cover the same apps, data and memory
-capacities. The two runs now commit 2,003 and 2,384 rows respectively,
-down from 3,238 and 2,749. The full editing session uses 16.2% fewer
-cycles. The six-app run saves 5.4%.
+The numbers are simulated core cycles. The [79-bank baseline](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/ce55caab5e43041890efc26319a326b4f1578b17/docs/evidence)
+and [106-bank sessions](COMPACT_RTL.md) follow the same inputs and commit
+the same 2,003 and 2,384 display rows. The loader now fills cache and the
+backing RAM in parallel. The full editing workflow saves 8.1% of its cycles
+and the other session saves 6.9%. The unchanged times for individual keys
+show where the extra memory makes little difference.
 
-Some work moves between actions. For example, opening Calculator from
-Terminal takes 115,659 cycles instead of 139,836. Its first digit takes
-25,450 cycles instead of 9,291 because the front buffer must be copied.
-Together the two actions cost 141,109 cycles, down from 149,127.
+Opening Calculator from Terminal takes 101,028 cycles. The first digit
+takes 25,450 cycles because the GPU must copy the front buffer.
 Editor synchronizes both planes when opening a document and after each
 text update. Cursor-only movement presents the overlay directly.
 

@@ -1,6 +1,6 @@
 {
-  "rtl_source_digest": "2078ef07d4f55a1eb211a0a3e3c008fe553e88ae3e523480982ec58d5a9920ef",
-  "firmware_sha256": "65eb77d585767d9cb4f363fd82b58ac87ca427f8040bdbafbecd74c8eb92c0bc",
+  "rtl_source_digest": "4846f75d3e0724607b7c1a8bc12b13f89691000b6c510f349e991caef52ead6f",
+  "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
   "scope": "Prepared app states in RTL with real adapters, passive memory cells and a short divider",
   "physical_runtime_verified": false,
   "key_samples": [

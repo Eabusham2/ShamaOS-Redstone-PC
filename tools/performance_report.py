@@ -50,7 +50,7 @@ def measurements(directory):
             raise ValueError("inconsistent concurrent dashboard sample")
         intervals[name] = (total, count)
         overlap[name] = [started, finished, work, busy]
-    # Each older value is from the same sequence in 8daaf8b.
+    # Each older value is from the same sequence in ce55caa.
     return dict(
         raw=RAW, firmware=code[:12], sources=rtl[:12],
         startup=editing["frames"][0]["core_edges"],
@@ -126,10 +126,10 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 </div></div>
 <p class="warn" id="limit">Time estimates assume all chunks stay active and every cycle succeeds. No Minecraft runtime speed has been verified.</p>
 <section><h2>How much work changed?</h2>
-<p>Both designs have the same physical memory capacities. The measurements include display work and input handling.</p>
+<p>Both runs include the same input sequence. The current PC fills its 8 KiB cache and RAM backing together. The measurements include display work and input handling.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Core cycles and estimated time">
 <table><thead><tr><th>Workflow</th><th>Earlier cycles</th><th>Current cycles</th><th>Reduction</th><th>Estimated time</th></tr></thead><tbody id="runs"></tbody></table></div>
-<p class="note">Earlier runs use 8daaf8b. The program workflow includes a power cycle, reopening a file, assembling instructions and returning Home. The app workflow visits Miner, Monitor, Terminal, Calculator, Settings and Paint. Both runs open Monitor’s allocation page.</p>
+<p class="note">Earlier runs use ce55caa. The program workflow includes a power cycle, reopening a file, assembling instructions and returning Home. The app workflow visits Miner, Monitor, Terminal, Calculator, Settings and Paint. Both runs open Monitor’s allocation page.</p>
 </section>
 <section><h2>Editor and Miner</h2><p id="editing"></p>
 <div class="scroll" tabindex="0" role="region" aria-label="Mining work and attempts"><table>
@@ -162,7 +162,7 @@ const rows=(id,items)=>{
    for(const value of line)r.insertCell().textContent=value;
  }
 };
-const scenarios=[['Boot to Desktop',204977,data.startup],['Editor to program return',2222164,data.program],['Six additional apps',2446198,data.apps]];
+const scenarios=[['Boot to Desktop',204807,data.startup],['Editor to program return',1863251,data.program],['Six additional apps',2313981,data.apps]];
 function update(){
  const k=Number(el('tap').value), rate=el('rate').valueAsNumber;
  const ticks=data.raw*2**(k+1)*(turbo?1:2);

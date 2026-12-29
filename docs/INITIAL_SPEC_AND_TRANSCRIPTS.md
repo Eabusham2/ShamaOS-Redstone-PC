@@ -4,6 +4,17 @@
 **Project:** ShamaOS Redstone PC  
 **Repository:** `Eabusham2/ShamaOS-Redstone-PC`
 
+## Capacity and layout amendment — December 28, 2026
+
+The owner requested more useful storage in the available space without
+increasing the PC's footprint. The resulting design uses **128 KiB main RAM**,
+**8 KiB cache / fast scratch**, **256 KiB flash** and **32 KiB VRAM**.
+The four sizes are implementation choices made under that instruction.
+The 8 KiB executable window, 320 × 180 monochrome screen, all applications,
+editing limits, complete 256-record history and 95% write guard stay in place.
+This amendment supersedes the older capacity choices below. The footprint
+comparison and its limits are in [CHUNK_ESTIMATE.md](CHUNK_ESTIMATE.md).
+
 ## Owner-authorized cache reduction — November 13, 2026 (America/Chicago)
 
 The owner reopened app/cache optimization and requested significantly smaller

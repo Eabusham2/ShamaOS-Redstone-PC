@@ -1,6 +1,6 @@
 # Shama GPU
 
-The GPU is an independent, queued raster engine with **16 KiB of physical VRAM**
+The GPU is an independent, queued raster engine with **32 KiB of physical VRAM**
 and a **320×180 monochrome display**. Drawing modifies the back buffer;
 presentation controls what reaches the lamp display. The default command queue
 holds **256 commands**. A full queue stalls submission until room is available;
@@ -45,6 +45,7 @@ submission, so later register writes do not change a queued command.
 | `0x044`, `0x048`, `0x04C`, `0x050` | Current clip X0, Y0, X1, Y1; read only |
 | `0x054`, `0x058` | Current font ID and monochrome drawing color; read only |
 | `0x05C` | Current system notice code, or zero when hidden; read only |
+| `0x060` | Sprite page. Zero selects the original region. `0x10`–`0x1F` select the 16 additional pages. |
 | `0x400`–`0x4FF` | Direct access to 256-byte text staging RAM |
 | `0x800`–`0xBFF` | Direct access to 1024-byte sprite staging RAM |
 
@@ -226,10 +227,24 @@ or clip, so a restrictive custom clip cannot hide a capacity warning.
 | `0x3840` | Text staging, 256 bytes |
 | `0x3940` | Sprite staging, 1024 bytes |
 | `0x3D40..0x3FFF` | 704 bytes unreserved |
+| `0x4000..0x7FFF` | 16 additional sprite pages of 1,024 bytes each |
+
+The original 1 KiB sprite window at GPU offsets `0x800..0xBFF` can
+now reach 17 KiB of independent graphics data. Writing the low byte at
+`0x02000060` selects the page. Bit 4 enables the upper 16 KiB and bits
+0–3 choose a page there. Higher bits are ignored. With bit 4 clear the
+register reads as zero and the original page is active. All prior commands
+drain before a page change. BLIT and SPRITE can reuse resident images
+without uploading them again. A draw may not cross the 1 KiB boundary.
+Reset and an accepted app close restore page zero.
+
+The [page test](../tests/test_gpu_locality.py) checks the first and last
+words of every page, partial byte writes, queued draws, the original
+text area and rejection of an overrun on the last page.
 
 Pixels are packed linearly at bit `Y×320+X`, least-significant bit first. Each
-visible plane uses 7,200 bytes. The packed reservation is **15,680 bytes / 95.7031%**
-of four physical 4 KiB banks. MMIO resource window offsets are unchanged; these
+visible plane uses 7,200 bytes. The packed reservation is **32,064 bytes / 97.8516%**
+of eight physical 4 KiB banks. MMIO resource window offsets are unchanged; these
 are physical VRAM offsets. The display
 bridge uses the actual emitted pixel index, so skipped clean rows do not shift
 later updates to the wrong row. Physical placement/loading/runtime checks are

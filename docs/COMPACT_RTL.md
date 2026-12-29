@@ -4,12 +4,12 @@ The compact RTL booted the installed firmware, reached Desktop, processed keyboa
 
 [Open the nine-screen viewer](evidence/compact-rtl/screens.html) locally or browse the individual PNGs below. [Raw frame counts and digests](evidence/compact-rtl/session.json) are recorded alongside the 180 rows of 320 bits per capture. Each screen is decoded from the actual row data, index and one-hot row strobe. The decoder reverses the alternating panel polarity. It draws no additional letters or controls.
 
-The two sessions use the same 200 KiB image and hardware sources. They
-reach the same Desktop with identical panel data. The first workflow
-runs in **1,863,251 core cycles**, down from 2,222,164 in the
-[previous version](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/8daaf8b1fe5af0b0e5928259e2c6ee92c461933b/docs/evidence/compact-rtl).
-The second covers the same six other apps and runs in **2,313,981 cycles**, down from 2,446,198. These
-measurements include the new app cleanup, metering and history saves.
+The two sessions boot the same 256 KiB image and reach the same Desktop
+with identical panel data. The first workflow runs in **1,712,198 core
+cycles**, down from 1,863,251 in the
+[previous version](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/ce55caab5e43041890efc26319a326b4f1578b17/docs/evidence/compact-rtl).
+The second covers the same six other apps and runs in **2,154,344 cycles**,
+down from 2,313,981. Both sessions use the expanded memory controllers.
 See [performance and clock selection](PERFORMANCE.md) for the differences
 between instruction counts, display work and physical timing.
 
@@ -23,15 +23,15 @@ between instruction counts, display work and physical timing.
 
 | Captured display | Simulated core edges since startup | Row commits |
 | --- | ---: | ---: |
-| [Desktop](evidence/compact-rtl/desktop.png) | 204,807 | 180 |
-| [Editor](evidence/compact-rtl/editor.png) | 326,769 | 360 |
-| [Typed ABC](evidence/compact-rtl/typed.png) | 412,608 | 437 |
-| [Restarted Desktop](evidence/compact-rtl/reboot.png) | 788,732 | 797 |
-| [File Explorer](evidence/compact-rtl/files.png) | 1,043,710 | 991 |
-| [Reopened document](evidence/compact-rtl/reopened.png) | 1,211,447 | 1,171 |
-| [Assembly source](evidence/compact-rtl/source.png) | 1,577,381 | 1,715 |
-| [Assemble and run](evidence/compact-rtl/assemble.png) | 1,646,598 | 1,823 |
-| [Home after HLT](evidence/compact-rtl/home.png) | 1,863,251 | 2,003 |
+| [Desktop](evidence/compact-rtl/desktop.png) | 191,204 | 180 |
+| [Editor](evidence/compact-rtl/editor.png) | 296,506 | 360 |
+| [Typed ABC](evidence/compact-rtl/typed.png) | 382,424 | 437 |
+| [Restarted Desktop](evidence/compact-rtl/reboot.png) | 717,843 | 797 |
+| [File Explorer](evidence/compact-rtl/files.png) | 956,884 | 991 |
+| [Reopened document](evidence/compact-rtl/reopened.png) | 1,108,001 | 1,171 |
+| [Assembly source](evidence/compact-rtl/source.png) | 1,443,679 | 1,715 |
+| [Assemble and run](evidence/compact-rtl/assemble.png) | 1,512,897 | 1,823 |
+| [Home after HLT](evidence/compact-rtl/home.png) | 1,712,198 | 2,003 |
 
 The [visible text checks](evidence/compact-rtl/pixels.json) compare 38,185 foreground and background pixels across these frames with the resident font, titles, filenames, typed source and memory figures. The [controller log](evidence/compact-rtl/checks.txt) records the program result and final write counts.
 
@@ -62,20 +62,20 @@ image digest, hardware source digest and `os.sys` metadata.
 
 | Captured display | Simulated core edges since startup | Row commits |
 | --- | ---: | ---: |
-| [Desktop](evidence/flash-apps/desktop.png) | 204,807 | 180 |
-| [Bitcoin Miner](evidence/flash-apps/miner.png) | 702,982 | 430 |
-| [System Monitor](evidence/flash-apps/monitor.png) | 1,059,869 | 811 |
-| [Allocation details](evidence/flash-apps/allocations.png) | 1,165,121 | 895 |
-| [Terminal](evidence/flash-apps/terminal.png) | 1,464,231 | 1,311 |
-| [Calculator](evidence/flash-apps/calculator.png) | 1,640,810 | 1,533 |
-| [Settings](evidence/flash-apps/settings.png) | 2,000,297 | 1,971 |
-| [Paint](evidence/flash-apps/paint.png) | 2,313,981 | 2,384 |
+| [Desktop](evidence/flash-apps/desktop.png) | 191,204 | 180 |
+| [Bitcoin Miner](evidence/flash-apps/miner.png) | 669,506 | 430 |
+| [System Monitor](evidence/flash-apps/monitor.png) | 997,948 | 811 |
+| [Allocation details](evidence/flash-apps/allocations.png) | 1,102,949 | 895 |
+| [Terminal](evidence/flash-apps/terminal.png) | 1,374,249 | 1,311 |
+| [Calculator](evidence/flash-apps/calculator.png) | 1,536,197 | 1,533 |
+| [Settings](evidence/flash-apps/settings.png) | 1,868,351 | 1,971 |
+| [Paint](evidence/flash-apps/paint.png) | 2,154,344 | 2,384 |
 
 ## Limits
 
 The generated design specifies a 32-bit CPU with 16 registers, two 256-word
-stacks, a 256-command GPU queue, 96 KiB RAM, 4 KiB cache, 16 KiB VRAM and
-200 KiB flash. The two sessions exercised all nine installed applications
+stacks, a 256-command GPU queue, 128 KiB RAM, 8 KiB cache, 32 KiB VRAM and
+256 KiB flash. The two sessions exercised all nine installed applications
 and one new user program. They cover the workflows listed above.
 
 The simulation uses the real memory controllers and passive storage models. It sets the test divider to bit 0 for speed. The physical generator chooses a starting tap from measured local paths, then checks the complete connections, including storage, handoffs and clock controls. Core-edge counts describe this bench and cannot predict Minecraft wall time. The test does not build a world, measure the full machine's physical size, test actual chunk loading, or prove that redstone, saves and reloads work in the game.

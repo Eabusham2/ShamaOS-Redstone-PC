@@ -123,8 +123,8 @@ stores remain ordered. Read-only instruction fetches may overlap execution.
 Eight automatically cached instruction words share four address tags.
 The data cache holds one aligned word. Writes go through to the physical
 adapter and invalidate conflicts. Device reads always reach the device.
-These two caches are internal CPU state. The executable prefix in the
-4 KiB fast bank is still separately loaded and flushed.
+These two caches are internal CPU state. The 8 KiB physical execution window
+uses two fast banks and has its own load and flush operations.
 
 `MUL`, `DIV` and `MOD` share hardware that advances two bits per active
 arithmetic step. Each needs 16 such steps in addition to fetching and issuing
@@ -149,13 +149,13 @@ Loads and LEA use `destination, base, signed_offset`; stores use
 `LDB`/`LDH` zero extend. Halfword and word accesses require 2- and 4-byte
 alignment. Byte/halfword stores preserve the other lanes of the word.
 
-Installed CPU data regions are RAM `0x00000000..0x00017fff`, flash
-`0x01000000..0x01031fff`, and the device window
+Installed CPU data regions are RAM `0x00000000..0x0001ffff`, flash
+`0x01000000..0x0103ffff`, and the device window
 `0x02000000..0x0200ffff`. Individual devices define their registers within that
 window. A transfer must fit entirely inside its region. The separate cache
-serves bytes below `0x1000`. The executable tail at
-`0x1000..0x1FFF` runs directly from RAM. Supervisor code alone can use
-`0x20000..0x20FFF` to access the RAM under cache. Foreground reads and
+serves the full `0x0000..0x1FFF` range. Aligned supervisor word stores here
+write cache and RAM concurrently. Foreground stores and partial stores affect
+only cache. Supervisor code alone can use `0x20000..0x21FFF` to access the RAM under cache. Foreground reads and
 writes exclude protected ranges `0x2000..0x23FF` and `0x2700..0x2FFF`.
 
 ## System and counters
@@ -211,7 +211,7 @@ comparisons use actual CPU RTL, not that reference counter.
 | `INCNONCE rHeader` | Increments the little-endian 32-bit field at header offset 76. |
 
 All SHA input/output pointers must be word aligned, and their complete ranges
-must fit in the 96 KiB RAM region. The digest bytes have conventional SHA output
+must fit in the 128 KiB RAM region. The digest bytes have conventional SHA output
 order. Bitcoin's commonly displayed reversed hash string is a separate display
 convention; software must not silently substitute it into HASHCMP.
 

@@ -28,17 +28,12 @@ establish full disk capacity for the final machine. The second command
 reports fixed-device dimensions. When the layout, hardware
 and planner match the saved estimate, it also shows the whole PC and
 per-module chunk counts. Neither command creates a world. The compact default
-storage, screen, controls, diagnostic wall and oscillator share **20,627
-occupied chunks in a 388 × 122 chunk rectangle**. Including the separate
-clock circuits raises the lower bound to **37,412 occupied chunks** and
-**1,295 × 267 chunks of space**. The current [whole-machine planning estimate](docs/CHUNK_ESTIMATE.md)
-is **2,982 × 2,405 chunks** with **3,929,853 occupied**. Relative to
-8daaf8b, that saves 214,026 occupied chunks. The rectangle has 46 fewer
-columns and 61 fewer rows. Across 13 isolated routed circuits, wiring and
-port blocks fell by 15.7% and empty chunk positions by 30.3%. The
-[interactive map](docs/evidence/chunk-map.html) compares both layouts
-at the same scale and shows 13 routed examples and 19 comparisons of
-internal CPU, SHA and GPU paths.
+storage, screen, controls, diagnostic wall and oscillator share **28,725
+occupied chunks in a 389 × 121 chunk rectangle**. Including the separate
+clock circuits raises the lower bound to **45,510 occupied chunks** and
+**1,295 × 266 chunks of space**. The [whole-machine estimate](docs/CHUNK_ESTIMATE.md)
+and [interactive map](docs/evidence/chunk-map.html) show the scope of the
+planning model separately from measured circuits.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
@@ -79,8 +74,8 @@ and [the input and display controls](docs/CONTROLS.md).
 ## Performance and clock controls
 
 The CPU overlaps four instruction stages, predicts branch direction and
-keeps small tagged instruction and data caches in addition to the 4 KiB
-executable bank. The GPU copies changed rows, supports two fonts and can
+keeps small tagged instruction and data caches in addition to the 8 KiB
+executable cache. The GPU copies changed rows, supports two fonts and can
 accept batches from RAM. Terminal updates one glyph with a single list.
 Editor finishes copying changed rows before accepting another edit.
 The Miner can continue working while its dashboard draws.
@@ -144,11 +139,9 @@ of the Minecraft regions reproduce the retained results.
 The current generator uses a separate raw sampler, transition buffer and
 core-clock event queue. Its connected native timing still needs validation.
 
-The owner reopened app/cache optimization on November 13, 2026 (America/Chicago). Shared app routines
-and explicit one-word instruction forms now reduce all nine executables. The
-physical cache is **4 KiB**, retaining the original **8 KiB execution window**
-through its existing RAM backing. See the [cache reduction record](docs/CACHE_REDUCTION.md)
-for exact byte savings, cache residency, tests and physical-routing scope.
+The [November reduction](docs/CACHE_REDUCTION.md) shrank all nine executables.
+The December expansion fits the full 8 KiB execution window into two physical
+cache banks. Supervisor word stores fill cache and backing RAM together.
 Two block collectors measured **22,805,546 blocks across 118,781 occupied
 chunks** for the earlier one-bank fixture with an unguarded write output. The
 current controller adds a registered write guard to protect preloaded data
@@ -167,8 +160,8 @@ Complete physical routing, timing, saved-world execution and the final release
 remain unfinished. The [bounded generation backend](docs/BOUNDED_BACKEND.md)
 connects mapped partitions, exterior contacts and global routing to the world
 writer. Its earlier small test system passed saved-world execution. The
-command uses the compact configuration by default. The earlier full 8 KiB cache geometry and controller
-clock proofs remain historical fixtures; the new one-bank cache needs its own
+command uses the compact configuration by default. The archived
+cache results use earlier layouts. The current two-bank cache needs its own
 connected saved-world execution proof.
 
 ## Agreed machine
@@ -177,10 +170,10 @@ connected saved-world execution proof.
 |---|---|
 | CPU | 32-bit datapath, sixteen registers, full integer/logic/control-flow ISA, separate 256-entry call and data stacks |
 | SHA | Native SHA-256/double-SHA execution plus programmable primitives and an independent software implementation |
-| Main RAM | **96 KiB physical**, 24 × 4 KiB banks |
-| Fast/executable memory | **4 KiB physical**, 1 × 4 KiB bank; original 8 KiB program window retained in RAM |
-| Flash | **200 KiB** physical persistent storage, 50 × 4 KiB banks |
-| VRAM | **16 KiB physical**, 4 × 4 KiB banks |
+| Main RAM | **128 KiB physical**, 32 × 4 KiB banks |
+| Fast/executable memory | **8 KiB physical**, 2 × 4 KiB banks covering the entire execution window |
+| Flash | **256 KiB** physical persistent storage, 64 × 4 KiB banks |
+| VRAM | **32 KiB physical**, 8 × 4 KiB banks |
 | Display | **320×180** monochrome, double buffered, 57,600 lamps |
 | Input | 8×8 keyboard with Shift, controller, Home/Exit/Editor/Files, power/reset/pause/manual step and Turbo |
 | OS | Flash-resident CPU supervisor, one foreground app, persistent files, in-world assembler/editor |
@@ -190,62 +183,57 @@ Editor starts at **6,216 bytes of RAM**. A new document takes one more
 4 KiB page, bringing total use to **10,312 bytes**. The operating system
 allocates and clears pages as the document grows or shrinks. At the
 65,535-byte editing limit, assembling can still reach **71,764 bytes
-(73.00%)**. A 92 KiB configuration would raise that to 76.18%, so the
-generator retains 96 KiB. Files reads directly from flash and uses 5,332 bytes.
+(54.75%)**. Files reads directly from flash and uses 5,332 bytes.
 
 ### Per-app software occupancy
 
 Each row covers one foreground app at launch, including supervisor state,
-code backing and its current fixed workspace. The GPU shares **15,680 bytes
-of VRAM (95.70%)** across applications. See [memory and flash](docs/MEMORY.md)
+code backing and its current fixed workspace. The GPU shares **32,064 bytes
+of VRAM (97.85%)** across applications. See [memory and flash](docs/MEMORY.md)
 for transient reservations, remaining heap and source-file breakdowns.
 
-| App | Code bytes | RAM bytes | RAM | Cache bytes | Of 4 KiB cache | Attributed flash |
+| App | Code bytes | RAM bytes | RAM | Cache bytes | Of 8 KiB cache | Attributed flash |
 |---|---:|---:|---:|---:|---:|---:|
-| Desktop | 356 | 2,276 | 2.32% | 356 | 8.69% | 1.30% |
-| Editor | 4,084 | 6,216 | 6.32% | 4,084 | 99.71% | 13.12% |
-| File Explorer | 3,200 | 5,332 | 5.42% | 3,200 | 78.12% | 10.69% |
-| Bitcoin Miner | 5,532 | 8,460 | 8.61% | 4,096 | 100.00% | 29.75% |
-| System Monitor | 1,800 | 3,784 | 3.85% | 1,800 | 43.95% | 4.00% |
-| Terminal | 756 | 2,828 | 2.88% | 756 | 18.46% | 1.75% |
-| Calculator | 1,464 | 3,384 | 3.44% | 1,464 | 35.74% | 4.12% |
-| Paint | 704 | 2,896 | 2.95% | 704 | 17.19% | 1.75% |
-| Settings | 616 | 2,808 | 2.86% | 616 | 15.04% | 1.62% |
+| Desktop | 356 | 2,276 | 1.74% | 356 | 4.35% | 1.02% |
+| Editor | 4,084 | 6,216 | 4.74% | 4,084 | 49.85% | 10.25% |
+| File Explorer | 3,200 | 5,332 | 4.07% | 3,200 | 39.06% | 8.35% |
+| Bitcoin Miner | 5,532 | 8,460 | 6.45% | 5,532 | 67.53% | 23.24% |
+| System Monitor | 1,800 | 3,784 | 2.89% | 1,800 | 21.97% | 3.12% |
+| Terminal | 756 | 2,828 | 2.16% | 756 | 9.23% | 1.37% |
+| Calculator | 1,464 | 3,384 | 2.58% | 1,464 | 17.87% | 3.22% |
+| Paint | 704 | 2,896 | 2.21% | 704 | 8.59% | 1.37% |
+| Settings | 616 | 2,808 | 2.14% | 616 | 7.52% | 1.27% |
 
-The initial flash image uses **164.8 KiB (82.38%)**, or
-168,704 bytes exactly. It leaves **25.25 KiB** below the 95% write guard.
-A replacement needs temporary space for the new file. Each installed
-app source fits an individual replacement on the initial image.
-A fresh installation cannot save a new 65,535-byte file without first
-reclaiming space. The guard protects the older version if a save fails.
+The initial flash image uses **165.0 KiB (64.45%)**, or 168,960 bytes.
+There are **78 KiB** available below the write guard. A new 65,535-byte
+file fits on a fresh installation. Replacing a file needs temporary space
+for the new version until the old one can be released.
 
 Run `shamaos software-usage --report build/usage.json` to reproduce
 [the complete resource ledger](docs/evidence/software-usage-current.json).
 
 ### Component footprints
 
-The default superflat layout starts one block above grass. A shared column
-stacks cache's 1 bank, VRAM's 4 and RAM's 24; flash uses two more columns.
-The top regular-component geometry reaches Y=304 in the grass-at-Y=-61 world.
-All local bank selectors, binary row decoders and read-return wiring are counted.
-The compact regular layout spans **6,205 × 1,938 blocks** before adding
-the logic and connecting wires. The storage banks run across the back
-of the console. The figures below include the input busy lamp and both
-staggered flash groups.
+The lowest support sits at Y=−60, one block above the default grass.
+The regular devices reach Y=304. The four columns behind the controls
+hold 30, 30, 30 and 16 banks. The third stacks RAM over flash and the
+fourth places RAM between cache and VRAM. Their decoders, selectors and
+read-return wires are included below. The 6,221 × 1,922 block area is
+one chunk wider and one row shorter than the previous device section.
 
 | Component | Physical capacity | Bank modules | Occupied X/Z chunks |
 |---|---:|---:|---:|
-| Main RAM | 96 KiB | 24 | 6,558 |
-| VRAM | 16 KiB | 4 | 6,943 |
-| Cache | 4 KiB | 1 | 7,328 |
-| Shared cache + RAM + VRAM column, counting overlap once | 116 KiB | 29 | 7,330 |
-| Flash and local wiring | 200 KiB | 50 | 13,116 |
+| Main RAM | 128 KiB | 32 | 14,271 |
+| VRAM | 32 KiB | 8 | 6,942 |
+| Cache | 8 KiB | 2 | 7,713 |
+| Flash and local wiring | 256 KiB | 64 | 20,057 |
+| **All memory, counting overlap once** | **424 KiB** | **106** | **28,544** |
 | Screen | 320×180 pixels | — | 108 |
 | Keyboard / controller circuitry | — | — | 47 |
-| Debug panel | — | — | 9 |
-| Clock | — | — | 17 |
-| **Measured regular-component subtotal** | **316 KiB memory** | **79** | **20,627** |
-| CPU, GPU, controllers, physical stores and routes | — | — | Requires final placement |
+| Diagnostic panel | — | — | 9 |
+| Oscillator | — | — | 17 |
+| **Measured regular-component subtotal** | **424 KiB memory** | **106** | **28,725** |
+| CPU, GPU, controllers, private stores and routes | — | — | See [estimates](docs/CHUNK_ESTIMATE.md) |
 
 The generator connects **18 hardware modules** around the shell. The former
 OS services, GUI controller, filesystem and assembler circuits and both
@@ -261,13 +249,12 @@ occupied chunks from the five-block-pitch layout. The resulting subtotal is
 **190,035,905 placement operations**. Physical capacity, the upright screen and
 the 79 original controls are included in the [earlier geometry report](docs/evidence/four-block-memory-preflight.json).
 The current [regular components](docs/MEMORY.md) include the Turbo lever and
-SHA indicator and account for 190,035,977 placement operations.
+SHA indicator. They require 254,373,467 placement operations including the
+additional storage. Flash accounts for 151,189,476 of these operations.
+The count includes repeat writes to the same coordinate and excludes the
+synthesized logic and global wires.
 
-Flash is the largest regular component. Its **117,872,596 placement operations**
-now occupy **13,116 chunks**. It accounts for about 62% of the subtotal's
-placement operations. The synthesized
-logic and global wires still prevent this subtotal from being a complete-PC
-size. General bounded routing now tries compact child rows and nearby exterior
+General bounded routing now tries compact child rows and nearby exterior
 contacts, and can use two separate horizontal prefix banks after ordinary
 one-bank cuts fail. Each bank keeps the 4,096-terminal limit; extra banks do
 not remove routes or increase the allowed build height. A full bounded-machine
@@ -304,7 +291,7 @@ references](docs/APPEARANCE.md) for the complete palette and GitHub inspiration.
 - RAM, executable-cache and VRAM faults stop invalid transfers, show the cause
   and perform graceful OS recovery/reboot, preserving committed files and
   completing or recovering active storage transactions.
-- Flash becomes write protected at **190 KiB / 95%**. A temporary copy-on-write
+- Flash becomes write protected at **243 KiB** (95% rounded down to whole blocks). A temporary copy-on-write
   reservation beyond that limit is refused before mutation and produces an OS
   warning. Explicit deletion or zero-length truncation can reclaim space;
   filesystem journal recovery remains available.
@@ -368,8 +355,8 @@ The [assembly declaration rules](docs/ISA.md#assembly-language-and-compatibility
 now reject ambiguous label/constant names and invalid definition values while
 supporting syscall aliases and same-line labels consistently. The focused
 [declaration regression](docs/evidence/assembler-definitions-2026-11-13.json)
-passes 136 host/RTL/resource cases without skips. The installed 200 KiB image
-remains byte-for-byte identical.
+covered 136 host, RTL and resource cases without skips. That revision kept
+the then-current 200 KiB image byte-for-byte identical.
 
 The native Java 1.20.4 Anvil backend creates a grass superflat world without Amulet,
 preserves the ground, writes exact block properties, and reads the saved chunks

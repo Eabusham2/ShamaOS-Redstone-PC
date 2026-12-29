@@ -1,8 +1,8 @@
 # ShamaOS complete requirements and acceptance contract
 
-Reconciled with the planning conversation and owner instructions; latest
-capacity amendment recorded on November 13, 2026 (America/Chicago); the latest
-conditional RAM and physical-compaction instruction was renewed November 25.
+The December 28, 2026 capacity amendment directs the generator to reuse
+space inside the existing perimeter. It supersedes the November capacities
+while retaining the software limits, display and persistence requirements.
 
 This is the implementation checklist for the complete promised Minecraft computer.
 It supplements `INITIAL_SPEC_AND_TRANSCRIPTS.md`; implementation shortcuts and
@@ -15,8 +15,8 @@ successful compile, a manifest capacity, or an opcode name is not behavioral pro
 - Finish the physical design, interconnection, timing and assembly at the agreed
   specifications. Further software RAM optimization should focus on Editor and
   File Explorer. Reduce installed RAM only if the largest fully supported app
-  workload fits at approximately 30–70% of a clean smaller capacity; retain
-  96 KiB otherwise. A truncated document or removed feature cannot justify a
+  workload fits at approximately 30–70% of a clean smaller capacity.
+  A truncated document or removed feature cannot justify a
   capacity reduction. Commit verified progress as it becomes available.
 
 - The earlier continuation accepted the shipped-program sizes, but the
@@ -39,30 +39,19 @@ successful compile, a manifest capacity, or an opcode name is not behavioral pro
   physical redstone. Python/Yosys construct and verify the machine; they do not
   secretly perform its runtime computation. Command blocks must not compute the
   program or hashes on behalf of decorative circuits.
-- Preserve the owner-amended default capacities, including the renewed cache
-  reduction request (November 13, 2026): 32-bit CPU, 16
-  architectural registers, 96 KiB RAM, 4 KiB physical cache/fast scratch,
-  200 KiB flash, 16 KiB VRAM, and a readable
-  320x180 one-bit lamp display. Banked layout is allowed; document physical
-  capacity, access latency, and the actual cache/scratchpad semantics accurately.
-- The latest request reopens application optimization and requires a materially
-  smaller cache construction. Reduce duplicate app routines and instruction
-  storage while retaining every feature. The 4 KiB cache holds the executable
-  prefix; the existing 8 KiB RAM backing retains the complete program and its
-  directly executable tail. This preserves the 8 KiB execution limit without
-  another RAM allocation. Report code length, actual cached bytes and uncached
-  tail separately. Physical routing savings require complete geometry and
-  timing checks, independently of software byte savings.
-- This explicit amendment replaces the earlier 1 MiB RAM / 4 MiB flash target.
-  RAM uses 24 full 4 KiB banks; flash uses 50 full 4 KiB banks, with no
-  padded or inaccessible substitute cells. The latest owner instruction replaces
-  the intermediate 224 KiB proposal with 200 KiB, conditional on reducing the
-  history-save temporary copy to at most 8 KiB while preserving every record
-  and recovery after interrupted saves. The screen, assembler, controls, all supporting circuits and
-  every software feature remain required. Seek further size and speed improvements,
-  including parallel buses in unused space inside the perimeter, and validate the
-  actual resulting behavior before claiming an improvement.
-- The latest RAM halving is conditional on every shipped application retaining
+- Preserve the 32-bit CPU, 16 architectural registers, 128 KiB RAM, 8 KiB
+  physical cache, 256 KiB flash, 32 KiB VRAM and 320x180 one-bit lamp display.
+  Use full, addressable 4 KiB banks. Check capacity and transaction boundaries
+  at the hardware, firmware and application interfaces.
+- Keep all 8 KiB of executable space in cache with its existing backing in RAM.
+  Retain the per-app accounting of actual code, cached bytes and uncached tail.
+  Use spare VRAM for addressable sprite storage and keep the original sprite
+  page and both video buffers compatible.
+- Keep the history-save temporary copy at or below 8 KiB, preserving every
+  record and recovery after interrupted saves. Validate physical routes,
+  timing and software behavior separately. A smaller software image alone
+  does not demonstrate a smaller circuit.
+- Any RAM reduction remains conditional on every shipped application retaining
   its required behavior. Preserve the complete 65,535-byte editable source,
   16,380-byte assembly/save output, 8 KiB execution capacity and full Miner
   state/software-SHA workspace. Check app switches and allocator ownership where
@@ -126,7 +115,7 @@ successful compile, a manifest capacity, or an opcode name is not behavioral pro
 | M03 | Live complete hash/target, nonce, attempts, generation, validity, execution mode and measured rate. Indicators derive from computation and elapsed ticks. |
 | M04 | Select software or native accelerated SHA and compare correct results and measured work/rate. |
 | M05 | Persist and restore run state and history, including full hash, full target, nonce, attempts, generation, status and timer/counter. App exit and shutdown use the same persistence path. |
-| M06 | Preserve all 256 complete 128-byte history records while limiting each history update's temporary copy to at most 8 KiB. A smaller journaled record update is allowed if the last committed state and idempotent interrupted-write recovery remain correct. Test the complete installed 200 KiB image, repeated saves, record boundaries, protection and recovery. |
+| M06 | Preserve all 256 complete 128-byte history records while limiting each history update's temporary copy to at most 8 KiB. A smaller journaled record update is allowed if the last committed state and idempotent interrupted-write recovery remain correct. Test the complete installed 256 KiB image, repeated saves, record boundaries, protection and recovery. |
 
 ## Generator, tests and release gates
 

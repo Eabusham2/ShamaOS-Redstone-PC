@@ -40,7 +40,7 @@ valid bits. A separate automatically filled data word reuses repeated reads,
 including byte accesses in the same aligned word. Writes reach the underlying
 device and invalidate conflicting words. MMIO bypasses this cache. Reset,
 app replacement, `FENCE` and `CFLUSH` invalidate both caches. The existing
-4 KiB executable bank remains separate and its contents are still included
+8 KiB executable cache remains separate and its contents are still included
 in the FAST meter. [Pipeline and coherence tests](../tests/test_cpu_pipeline.py)
 exercise hazards, privilege, branches, code changes and waits.
 

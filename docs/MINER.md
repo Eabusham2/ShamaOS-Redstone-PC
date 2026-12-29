@@ -7,8 +7,8 @@ operations. The software path does not call a native SHA opcode or a host hash
 function. Python `hashlib` is an independent test oracle, not a Minecraft runtime
 service.
 
-The 5,532-byte program uses the 4 KiB executable bank and a 1,436-byte
-RAM tail. The first 3,964 bytes contain its user interface and native path.
+The complete 5,532-byte executable fits the 8 KiB cache. Its RAM
+backing remains available to the supervisor. The first 3,964 bytes contain its user interface and native path.
 It uses 1,008 bytes of private workspace and shares the 1,920-byte supervisor,
 for **8,460 bytes of RAM** including the executable backing.
 
@@ -182,7 +182,7 @@ table slot. The 95% flash guard rejects new saves while allowing recovery of a
 previously committed record. See [FILESYSTEM.md](FILESYSTEM.md) for the exact
 journal format, recovery order and full-disk behavior.
 
-The complete installed image occupies **164.75 KiB / 82.375% of 200 KiB flash**.
+The complete installed image occupies **165 KiB / 64.45% of 256 KiB flash**.
 A history save does not increase that allocation. State saves temporarily need
 one additional 256-byte data block and reclaim the old block after commit.
 
@@ -202,7 +202,7 @@ save after mount:
 That is about **124× fewer simulator cycles for this save**, with no reduction
 in history contents. These are controller-operation measurements under the
 stated DMA model, not a measured Minecraft wall-clock speedup. The complete
-200 KiB image is separately tested through every record slot, repeated saves,
+256 KiB image is separately tested through every record slot, repeated saves,
 fragmentation, interruption and recovery.
 
 The [retained comparison](evidence/history-journal-2026-11-13.json) records exact

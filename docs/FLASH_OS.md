@@ -33,9 +33,9 @@ and mapped-shell checks reject the retired hardware interfaces.
 ## Boot and execution
 
 The [linker](../src/shamaos/flash_link.py) resolves absolute word-PC branches
-and byte-addressed read-only data. The current system file contains **16,004
-bytes of instructions and 6,212 bytes of tables**. Its 22,216 bytes occupy
-87 blocks, or 22,272 bytes, starting at flash offset `0x23C00`.
+and byte-addressed read-only data. The current system file contains **16,088
+bytes of instructions and 6,212 bytes of tables**. Its 22,300 bytes occupy
+88 blocks, or 22,528 bytes, starting at flash offset `0x23C00`.
 The compatibility files `kernel.sys` and `boot.sys` remain on the installation
 media. Reset and trap dispatch use the first two words of `os.sys`.
 
@@ -44,11 +44,11 @@ media. Reset and trap dispatch use the first two words of `os.sys`.
 | Word PC `0x10000` | Reset vector, physical mapping through the flash adapter |
 | Word PC `0x10001` | Service or interrupt vector |
 | Word PC `0..0x7FF` | Foreground execution window, 8 KiB |
-| Byte `0x0000..0x0FFF` | Physical cache with the active program prefix |
-| Byte `0x1000..0x1FFF` | Executable tail in RAM |
-| Byte `0x20000..0x20FFF` | Supervisor access to the underlying RAM prefix |
-| Byte `0x40000..0x456C7` | Read-only supervisor mapping of the installed system file |
-| Byte `0x01000000..0x01031FFF` | 200 KiB persistent flash |
+| Byte `0x0000..0x1FFF` | Two 4 KiB cache banks holding the executable window |
+| Byte `0x2000..0x1FFFF` | Direct RAM, with supervisor and app workspace protections |
+| Byte `0x20000..0x21FFF` | Supervisor-only access to both RAM backing pages |
+| Byte `0x40000..0x4571B` | Read-only supervisor mapping of the installed system file |
+| Byte `0x01000000..0x0103FFFF` | 256 KiB persistent flash |
 
 The CPU checks both vector instructions and the executable boundary.
 The data tables cannot be fetched as instructions. Mount checks the fixed
@@ -65,7 +65,10 @@ The supervisor reserves **1,920 RAM bytes** for its frame, stacks, app
 state and filesystem workspace. Its protected address ranges include
 unassigned padding. During assembly the user program stays in cache while
 the CPU borrows the backing page for symbols. It writes that page back on
-both success and failure. The rest of the foreground code stays in RAM.
+both success and failure. The whole foreground program stays in cache.
+An aligned supervisor word store to the executable window writes both
+cache and RAM in parallel. Foreground and partial stores update only cache.
+Assembly uses halfword stores for any output overlapping live symbol scratch.
 See [memory ownership](MEMORY.md#compact-main-ram-address-map).
 
 ## Calls and interrupts

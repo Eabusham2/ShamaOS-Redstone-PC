@@ -24,9 +24,9 @@ state and resumes the new executable at PC 0.
 | `00C` | SYS_SHUTDOWN | Complete persistence/cleanup before permitting clock gating |
 | `010` | SYS_ALLOC | r1 requested bytes; return zeroed allocation base; exhaustion initiates visible OS recovery |
 | `011` | SYS_FREE | r1 exact allocation base; clear and release allocation |
-| `012` | SYS_RAM_USAGE | r1 used bytes, r2 total bytes (98,304) |
-| `013` | SYS_CACHE_USAGE | r1 used cached-prefix bytes, r2 physical total (4,096); the complete executable is also counted in RAM |
-| `014` | SYS_CACHE_FLUSH_APP | Copy only the active cached prefix to its RAM backing; retain executable contents and the direct-RAM tail; return copied bytes |
+| `012` | SYS_RAM_USAGE | r1 used bytes, r2 total bytes (131,072) |
+| `013` | SYS_CACHE_USAGE | r1 used cached-prefix bytes, r2 physical total (8,192). The complete executable is also counted in RAM |
+| `014` | SYS_CACHE_FLUSH_APP | Copy the active executable from cache to its RAM backing and return the copied byte count |
 | `015` | SYS_EDITOR_RESIZE | Editor only. Request 0–65,536 document bytes in r1. Returns the actual size in whole 4 KiB pages, or −7 and r2 = −1 on a heap conflict. New and released pages are cleared. |
 | `016` | SYS_PEEK_WORD | Monitor only. r1 aligned byte address. Returns the word and status zero, or −1 on invalid access. |
 | `017` | SYS_MONITOR_SAMPLE | r1 completed app index 0–7, newest first. r2 field 0–7. Returns one value and status zero, or −1 if unavailable. |
@@ -43,7 +43,7 @@ busy SHA cycles, busy GPU cycles, RAM bytes, FAST bytes and flash bytes.
 The eight records occupy protected RAM at `0x2300..0x23FF`. The entire
 preceding page belongs to the supervisor data stack.
 
-`SYS_PEEK_WORD` accepts RAM, the backing alias at `0x20000..0x20FFF`,
+`SYS_PEEK_WORD` accepts RAM, the backing alias at `0x20000..0x21FFF`,
 and the flash aperture. It cannot access MMIO or write anything.
 `SYS_NEXT_PROGRAM` skips the installed shortcut names and non-executable
 files. The returned address expires on a filesystem mutation.
@@ -57,20 +57,20 @@ by a CPU trap into flash firmware even if the foreground app does not poll.
 App IDs are Desktop 0, Editor 1, Files 2, Miner 3, Monitor 4, Terminal 5,
 Calculator 6, Paint 7, and Settings 8. Staged user code runs as app 15.
 
-The foreground heap arena is `0x3000..0x17FFF`: 21 candidate pages of 4 KiB,
+The foreground heap arena is `0x3000..0x1FFFF` and has 29 pages of 4 KiB,
 with up to 16 live allocation records. Pages intersecting the active app's
 workspace are excluded. Allocation rounds up to pages, initializes them to zero, and
 reports reserved pages in usage. Free/exit clears them before reuse.
 
 | App | Initially allocatable heap | Largest contiguous allocation |
 |---|---:|---:|
-| Editor menu | 84 KiB | 84 KiB |
-| Editor with all 16 pages | 20 KiB | 16 KiB |
-| File Explorer | 84 KiB | 84 KiB |
-| Miner / Monitor | 80 KiB | 76 KiB |
-| Terminal | 80 KiB | 72 KiB |
-| Paint / Settings | 80 KiB | 76 KiB |
-| Desktop / Calculator / staged user code | 84 KiB | 84 KiB |
+| Editor menu | 116 KiB | 116 KiB |
+| Editor with all 16 pages | 52 KiB | 48 KiB |
+| File Explorer | 116 KiB | 116 KiB |
+| Miner / Monitor | 112 KiB | 108 KiB |
+| Terminal | 112 KiB | 104 KiB |
+| Paint / Settings | 112 KiB | 108 KiB |
+| Desktop / Calculator / staged user code | 116 KiB | 116 KiB |
 
 Close/save errors preserve the live app and appear in `SYS_LIFECYCLE_STATUS`.
 Normal GUI launch calls use a zero forced-discard flag. If saving fails, the
@@ -86,7 +86,7 @@ document. Editor reserves one page for an open empty document and none on its me
 Unused heap pages, unfilled code-slot capacity and unassigned RAM ranges are not
 reported as used. The table above gives available page capacity for each app;
 `total - used` is not a contiguous allocation promise. Each allocated 4 KiB page
-adds 4.1667 percentage points to RAM use.
+adds 3.125 percentage points to RAM use.
 
 | Foreground app | Assigned workspace bytes | RAM ranges |
 | --- | ---: | --- |
@@ -99,7 +99,7 @@ adds 4.1667 percentage points to RAM use.
 | Paint | 272 | `0x4200..0x430F` |
 | Desktop / Calculator / staged user code (app 15) | 0 | No fixed main-RAM workspace |
 
-Fast-memory usage counts the executable prefix up to 4,096 bytes. The CPU
+Fast-memory usage counts the complete executable up to 8,192 bytes. The CPU
 stacks and GPU queue use private banks. Filesystem state is included in the
 supervisor's RAM total. During `SYS_ASSEMBLE` the supervisor borrows the
 backing page under the cache, then restores all 4 KiB before returning.
@@ -243,7 +243,7 @@ at wraparound. [GPU.md](GPU.md) defines the commands and bounds.
 
 `SYS_ASSEMBLE` (`060`) takes a source pointer in r1, source length in r2,
 output RAM pointer in r3 and output capacity in r4. The complete source must
-fit in RAM or in mapped flash (`0x01000000..0x01031FFF`) and span 1 through
+fit in RAM or in mapped flash (`0x01000000..0x0103FFFF`) and span 1 through
 65,536 bytes. Output must fit in word-aligned RAM. When both buffers are in RAM,
 their ranges must be disjoint.
 The CPU assembler shares 256 slots between labels and definitions, with up to eight tokens
@@ -265,8 +265,8 @@ extent in place. RAM-staged launches use the same original address ranges.
 Staging normally lies within `0x14000..0x17FFF`; Editor and Files may instead
 borrow a nonoverrunning range within `0x4000..0x13FFF`. The pointer and byte
 length must be word aligned and the length nonzero. Executables may use at most
-8,192 bytes in the existing executable RAM window. Its first 4,096 bytes also
-reside in physical cache; any tail executes directly from RAM. Larger results can still be assembled and saved,
+8,192 bytes in the existing executable RAM window. All loaded bytes also
+reside in physical cache. Larger results can still be assembled and saved,
 but attempting to execute them initiates the visible code-capacity recovery.
 Normal close/save precedes loading; the staging
 workspace is cleared only after the complete RAM copy and cached prefix finish, before control

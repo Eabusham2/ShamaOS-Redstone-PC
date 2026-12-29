@@ -1,12 +1,12 @@
 # Reproduce complete physical cache validation
 
 The **Validate complete physical cache world** Actions workflow runs the current
-4 KiB cache through production placement, native Minecraft world writing,
+8 KiB cache through production placement, native Minecraft world writing,
 independent readback, actual redstone execution and save/reopen. It is an
 engineering check for one memory subsystem. It cannot certify the whole PC or
 publish a finished-world release.
 
-## Completed baseline and current compact retry
+## Earlier single-bank result
 
 [Run 45351382058](https://github.com/Eabusham2/ShamaOS-Redstone-PC/actions/runs/45351382058)
 completed successfully on source `6785ca9`. Its final report and independent
@@ -21,10 +21,11 @@ to all 116 registers, rejects the deliberately excessive clock rate, executes
 601 transaction frames and checks 1,605,632 stored bits across 49 full-storage
 checkpoints. Its saved-state reopening independently checks all 32,768 bits.
 
-This result belongs to the earlier geometry. The shorter cache routes from
-`eea3220` and the four-block memory layout from `1c1d70d` require a new complete
-run; that compact candidate is being generated and validated separately.
-Neither cache result certifies the complete computer.
+The current two-bank layout requires fresh physical testing. Its independent
+reference covers the 4 KiB boundary and both banks up through the last word.
+The RTL reference and the retained storage oracle can be checked with
+`--stop-after prepare` before any controller placement. This comparison does
+not exercise a generated world.
 
 ## Run it
 
@@ -49,13 +50,13 @@ Stages run in this order:
 
 | Stage | Required evidence |
 |---|---|
-| `prepare` | Fresh mapping and the real controller RTL's 601-frame reference sequence |
+| `prepare` | Fresh mapping and the real controller RTL's 649-frame reference sequence |
 | `geometry` | Production layout, every original connection, physical clock balancing and retained placement manifest |
 | `world` | Two independent block-union checks, native world write and independent readback |
 | `runtime` | Every saved chunk/section exported for the actual redstone runner, with exact physical input/output bindings |
 | `clocks` | Every register's delivered pulses, including their spacing, and a deliberately excessive clock rate that must fail |
-| `transactions` | Full reads/writes and 49 full-storage checkpoints, followed by saved-state restoration and a fresh process |
-| `audit` | Independent verification of the original artifacts, all 1,605,632 stored-bit assertions and all 32,768 reopened bits |
+| `transactions` | Full reads/writes and 53 full-storage checkpoints, followed by saved-state restoration and a fresh process |
+| `audit` | Independent verification of the original artifacts, all 3,473,408 stored-bit assertions and all 65,536 reopened bits |
 
 Choosing an earlier stage deliberately leaves full validation pending. A zero
 exit status from a partial run is **not** a complete cache result. The final

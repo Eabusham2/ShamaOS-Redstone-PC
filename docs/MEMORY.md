@@ -4,23 +4,16 @@
 
 | Memory | Bytes | 4 KiB banks |
 |---|---:|---:|
-| Executable cache / fast region | 4,096 | 1 |
-| Main RAM | 98,304 | 24 |
-| Persistent flash | 204,800 | 50 |
-| VRAM | 16,384 | 4 |
-| **Total** | **323,584 (316 KiB)** | **79 full banks** |
+| Executable cache / fast region | 8,192 | 2 |
+| Main RAM | 131,072 | 32 |
+| Persistent flash | 262,144 | 64 |
+| VRAM | 32,768 | 8 |
+| **Total** | **434,176 (424 KiB)** | **106 full banks** |
 
-That total contains **2,588,672 physical stored bits**. The latest owner
-instruction selects **200 KiB flash** with a history-save temporary-copy budget
-of at most 8 KiB. The implemented 128-byte record journal uses existing reserved
-metadata, preserves every record and supports interrupted-save recovery without
-allocating a replacement history extent. The renewed cache reduction request halves physical cache to 4 KiB; RAM remains
-96 KiB and VRAM 16 KiB. The original 8 KiB executable RAM window remains, with
-its first 4 KiB cached and any tail executed directly from RAM. The screen and
-application feature contract remain intact; every bit is physical storage.
-
-Each default bank contains 1,024 words of 32 bits. Flash therefore has exactly
-204,800 bytes in 50 full banks. The generic half-bank implementation and its
+The four memory systems contain **3,473,408 physical stored bits**. The full
+8 KiB application window fits in cache. The history journal still stages one
+128-byte record in reserved metadata. Each bank contains 1,024 words of 32
+bits and uses all of its cells. The generic half-bank implementation and its
 250 KiB regression fixtures remain supported, but the default machine no longer
 needs a partial bank. Capacity does not change when banks are stacked vertically.
 
@@ -56,8 +49,8 @@ CPU/GPU logic and external routes.
 
 Each shorter horizontal lock and mask line saves 31 conductors and 31 supports
 per row. Across 1,024 rows this removes **126,976 blocks per bank**. Across the
-79 installed banks it removes **10,031,104 operations** and brings storage and
-internal bus emission to **147,301,504**. A 2 KiB bank emits 932,736 blocks.
+106 installed banks it removes **13,459,456 operations** and brings storage and
+internal bus emission to **197,645,056**. A 2 KiB bank emits 932,736 blocks.
 The input tower now drives south along its own data column. An eastward
 three-block tap on the tighter pitch also drove its neighbor during a write.
 The [native results](evidence/four-block-memory-runtime.json) cover full and
@@ -81,11 +74,15 @@ also shorten shared wiring if the bank-selection, data and read-return
 backbones are redesigned around the stack.
 
 The default world has grass at Y=-61 and the lowest circuit support at Y=-60.
-The revised **79-bank** layout uses **three horizontal memory columns**. Two
-hold flash (30 + 20 full banks). The third
-stacks cache's one bank, VRAM's four and RAM's 24, with four-block separators
-between independent fabrics. It reaches Y=295; flash reaches Y=299 and the upright screen reaches Y=304. Grass, dirt
-and bedrock remain intact. Higher grass presets fall back to fewer layers or
+The **106 banks** share four horizontal columns. Starting farthest from
+the operator, the first two columns each contain 30 flash banks. Four
+flash banks sit below 26 RAM banks in the third column. Its RAM decoder
+is inset 32 blocks so the two sets of control circuits clear one another.
+The last column contains two cache banks, six RAM banks and eight VRAM
+banks. Four blocks separate independent storage layers. The highest local
+RAM circuit reaches Y=303 and the screen reaches Y=304. The raised diagnostic
+panel fits behind the keyboard at Y=92 through 245. Grass, dirt and bedrock
+remain intact. Higher grass presets fall back to fewer layers or
 separate columns when the shared stack cannot satisfy world-height and routing
 clearance. The complete upright screen separately requires grass at Y=-46 or
 lower; fitting the memories alone is not sufficient for a complete build.
@@ -136,34 +133,28 @@ the final route, decoder and storage timing.
 
 | Fabric | Bank modules | Logical tiles | Storage-only chunks | With local controls and decoder |
 |---|---:|---:|---:|---:|
-| Cache | 1 | 1 | 3,465 | 7,328 |
-| Main RAM | 24 | 1 | 3,465 | 6,558 |
-| Flash | 50 | 2 | 6,930 | 13,116 |
-| VRAM | 4 | 1 | 3,465 | 6,943 |
-| **Occupied union, sharing cache/RAM/VRAM X/Z** | **79** | **3 horizontal columns** | **10,395** | **20,446** |
+| Cache | 2 | 1 | 3,465 | 7,713 |
+| Main RAM | 32 | 2 | 6,930 | 14,271 |
+| Flash | 64 | 3 | 10,395 | 20,057 |
+| VRAM | 8 | 1 | 3,465 | 6,942 |
+| **Occupied union** | **106** | **4 horizontal columns** | **14,630** | **28,544** |
 
-The three non-flash fabrics share horizontal chunks at different heights.
-Their occupied union is **7,330 chunks** with local wiring; adding their separate
-counts would overcount **13,499 chunks**. Storage alone occupies 26 region files
-and has a **42,790,912-byte** minimum Anvil sector/header cost. That is a lower
-bound, not a forecast of the compressed world file size.
+Counting overlaps once saves 20,439 horizontal positions across the four
+memory systems. The storage cells alone touch 39 regions with a minimum
+sector and header cost of 60,243,968 bytes. Compression and other devices
+change the final save size.
 
-Storage cells/internal bank buses emit **147,301,504 placement operations**.
-Local selectors/returns add **36,680,118**, binary decoders **3,662,424** and
-screen/controls/debug/clock **2,391,931**, producing **190,035,977 regular-component
-placement operations**. These are emission operations, not a claim of that many
-unique blocks in a complete world. Every default bank is full; the smaller
-capacity is implemented by fewer literal banks, without inaccessible padding.
-
-| Measured regular component | Occupied horizontal chunks |
+| Regular circuits | Placement operations |
 |---|---:|
-| Cache + RAM + VRAM shared column, including local wiring | 7,330 |
-| Flash, including local wiring | 13,116 |
-| Screen | 108 |
-| Keyboard/controller circuitry | 47 |
-| Debug panel | 9 |
-| Clock | 17 |
-| **Regular-component union** | **20,627** |
+| Storage and internal bank buses | 197,645,056 |
+| Local selectors and read returns | 49,215,640 |
+| Binary row decoders | 5,120,840 |
+| Screen, controls, diagnostics and oscillator | 2,391,931 |
+| **Total** | **254,373,467** |
+
+A placement operation can revisit a coordinate. The screen, controls,
+diagnostic wall and oscillator add 108, 47, 9 and 17 horizontal chunks,
+respectively. Together with memory, they occupy **28,725 chunks**.
 
 The full 320×180 panel now stands upright, with three-block column pitch and
 two-block row pitch. Its **2,371,162 placements / 108 occupied chunks** are
@@ -176,9 +167,9 @@ corrects alternating row polarity. Rectangular physical pitch widens the image;
 the standing-view projection and obstruction checks are distinct from actual
 Minecraft-client legibility and complete-world routing.
 
-At the default origin the compact layout spans X = −2,685 through 3,519
-and Z = −1,424 through 513. Its 6,205 × 1,938 blocks span 388 × 122 chunks.
-The fixed devices touch 34 regions and require at least 84,766,720 bytes
+At the default origin the compact layout spans X = −2,637 through 3,583
+and Z = −1,408 through 513. Its 6,221 × 1,922 blocks span 389 × 121 chunks.
+The fixed devices touch 44 regions and require at least 118,018,048 bytes
 of Anvil sectors and headers. The generator turns the whole storage area
 about a chunk corner. Every address retains the same bank, word and bit
 order. The flash and RAM readers use the recorded orientation when locating
@@ -196,9 +187,10 @@ the locked repeaters. Older saves default to north/south storage.
 | Four-block memory pitch with isolated write taps | 21,397 | 83,600 | 190,035,905 |
 | Chunk-aligned decoders, staggered flash, display and input probes | 20,627 | 59,094 | 190,035,977 |
 | Storage across the back of the console | 20,627 | 51,992 | 190,035,977 |
-| **Shorter approach over the front flash stack** | **20,627** | **47,336** | **190,035,977** |
+| Shorter approach over the front flash stack | 20,627 | 47,336 | 190,035,977 |
+| **106 banks with shared end columns and raised diagnostics** | **28,725** | **47,069** | **254,373,467** |
 
-The 30-bank and 20-bank flash stacks reach different heights. The
+In the previous layout the 30-bank and 20-bank flash stacks reached different heights. The
 [layout calculation](../src/shamaos/layout.py) measures the stair run above
 each tile and its decoder. This moves all four memory systems 192 blocks
 closer to the operator without moving the display or any control. The bank
@@ -253,14 +245,16 @@ replace the current bank. Density claims alone are insufficient.
 ## Runtime allocation and persistence
 
 The CPU resets into `os.sys`. A launch resolves the live BIN by its
-canonical name and fills the 8 KiB execution window. The visible first
-4 KiB is mirrored into a separate physical bank. The Monitor's FAST
-meter counts this prefix. The automatic instruction and data caches
-inside the CPU have their own tags and consume no application RAM.
+canonical name and fills the 8 KiB execution window. The loader writes the full program
+to cache and backing RAM in parallel. The Monitor's FAST meter counts the
+program bytes in cache. Automatic instruction and data caches inside the
+CPU have their own tags and consume no application RAM.
 
 The GPU reserves two 7,200-byte frames, 256 bytes of text staging and
-1,024 bytes for sprites. That leaves 704 bytes unused in the 16 KiB
-VRAM bank group. Its 256-entry command FIFO has four private banks.
+17 sprite pages of 1,024 bytes each. The original page remains the default.
+The [page selector](GPU.md#physical-vram-layout) makes the upper 16 KiB
+available to applications. The 32 KiB VRAM bank group has 704 bytes spare.
+The 256-entry command FIFO has four private banks.
 
 ### Current software usage snapshot
 
@@ -272,15 +266,15 @@ includes all supported document and assembly workspaces.
 
 | App | Code bytes | Initial RAM | RAM used | FAST bytes | Uncached tail | Peak RAM |
 |---|---:|---:|---:|---:|---:|---:|
-| Desktop | 356 | 2,276 | 2.32% | 356 | 0 | 2,276 |
-| Editor | 4,084 | 6,216 | 6.32% | 4,084 | 0 | 71,764 |
-| File Explorer | 3,200 | 5,332 | 5.42% | 3,200 | 0 | 5,332 |
-| Bitcoin Miner | 5,532 | 8,460 | 8.61% | 4,096 | 1,436 | 8,460 |
-| System Monitor | 1,800 | 3,784 | 3.85% | 1,800 | 0 | 3,784 |
-| Terminal | 756 | 2,828 | 2.88% | 756 | 0 | 2,828 |
-| Calculator | 1,464 | 3,384 | 3.44% | 1,464 | 0 | 3,384 |
-| Paint | 704 | 2,896 | 2.95% | 704 | 0 | 2,896 |
-| Settings | 616 | 2,808 | 2.86% | 616 | 0 | 2,808 |
+| Desktop | 356 | 2,276 | 1.74% | 356 | 0 | 2,276 |
+| Editor | 4,084 | 6,216 | 4.74% | 4,084 | 0 | 71,764 |
+| File Explorer | 3,200 | 5,332 | 4.07% | 3,200 | 0 | 5,332 |
+| Bitcoin Miner | 5,532 | 8,460 | 6.45% | 5,532 | 0 | 8,460 |
+| System Monitor | 1,800 | 3,784 | 2.89% | 1,800 | 0 | 3,784 |
+| Terminal | 756 | 2,828 | 2.16% | 756 | 0 | 2,828 |
+| Calculator | 1,464 | 3,384 | 2.58% | 1,464 | 0 | 3,384 |
+| Paint | 704 | 2,896 | 2.21% | 704 | 0 | 2,896 |
+| Settings | 616 | 2,808 | 2.14% | 616 | 0 | 2,808 |
 
 Terminal uses 32 bytes for input and 120 bytes for a reusable five-command
 list in RAM. This saves 872 workspace bytes. Its smaller executable brings
@@ -306,19 +300,22 @@ borrows the existing 4 KiB RAM backing under cache. The additional
 
 | Allocation | Bytes | KiB | Share |
 |---|---:|---:|---:|
-| Filesystem metadata and journal | 4,608 | 4.50 | 2.250% |
-| Complete editable program sources | 80,128 | 78.25 | 39.125% |
-| Application BIN files | 19,456 | 19.00 | 9.500% |
-| Boot and kernel compatibility files | 512 | 0.50 | 0.250% |
-| Recovery copies of kernel, Desktop, Editor and Files | 7,680 | 7.50 | 3.750% |
-| Shared CPU firmware and read-only tables in os.sys | 22,272 | 21.75 | 10.875% |
-| Miner history: 256 complete records | 32,768 | 32.00 | 16.000% |
-| Miner saved state | 256 | 0.25 | 0.125% |
-| Welcome documents | 1,024 | 1.00 | 0.500% |
-| **Total** | **168,704** | **164.75** | **82.375%** |
+| Filesystem metadata and journal | 4,608 | 4.50 | 1.758% |
+| Complete editable program sources | 80,128 | 78.25 | 30.566% |
+| Application binaries and two compatibility files | 19,968 | 19.50 | 7.617% |
+| Recovery copies of kernel, Desktop, Editor and Files | 7,680 | 7.50 | 2.930% |
+| Shared CPU firmware and read-only tables in os.sys | 22,528 | 22.00 | 8.594% |
+| Miner history with all 256 records | 32,768 | 32.00 | 12.500% |
+| Miner saved state | 256 | 0.25 | 0.098% |
+| Welcome documents | 1,024 | 1.00 | 0.391% |
+| **Total** | **168,960** | **165.00** | **64.453%** |
 
-Flash has **36,096 bytes free**, including the reserved 5%. New allocations
-can use **25,856 bytes** before reaching the 190 KiB guard.
+Flash has **93,184 bytes free**, with **79,872 bytes** available for new
+allocations below the guard. ShamaFS rounds the 95% ceiling down to 972
+whole 256-byte blocks (243 KiB). A fresh installation can save and reopen a
+65,535-byte source file. A subsequent copy-on-write save still needs enough
+space for the replacement before it releases the old extent.
+
 The 7,668-byte recovery bundle holds the kernel and protected copies of
 Desktop, Editor and Files. All nine applications also have normal editable
 assembly source and live binary files. Launching from a shortcut re-resolves
@@ -345,7 +342,7 @@ system code and welcome documents are accounted for separately.
 
 | Region | Inclusive physical RAM byte addresses | Size |
 |---|---|---:|
-| Foreground executable backing, including the hidden prefix | `0x0000..0x1FFF` | 8 KiB |
+| Foreground executable backing, covered by both fast banks | `0x0000..0x1FFF` | 8 KiB |
 | Supervisor frame and 32 return addresses | `0x2000..0x20BF` | 192 bytes |
 | Monitor allocation totals during display | `0x20C0..0x20FF` | 64 bytes |
 | Supervisor state and heap records | `0x2100..0x21FF` | 256 bytes |
@@ -354,7 +351,7 @@ system code and welcome documents are accounted for separately.
 | Filename workspace | `0x2400..0x248F` | 144 bytes |
 | Editor lifecycle context | `0x2600..0x2643` | 68 bytes |
 | Filesystem workspace | `0x2700..0x2A7F` | 896 bytes |
-| General page arena, with per-app exclusions below | `0x3000..0x17FFF` | 84 KiB |
+| General page arena, with per-app exclusions below | `0x3000..0x1FFFF` | 116 KiB |
 | On-demand Editor document and assembly output | `0x4000..0x13FFF` | 64 KiB |
 | Optional user-program RAM staging | `0x14000..0x17FFF` | 16 KiB |
 | Miner header / digests / state / history / software SHA, overlays source | `0x4000..0x43EF` | 1,008 bytes |
@@ -363,9 +360,10 @@ system code and welcome documents are accounted for separately.
 | Settings record and filename, overlays source | `0x4000..0x410F` | 272 bytes |
 | Paint record and filename, overlays source | `0x4200..0x430F` | 272 bytes |
 
-CPU reads and writes below `0x1000` reach cache. Addresses `0x1000..0x1FFF`
-reach the executable RAM tail directly. Only supervisor code can use
-`0x20000..0x20FFF` to write the backing page under the cache. A flush writes
+Addresses `0x0000..0x1FFF` reach the two executable cache banks. Aligned
+supervisor word stores write the RAM backing at the same time. Partial
+stores and foreground stores update only cache. The supervisor can also
+use `0x20000..0x21FFF` for direct access to the backing RAM. A flush writes
 the executable prefix back to RAM. Foreground accesses are excluded from
 `0x2000..0x23FF` and `0x2700..0x2FFF`, including unused space around state.
 The small legacy `kernel.sys` and `boot.sys` files remain for compatibility.
@@ -379,24 +377,24 @@ into its own buffer after replacement.
 Staged launch retains source words until the complete RAM copy and cached prefix finish, including
 when the staging region is part of an outstanding heap allocation.
 
-The allocator tracks up to 16 live allocations across 21 pages.
+The allocator tracks up to 16 live allocations across 29 pages.
 An open document uses the same bitmap as the heap. With a maximum-size
-document 20 KiB remains available. The longest run is then 16 KiB.
+document 52 KiB remains available. The longest run is then 48 KiB.
 The last column combines the largest workspace and remaining heap.
 
 | App | Initial heap | Longest initial run | Heap at peak workspace | Peak RAM with remaining heap |
 |---|---:|---:|---:|---:|
-| Desktop | 84 KiB | 84 KiB | 84 KiB | 89.84% |
-| Editor | 84 KiB | 84 KiB | 20 KiB | 93.84% |
-| File Explorer | 84 KiB | 84 KiB | 84 KiB | 92.93% |
-| Bitcoin Miner | 80 KiB | 76 KiB | 80 KiB | 92.22% |
-| System Monitor | 80 KiB | 76 KiB | 80 KiB | 87.17% |
-| Terminal | 80 KiB | 72 KiB | 80 KiB | 87.84% |
-| Calculator | 84 KiB | 84 KiB | 84 KiB | 90.93% |
-| Paint | 80 KiB | 76 KiB | 80 KiB | 86.27% |
-| Settings | 80 KiB | 76 KiB | 80 KiB | 86.18% |
+| Desktop | 116 KiB | 116 KiB | 116 KiB | 92.36% |
+| Editor | 116 KiB | 116 KiB | 52 KiB | 95.38% |
+| File Explorer | 116 KiB | 116 KiB | 116 KiB | 94.69% |
+| Bitcoin Miner | 112 KiB | 108 KiB | 112 KiB | 93.95% |
+| System Monitor | 112 KiB | 108 KiB | 112 KiB | 90.39% |
+| Terminal | 112 KiB | 104 KiB | 112 KiB | 89.66% |
+| Calculator | 116 KiB | 116 KiB | 116 KiB | 93.21% |
+| Paint | 112 KiB | 108 KiB | 112 KiB | 89.71% |
+| Settings | 112 KiB | 108 KiB | 112 KiB | 89.64% |
 
-Staged user code has 84 KiB available before its own allocations.
+Staged user code has 116 KiB available before its own allocations.
 Freeing memory clears the released pages. Every app replacement scrubs
 unused executable words and the outgoing app's owned workspaces.
 

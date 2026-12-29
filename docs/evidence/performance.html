@@ -58,10 +58,10 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 </div></div>
 <p class="warn" id="limit">Time estimates assume all chunks stay active and every cycle succeeds. No Minecraft runtime speed has been verified.</p>
 <section><h2>How much work changed?</h2>
-<p>Both designs have the same physical memory capacities. The measurements include display work and input handling.</p>
+<p>Both runs include the same input sequence. The current PC fills its 8 KiB cache and RAM backing together. The measurements include display work and input handling.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Core cycles and estimated time">
 <table><thead><tr><th>Workflow</th><th>Earlier cycles</th><th>Current cycles</th><th>Reduction</th><th>Estimated time</th></tr></thead><tbody id="runs"></tbody></table></div>
-<p class="note">Earlier runs use 8daaf8b. The program workflow includes a power cycle, reopening a file, assembling instructions and returning Home. The app workflow visits Miner, Monitor, Terminal, Calculator, Settings and Paint. Both runs open Monitor’s allocation page.</p>
+<p class="note">Earlier runs use ce55caa. The program workflow includes a power cycle, reopening a file, assembling instructions and returning Home. The app workflow visits Miner, Monitor, Terminal, Calculator, Settings and Paint. Both runs open Monitor’s allocation page.</p>
 </section>
 <section><h2>Editor and Miner</h2><p id="editing"></p>
 <div class="scroll" tabindex="0" role="region" aria-label="Mining work and attempts"><table>
@@ -75,7 +75,7 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 </details></section>
 <footer><span id="revision"></span><span>OFFLINE CALCULATOR</span></footer></main>
 <script>
-const data={"raw":70,"firmware":"65eb77d58576","sources":"2078ef07d4f5","startup":204807,"program":1863251,"apps":2313981,"keys":[2994,3008,2936],"rows":[10,10,10],"intervals":{"native":[279696,224],"software":[333505,4]},"overlap":{"native":[43,42,8316,49535],"software":[1,0,9270,49359]}};
+const data={"raw":70,"firmware":"2fa0337098a6","sources":"4846f75d3e07","startup":191204,"program":1712198,"apps":2154344,"keys":[2994,3008,2936],"rows":[10,10,10],"intervals":{"native":[279696,224],"software":[333505,4]},"overlap":{"native":[43,42,8316,49535],"software":[1,0,9270,49359]}};
 const el=id=>document.getElementById(id), output=(id,value)=>{el(id).textContent=value};
 const fmt=(v,d=0)=>v.toLocaleString('en-US',{maximumFractionDigits:d});
 const precise=v=>v<.001||v>=1e6?v.toExponential(3):v.toLocaleString('en-US',{maximumSignificantDigits:5});
@@ -94,7 +94,7 @@ const rows=(id,items)=>{
    for(const value of line)r.insertCell().textContent=value;
  }
 };
-const scenarios=[['Boot to Desktop',204977,data.startup],['Editor to program return',2222164,data.program],['Six additional apps',2446198,data.apps]];
+const scenarios=[['Boot to Desktop',204807,data.startup],['Editor to program return',1863251,data.program],['Six additional apps',2313981,data.apps]];
 function update(){
  const k=Number(el('tap').value), rate=el('rate').valueAsNumber;
  const ticks=data.raw*2**(k+1)*(turbo?1:2);

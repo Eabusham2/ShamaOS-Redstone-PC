@@ -6,10 +6,10 @@ ShamaOS is a 32-bit redstone computer generated as one synthesized SoC plus larg
 flowchart TD
     I["Keyboard and controller"] --> E["Queued input"]
     E --> C["32-bit CPU and native SHA"]
-    C <--> R["96 KiB RAM and 4 KiB fast memory"]
-    C <--> F["200 KiB flash · os.sys, apps and user files"]
+    C <--> R["128 KiB RAM and 8 KiB fast memory"]
+    C <--> F["256 KiB flash · os.sys, apps and user files"]
     C --> G["Independent GPU"]
-    G <--> V["16 KiB VRAM"]
+    G <--> V["32 KiB VRAM"]
     G --> D["320×180 lamp panel"]
 ```
 
@@ -39,25 +39,22 @@ budget nor the accelerated RTL test divider establishes real playing speed.
 
 ## Memory
 
-The default machine has 79 full memory banks.
+The default machine has 106 full 4 KiB banks (1,024 × 32-bit words each).
+Two hold the executable cache, 32 hold RAM, 64 hold flash and eight hold VRAM.
+The 424 KiB fit in four horizontal columns with up to 30 banks each. Two
+columns hold flash alone. The third holds four flash banks below 26 RAM banks.
+The last holds two cache banks, six RAM banks and eight VRAM banks, in that order.
 
-- Cache uses one bank for 4 KiB.
-- RAM uses 24 banks for 96 KiB.
-- Flash uses 50 banks for 200 KiB.
-- VRAM uses four banks for 16 KiB.
-
-Each default bank contains 4 KiB (1,024 × 32-bit words). Flash's 50 banks provide
-exactly 200 KiB without padded storage. The latest owner amendment also requires
-history updates to use at most an 8 KiB temporary copy. The implemented record
-journal stages 128 bytes in reserved metadata with no additional extent; screen, input,
-assembler, compute and OS functionality remain required.
+The history journal stages one 128-byte record in reserved metadata.
+This preserves the 8 KiB limit on temporary copies without needing an extra
+history extent.
 
 The controller checks each requested byte address against the exact installed
 capacity. An in-range request latches its bank and word-row address directly;
 there is no rotating bank/row seek or wraparound of an invalid address.
 Out-of-range requests are rejected before changing those address latches or
 starting a read/write transaction. Bank selects cover exactly the installed
-modules, including the non-power-of-two RAM/flash counts. A ten-bit binary row
+modules, including non-power-of-two counts in older configurations. A ten-bit binary row
 address reaches each tile's physical decoder instead of 1,024 system-wide
 row-select wires.
 
@@ -79,8 +76,9 @@ The CPU fetches [ShamaOS](FLASH_OS.md) from the protected `os.sys` file in
 flash. It mounts ShamaFS and loads a foreground app. The assembler runs
 two passes on this same CPU. GUI code issues commands to the GPU.
 
-The app has an 8 KiB execution window. The loader mirrors its first 4 KiB into
-physical cache, and the CPU executes any remaining bytes directly from RAM.
+The loader fills both the 8 KiB executable cache and its RAM backing in
+parallel. The CPU fetches the whole foreground program from cache. Foreground
+writes remain private to the cache until an explicit writeback.
 
 ## Physical synthesis
 
