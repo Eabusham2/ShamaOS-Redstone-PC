@@ -192,13 +192,19 @@ def test_interrupted_recovery_is_idempotent_including_generation_and_clear(histo
 
 def test_fragmented_flash_retains_all_installed_files_and_repeated_state_log_saves(history_runner, installed_image, tmp_path):
     fs = ShamaFS.deserialize(installed_image.image)
-    for name, size in (("zz-a", 6144), ("zz-b", 6144), ("zz-c", 6144), ("zz-d", 13312)):
-        fs.create_file(name, bytes([size & 255]) * size, FileType.DATA)
+    # Fill the writable tail, then reopen two disjoint holes. A whole
+    # replacement log fits in the free bytes but in neither single hole.
+    available = fs.write_limit_bytes - fs.used_bytes
+    piece = available // (4 * fs.block_size) * fs.block_size
+    for i, suffix in enumerate("abcd"):
+        size = piece if i < 3 else available - 3 * piece
+        fs.create_file("zz-" + suffix, bytes([i+1]) * size, FileType.DATA)
+    assert fs.write_protected
     fs.delete("zz-a")
     fs.delete("zz-c")
-    # Explicitly keep a fragmented layout with no32KiB replacement extent.
+    assert fs.write_limit_bytes - fs.used_bytes >= 32768
     with pytest.raises(OSError, match="contiguous"):
-        fs._find_extent(128)
+        fs._find_extent(fs.stat(HISTORY).block_count)
     before = {entry.name: entry for entry in fs.list_files()}
     result = ShamaFS.deserialize(run_history(history_runner, fs.serialize(), tmp_path, "+mode=interleave"))
     expected = bytes(32768)
