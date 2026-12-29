@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from heapq import heappop, heappush
+from itertools import combinations
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,32 @@ def _batches(nodes, coverage, population, capacity, *, boundary_budget=None):
         yield members, inside
 
 
+def _root_subset(cells, clusters, coverage, population, arity):
+    """Leave room beside one port group without burying every logic leaf.
+
+    With four or five leaves under a four-way root, just one pair or
+    triple has to share a parent. Each signal crossing that extra edge
+    needs two contacts. Each port in the group also needs two contacts.
+    Compare the actual cuts with the normal batch before moving a leaf.
+    """
+    if arity != 4 or len(cells) not in (4, 5):
+        return None
+
+    def cost(group):
+        boundary = Counter()
+        for i in group:
+            boundary.update(coverage[i])
+        links = sum(n < population[bit] for bit, n in boundary.items())
+        return links, links + sum(len(clusters[i]["port_ids"]) for i in group)
+
+    batch, _ = next(_batches(cells, coverage, population, arity))
+    old = cost(batch)
+    # At most ten subsets. Do not trade fewer wires for more terminals.
+    choices = ((cost(group), group) for group in combinations(cells, len(cells) - 2))
+    return min(((score, group) for score, group in choices
+                if score < old and score[1] <= old[1]), default=(old, None))[1]
+
+
 def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
           arity, ports_at_root, port_budget, inline_ports=False):
     """Coarsen actual remaining cuts after each level, keeping receivers intact."""
@@ -211,6 +238,10 @@ def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
             pins = reduce(pins)
         # Use spare root positions for logic. This can remove a whole
         # routing level without increasing the arity or moving any port down.
+        if inline_ports and len(pins) == 1:
+            subset = _root_subset(cells, clusters, coverage, population, arity)
+            if subset:
+                cells = reduce(subset) + [i for i in cells if i not in subset]
         while len(cells) > arity - len(pins):
             cells = reduce(cells)
     active = cells + pins

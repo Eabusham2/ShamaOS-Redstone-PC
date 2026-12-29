@@ -205,3 +205,46 @@ def test_inline_ports_keep_drivers_and_respect_clocks_and_cut_budgets(tmp_path, 
                         assert not signal["boundary_links"]
     with pytest.raises(ValueError,match="inline ports"):
         build_plan(graph,**opts,inline_ports=1)
+
+@pytest.mark.parametrize("width,depth,limit", [(4,5,4), (8,9,16), (24,13,64)])
+def test_spare_root_positions_keep_logic_next_to_its_outputs(tmp_path,monkeypatch,width,depth,limit):
+    from shamaos.hardware import partition_density as density
+
+    graph = _read(tmp_path, *_lanes(width,depth))
+    opts = dict(cell_budget=limit, boundary_budget=128, domain_budget=128, arity=4,
+                ports_at_root=True, port_budget=120, facade=True, shared_prefix_budget=4096,
+                prefix_banks=None, dense_groups=True, inline_ports=True)
+    with monkeypatch.context() as ref:
+        ref.setattr(density, "_root_subset", lambda *args: None)
+        before = build_plan(graph, **opts)
+    after = build_plan(graph, **opts)
+    old, new = _checked_cost(graph,before), _checked_cost(graph,after)
+    assert new.depth == old.depth == 2
+    assert new.links <= old.links and new.terminals < old.terminals
+    assert after["budgets"] == before["budgets"]
+    for key in ("native_cells", "original_port_bits", "original_signal_endpoints_sha256",
+                "original_sink_uses", "clock_leaf_uses"):
+        assert after["summary"][key] == before["summary"][key]
+    nodes = after["clusters"]
+    direct = [nodes[i] for i in nodes[after["root_cluster"]]["children"]]
+    assert len(direct) == 4
+    assert sum(bool(n["cell_ids"]) for n in direct) == 2
+    assert sum(len(n["children"]) for n in direct) == 3
+
+
+def test_root_pair_cost_counts_each_shared_signal_once():
+    from collections import Counter
+    from shamaos.hardware.partition_density import _root_subset
+
+    # Two neighbouring groups share two nets. Each also drives a port
+    # outside the group. The other pair shares only one net.
+    coverage = [Counter(bits) for bits in ((0,1,2),(3,4),(0,1,5),(3,6))]
+    clusters = [dict(port_ids=[n]) for n in range(4)]
+    population = [2]*7
+    assert _root_subset([0,1,2,3],clusters,coverage,population,4) == (0,2)
+    # A root with enough slots already must not introduce another level.
+    assert _root_subset([0,1,2],clusters,coverage,population,4) is None
+    assert _root_subset([0,1,2,3],clusters,coverage,population,5) is None
+    # When all signals stay inside the full batch it is strictly cheaper.
+    private = [Counter(bits) for bits in ((0,1),(1,2),(2,3),(3,0))]
+    assert _root_subset([0,1,2,3],clusters,private,population,4) is None
