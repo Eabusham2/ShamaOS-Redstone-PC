@@ -112,6 +112,17 @@ def _writer_lock(directory):
         yield
 
 
+def _component_plan(graph, *, port_budget, dense_groups):
+    """Use the routed VRAM policy in both the generator and the controller check."""
+    from .system_build import MEMORY_ADAPTERS
+
+    return build_plan(graph, cell_budget=64, boundary_budget=128, domain_budget=128,
+                      arity=4, shared_prefix_budget=4096, prefix_banks=None,
+                      ports_at_root=True, facade=True, port_budget=port_budget,
+                      dense_groups=dense_groups, inline_ports=dense_groups,
+                      direct_bus=dense_groups and graph.source["top"] == MEMORY_ADAPTERS["u_vram"])
+
+
 def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30, port_budget=None,
                  dense_groups=False):
     """Save a separate complete plan with the production facade budgets."""
@@ -128,10 +139,7 @@ def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30
             graph = Graph.read(mapped, top)
         if graph.source["container_sha256"] != mapped_sha256:
             raise ValueError("map changed during graph construction")
-        plan = build_plan(graph, cell_budget=64, boundary_budget=128, domain_budget=128,
-                          arity=4, shared_prefix_budget=4096, prefix_banks=None,
-                          ports_at_root=True, facade=True, port_budget=port_budget,
-                          dense_groups=dense_groups, inline_ports=dense_groups)
+        plan = _component_plan(graph, port_budget=port_budget, dense_groups=dense_groups)
         audit_plan(graph, plan)
         _publish(bundle, lambda out: pickle.dump((graph, plan), out, protocol=5), reserve_bytes)
         checkpoint.verify_files(checkpoint.BOOT_SOURCES)

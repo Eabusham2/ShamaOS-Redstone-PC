@@ -248,3 +248,15 @@ def test_root_pair_cost_counts_each_shared_signal_once():
     # When all signals stay inside the full batch it is strictly cheaper.
     private = [Counter(bits) for bits in ((0,1),(1,2),(2,3),(3,0))]
     assert _root_subset([0,1,2,3],clusters,private,population,4) is None
+
+def test_direct_bus_policy_reserves_one_landing_only_for_dense_physical_ports():
+    from collections import Counter
+    from shamaos.hardware.partition_density import _root_subset
+
+    coverage = [Counter(bits) for bits in ((0,1),(0,1,2,3,4),(1,5),(2,6))]
+    clusters = [dict(port_ids=[n]*4) for n in range(4)]
+    assert _root_subset([0,1,2,3],clusters,coverage,[2,3,2,2,2,2,2],4,True) == (0,2,3)
+    with pytest.raises(PlanningError, match="direct bus"):
+        build_plan(_pipeline(),direct_bus=True)
+    with pytest.raises(PlanningError, match="direct bus"):
+        build_plan(_pipeline(),direct_bus=1)

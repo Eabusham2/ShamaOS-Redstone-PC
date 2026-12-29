@@ -16,7 +16,7 @@ from shamaos import machine_build, memory_timing, placement_restart, system_buil
 from shamaos.bounded_system import BoundedPartition
 from shamaos.cli import _use_compact_geometry
 from shamaos.generator import geometry_from_config, load_config
-from shamaos.hardware.partition_planner import Graph, audit_plan, build_plan
+from shamaos.hardware.partition_planner import Graph, audit_plan
 from shamaos.hardware.register_timing import analyze_register_timing
 from shamaos.hardware.route_timing import iter_route_delays
 from shamaos.machine_timing import RAW_PERIOD, component_timing_problem, period_for
@@ -42,9 +42,8 @@ def measure_adapter(name, mapped):
     top = system_build.MEMORY_ADAPTERS[name]
     graph = Graph.read(mapped, top)
     opts = dict(machine_build._variants(name))["dense"]
-    plan = build_plan(graph, cell_budget=64, boundary_budget=128, domain_budget=128,
-                      arity=4, shared_prefix_budget=4096, prefix_banks=None, ports_at_root=True,
-                      facade=True, port_budget=opts["port_budget"], dense_groups=True, inline_ports=True)
+    plan = placement_restart._component_plan(graph, port_budget=opts["port_budget"],
+                                              dense_groups=opts["dense_logic"])
     audit_plan(graph, plan)
     ctx = placement_restart._routing_context(
         plan, -61, 287, low_profile=opts["low_profile"], dense_logic=opts["dense_logic"],

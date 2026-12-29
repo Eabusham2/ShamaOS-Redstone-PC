@@ -139,7 +139,7 @@ def _batches(nodes, coverage, population, capacity, *, boundary_budget=None):
         yield members, inside
 
 
-def _root_subset(cells, clusters, coverage, population, arity):
+def _root_subset(cells, clusters, coverage, population, arity, direct_bus=False):
     """Leave room beside one port group without burying every logic leaf.
 
     With four or five leaves under a four-way root, just one pair or
@@ -159,6 +159,13 @@ def _root_subset(cells, clusters, coverage, population, arity):
 
     batch, _ = next(_batches(cells, coverage, population, arity))
     old = cost(batch)
+    if direct_bus and len(cells) == 4:
+        # A wide video bus can use a whole landing instead of two
+        # competing stair fans. Keep its busiest leaf directly at root.
+        widest = max(cells, key=lambda i: len(coverage[i]))
+        others = tuple(i for i in cells if i != widest)
+        if cost(others)[1] < old[1]:
+            return others
     # At most ten subsets. Do not trade fewer wires for more terminals.
     choices = ((cost(group), group) for group in combinations(cells, len(cells) - 2))
     return min(((score, group) for score, group in choices
@@ -166,7 +173,7 @@ def _root_subset(cells, clusters, coverage, population, arity):
 
 
 def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
-          arity, ports_at_root, port_budget, inline_ports=False):
+          arity, ports_at_root, port_budget, inline_ports=False, direct_bus=False):
     """Coarsen actual remaining cuts after each level, keeping receivers intact."""
     clusters, coverage = [], {}
     leaves = [-1] * len(incidence)
@@ -239,7 +246,7 @@ def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
         # Use spare root positions for logic. This can remove a whole
         # routing level without increasing the arity or moving any port down.
         if inline_ports and len(pins) == 1:
-            subset = _root_subset(cells, clusters, coverage, population, arity)
+            subset = _root_subset(cells, clusters, coverage, population, arity, direct_bus)
             if subset:
                 cells = reduce(subset) + [i for i in cells if i not in subset]
         while len(cells) > arity - len(pins):
@@ -251,13 +258,14 @@ def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
 
 
 def choose_tree(graph, original, *, cell_budget, boundary_budget, domain_budget, arity,
-                port_budget, ports_at_root, facade, shared_prefix_budget, prefix_banks, inline_ports=False):
+                port_budget, ports_at_root, facade, shared_prefix_budget, prefix_banks, inline_ports=False,
+                direct_bus=False):
     """Prefer a shorter audited tree only when it fits the same prefix banks."""
     incidence, population = _incidence(graph)
     for inline in ((False,True) if inline_ports else (False,)):
         candidate = _tree(incidence,population,cell_count=graph.cell_count,cell_budget=cell_budget,
                           boundary_budget=boundary_budget,arity=arity,ports_at_root=ports_at_root,
-                          port_budget=port_budget,inline_ports=inline)
+                          port_budget=port_budget,inline_ports=inline,direct_bus=direct_bus)
         original = _prefer(graph,original,candidate,incidence,population,domain_budget=domain_budget,
                            facade=facade,shared_prefix_budget=shared_prefix_budget,prefix_banks=prefix_banks)
     return original
