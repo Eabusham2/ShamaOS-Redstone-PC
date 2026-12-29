@@ -1,4 +1,4 @@
-"""Independently check complete 4 KiB cache runtime evidence as it arrives.
+"""Independently check complete 8 KiB cache runtime evidence as it arrives.
 
 No native process is started and no acceptance flag is inferred from a label.
 File identities, exact expanded assertions, pulse timing and fresh-process
@@ -23,8 +23,8 @@ from shamaos.mchprs_snapshot import ENGINE_REVISION, TERRAIN_PATCH
 from shamaos.model import Vec3
 from shamaos.worldio import NativeWorldReader
 
-CAPACITY = 4096
-STORED_NAMES = {f"storage:0:{row}:{bit}" for row in range(1024) for bit in range(32)}
+CAPACITY = 8192
+STORED_NAMES = {f"storage:{bank}:{row}:{bit}" for bank in range(2) for row in range(1024) for bit in range(32)}
 RUNTIME_SOURCES = {
     "experiments/memory_controller_runtime/run_connected.py",
     "experiments/memory_controller_runtime/scenarios.py",
@@ -157,8 +157,8 @@ def check_scenario_document(document, frames, inputs, outputs, half_period, init
     for index, (step, frame) in enumerate(zip(document["steps"], frames)):
         expect = dict(frame.expect or {})
         if frame.stored_words is not None:
-            require(len(frame.stored_words) == 1024, "independent frame has incomplete one-bank storage")
-            expect.update({f"storage:0:{row}:{bit}": bool(word & (1 << bit))
+            require(len(frame.stored_words) == 2048, "independent frame has incomplete two-bank storage")
+            expect.update({f"storage:{row//1024}:{row%1024}:{bit}": bool(word & (1 << bit))
                            for row, word in enumerate(frame.stored_words) for bit in range(32)})
             require({name for name in step["expect"] if name.startswith("storage:")} == STORED_NAMES,
                     f"frame {index} lost a real stored-bit assertion")
@@ -176,7 +176,7 @@ def check_scenario_document(document, frames, inputs, outputs, half_period, init
             responses.append({"label": frame.label, "sample_tick": initial_ticks + elapsed,
                               "expected_response_word_proven_by_native_assertions": response})
     return {"frames": len(frames), "assertions": assertions, "ticks": initial_ticks + elapsed,
-        "storage_boundaries": boundaries, "all_bit_assertions": boundaries * 32768,
+        "storage_boundaries": boundaries, "all_bit_assertions": boundaries * 65536,
         "response_samples": responses,
         "response_timing_scope": "Response values and ready/control levels are checked at exact frame endpoints; per-tick response latency or glitches are not observed when traces are disabled"}
 
@@ -218,8 +218,8 @@ def bound_physical_inputs(build):
     directory = prepared_path.parent
     require(sha(directory / "plan.json") == report["plan_sha256"], "accepted preparation plan changed")
     prepared, graph, _, fabric, origin = current_fixture.load_prepared(directory)
-    require((prepared["capacity_bytes"], fabric.total_bytes, fabric.bank_count) == (4096, 4096, 1),
-            "native audit requires the exact complete one-bank capacity")
+    require((prepared["capacity_bytes"], fabric.total_bytes, fabric.bank_count) == (CAPACITY, CAPACITY, 2),
+            "native audit requires the exact complete two-bank capacity")
     require(sha(directory / "initial.bin") == report["physical_memory"]["initial_sha256"], "original physical initial bytes changed")
     identity = lambda value: {key: item for key, item in value.items() if key != "path"}
     require(identity(graph.source) == identity(report["mapped_source"]), "original mapped graph changed")
@@ -236,14 +236,14 @@ def bound_physical_inputs(build):
         manifest = physical_root / manifest
     plan = read_json(directory / "plan.json")
     placed = read_egress_manifest(manifest, report["facade_manifest"]["sha256"], graph, plan, source_root=physical_root)
-    connected = interconnect.connect_cache(graph, placed, fabric, origin, capacity_bytes=4096)
+    connected = interconnect.connect_cache(graph, placed, fabric, origin, capacity_bytes=CAPACITY)
     memory = report["physical_memory"]
     require(asdict(connected.bank_origin) == memory["bank_origin"]
             and asdict(fabric.bounds(connected.bank_origin)) == memory["bounds"]
             and (memory["capacity_bytes"], memory["banks"], memory["rows_per_bank"], memory["word_bits"], memory["stored_bits"])
-            == (4096, 1, 1024, 32, 32768), "accepted physical bank capacity or bounds changed")
+            == (CAPACITY, 2, 1024, 32, 65536), "accepted physical bank capacity or bounds changed")
     nets = (json.dumps([asdict(net) for net in connected.nets], indent=2, sort_keys=True) + "\n").encode()
-    require(hashlib.sha256(nets).hexdigest() == report["external_nets_sha256"] and len(connected.nets) == 77
+    require(hashlib.sha256(nets).hexdigest() == report["external_nets_sha256"] and len(connected.nets) == 78
             and sum(net.wired_or for net in connected.nets) == 32, "complete physical data/return nets changed")
     inputs_path, outputs_path = build / "native-inputs.json", build / "native-outputs.json"
     require(sha(inputs_path) == report["native_input_map_sha256"] and sha(outputs_path) == report["native_output_map_sha256"],
@@ -265,18 +265,20 @@ def bound_physical_inputs(build):
                 for pin, offset in template.pins.items():
                     expected_outputs[f"register:{name}:{pin}"] = encode(cell_origin.offset(offset.x, offset.y, offset.z))
     expected_outputs.update({f"contact:{name}": encode(value["position"]) for name, value in placed.shared_contacts.items()})
-    base, bank = fabric.bank_origin(connected.bank_origin, 0), fabric.bank_spec(0)
-    for row in range(1024):
-        for bit in range(32):
-            expected_outputs[f"storage:0:{row}:{bit}"] = encode(base.offset(bit * bank.bit_pitch + 2, bank.cell_y, 3 + row * bank.word_pitch))
+    for index in range(fabric.bank_count):
+        base, bank = fabric.bank_origin(connected.bank_origin, index), fabric.bank_spec(index)
+        for row in range(bank.words):
+            for bit in range(bank.word_bits):
+                expected_outputs[f"storage:{index}:{row}:{bit}"] = encode(
+                    base.offset(bit * bank.bit_pitch + 2, bank.cell_y, 3 + row * bank.word_pitch))
     ports = fabric_tile_ports(connected.bank_origin, fabric)[0]
     for name in ("bank_select", "row_address", "write_data", "selected_word"):
         expected_outputs.update({f"fabric:{name}:{bit}": encode(point) for bit, point in enumerate(getattr(ports, name))})
     expected_outputs.update({"fabric:read_enable:0": encode(ports.read_enable), "fabric:write_commit:0": encode(ports.write_enable)})
     require(inputs == expected_inputs and outputs == expected_outputs, "saved maps do not match all physical graph/bank terminals")
-    require(len({tuple(outputs[name]) for name in STORED_NAMES}) == 32768, "stored-bit observations alias")
+    require(len({tuple(outputs[name]) for name in STORED_NAMES}) == 65536, "stored-bit observations alias")
     clocks = {name for name in outputs if name.startswith("register:") and name.endswith(":C")}
-    register_count = current_fixture.validate_interface(graph, 4096)["registers"]
+    register_count = current_fixture.validate_interface(graph, CAPACITY)["registers"]
     require(register_count > 0 and report["controller_graph_audit"]["clock_leaf_uses"] == register_count
             and len(clocks) == len({tuple(outputs[name]) for name in clocks}) == register_count,
             "original register clock inventory changed")
@@ -294,7 +296,7 @@ def bound_physical_inputs(build):
         require(sha(build / "recovery-origin-report.json") == report["recovery"]["original_report_sha256"], "recovery origin report changed")
     return report, inputs, outputs, clocks, {"original_preparation_inputs_and_plan_bound": True,
         "physical_map_coordinates_recomputed": True, "host_drive_pads": len(inputs), "original_ports": len(placed.ports),
-        "register_clocks": len(clocks), "stored_bits": 32768, "all_external_nets": len(connected.nets), "physical_return_nets": 32}
+        "register_clocks": len(clocks), "stored_bits": 65536, "all_external_nets": len(connected.nets), "physical_return_nets": 32}
 
 
 def verify_clocks(clock_path, prepared, imported, inputs, outputs, clocks):
@@ -333,25 +335,26 @@ def verify_clocks(clock_path, prepared, imported, inputs, outputs, clocks):
 
 def bound_transaction_frames():
     """Retain the exact current schedule and every independently checked word."""
-    cold = list(scenarios.functional_frames(capacity_bytes=4096))
+    cold = list(scenarios.functional_frames(capacity_bytes=CAPACITY))
     final = next(frame.stored_words for frame in reversed(cold) if frame.stored_words is not None)
-    reopened = list(scenarios.functional_frames(final, resume=True, capacity_bytes=4096))
+    reopened = list(scenarios.functional_frames(final, resume=True, capacity_bytes=CAPACITY))
     frames = cold + reopened
-    # Compare all full-state expectations with the immutable 601-frame RTL
-    # oracle, independently of native scenario expansion or summary counters.
-    evidence = ROOT / "experiments/memory_controller_runtime/current_four_kib/evidence"
+    # Compare every bit at every boundary against the retained stream
+    # checked by the RTL run and its two deliberately miswired controls.
+    import lzma
+    evidence = ROOT / "experiments/memory_controller_runtime/current_eight_kib/evidence"
     receipt = read_json(evidence / "receipt.json")
-    bundle = ROOT / receipt["bundle"]["path"]
-    require(sha(bundle) == receipt["bundle"]["sha256"], "retained RTL oracle archive changed")
-    with zipfile.ZipFile(bundle) as archive:
-        expected_bytes = archive.read("inputs/current/rtl-review/expected.hex")
-        require(hashlib.sha256(expected_bytes).hexdigest() == receipt["inventory"]["inputs/current/rtl-review/expected.hex"],
-                "retained RTL full-storage oracle changed")
-        require(archive.read("experiments/memory_controller_runtime/scenarios.py") == Path(scenarios.__file__).read_bytes(),
-                "native request oracle source differs from independently RTL-checked schedule")
+    expected = lzma.decompress((evidence / "expected.hex.xz").read_bytes())
+    require(receipt["capacity_bytes"] == CAPACITY
+            and receipt["expected_sha256"] == hashlib.sha256(expected).hexdigest()
+            == "fa2604eb0a9b82b54c556be7c5986a3d633bd8acdf8ad9055fa63889cd89d412",
+            "retained two-bank RTL expectation stream changed")
+    require(sha(Path(scenarios.__file__)) == receipt["scenarios_sha256"],
+            "native request oracle source differs from independently RTL-checked schedule")
     actual_words = [word for frame in frames if frame.stored_words is not None for word in frame.stored_words]
-    require(actual_words == [int(line, 16) for line in expected_bytes.splitlines()], "native schedule changed the retained 49 complete storage states")
-    require(len(frames) == 601 and len(actual_words) == 49 * 1024, "retained current oracle lost full frames or boundaries")
+    require(actual_words == [int(line, 16) for line in expected.splitlines()],
+            "native schedule differs from the 53 retained full-cache states")
+    require(len(frames) == 649 and len(actual_words) == 53 * 2048, "incomplete cache schedule")
     return cold, reopened, final
 
 
@@ -396,7 +399,7 @@ def verify_transactions(path, imported, inputs, outputs, prepared):
                 "snapshot is not the actual quiescent transaction result")
         cases[name] = checked
     require(tuple(sum(case[key] for case in cases.values()) for key in ("frames", "storage_boundaries", "all_bit_assertions"))
-            == (601, 49, 1605632), "complete native proof lost frames or stored-bit checkpoints")
+            == (649, 53, 3473408), "complete native proof lost frames or stored-bit checkpoints")
     restored = report["native_restore"]
     require(restored["status"] == "quiescent-snapshot-native-readback-passed"
             and restored["snapshot_sha256"] == report["cases"]["cold"]["snapshot_file"]["sha256"]
@@ -411,12 +414,12 @@ def verify_transactions(path, imported, inputs, outputs, prepared):
     reader = NativeWorldReader(world, max_cached_chunks=128)
     for row, word in enumerate(final):
         for bit in range(32):
-            state = reader.get_block(Vec3(*outputs[f"storage:0:{row}:{bit}"]))
+            state = reader.get_block(Vec3(*outputs[f"storage:{row//1024}:{row%1024}:{bit}"]))
             require(state.name == "minecraft:repeater" and dict(state.properties).get("locked") == "true"
                     and dict(state.properties).get("powered") == str(bool(word & (1 << bit))).lower(),
                     f"reopened native stored state changed at row {row}, bit {bit}")
-    return {"cases": cases, "frames": 601, "full_storage_checkpoints": 49,
-            "all_bit_assertions": 1605632, "reopened_saved_bits_independently_checked": 32768}
+    return {"cases": cases, "frames": 649, "full_storage_checkpoints": 53,
+            "all_bit_assertions": 3473408, "reopened_saved_bits_independently_checked": 65536}
 
 
 def main(build, runtime, output, *, clocks=None, transactions=None):

@@ -30,10 +30,10 @@ def test_prepared_cache_can_feed_production_plan_and_independent_evidence_audit(
         prepared.parent.parent / "rtl/shama_memory_adapter.sv").read_bytes()
 
     report, graph, _, _, _ = current_fixture.load_prepared(prepared)
-    assert current_fixture.validate_interface(graph, 4096) == report["interface"]
-    assert report["interface"]["host_bits"] == 72 and report["interface"]["memory_nets"] == 77
+    assert current_fixture.validate_interface(graph, 8192) == report["interface"]
+    assert report["interface"]["host_bits"] == 72 and report["interface"]["memory_nets"] == 78
     policy = cache_policy(graph)
-    assert policy["name"] == "one-bank-cache-front-io-guarded-v3"
+    assert policy["name"] == "two-bank-cache-front-io-guarded-v1"
     # The next stage re-plans with production cache-layout parameters and
     # compares the complete JSON, including the physical-mapping path.
     plan = build_plan(graph, cell_budget=policy["native_cells_per_leaf"],
@@ -44,14 +44,14 @@ def test_prepared_cache_can_feed_production_plan_and_independent_evidence_audit(
 
     cold, reopened, final = audit.bound_transaction_frames()
     states = [f.stored_words for f in (*cold, *reopened) if f.stored_words is not None]
-    assert (len(cold), len(reopened), len(states), len(final)) == (547, 54, 49, 1024)
+    assert (len(cold), len(reopened), len(states), len(final)) == (595, 54, 53, 2048)
     receipts = {name: audit.check_file(record) for name, record in summary["rtl_evidence"].items()}
     checked = audit.read_json(audit.check_file(summary["independent_rtl_oracle"]))
     assert audit.check_file(checked["fresh_expected"]) == receipts["expected.hex"]
-    assert checked["full_storage_checkpoints"] == 49 and checked["checked_words"] == 49 * 1024
+    assert checked["full_storage_checkpoints"] == 53 and checked["checked_words"] == 53 * 2048
     expected = [int(value, 16) for value in receipts["expected.hex"].read_text().splitlines()]
     assert expected == [word for state in states for word in state]
-    assert len(expected) * 32 == report["rtl_oracle"]["bit_boundary_assertions"] == 1_605_632
+    assert len(expected) * 32 == report["rtl_oracle"]["bit_boundary_assertions"] == 3_473_408
     assert {"positive.log", "swapped-model-read-bank.log", "swapped-model-write-bank.log"} <= receipts.keys()
     assert not (output / "independent-audit.json").exists()
     expected[100] ^= 1

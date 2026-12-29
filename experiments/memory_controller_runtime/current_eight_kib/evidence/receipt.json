@@ -1,0 +1,36 @@
+{
+  "bit_boundary_assertions": 3473408,
+  "boundaries": 53,
+  "capacity_bytes": 8192,
+  "controller_bit_assertions": 15055,
+  "expected_sha256": "fa2604eb0a9b82b54c556be7c5986a3d633bd8acdf8ad9055fa63889cd89d412",
+  "frames": 649,
+  "native_runtime_verified": false,
+  "negative_storage_address_xor": 1024,
+  "outcomes": [
+    {
+      "case": "positive",
+      "exit_code": 0,
+      "result": "CACHE FRAME ORACLE PASS frames=649 boundaries=53 rises=270 commits=24"
+    },
+    {
+      "case": "swapped-model-read-bank",
+      "exit_code": 1,
+      "result": "FATAL: cache_frames.sv:149: FRAME 20 initial-0000:response:rise req_rdata expected=3b0bef49 actual=d922cb49"
+    },
+    {
+      "case": "swapped-model-write-bank",
+      "exit_code": 1,
+      "result": "FATAL: cache_frames.sv:532: STORAGE 74 all-zero-low-bank:storage word=511 expected=00000000 actual=cbcfe4f0"
+    }
+  ],
+  "rtl_source_hashes": {
+    "rtl/shama_boot_params.svh": "e0493f16d0912164572117cb0dcad8ae2471ca4cdc79eba90e9ac483f4142e20",
+    "rtl/shama_memory_adapter.sv": "30d06ab666b496f9653fe43becce9be6d0a7501f2ad7e62bf84a9cb45b8eb871",
+    "rtl/shama_native_cells.svh": "d1d951cbc4ec4747be0426a913f9e6b71ab741815cfb9130dab88e3128211b2d"
+  },
+  "scenarios_sha256": "2e9c26c904752cd633d85fc9dde9fd8171be723288fecb418f5dcf5932762e4c",
+  "scope": "Two-bank cache schedule checked by Icarus with deliberate read and write bank swaps. No native world.",
+  "testbench_sha256": "46ae503b9b93ac995aad169a5570bdb1ec4968ed0162b0f300c920612cee2fe6",
+  "word_boundary_assertions": 108544
+}

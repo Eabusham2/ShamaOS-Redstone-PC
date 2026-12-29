@@ -53,7 +53,7 @@ def test_failure_preserves_the_stage_artifacts_and_scope(tmp_path, monkeypatch):
 
     def fail_after_snapshot(source, directory, *, capacity_bytes):
         assert source == output / "source"
-        assert capacity_bytes == 4096
+        assert capacity_bytes == 8192
         directory.mkdir(parents=True)
         (directory / "yosys.log").write_text("diagnostic")
         raise RuntimeError("synthesis interrupted")
@@ -100,9 +100,9 @@ def audit_summary():
     return {"schema": "independent-complete-cache-native-audit-v1", "status": validate.AUDIT_PASSED,
             "native_clock_verified": True, "connected_cache_runtime_verified": True,
             "native_persistence_verified": True, "complete_machine_runtime_verified": False,
-            "physical_input_review": {"register_clocks": 116, "stored_bits": 32768},
-            "transactions": {"frames": 601, "full_storage_checkpoints": 49,
-                             "all_bit_assertions": 1605632, "reopened_saved_bits_independently_checked": 32768},
+            "physical_input_review": {"register_clocks": 116, "stored_bits": 65536},
+            "transactions": {"frames": 649, "full_storage_checkpoints": 53,
+                             "all_bit_assertions": 3473408, "reopened_saved_bits_independently_checked": 65536},
             "clocks": {"safe": {"passed": True, "register_clocks": 116},
                        "too-fast": {"passed": False, "register_clocks": 116}}}
 
@@ -110,8 +110,8 @@ def audit_summary():
 @pytest.mark.parametrize(("keys", "value"), [
     (("status",), "complete-cache-clocks-independently-verified-transactions-pending"),
     (("complete_machine_runtime_verified",), True),
-    (("transactions", "all_bit_assertions"), 1605631),
-    (("transactions", "reopened_saved_bits_independently_checked"), 32767),
+    (("transactions", "all_bit_assertions"), 3473407),
+    (("transactions", "reopened_saved_bits_independently_checked"), 65535),
     (("clocks", "too-fast", "passed"), True),
     (("clocks", "safe", "register_clocks"), 115),
 ])

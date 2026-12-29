@@ -106,6 +106,9 @@ def retain_native_mapping(raw_path: Path, mapped_path: Path, *, yosys, liberty):
     # Yosys can retain its unused black-box definitions alongside the one top.
     standard_ports = {"A": ("input", 1), "B": ("input", 1), "Y": ("output", 1)}
     native_definitions = {
+        "BUF": {"A": ("input", 1), "Y": ("output", 1)},
+        "AO21": standard_ports | {"C": ("input", 1)},
+        "AO22": standard_ports | {"C": ("input", 1), "D": ("input", 1)},
         "WRITE_GUARD": standard_ports,
         "CLOCK_OR": standard_ports,
         "CLOCK_GUARD": standard_ports,
@@ -169,7 +172,7 @@ def retain_native_mapping(raw_path: Path, mapped_path: Path, *, yosys, liberty):
             "all_native_cells_ports_nets_unchanged": True}
 
 
-def prepare(source_root: Path, directory: Path, *, capacity_bytes=4096):
+def prepare(source_root: Path, directory: Path, *, capacity_bytes=8192):
     source_root, directory = source_root.resolve(), directory.resolve()
     if directory.exists():
         raise FileExistsError(directory)
@@ -269,7 +272,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--capacity-bytes", type=int, default=4096)
+    parser.add_argument("--capacity-bytes", type=int, default=8192)
     args = parser.parse_args()
     report = prepare(args.source_root, args.output, capacity_bytes=args.capacity_bytes)
     print(json.dumps({key: report[key] for key in ("status", "capacity_bytes", "banks", "stored_bits", "interface", "plan_summary")}, indent=2))

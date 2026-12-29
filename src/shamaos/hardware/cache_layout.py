@@ -1,4 +1,4 @@
-"""Measured one-bank cache layout policy for the bounded production backend.
+"""Clock reservations for complete, byte-addressed cache validation fixtures.
 
 Only the cache partition selects this policy. It retains every mapped entity,
 uses real additional clock-routing space and still requires the ordinary
@@ -25,18 +25,33 @@ def cache_policy(graph):
     pins = {(entity["port_name"], entity["port_index"]): entity["direction"]
             for entity in graph.entities if entity["kind"] == "port"}
     banks = [key for key in pins if key[0] == "bank_select"]
-    if len(banks) != 1:
+    guarded = any(entity.get("cell_type") == "WRITE_GUARD" for entity in graph.entities)
+    # Keep the archived one-bank arrangements. The two-bank fixture must
+    # have a real guarded driver and the full host byte address interface.
+    if len(banks) == 2:
+        if not guarded or ("req_addr",31) not in pins:
+            return None
+    elif len(banks) != 1:
         return None
     widths = {"clk": ("input", 1), "rst": ("input", 1), "req_valid": ("input", 1),
               "req_we": ("input", 1), "req_addr": ("input", 32), "req_wdata": ("input", 32),
               "req_wstrb": ("input", 4), "selected_word": ("input", 32),
-              "req_ready": ("output", 1), "req_rdata": ("output", 32), "bank_select": ("output", 1),
+              "req_ready": ("output", 1), "req_rdata": ("output", 32), "bank_select": ("output", len(banks)),
               "row_address": ("output", 10), "read_enable": ("output", 1),
               "write_commit": ("output", 1), "write_data": ("output", 32)}
     expected = {(name, bit): direction for name, (direction, width) in widths.items() for bit in range(width)}
     if pins != expected:
-        raise ValueError("compact cache policy requires the complete one-bank controller interface")
-    guarded = any(entity.get("cell_type") == "WRITE_GUARD" for entity in graph.entities)
+        count = "one" if len(banks) == 1 else "two"
+        raise ValueError(f"compact cache policy requires the complete {count}-bank controller interface")
+    if len(banks) == 2:
+        # Domain identities depend on the real cut. Reserve the first
+        # complete run, then extend only a domain the matcher identifies.
+        return {"name": "two-bank-cache-front-io-guarded-v1",
+                "ports_at_root": True, "front_io_row": True, "local_data_tracks": True,
+                "native_cells_per_leaf": 64, "boundary_terminals_per_leaf": 128,
+                "routing_terminals_per_domain": 256, "children_per_cluster": 4,
+                "clock_padding_blocks": 160, "clock_domain_padding_blocks": {},
+                "native_runtime_verified": False}
     # Each graph has its own measured reservation. The guarded graph needs
     # 176 blocks at domain 6: the 160-block baseline left a private clock
     # branch short of 36 redstone ticks. Keep the real matcher authoritative.
@@ -120,7 +135,7 @@ def reserve_clock_space(clock_bits, baseline_blocks, domain_padding):
 def place_compact_cache(graph, *, surface_y=-61, maximum_y=285):
     policy = cache_policy(graph)
     if policy is None:
-        raise ValueError("the measured compact-cache policy applies only to the complete one-bank cache adapter")
+        raise ValueError("the measured compact-cache policy applies only to complete byte-addressed cache adapters")
     plan = build_plan(graph, cell_budget=policy["native_cells_per_leaf"],
         boundary_budget=policy["boundary_terminals_per_leaf"], domain_budget=policy["routing_terminals_per_domain"],
         arity=policy["children_per_cluster"], ports_at_root=True)

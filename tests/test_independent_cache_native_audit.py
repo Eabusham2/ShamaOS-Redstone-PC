@@ -120,21 +120,21 @@ def full_boundary_document(tmp_path_factory):
     directory = tmp_path_factory.mktemp("full-cache-boundary")
     inputs = {scenarios.host(name, bit): [index * 4, 0, 0]
               for index, (name, bit) in enumerate((name, bit) for name, width in scenarios.HOST_WIDTHS.items() for bit in range(width))}
-    words = scenarios.initial_words(capacity_bytes=4096)
+    words = scenarios.initial_words(capacity_bytes=8192)
     outputs = {name: [index * 4, 1, 0] for index, name in enumerate(audit.STORED_NAMES)}
     outputs["port:req_ready:0"] = [0, 4, 0]
     frames = [scenarios.Frame("complete-storage", 0, expect={"port:req_ready:0": False},
-                              stored_words=words, capacity_bytes=4096)]
+                              stored_words=words, capacity_bytes=8192)]
     path = directory / "scenario.json"
     scenarios.write_scenario(path, frames, inputs, outputs, half_period=8, initial_ticks=16, trace_outputs=None)
     return json.loads(path.read_text()), frames, inputs, outputs
 
 
-def test_independent_scenario_audit_checks_all_32768_bits_with_traces_disabled(full_boundary_document):
+def test_independent_scenario_audit_checks_all_65536_bits_with_traces_disabled(full_boundary_document):
     document, frames, inputs, outputs = full_boundary_document
     checked = audit.check_scenario_document(document, frames, inputs, outputs, 8, 16)
-    assert checked["all_bit_assertions"] == 32768
-    assert checked["assertions"] == 32769
+    assert checked["all_bit_assertions"] == 65536
+    assert checked["assertions"] == 65537
     assert checked["storage_boundaries"] == 1
 
 
@@ -144,9 +144,9 @@ def test_independent_scenario_audit_rejects_omitted_or_substituted_native_expect
     document = deepcopy(original)
     step = document["steps"][0]
     if fault == "lost-bit":
-        del step["expect"]["storage:0:1023:31"]
+        del step["expect"]["storage:1:1023:31"]
     elif fault == "changed-bit":
-        step["expect"]["storage:0:1023:31"] = not step["expect"]["storage:0:1023:31"]
+        step["expect"]["storage:1:1023:31"] = not step["expect"]["storage:1:1023:31"]
     elif fault == "no-step":
         document["steps"].clear()
     elif fault == "tick":
@@ -156,9 +156,9 @@ def test_independent_scenario_audit_rejects_omitted_or_substituted_native_expect
     elif fault == "internal-drive":
         step["drive"] = {"port:selected_word:0": True}
     elif fault == "wrong-map":
-        document["outputs"]["storage:0:1023:31"] = document["outputs"]["storage:0:0:0"]
+        document["outputs"]["storage:1:1023:31"] = document["outputs"]["storage:0:0:0"]
     else:
-        step["expect"]["storage:0:1023:31"] = int(step["expect"]["storage:0:1023:31"])
+        step["expect"]["storage:1:1023:31"] = int(step["expect"]["storage:1:1023:31"])
     with pytest.raises(ValueError):
         audit.check_scenario_document(document, frames, inputs, outputs, 8, 16)
 
@@ -172,8 +172,8 @@ def test_independent_json_reader_rejects_duplicate_stored_bit_fields(tmp_path):
 
 def test_independent_complete_schedule_matches_immutable_rtl_all_bit_oracle():
     cold, reopened, final = audit.bound_transaction_frames()
-    assert (len(cold), len(reopened), len(final)) == (547, 54, 1024)
-    assert [sum(frame.stored_words is not None for frame in frames) for frames in (cold, reopened)] == [43, 6]
+    assert (len(cold), len(reopened), len(final)) == (595, 54, 2048)
+    assert [sum(frame.stored_words is not None for frame in frames) for frames in (cold, reopened)] == [47, 6]
 
 
 def runtime_result():

@@ -1,4 +1,4 @@
-"""Build and electrically validate the complete guarded 4 KiB cache.
+"""Build and electrically validate the complete guarded 8 KiB cache.
 
 This deliberately uses a fresh output directory. Every expensive stage keeps
 its existing native evidence, so the strict experiment helpers can investigate
@@ -168,10 +168,10 @@ def write_controller_facade(graph, plan, placed, prepared_directory: Path,
 def guarded_graph(prepared_directory: Path):
     report, graph, shape, _, _ = current_fixture.load_prepared(prepared_directory)
     policy = cache_policy(graph)
-    if policy is None or policy["name"] != "one-bank-cache-front-io-guarded-v3":
+    if policy is None or policy["name"] != "two-bank-cache-front-io-guarded-v1":
         raise ValueError("validation requires the complete guarded production cache policy")
     oracle = report["rtl_oracle"]
-    if (oracle["frames"], oracle["boundaries"], oracle["bit_boundary_assertions"]) != (601, 49, 1_605_632):
+    if (oracle["frames"], oracle["boundaries"], oracle["bit_boundary_assertions"]) != (649, 53, 3_473_408):
         raise ValueError("current guarded cache has an incomplete RTL oracle")
     return graph, shape
 
@@ -186,7 +186,7 @@ def check_fresh_rtl_oracle(prepared: Path) -> dict:
         raise ValueError("fresh RTL expected.hex differs from the independent complete cache oracle")
     return {"fresh_expected": record(expected_path), "cold_frames": len(cold), "reopen_frames": len(reopened),
             "full_storage_checkpoints": len(states), "checked_words": len(saved),
-            "independent_receipt": record(ROOT / "experiments/memory_controller_runtime/current_four_kib/evidence/receipt.json")}
+            "independent_receipt": record(ROOT / "experiments/memory_controller_runtime/current_eight_kib/evidence/receipt.json")}
 
 
 def check_native_runner(directory: Path, runner: Path, source_inventory: dict, *, memory_limit_mib: int,
@@ -255,12 +255,12 @@ def checked_complete_audit(result: dict) -> None:
         raise ValueError("only the complete independent cache audit can finish validation")
     transactions = result.get("transactions", {})
     if tuple(transactions.get(name) for name in
-             ("frames", "full_storage_checkpoints", "all_bit_assertions", "reopened_saved_bits_independently_checked")) != (601, 49, 1_605_632, 32768):
+             ("frames", "full_storage_checkpoints", "all_bit_assertions", "reopened_saved_bits_independently_checked")) != (649, 53, 3_473_408, 65536):
         raise ValueError("independent cache audit is missing full transactions or saved-bit checks")
     physical = result.get("physical_input_review", {})
     registers = physical.get("register_clocks")
     clocks = result.get("clocks", {})
-    if (physical.get("stored_bits") != 32768 or type(registers) is not int or registers < 1
+    if (physical.get("stored_bits") != 65536 or type(registers) is not int or registers < 1
             or set(clocks) != {"safe", "too-fast"}
             or clocks["safe"].get("passed") is not True
             or clocks["too-fast"].get("passed") is not False
@@ -284,7 +284,7 @@ def validate(output: Path, *, runner: Path | None, stop_after="audit", half_peri
     output.mkdir(parents=True, exist_ok=False)
     started = time.monotonic()
     summary = {"schema": "guarded-connected-cache-validation-v1", "status": "running", "stage": "freeze-inputs",
-        "capacity_bytes": 4096, "stage_reports": {}, "native_clock_verified": False,
+        "capacity_bytes": 8192, "stage_reports": {}, "native_clock_verified": False,
         "connected_cache_runtime_verified": False, "native_persistence_verified": False,
         "complete_machine_runtime_verified": False, "complete_machine_release_eligible": False,
         "options": {"stop_after": stop_after, "half_period": half_period, "settle_ticks": settle_ticks,
@@ -322,7 +322,7 @@ def validate(output: Path, *, runner: Path | None, stop_after="audit", half_peri
             "clocks": clocks / "clock-report.json", "transactions": transactions / "transaction-report.json",
             "audit": audit_path}
         actions = {
-            "prepare": lambda: current_fixture.prepare(frozen.snapshot, prepared, capacity_bytes=4096),
+            "prepare": lambda: current_fixture.prepare(frozen.snapshot, prepared, capacity_bytes=8192),
             "geometry": lambda: prepare_geometry(prepared, geometry, frozen.hashes),
             # The command-line writer enforces its own POSIX memory/CPU/wall
             # bounds in a child, including during both large union passes.
