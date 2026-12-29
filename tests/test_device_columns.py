@@ -94,8 +94,11 @@ def test_column_table_is_bijective_and_moves_every_vector_as_declared():
     origins = default_origins(g)
     fields = debug_ports(debug_origin(g, origins.input),display_signals=True,capture_signal=True)
     counts = {k:len(v) for k,v in fields.items()}
-    counts.update(display_row_data=320,display_row_select=180,clock_hold=1,
-                  cache_address=45,ram_address=75,flash_address=111,vram_address=51)
+    counts.update(display_row_data=320,display_row_select=180,clock_hold=1)
+    for bank,size in (("cache",2),("ram",32),("flash",64),("vram",8)):
+        for suffix,n in (("bank_select",size),("read_enable",1),("row_address",10),
+                         ("write_commit",1),("write_data",32)):
+            counts[f"{bank}_{suffix}"] = n
     inputs = {}
     offset = 0
     controls = dict(clk=1,reset_button=1,power_switch=1,step_button=1,pause_switch=1,turbo_switch=1,
@@ -115,7 +118,21 @@ def test_column_table_is_bijective_and_moves_every_vector_as_declared():
     assert all(min(control_x) <= slots[p] <= max(control_x) for k in controls for p in inputs[k])
     assert all(min(abs(x-slots[p]) for x in control_x)>=3 for p in slots)
     assert max(slots[p] for p in inputs["ram_selected_word"]) < min(slots[p] for p in outputs["display_row_data"])
-    assert min(slots[p] for p in outputs["ram_address"][-32:]) > max(slots[p] for p in outputs["display_row_select"])
+    from shamaos.layout import memory_specs, vram_spec
+    west = max(s.bounds(getattr(origins,n)).min.x for n,s in
+               zip(("cache","ram","flash","vram"), (*memory_specs(g),vram_spec(g)), strict=True))
+    assert 6 <= min(slots.values())-west < 9
+    def lane(name):
+        return [slots[p] for p in outputs[name]]
+    order = ["ram_bank_select", "vram_bank_select", "vram_write_data", "flash_bank_select",
+             "ram_write_data", "flash_write_data", "cache_bank_select", "cache_write_data"]
+    xs = [x for key in order for x in lane(key)]
+    assert xs == sorted(xs)
+    assert min(lane("ram_write_data")) > max(lane("display_row_select"))
+    for row_y in {p.y for points in fields.values() for p in points}:
+        row = sorted((p.x,slots[q]) for name,points in fields.items()
+                     for p,q in zip(points,outputs[name],strict=True) if p.y == row_y)
+        assert [x for _,x in row] == sorted(x for _,x in row)
     physical = SimpleNamespace(input_ports=inputs,output_ports=outputs,nets=())
     aligned = packed_front(physical,device_slots=slots)
     assert len({aligned[p]-slots[p] for p in slots})==1

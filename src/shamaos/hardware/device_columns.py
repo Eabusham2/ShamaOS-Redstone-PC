@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 from statistics import median_low
 
-from ..layout import debug_origin, default_origins, memory_specs, vram_spec
+from ..layout import debug_origin, default_origins, memory_specs, shared_end_stacks, vram_spec
 from .clock import clock_ports, system_clock_origin
 from .controls import control_bounds, control_route_access
 from .debug import debug_ports
@@ -72,12 +72,6 @@ def _column_template(g, spec):
                          capture_signal="input_capture_busy" in outputs)
     wall = {pin:device for name,points in panels.items()
             for pin,device in zip(outputs[name],points,strict=True)}
-    # Split each row across both sides. The highest outlets are the
-    # innermost ones, so lower stairs cannot pierce higher flat leads.
-    columns = sorted({p.x for p in wall.values()})
-    split = columns[len(columns)//2]
-    west = sorted((k for k,p in wall.items() if p.x<=split),key=lambda k:(wall[k].y,wall[k].x))
-    east = sorted((k for k,p in wall.items() if p.x>split),key=lambda k:(-wall[k].y,wall[k].x))
     data,select = outputs["display_row_data"],outputs["display_row_select"]
     slots = {p:v.x-_reach(v.y) for p,v in zip(data,screen.data_in,strict=True)}
     # Row selects use an outward lead at their actual terminal height
@@ -85,8 +79,6 @@ def _column_template(g, spec):
     first = max(p.x+_reach(p.y) for p in screen.row_select)+6
     if len(select) != len(screen.row_select):
         raise ValueError("display selector width changed")
-    right = [*select,*east]
-    slots.update({p:first+i*3 for i,p in enumerate(right)})
     # Return data enters from the west. Keep clock, key and switch
     # handoffs by the controls and use the available eastern edge for
     # outgoing writes. All vector indices retain their original roles.
@@ -95,11 +87,31 @@ def _column_template(g, spec):
     left = [p for name in sorted(inputs) if name not in panel for p in inputs[name]]
     operator = [p for name in sorted(inputs) if name in panel for p in inputs[name]]
     operator.extend(outputs.get("clock_hold",()))
-    # The center opens next to the cache and video controller. Put
-    # flash and RAM toward the long eastern bank edges.
-    banks = ("cache","vram","flash","ram")
+    bounds = [s.bounds(getattr(origins,key)) for key,s in
+              zip(("cache","ram","flash","vram"),(*memory_specs(g),vram_spec(g)),strict=True)]
+    west_edge = max(b.min.x for b in bounds)+6
+    # Allow more wall outlets on the return side when RAM and flash
+    # share a column. Each freed east slot shortens a memory crossing.
+    # Cut in column order so the two sides never cross within a row.
+    expanded = shared_end_stacks(g)
+    columns = sorted({p.x for p in wall.values()})
+    split = columns[len(columns)//2]
+    count = sum(p.x <= split for p in wall.values())
+    if expanded:
+        count = max(count, (slots[data[0]] - west_edge)//3 - len(left))
+    ordered = sorted(wall, key=lambda k:(wall[k].x,wall[k].y))
+    # High outlets stay inside the lower stairs on both sides.
+    west = sorted(ordered[:count], key=lambda k:(wall[k].y,wall[k].x))
+    east = sorted(ordered[count:], key=lambda k:(-wall[k].y,wall[k].x))
+    right = [*select,*east]
+    slots.update({p:first+i*3 for i,p in enumerate(right)})
+
+    # The cache has the farthest write exits. Give it the east end,
+    # followed by the two multi-tile data buses. Keep bit order intact.
+    banks = (("ram","vram","vram_write_data","flash","ram_write_data",
+              "flash_write_data","cache") if expanded else ("cache","vram","flash","ram"))
     def role(name):
-        owner = name.partition("_")[0]
+        owner = name if name in banks else name.partition("_")[0]
         return banks.index(owner) if owner in banks else len(banks),name
     others = [p for name in sorted(outputs,key=role) if name!="clock_hold"
               for p in outputs[name] if p not in slots and p not in wall]
@@ -110,8 +122,6 @@ def _column_template(g, spec):
     near = sorted(sorted(openings,key=lambda x:abs(x-center))[:len(operator)])
     slots.update(zip(operator,near,strict=True))
     middle = sorted(set(openings)-set(near))
-    bounds = [s.bounds(getattr(origins,key)) for key,s in
-              zip(("cache","ram","flash","vram"),(*memory_specs(g),vram_spec(g)),strict=True)]
     edge = min(b.max.x for b in bounds)-6
     room = max(0,(edge-slots[right[-1]])//3)
     outside = min(len(others),room)
@@ -124,7 +134,7 @@ def _column_template(g, spec):
     slots.update({p:first+3*(len(right)+i) for i,p in enumerate(others[inside:])})
     xs = sorted(slots.values())
     if (any(b-a<3 for a,b in zip(xs,xs[1:])) or any(x+d in controls for x in xs for d in range(-2,3))
-            or xs[0]<max(b.min.x for b in bounds)+6 or xs[-1]>edge
+            or xs[0]<west_edge or xs[-1]>edge
             or len(xs) != sum(len(v) for bank in (inputs,outputs) for v in bank.values())):
         raise ValueError("device contact banks overlap or obstruct the controls")
     return tuple(slots.items())
