@@ -242,6 +242,16 @@ The [page test](../tests/test_gpu_locality.py) checks the first and last
 words of every page, partial byte writes, queued draws, the original
 text area and rejection of an overrun on the last page.
 
+[The sprite-page example](../examples/vram_pages.asm) fits in 228 bytes.
+It fills the last 816 bytes of each page before it draws anything. It then
+blits in reverse order. The [captured staircase](evidence/sprite-pages/pages.png)
+has 17 steps, one per page. Sharing an address accidentally would duplicate
+steps. The [hardware simulation](evidence/sprite-pages/pages.json) booted a
+temporary flash image with `PAGES.BIN`, launched it from Desktop, checked
+3,468 sprite words and 57,600 displayed pixels, then returned Home. The nine
+default apps and their installation size stay unchanged. To repeat this
+check, run `PYTHONPATH=src python tools/check_sprite_pages.py --output build/sprite-pages`.
+
 Pixels are packed linearly at bit `Y×320+X`, least-significant bit first. Each
 visible plane uses 7,200 bytes. The packed reservation is **32,064 bytes / 97.8516%**
 of eight physical 4 KiB banks. MMIO resource window offsets are unchanged; these

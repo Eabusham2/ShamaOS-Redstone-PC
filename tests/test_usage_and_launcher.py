@@ -125,3 +125,26 @@ def test_ram_command_list_is_snapshotted_before_return(firmware):
     assert session.service("SYS_GPU_BATCH",src,4)==(ERROR,ERROR)
     assert len(screen.commands)==count  # no partial submissions
     assert session.service("SYS_GPU_BATCH",src,0)==(0,0)
+
+def test_sprite_page_example_assembles_on_board_and_retains_all_seventeen_images(firmware):
+    from pathlib import Path
+    from shamaos.gpu import GPUOp
+
+    source = (Path(__file__).resolve().parents[1]/"examples/vram_pages.asm").read_bytes()
+    machine = GraphicsSession(firmware)
+    machine.memory[0x4000:0x4000+len(source)] = source
+    size, status = machine.service("SYS_ASSEMBLE",0x4000,len(source),0x14000,8192)
+    assert status == 0 and 0 < size <= 8192
+    assert machine.memory[0x14000:0x14000+size] == assemble(source.decode()).to_bytes()
+    with pytest.raises(Launch):
+        machine.service("SYS_RUN_BUFFER",0x14000,size)
+    app = AppCPU(machine)
+    app.run(max_steps=15000)
+    screen = machine.display
+    assert not screen.queue and screen.gpu.sprite_page == 0
+    assert sum(cmd.op == GPUOp.BLIT for cmd in screen.commands) == 17
+    for y in range(180):
+        for x in range(320):
+            page, offset = divmod(x-8,18)
+            lit = 0 <= page < 17 and offset < 16 and 115-3*(page+1) <= y < 115
+            assert screen.gpu.display.get(x,y) == int(lit), (x,y)

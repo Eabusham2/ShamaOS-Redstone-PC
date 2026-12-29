@@ -82,6 +82,11 @@ class Screen(FirmwareCPU):
             assert size in (1, 2, 4) and offset % size == 0 and offset+size <= 256
             self.text_writes.append((offset, size))
             self.gpu.text[offset:offset+size] = value.to_bytes(size, "little")
+        elif GPU + 0x800 <= addr < GPU + 0xC00:
+            while self.queue:
+                self.retire()
+            assert size in (1, 2, 4) and addr % size == 0
+            self.gpu.write_sprites(value.to_bytes(size, "little"), addr-GPU-0x800)
         elif addr == GPU + 96:
             assert size == 4 and not self.queue
             self.gpu.select_sprite_page(value)

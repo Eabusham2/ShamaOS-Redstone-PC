@@ -117,3 +117,28 @@ def test_pixel_check_rejects_an_extra_cursor_mark_even_on_background_pixels():
         with pytest.raises(ValueError,match="changed pixel"):
             check_line(rows,56,"ABC")
         rows[56] ^= 1<<col
+
+def test_desktop_sprite_example_frame_preserves_all_seventeen_pages(tmp_path):
+    from hashlib import sha256
+    from shamaos.machine_build import _digest, _sources
+    from tools.check_sprite_pages import check_pixels, sprite_image
+
+    root = Path(__file__).resolve().parents[1]
+    folder = root / "docs/evidence/sprite-pages"
+    proof = json.loads((folder / "pages.json").read_text())
+    image, code = sprite_image()
+    assert proof["installed_bytes"] == len(code) == 228
+    assert proof["installed_sha256"] == sha256(code).hexdigest()
+    assert proof["flash_with_example_sha256"] == sha256(image.image).hexdigest()
+    assert proof["rtl_source_digest"] == _digest(_sources(root))
+    assert proof["physical_runtime_verified"] is False
+    assert proof["launched_from_desktop"] and proof["home_checked"]
+    assert proof["checked_sprite_words"] == 204 * proof["pages"] == 3468
+    assert proof["rows_sha256"] == sha256((folder/"pages.hex").read_bytes()).hexdigest()
+    pixels = screen_data(folder / "pages.hex")
+    assert check_pixels(pixels) == proof["checked_pixels"] == 57600
+    write_png(pixels, tmp_path/"pages.png", scale=3)
+    assert (tmp_path/"pages.png").read_bytes() == (folder/"pages.png").read_bytes()
+    pixels[64] ^= 1 << 311
+    with pytest.raises(ValueError, match="row 64"):
+        check_pixels(pixels)
