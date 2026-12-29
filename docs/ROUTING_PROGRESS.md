@@ -25,8 +25,8 @@ every signal, even when its driver and sink are logically close.
 
 The recovered optimized assembler mapping from green CI source `4e933a5` has
 SHA-256 `78a6ab3abcbbe4bde94acaf6bbfdb8388dbeebf301757f34c49172f97b1664ee`.
-Its effective assembler RTL, including the 96 KiB RAM macro, is byte-identical
-to the current source after preprocessing. The
+Its effective assembler RTL, including the 96 KiB RAM macro, was byte-identical
+to that checkpoint after preprocessing. The current assembler runs from flash. The
 [retained provenance and resource report](../experiments/partition_planner/evidence/asm-effective-rtl-provenance.json)
 gives the following bounds for that exact mapped artifact and the unchanged
 production routing topology:

@@ -31,9 +31,13 @@ per-module chunk counts. Neither command creates a world. The compact default
 storage, screen, controls, diagnostic wall and oscillator share **28,725
 occupied chunks in a 389 × 121 chunk rectangle**. Including the separate
 clock circuits raises the lower bound to **45,510 occupied chunks** and
-**1,295 × 266 chunks of space**. The [whole-machine estimate](docs/CHUNK_ESTIMATE.md)
-and [interactive map](docs/evidence/chunk-map.html) show the scope of the
-planning model separately from measured circuits.
+**1,295 × 266 chunks of space**.
+
+The [whole-machine estimate](docs/CHUNK_ESTIMATE.md) is **2,982 × 2,404
+chunks**. The same-density comparison gives **3,898,423 occupied chunks**,
+down 31,430 from the 79-bank design. The [interactive map](docs/evidence/chunk-map.html)
+includes the four measured controllers, memory stack coordinates and
+separate estimates for the remaining hardware.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
@@ -203,6 +207,10 @@ for transient reservations, remaining heap and source-file breakdowns.
 | Calculator | 1,464 | 3,384 | 2.58% | 1,464 | 17.87% | 3.22% |
 | Paint | 704 | 2,896 | 2.21% | 704 | 8.59% | 1.37% |
 | Settings | 616 | 2,808 | 2.14% | 616 | 7.52% | 1.27% |
+
+The [sprite example](examples/vram_pages.asm) uses all 17 sprite pages.
+The [hardware simulation](docs/GPU.md#physical-vram-layout) launches it from
+Desktop on a separate image so the factory installation stays unchanged.
 
 The initial flash image uses **165.0 KiB (64.45%)**, or 168,960 bytes.
 There are **78 KiB** available below the write guard. A new 65,535-byte

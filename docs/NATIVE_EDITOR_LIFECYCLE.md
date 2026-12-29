@@ -2,7 +2,7 @@
 
 Run this exercise against a closed, fully generated production candidate from the exact clean checkout that built it. It uses actual keyboard and controller blocks, monitor lamps, architectural debug signals and storage repeaters. The complete-machine run is pending. The retained native evidence covers a bounded lever fixture and rejection of an undersized candidate.
 
-The first session boots to Desktop, creates `X.TXT`, types `ABC`, and returns Home to save the dirty document. It then creates `Z.ASM`, types a program, assembles and runs it, observes a halted CPU with register 1 equal to 42, and returns Home. On shutdown it samples the physical acknowledgment lamp, waits for the clock to stop, and requires a zero-pending-tick snapshot. It restores that snapshot to a distinct Anvil world, reads the three files from all 200 KiB of physical flash, and checks that all 4 KiB of cache were erased.
+The first session boots to Desktop, creates `X.TXT`, types `ABC`, and returns Home to save the dirty document. It then creates `Z.ASM`, types a program, assembles and runs it, observes a halted CPU with register 1 equal to 42, and returns Home. On shutdown it samples the physical acknowledgment lamp, waits for the clock to stop, and requires a zero-pending-tick snapshot. It restores that snapshot to a distinct Anvil world, reads the three files from all 256 KiB of physical flash, and checks that all 8 KiB of cache were erased.
 
 A fresh engine process boots the restored world. Physical Files, X and Left inputs must reopen `X.TXT` in Editor. Register and RAM probes check the file type, editing mode, length and `ABC` bytes. Home, shutdown, a second restore and another flash readback finish the exercise.
 

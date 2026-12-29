@@ -15,7 +15,7 @@ between instruction counts, display work and physical timing.
 
 ## What the bench checked
 
-* The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **204,807 simulated core edges**.
+* The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **191,204 simulated core edges**.
 * Pause held the CPU counter still and a single STEP delivered exactly one clock.
 * The Editor control opened the app at 6,216 bytes of live RAM. Opening a small document added one 4,096-byte page. Key signals created `X.TXT` with the three bytes `ABC`. The letters took 2,994, 3,008 and 2,936 core cycles. Each committed ten rows, including the cursor. The bench checked the dirty flag, requested Home and verified that the work buffer was cleared.
 * Power was turned off while paused. The system completed shutdown, released the clock hold and cleared cache. After restart, File Explorer located `X.TXT` and transferred it back to Editor. The original bytes survived in the simulated flash.
@@ -70,6 +70,14 @@ image digest, hardware source digest and `os.sys` metadata.
 | [Calculator](evidence/flash-apps/calculator.png) | 1,536,197 | 1,533 |
 | [Settings](evidence/flash-apps/settings.png) | 1,868,351 | 1,971 |
 | [Paint](evidence/flash-apps/paint.png) | 2,154,344 | 2,384 |
+
+## Extra VRAM and program installation
+
+An additional [sprite-page check](GPU.md#physical-vram-layout) boots a temporary
+copy of the image with the 228-byte `PAGES.BIN` installed. Eight Down presses
+select the new entry after Settings. A starts the program and Home returns
+to Desktop. The checker verifies all 17 page contents and the full display.
+This separate run leaves the normal image unchanged.
 
 ## Limits
 

@@ -1,35 +1,35 @@
 ﻿Group,Component,X chunks,Z chunks,Occupied chunks,Basis,Previous X,Previous Z,Previous occupied,Key
-Processing and display,CPU and shared hash engine,2982,870,1565172,Model,3028,883,1613049,u_cpu
-Processing and display,GPU,2745,801,1326269,Model,2911,849,1491186,u_gpu
+Processing and display,CPU and shared hash engine,2982,870,1565113,Model,2982,870,1565172,u_cpu
+Processing and display,GPU,2750,802,1330716,Model,2745,801,1326269,u_gpu
 Processing and display,Display bridge,617,180,66924,Model,617,180,66924,u_display_bridge
 Processing and display,Clock controller,1296,146,17974,Clock allowance,1296,146,17974,u_clock_control
 Input,Input queue,1292,377,293725,Model,1292,377,293725,u_input
 Input,Input capture,1273,371,285254,Model,1273,371,285254,u_input_capture
 Input,Control sampler,58,30,951,Model,58,30,951,u_panel_sample
 Input,Input latches,1,1,1,Aligned template,1,1,1,u_panel_pulse
-Memory controllers,Cache controller,218,113,13319,Model,218,113,13319,u_cache
-Memory controllers,RAM controller,261,135,19104,Model,261,135,19104,u_ram
-Memory controllers,VRAM controller,222,114,13780,Model,222,114,13780,u_vram
-Memory controllers,Flash controller,312,161,27401,Model,312,161,27401,u_flash
+Memory controllers,Cache controller,167,86,7846,Model,218,113,13319,u_cache
+Memory controllers,RAM controller,196,101,10737,Model,261,135,19104,u_ram
+Memory controllers,VRAM controller,179,92,8989,Model,222,114,13780,u_vram
+Memory controllers,Flash controller,214,110,12824,Model,312,161,27401,u_flash
 Private storage,CPU call stack,18,98,1662,Aligned template,18,98,1662,u_call_stack
 Private storage,CPU data stack,18,98,1662,Aligned template,18,98,1662,u_data_stack
 Private storage,GPU queue bank 1,18,98,1662,Aligned template,18,98,1662,u_gpu_queue_0
 Private storage,GPU queue bank 2,18,98,1662,Aligned template,18,98,1662,u_gpu_queue_1
 Private storage,GPU queue bank 3,18,98,1662,Aligned template,18,98,1662,u_gpu_queue_2
 Private storage,GPU queue bank 4,18,98,1662,Aligned template,18,98,1662,u_gpu_queue_3
-Storage and devices,96 KiB RAM,386,18,6558,Geometry,386,18,6558,ram
-Storage and devices,200 KiB flash,387,37,13116,Geometry,387,37,13116,flash
-Storage and devices,4 KiB cache,386,20,7328,Geometry,386,20,7328,cache
-Storage and devices,16 KiB VRAM,386,19,6943,Geometry,386,19,6943,vram
+Storage and devices,128 KiB RAM,387,38,14271,Geometry,386,18,6558,ram
+Storage and devices,256 KiB flash,388,53,20057,Geometry,387,37,13116,flash
+Storage and devices,8 KiB cache,386,20,7713,Geometry,386,20,7328,cache
+Storage and devices,32 KiB VRAM,386,18,6942,Geometry,386,19,6943,vram
 Storage and devices,320 × 180 screen,84,2,108,Geometry,84,2,108,screen
 Storage and devices,Keyboard and controller,14,9,47,Geometry,14,9,47,controls
 Storage and devices,Debug lamps,9,1,9,Geometry,9,1,9,debug_panel
 Storage and devices,Oscillator,7,4,17,Geometry,7,4,17,clock
-Connections,Connecting logic,783,228,107933,Model,783,228,107933,u_shell_logic
-Connections,Between hardware modules,1907,1488,309102,Model,1910,1495,314540,internal_routes
-Connections,To fixed devices,477,171,43102,Connector fixture,477,171,43102,external_routes
-Combined footprints,"Cache, RAM and VRAM together",386,20,7330,Geometry,386,20,7330,shared_memory
-Combined footprints,All four memory fabrics,388,58,20446,Geometry,388,58,20446,all_memory
-Combined footprints,All fixed devices,388,122,20627,Geometry,388,122,20627,union
-Combined footprints,Logic with internal routes,2982,2279,3880712,Model,3028,2340,4094738,logic_with_routes
-Combined footprints,Whole PC,2982,2405,3929853,Model,3028,2466,4143879,whole_pc
+Connections,Connecting logic,777,227,106370,Model,783,228,107933,u_shell_logic
+Connections,Between hardware modules,1900,1481,290924,Model,1907,1488,309102,internal_routes
+Connections,To fixed devices,510,175,49019,Connector fixture,477,171,43102,external_routes
+Combined footprints,"Cache, RAM and VRAM together",387,38,14656,Geometry,386,20,7330,shared_memory
+Combined footprints,All four memory fabrics,389,74,28544,Geometry,388,58,20446,all_memory
+Combined footprints,All fixed devices,389,121,28725,Geometry,388,122,20627,union
+Combined footprints,Logic with internal routes,2982,2279,3841597,Model,2982,2279,3880712,logic_with_routes
+Combined footprints,Whole PC,2982,2404,3898423,Model,2982,2405,3929853,whole_pc

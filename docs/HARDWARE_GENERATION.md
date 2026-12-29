@@ -20,9 +20,9 @@ DataVersion 3700, with all physical computation performed by emitted redstone.
 
 ## Regular fabrics
 
-The default image reserves 1 cache, 24 RAM, 50 flash and 4 VRAM bank modules.
-All 79 banks contain exactly 1,024 words / 4 KiB. Flash is initialized from
-the assembled 200 KiB ShamaFS image. Compact
+The default image reserves 2 cache, 32 RAM, 64 flash and 8 VRAM bank modules.
+All 106 banks contain exactly 1,024 words / 4 KiB. Flash is initialized from
+the assembled 256 KiB ShamaFS image. Compact
 memory cells use locked repeaters and isolated read/write buses; see
 [MEMORY.md](MEMORY.md) for counts, stacking work and initialization details.
 

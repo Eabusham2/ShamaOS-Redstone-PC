@@ -7,8 +7,9 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
-The [whole-PC forecast](CHUNK_ESTIMATE.md) is 2,982 × 2,405 chunks with
-3,929,853 occupied. The generator derives the starting tap from the placed
+The [whole-PC forecast](CHUNK_ESTIMATE.md) is 2,982 × 2,404 chunks with
+3,898,423 occupied on the same density assumptions as the prior design.
+The generator derives the starting tap from the placed
 local paths, then rechecks the connected circuit and both clock settings.
 The [timing report](PERFORMANCE.md) separates core cycle counts from elapsed
 time. Full-machine timing, wiring integrity and a running Minecraft save
@@ -22,7 +23,8 @@ measurements remain for differential testing and historical comparisons.
 The CPU now uses a single compression engine for both hash instructions.
 The GPU shares write decoding between painting and cursor changes. A separate
 read path handles scanout.
-All app, memory, queue and display capacities remain in place.
+The default capacities are now 128 KiB RAM, 256 KiB flash, 8 KiB executable
+cache and 32 KiB VRAM. The 320 × 180 display and queue depths are unchanged.
 
 The [connected RTL sessions](COMPACT_RTL.md) cover all nine applications,
 including a saved and reopened document, an assembled user program and
@@ -40,7 +42,7 @@ The generator aligns the GPU queue and VRAM above a low part of the
 clock. It checks the reset rail and keeps earlier placements as options.
 It then tries moving eligible data bends into columns already used by
 another wire. In [13 isolated checks](CHUNK_ESTIMATE.md#measured-circuits),
-wire-only chunks fell from 1,502 to 1,255. All 766
+wire-only chunks fell from 1,255 to 1,129. All 766
 registers and signal endpoints remain present. No minimum register period
 increased. The PC forecast uses the same density assumptions as before.
 
@@ -64,13 +66,13 @@ timing and in-game boot remain unverified. These test reductions cannot
 be applied as a percentage to the full machine.
 
 The compact generator binds 18 modules to the outer shell. The
-[source check](COMPACT_RTL.md#reproduce) elaborates 11 RTL implementations
+[source check](COMPACT_RTL.md) elaborates 11 RTL implementations
 and checks the interfaces of six physical storage banks and the input latch
 bank. A separate test maps the
 outer logic with only their port declarations, partitions the connecting
 gates and checks the complete wiring again after setting the input clock.
-The [device fixture](evidence/processor-comparison.json) covers 1,921
-top-level bits and 1,998 physical device contacts. This includes input
+The [device fixture](evidence/memory-comparison.json) covers 1,948
+top-level bits and 2,177 physical device contacts. This includes input
 busy, SHA busy and Turbo. Earlier checkpoints predate one or more of
 these controls and lamps.
 
@@ -81,8 +83,8 @@ counts and delays against the routed clock inputs. A small in-memory circuit
 exercises both pre-emission rejection and the final placement streams. The
 real PC still needs these checks on its own placement.
 
-At the standard grass height, the fixed devices occupy 20,627 horizontal
-chunks inside a 388 × 122 rectangle. This includes all 79 memory banks
+At the standard grass height, the fixed devices occupy 28,725 horizontal
+chunks inside a 389 × 121 rectangle. This includes all 106 memory banks
 across RAM, cache, VRAM and flash. The six private stores and all other
 logic and system routes are additional. Use `shamaos plan --chunks` for the
 table or the connected `wired-footprint.json` for the full-machine result.
@@ -588,7 +590,11 @@ compares all public outputs and every stored FIFO record with an independent
 queue model. These transaction checks do not establish the raw clock's
 electrical operating rate.
 
-## Owner request tracking
+## Earlier owner request tracking
+
+The numerical checkpoints below describe their original revisions. The
+[December 28 amendment](INITIAL_SPEC_AND_TRANSCRIPTS.md) sets the current
+capacities. See [current completion work](#current-completion-work) above.
 
 The recovered 4 KiB cache revision
 [`5544920`](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/55449200dc2513b114ec988938ab58c50c8a4dd5)
@@ -641,7 +647,7 @@ excludes synthesized CPU/GPU/assembler/OS logic and their connecting routes.
 **No verified complete-computer chunk total or complete-world download exists
 at this checkpoint.**
 
-### Implementation gaps on the completion path
+### Implementation gaps recorded for the single-bank revision
 
 These are remaining engineering tasks, not merely pending test executions:
 

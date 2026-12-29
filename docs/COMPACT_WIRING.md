@@ -5,13 +5,33 @@ the connecting logic, fixed devices and wires. The model keeps the earlier
 density coefficients so the following small circuit measurements can be
 read independently of the whole-machine forecast.
 
-## Current CPU, GPU and wiring changes
+## Current routing and capacity changes
 
-The [current comparison](evidence/processor-comparison.json) uses
-`8daaf8b` as the reference. The [board map](evidence/chunk-map.html)
-has a circuit selector and an interactive comparison of 19 isolated paths.
-The CPU keeps 2,469 register bits including the integrated SHA, pipeline
-and automatic caches. The GPU has 1,663, excluding its four command banks.
+The [106-bank comparison](evidence/memory-comparison.json) uses `ce55caa`
+as its reference. See [the map](evidence/chunk-map.html) for the 13 isolated
+circuits and four memory controllers. The GPU has 1,668 register bits in
+the optimized source, including five bits for the additional sprite pages.
+The CPU still has 2,469 register bits including SHA.
+
+The router keeps only the necessary subgroups behind a shared parent.
+For small groups it tests up to ten combinations of complete leaves.
+Each signal or port that crosses another level needs two more contacts.
+The VRAM controller gives its busiest group a direct path. A shorter VRAM
+adapter can fit above a GPU command bank in a simple row. The clock placement
+also tries separating them so each can have its own south-facing stairs.
+
+The memory outputs use the available west-side space for diagnostic exits.
+That leaves more east-side slots for the longest writes. In the 106-bank
+device test, the longest connection changed from 673 to 595 ticks with all
+23 bus groups matched. The shell is represented by a solid box with zero
+internal delay. This test excludes the rest of the PC's timing.
+
+## Earlier CPU, GPU and wiring changes
+
+The [prior comparison](evidence/processor-comparison.json) uses
+`8daaf8b` as the reference. It records 19 isolated paths.
+The CPU kept 2,469 register bits including the integrated SHA, pipeline
+and automatic caches. The GPU had 1,663, excluding its four command banks.
 
 ### Shorter internal connections
 
@@ -341,7 +361,7 @@ directed wire and reduced the longest path from 83 to 61 ticks.
 The memory approach uses each tile's actual height. All four storage
 systems move twelve chunks closer to the console while keeping the
 same bank order and alignment. The [device fixture](../tools/device_floorplan.py)
-now checks 1,921 external signals against 1,998 device terminals. The
+now checks 1,948 external signals against 2,177 device terminals. The
 [component table](CHUNK_ESTIMATE.md#component-breakdown) distinguishes
 these physical device counts from estimates of the unplaced logic.
 
@@ -616,7 +636,7 @@ fetch. Exclusive device selects allow parallel return paths. The four
 The [address comparison](../tests/test_word_links.py) covers every address,
 device-ready combination, write mask, privilege and flash guard setting.
 The source and mapped shell verify pin widths and bus order. External
-interfaces now have 1,921 pins, including all 383 memory connections
+interfaces now have 1,948 pins, including all 410 memory connections
 and 510 panel connections.
 
 ### Earlier placement and clocks

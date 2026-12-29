@@ -149,7 +149,7 @@ longest path plus slash and terminator; the stored/LIST name remains 43 bytes.
 | `027` | SYS_FILE_DELETE | r1 handle; GUI confirmation must already have occurred |
 | `028` | SYS_FILE_STAT | r1 handle; return packed metadata in r1 and size in r2 |
 | `029` | SYS_FILE_LIST | r1 table index 0–63, r2 name destination; return metadata/size, copy name plus NUL |
-| `02A` | SYS_FLASH_USAGE | r1 allocated bytes, r2 total bytes (204,800) |
+| `02A` | SYS_FLASH_USAGE | r1 allocated bytes, r2 total bytes (262,144) |
 | `02B` | SYS_FILE_TRANSFER | r1 handle, r2 new owner app ID 0–15; transfer an open handle before app replacement |
 | `02C` | SYS_FS_SYNC | Complete prior serialized storage work; return 0 |
 

@@ -137,8 +137,8 @@ RTL equivalence or the entire SoC.
 Both complete bridge plans retain every signal record and pass the independent
 reconstruction audit. The assembler mapping was recovered from green CI source
 `4e933a5` rather than resynthesized. Its raw assembler RTL and the only referenced
-boot macro, `SHAMA_RAM_BYTES=96 KiB`, match the current source; complete
-preprocessing is byte-identical. Its mapped JSON SHA-256 is
+boot macro, `SHAMA_RAM_BYTES=96 KiB`, matched that revision after
+preprocessing. This predates the 128 KiB RAM and flash assembler. Its mapped JSON SHA-256 is
 `78a6ab3abcbbe4bde94acaf6bbfdb8388dbeebf301757f34c49172f97b1664ee`.
 That provenance applies to this assembler partition, not every other SoC module.
 

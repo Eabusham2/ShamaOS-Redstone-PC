@@ -3,15 +3,15 @@
 ## Boot
 
 The CPU fetches the reset vector at word PC `0x10000` directly from
-`os.sys` in the 200 KiB flash image. This works with an empty cache. It
+`os.sys` in the 256 KiB flash image. This works with an empty cache. It
 checks the vector, clears supervisor state, mounts ShamaFS, clears the
 executable window and loads Desktop at word PC zero. A rejected mount
 halts without formatting the disk. An invalid vector halts with fault 1.
 
 The foreground backing occupies RAM `0x0000..0x1FFF`. The CPU executes
-the first 4 KiB from cache, then uses RAM directly for the tail. The
+the full 8 KiB window from cache. The
 [supervisor](FLASH_OS.md) keeps 1,920 bytes of state in protected
-RAM and uses a private mapping of the backing page for cache management.
+RAM and uses a private mapping of both backing pages for cache management.
 
 ## App lifecycle
 
@@ -113,7 +113,7 @@ Returning from a diagnostic goes back to the operation that produced it.
 Files renders text from the open file's flash extent. Opening a document for
 editing transfers the handle and filename to Editor, which reads the writable
 copy into its own workspace. For a BIN, Files rechecks its metadata and the loader
-copies the flash extent directly to executable RAM and the cached prefix.
+copies the flash extent directly to executable RAM and the two cache banks.
 
 Explorer navigates real directories. Its selected entry shows the complete path,
 type and exact size in labelled hexadecimal bytes. Up/Down selects another
@@ -166,7 +166,7 @@ RAM, fast memory and flash usage at close.
 
 Press Left from activity to see allocation details. Each value is a
 hexadecimal byte count. The page shows supervisor, executable and working
-RAM, the active fast prefix, reserved video memory and free bytes. It
+RAM, the active executable cache, reserved video memory and free bytes. It
 reads all 64 flash directory slots and sums allocated blocks by file
 type. META is reserved filesystem space. SYSTEM includes the supervisor
 and boot files. PROGRAM and SOURCE cover BIN and ASM. FILES covers
@@ -175,7 +175,7 @@ F FREE includes the reserve. TO CAP shows how many more bytes can be
 allocated before the 95% write guard. A refreshes these figures.
 
 The remaining pages show aligned hexadecimal words from the CPU memory map,
-active fast bank, hidden RAM backing and flash. Up and Down move by 128 bytes.
+both fast banks, hidden RAM backing and flash. Up and Down move by 128 bytes.
 The + and − keys move by 4 KiB. Press A to sample again, B to exit.
 The browser is read-only and cannot fetch device registers. The history is
 stored in volatile supervisor RAM. The monitor reserves 64 bytes of app data.

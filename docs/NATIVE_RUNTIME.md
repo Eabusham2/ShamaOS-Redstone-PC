@@ -7,8 +7,8 @@ scheduled ticks. This gives the project a working import and execution path for
 saved fixtures. Complete-machine boot and application acceptance remain pending
 the complete connected physical build and its timing tests.
 
-The production capacities remain **200 KiB flash, 96 KiB RAM, 4 KiB cache and
-16 KiB VRAM**. The small fixtures below test loading and circuit behavior; they
+The production capacities are **256 KiB flash, 128 KiB RAM, 8 KiB cache and
+32 KiB VRAM**. The small fixtures below test loading and circuit behavior; they
 do not replace or reduce those capacities.
 
 ## Run the Editor lifecycle across two engine processes
@@ -112,8 +112,8 @@ their own evidence.
 ### Type, assemble and run Z.ASM
 
 The `--program` scenario uses the physical controller and unpressed 8×8
-keyboard positions. Before generating it, the helper reads the 200 KiB flash
-from all 50 physical banks and requires both `Z.ASM` and `Z.BIN` to be absent.
+keyboard positions. Before generating it, the helper reads the 256 KiB flash
+from all 64 physical banks and requires both `Z.ASM` and `Z.BIN` to be absent.
 Start with a closed, powered-off copy and keep this original for comparison.
 
 ```bash
@@ -273,8 +273,8 @@ coordinates directly, so unselected memory bits are not read on each tick just
 to discard their traces. Every entry in each step's `expect` still checks its
 original declared coordinate, including untraced storage bits. End-of-step
 checks, zero-tick boundary checks and `continuous: true` checks keep the same
-meaning. The current 4 KiB cache has 32,768 storage bits to check at each full storage
-boundary. The earlier 8 KiB fixture required 65,536. Selecting a subset of
+meaning. The current 8 KiB cache requires checks of all 65,536 bits at each full storage
+boundary. The earlier single-bank fixture checked 32,768. Selecting a subset of
 clock traces preserves every storage assertion. Continuous assertions still evaluate
 every output explicitly requested in that step on every tick.
 

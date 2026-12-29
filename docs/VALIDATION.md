@@ -5,6 +5,18 @@ software/RTL, local physical circuits, saved-world fidelity, complete physical
 connectivity/timing, and a fully running Minecraft world. A green result at one
 level must not be presented as a result at another.
 
+## Current memory and placement checks
+
+The [106-bank profile](MEMORY.md) provides 128 KiB of RAM, 8 KiB of
+executable cache, 256 KiB of flash and 32 KiB of VRAM. The [connected
+sessions](COMPACT_RTL.md) use those capacities and the shipped supervisor.
+The [sprite program](evidence/sprite-pages/pages.json) additionally checks
+the first and last sprite pages, every intervening image, all output
+pixels and Home. The [controller report](evidence/controller-routes.json)
+uses the same generator policy as the four production adapters. Its external
+paths assume zero delay inside the unplaced shell. The earlier tests below
+retain the geometry and capacities they actually exercised.
+
 ## Automated evidence
 
 | Layer | What executes | Important coverage | Limit |
@@ -48,8 +60,8 @@ also passed on that revision.
 
 ### Bounded history-save recovery
 
-The record-journal regression uses the complete installed 200 KiB image and
-passes 76 filesystem/Miner/controller cases without skips. It retains every
+The earlier record-journal regression used a complete 200 KiB image and
+passed 76 filesystem/Miner/controller cases without skips. It retains every
 256×128-byte record, checks all slots and wraparound, and interleaves state saves.
 Every one of the 264 acknowledged transaction-write prefixes is recovered by
 the independent host reader, while RTL reset tests cover staging, commit,
@@ -59,14 +71,14 @@ slots and overlapping extent owners fail before any target write. Protected
 images can finish committed recovery but reject new history saves.
 
 That test image allocated 162,304 bytes. The current installed image allocates
-148,224 bytes of its 204,800-byte flash. The journal stores its 128-byte payload
-and 24-byte descriptor in existing metadata. [Current flash allocation](evidence/software-usage-2026-11-25.json)
+168,960 bytes of its 262,144-byte flash. The journal stores its 128-byte payload
+and 24-byte descriptor in existing metadata. [Current flash allocation](evidence/software-usage-current.json)
 
 [FILESYSTEM.md](FILESYSTEM.md) documents the order and [MINER.md](MINER.md) links the reproducible matched
 controller benchmark. Additional comparison/control logic still needs the exact
 candidate synthesis measurement.
 
-The 96 KiB map regression executes 49,152-, 49,153- and 65,535-byte source
+The earlier 96 KiB map regression exercised 49,152-, 49,153- and 65,535-byte source
 assembly/save/run flows and the 16,380-byte hardware-assembler output boundary.
 It checks every app's workspace/heap exclusion, both ends of the 8 KiB RAM
 executable backing, cache flush/clear, kernel/metadata retention and graceful

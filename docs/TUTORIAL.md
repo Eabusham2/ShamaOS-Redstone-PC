@@ -110,12 +110,21 @@ shamaos plan --config configs/default.toml --manifest build/plan.json
 shamaos generation-preflight --config configs/default.toml --world build/ShamaOS --report build/resource-preflight.json
 ```
 
-The flash image is exactly 200 KiB and contains packed, length-prefixed boot/application records,
-complete editable sources, documents, directories, settings/miner data and
+The 256 KiB flash image contains a protected recovery bundle, `os.sys`,
+live application binaries, editable sources, documents, directories, Miner data and
 filesystem metadata. The preflight reports physical storage bits, banks,
 placements, touched chunks, disk lower bounds, source identity and unverified
 full-machine costs. Its lower bound excludes logic and interconnect; it is not
 a promise that the complete world fits that amount.
+
+### Check the extra VRAM
+
+The [sprite example](../examples/vram_pages.asm) fills the 17 sprite pages
+with different images before drawing any of them. The last pixel reaches
+the last word of physical VRAM. To exercise it from Desktop with Icarus,
+run `PYTHONPATH=src python tools/check_sprite_pages.py --output build/pages`.
+The checker uses a temporary flash image and compares all 57,600 display
+pixels with the expected staircase. The installed image remains unchanged.
 
 ### Inspect the compact hardware model
 

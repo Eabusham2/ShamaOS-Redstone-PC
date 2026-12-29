@@ -114,7 +114,7 @@ The ordinary command runs these stages when invoked.
    Use Y315 and Y319 for the final crossings. Match parallel
    keyboard, display and memory wires within their signal groups, respecting
    the reversed drivers on shared read-return buses. A complete shell exposes
-   1,921 external bits and 1,998 device contacts. The row index, commit,
+   1,948 external bits and 2,177 device contacts. The row index, commit,
    input busy and SHA busy lamps fit in the existing flag row on the diagnostic panel.
 
 ## Storage and timing
@@ -129,23 +129,23 @@ See [clock selection and limits](PERFORMANCE.md).
 The CPU has separate 256 × 32-bit CALL and PUSH stores. Four banks hold
 the 128-bit GPU payload of each command. Its clip flag stays in the GPU.
 These six stores use 379 distinct signals. The CPU runs the assembler from
-flash and uses a 4 KiB RAM page temporarily while the application prefix is
+flash and uses a 4 KiB RAM page temporarily while the application is
 in cache. The 256 shared label and definition slots fit in that page, including
 token slices and the lookup index. The same CPU handles app switching,
 graphics requests and ShamaFS. See [the supervisor layout](FLASH_OS.md).
 
 The CPU checks 32-bit addresses, then the shell routes a local word
-number to the chosen device. The four adapter links use 54 address bits
-in total. All 383 physical memory links stay in place.
+number to the chosen device. The four adapter links use 55 word address bits
+in total. The source checks all 410 physical memory signals.
 
-The main memory adapters latch an address at edge 0, enable the read at
-edge 1 and sample the return at edge 3. A write merges bytes at edge 3,
-asserts the guarded strobe at edge 4 and releases it at edge 5. Data and
-address remain stable through edge 6. The timing report checks the live
-physical contacts in both directions and charges a conservative local
-bank delay. A permanently selected single-bank cache requires a real
-constant-high terminal. The earlier domain-6 clock reservation belongs
-to the previous cache mapping.
+The main memory adapters latch an address at edge 0, enable reading at
+edge 1 and sample the return at edge 3. A full write uses a guarded commit
+from edge 2 to 3. A partial write first merges the returned bytes, then
+commits from edge 4 to 5. The controller holds address and data for one
+more edge. The timing check includes every physical contact, both directions
+of the transaction and a conservative local bank reserve. The current cache
+uses two independently decoded selects. The single-bank constant-high select
+and domain-6 clock reservation belong to the prior mapping.
 
 All 26 keyboard and controller lines are sampled at the original 70-tick
 raw period. A 13 × 106 × 10 block bank holds each press until the receiving
@@ -181,20 +181,20 @@ The default origin and grass level give these fixed counts.
 | Walkable controls and pulse circuits | 14 × 9 | 47 |
 | Debug wall | 9 × 1 | 9 |
 | Oscillator | 7 × 4 | 17 |
-| Cache | 386 × 20 | 7,328 |
-| Main RAM | 386 × 18 | 6,558 |
-| Flash | 387 × 37 | 13,116 |
-| VRAM | 386 × 19 | 6,943 |
-| **Fixed device union** | **388 × 122** | **20,627** |
+| Cache | 386 × 20 | 7,713 |
+| Main RAM | 387 × 38 | 14,271 |
+| Flash | 388 × 53 | 20,057 |
+| VRAM | 386 × 18 | 6,942 |
+| **Fixed device union** | **389 × 121** | **28,725** |
 
 Cache, VRAM and RAM have separate data and address lines but share horizontal
-space at different heights. The two flash tile groups are offset by one
-chunk in X to separate their read turns. Adding individual counts would
+space at different heights. Flash has three tile groups. RAM shares the
+third column with flash and the fourth with cache and VRAM. Adding individual counts would
 count some columns more than once. A north-facing stair layout budgets 448
 blocks between logic and transverse storage. The default facing columns
 start at 16 blocks by turning low stairs back along the bank edges. The
 router checks the actual outlets, climbs and clock clearance. Setting `memory_across = false` in
-`[generator]` selects the 147 × 402 north/south layout directly.
+`[generator]` selects the 163 × 397 north/south layout directly.
 
 The folded clock controller has a 20,709 × 2,314 block X/Z envelope.
 The generator reads the [packed counter](../src/shamaos/hardware/data/folded_counter.blocks.xz)
@@ -204,8 +204,8 @@ sequences against the original asset. The planner includes the new selector lead
 templates at all 256 chunk alignments. They occupy at least 16,785 chunks. A chunk boundary and
 at least four clear blocks separate the logic envelope from the devices
 in Z. Longer approaches are allowed when the wiring requires them. At the default
-origin that gives **a minimum of 37,412 occupied chunks** and **a minimum
-enclosing rectangle of 1,295 × 267 chunks**. The rectangle includes empty
+origin that gives **a minimum of 45,510 occupied chunks** and **a minimum
+enclosing rectangle of 1,295 × 266 chunks**. The rectangle includes empty
 space. Actual placement of the remaining hardware and wiring determines
 the final size. The compiler compares complete projected footprints
 before accepting a different alignment.

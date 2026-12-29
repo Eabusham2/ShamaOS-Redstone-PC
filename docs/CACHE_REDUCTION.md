@@ -1,5 +1,8 @@
 # Application and physical-cache reduction — November 13, 2026
 
+This is the historical one-bank revision. The [current layout](MEMORY.md)
+restores the 8 KiB cache with independent, parallel writes to its RAM backing.
+
 Dates in this document use America/Chicago. Retained evidence filenames use
 the corresponding November 14 UTC date.
 

@@ -90,8 +90,8 @@ def test_all_three_size_profiles_keep_all_generated_hardware():
     names += ["u_shell_logic", "u_panel_pulse", None]
     assert len(names) == len(set(names)) == 20
     for scale in (0.65, 1.0, 1.4):
-        values = model._sizes(names, weights, 1921, scale, 1, (266,278,110))
-        assert values[None].x == 481
+        values = model._sizes(names, weights, 1948, scale, 1, (266,278,110))
+        assert values[None].x == 487
         assert all(0 < values[k].occupied <= values[k].x*values[k].z for k in names if k)
         assert list(values.values()).count(model.PRIVATE_STORE) == 6
         assert values["u_panel_pulse"] == model.PULSE_BANK
@@ -163,8 +163,10 @@ def test_recorded_device_handoff_and_routing_savings_have_distinct_scopes():
     demo = estimate["device_fixture"]
     assert demo["full_logic_present"] is False and demo["native_timing_verified"] is False
     assert demo["connections"]["unwired_shell_bits"] == 0
-    assert demo["connections"]["external_nets"] == demo["connections"]["shell_bits"] == 1921
-    assert demo["connections"]["device_contacts"] + 1921 == demo["endpoints"] == 3919
+    assert demo["connections"]["external_nets"] == demo["connections"]["shell_bits"] == 1948
+    assert demo["connections"]["device_contacts"] == demo["receiver_paths"] == 2177
+    assert demo["connections"]["device_contacts"] + 1948 == demo["endpoints"] == 4125
+    assert demo["maximum_wire_ticks"] <= 595
     assert demo["direct_columns"] == 1504 and demo["matched_groups"] == 23
     assert demo["approach_blocks"] == 16 and demo["folded_memory_stairs"] > 0
     assert demo["selected"]["steps"] < demo["reference"]["steps"]
@@ -191,7 +193,7 @@ def test_map_overlay_counts_and_prior_dimensions_follow_the_two_estimates():
     import zlib
 
     folder = Path(__file__).resolve().parents[1] / "docs/evidence"
-    comparison = json.loads((folder/"processor-comparison.json").read_bytes())
+    comparison = json.loads((folder/"memory-comparison.json").read_bytes())
     current = json.loads((folder/"flash-chunk-estimate.json").read_bytes())
     assert comparison["current"]["planning_digest"] == current["planning_digest"]
     with (folder/"chunk-sizes.csv").open(encoding="utf-8-sig") as file:
@@ -263,7 +265,8 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
     source = Path(__file__).resolve().parents[1] / "docs/evidence"
     report = json.loads((source/"flash-chunk-estimate.json").read_bytes())
     prior = json.loads((source/"speed-comparison.json").read_bytes())
-    proof = json.loads((source/"processor-comparison.json").read_bytes())
+    processor = json.loads((source/"processor-comparison.json").read_bytes())
+    proof = json.loads((source/"memory-comparison.json").read_bytes())
     central = report["scenarios"]["central"]
     clock = central["modules"]["u_clock_control"]
     cells = _stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())
@@ -282,9 +285,12 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
     earlier = json.loads((source/"datapath-comparison.json").read_bytes())
     assert historical["current"]["whole_pc"] == earlier["previous"]["whole_pc"]
     assert earlier["current"] == prior["previous"]
-    assert prior["current"] == proof["previous"]
+    assert prior["current"] == processor["previous"]
+    assert processor["current"] == proof["previous"]
+    assert processor["devices"]["after"] == proof["devices"]["before"]
     assert prior["clock_templates"]["before"] == earlier["clock_templates"]["after"]
-    assert proof["clock_templates"]["before"] == prior["clock_templates"]["after"]
+    assert processor["clock_templates"]["before"] == prior["clock_templates"]["after"]
+    assert proof["clock_templates"]["before"] == processor["clock_templates"]["after"]
     for field, value in cells.items():
         if field != "counts":
             assert proof["clock_templates"]["after"][field] == value
@@ -301,6 +307,7 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
     ("internal-wiring.json", "datapath-comparison.json", 13),
     ("optimized-wiring.json", "speed-comparison.json", 10),
     ("processor-wiring.json", "processor-comparison.json", 13),
+    ("memory-wiring.json", "memory-comparison.json", 5),
 ])
 def test_occupied_gate_wiring_and_empty_cells_are_distinct_in_every_small_map(source_map,record,smaller):
     from collections import Counter
@@ -312,7 +319,8 @@ def test_occupied_gate_wiring_and_empty_cells_are_distinct_in_every_small_map(so
     source = Path(__file__).resolve().parents[1]/"docs/evidence"
     comparison = json.loads((source/record).read_bytes())
     measurements = json.loads((source/source_map).read_bytes())
-    previous_map = "optimized-wiring.json" if source_map == "processor-wiring.json" else "internal-wiring.json"
+    previous_map = {"memory-wiring.json":"processor-wiring.json",
+                    "processor-wiring.json":"optimized-wiring.json"}.get(source_map,"internal-wiring.json")
     prior = json.loads((source/previous_map).read_bytes())["examples"]
     assert sum(row["after"]["occupied_chunks"] < row["before"]["occupied_chunks"]
                for row in measurements["examples"].values()) == smaller
@@ -323,6 +331,10 @@ def test_occupied_gate_wiring_and_empty_cells_are_distinct_in_every_small_map(so
         rtl = f"module {name} {DATAPATHS[name]}\nendmodule\n".encode()
         assert sha256(rtl).hexdigest() == item["rtl_sha256"]
         assert item["after"]["occupied_chunks"] <= item["before"]["occupied_chunks"]
+        if source_map == "memory-wiring.json":
+            assert item["after"]["wire_and_port_blocks"] <= item["before"]["wire_and_port_blocks"]
+            assert item["after"]["unused_chunks"] <= item["before"]["unused_chunks"]
+            assert item["after"]["x"] * item["after"]["z"] <= item["before"]["x"] * item["before"]["z"]
         if source_map == "processor-wiring.json":
             assert item["after"]["wire_and_port_blocks"] < item["before"]["wire_and_port_blocks"]
             assert item["after"]["unique_blocks"] < item["before"]["unique_blocks"]
@@ -364,13 +376,20 @@ def test_optimized_operators_and_routed_leaf_counts_match_published_sources():
     cpu = read(proof["isolated_rtl"]["cpu"])
     gpu = read(proof["isolated_rtl"]["gpu"])
     assert gpu["baseline"] == cpu["base"] == proof["comparison_base"]
-    for name in ("shama_cpu.sv", "sha256_compress.sv"):
-        assert cpu["sources"]["current"][name] == sha256((root/"rtl"/name).read_bytes()).hexdigest()
-    assert gpu["after"]["source_sha256"] == sha256((root/"rtl/shama_gpu.sv").read_bytes()).hexdigest()
+    expansion = read("memory-comparison.json")
+    sources = expansion["processor_sources"]
+    for name in ("shama_cpu.sv", "sha256_compress.sv", "shama_gpu.sv"):
+        assert sources["after"][name] == sha256((root/"rtl"/name).read_bytes()).hexdigest()
+        previous = gpu["after"]["source_sha256"] if name == "shama_gpu.sv" else cpu["sources"]["current"][name]
+        assert sources["before"][name] == previous
+    assert expansion["current"]["register_bits"]["u_cpu"] == expansion["previous"]["register_bits"]["u_cpu"]
+    # Page select adds one enable and four index bits.
+    assert expansion["current"]["register_bits"]["u_gpu"] == expansion["previous"]["register_bits"]["u_gpu"] + 5
     assert cpu["runtime_verified"] is cpu["physical_placement"] is gpu["pair_test"]["booted_world"] is False
     assert cpu["cycle_comparison"]["opcode_bytes"] == 256
     assert sum(test["edges"] for test in gpu["pair_test"]["cases"]) == 91075
-    assert proof["firmware_sha256"] == read("app-cycles.json")["firmware_sha256"]
+    assert proof["firmware_sha256"] == expansion["prior_firmware_sha256"]
+    assert expansion["firmware_sha256"] == read("app-cycles.json")["firmware_sha256"]
     for when, label in (("current","after"), ("previous","before")):
         row = proof[when]
         assert row["register_bits"]["u_cpu"] == cpu["sources"][when]["register_bits"]
@@ -384,7 +403,13 @@ def test_optimized_operators_and_routed_leaf_counts_match_published_sources():
     for circuit in gpu["isolated_comparisons"].values():
         for field in ("cells","data_pin_loads","peak_fanout","longest_logic_ticks"):
             assert circuit["after"][field] <= circuit["before"][field]
-    results = proof["matched_layouts"]
+    assert proof["matched_layouts"]["same_map_sha256"] == expansion["matched_layouts"]["same_map_sha256"]
+    for comparison in (proof, expansion):
+        _check_literal_wires(comparison["matched_layouts"], read)
+
+
+def _check_literal_wires(results, read):
+    from collections import Counter
     literal = read(results["literal_wires"])
     leaves = literal["leaves"]
     assert literal["verified_paths"] == sum(row["paths"] for row in leaves.values())
