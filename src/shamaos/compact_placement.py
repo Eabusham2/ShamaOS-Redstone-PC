@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import groupby
 from statistics import median_low
 
 from .fold_placement import _distance, _spans
@@ -104,6 +105,30 @@ def _stacks(names, parts, minimum_y, roof):
     if best[-1] is None:
         raise ValueError("the grounded component row leaves the shell envelope")
     return best[-1][1]
+
+
+def _shelf_stacks(stacks, parts):
+    """Keep the GPU queue and its VRAM adapter independently movable.
+
+    The narrowest grounded row can put a short adapter on top of a queue
+    bank. They need different south faces above the counter. Split only
+    mixed columns and preserve the order and height bounds of every tier.
+    """
+    from .system_build import PRIVATE_BANKS
+
+    banks = PRIVATE_BANKS["u_gpu"]
+    if not {"u_clock_control", "u_vram", *banks} <= parts.keys():
+        return stacks
+
+    def role(name):
+        return "queue" if name in banks else "video" if name == "u_vram" else "other"
+
+    result = []
+    for stack in stacks:
+        for _, group in groupby(stack.members, key=role):
+            names = tuple(group)
+            result.append(_Stack(names, max(parts[n].bounds.size.x for n in names)))
+    return tuple(result)
 
 
 def _translate(parts, shifts):
@@ -234,7 +259,18 @@ def compact_rows(parts, *, provisional, shell_origin, minimum_y, roof, device_sl
         if overhead is not None:
             yield "tight-over-counter", overhead
         for suffix,shelf in (("deck",False),("shelf",True)):
-            raised = share_counter_space(nearest, provisional=provisional, shell_origin=shell_origin,
+            origin = nearest
+            if shelf:
+                split_stacks = _shelf_stacks(stacks, parts)
+                if split_stacks != stacks:
+                    # Keep every stack on its original side of the gate.
+                    _, split, align = trials[0]
+                    first = stacks[split].members[0] if split < len(stacks) else None
+                    split = next((i for i, s in enumerate(split_stacks) if first in s.members),
+                                 len(split_stacks))
+                    delta = _stack_offsets(split_stacks, parts, split, left, right, minimum_y, align)
+                    origin = _translate(parts, delta)
+            raised = share_counter_space(origin, provisional=provisional, shell_origin=shell_origin,
                 left=left,right=right,north=north,roof=roof,underpass=True,shelf=shelf,
                 device_slots=device_slots)
             if raised is not None:

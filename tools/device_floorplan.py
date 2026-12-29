@@ -77,6 +77,12 @@ def isolated_interface(geometry, ports, *, contact_y, width, depth):
 
 def measure_devices(geometry,ports,footprints,*,contact_y,width,depth):
     """Measure the fixture's actual route union separately from the fixed bodies."""
+    _, _, summary = routed_fixture(geometry,ports,footprints,contact_y=contact_y,width=width,depth=depth)
+    return summary
+
+
+def routed_fixture(geometry,ports,footprints,*,contact_y,width,depth):
+    """Expose the actual winning wires and ports to the isolated controller audit."""
     aligned,binding,trial = isolated_interface(geometry,ports,contact_y=contact_y,width=width,depth=depth)
     def cost(routes):
         mask = ChunkFootprint()
@@ -94,7 +100,7 @@ def measure_devices(geometry,ports,footprints,*,contact_y,width,depth):
               and after["extra"]<=before["extra"] and after["x"]*after["z"]<=before["x"]*before["z"])
     winner = trial if choose else prior
     summary = winner.report()
-    return {
+    return winner, aligned.logic, {
         "scope":"Routed regular devices against a solid placeholder with zero shell offsets.",
         "connections":binding, "endpoints":len(winner.escapes), "direct_columns":len(winner.direct),
         "matched_groups":len(winner.bus_timing), "track_pitch":winner.track_spacing,

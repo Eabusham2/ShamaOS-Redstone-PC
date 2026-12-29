@@ -302,6 +302,25 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
                       surface_y, maximum_y, packed_geometry, low_profile or dense_logic, dense_logic)
 
 
+def _routing_context(plan, surface_y, maximum_y, *, low_profile, dense_logic, compact_io,
+                     compact_wiring, clock_only_padding, group_port_nets):
+    """Share the same routing and clock policy with the in-memory controller check."""
+    context = facade._Context(plan, surface_y, maximum_y)
+    context.compact_routes = True
+    context.low_profile = low_profile
+    context.dense_leaves = dense_logic
+    context.dense_logic = dense_logic
+    context.compact_io = compact_io
+    context.compact_wiring = compact_wiring
+    context.clock_only_padding = clock_only_padding
+    context.group_port_nets = group_port_nets
+    from .hardware.track_compaction import compact_data_branches
+    context.finalize_tracks = partial(compact_data_branches if compact_wiring else shorten_data_branches,
+        clock_bits=set(context.clock_signals), clock_port_entities=context.clock_port_entities,
+        **({"short_landings":True} if compact_wiring and low_profile else {}))
+    return context
+
+
 def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
            checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
            stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
@@ -357,19 +376,9 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
             progress(stage, **fields)
 
     graph, plan = load_plan(mapped, mapped_sha256, top, bundle, bundle_sha256)
-    context = facade._Context(plan, surface_y, maximum_y)
-    context.compact_routes = True
-    context.low_profile = low_profile
-    context.dense_leaves = dense_logic
-    context.dense_logic = dense_logic
-    context.compact_io = compact_io
-    context.compact_wiring = compact_wiring
-    context.clock_only_padding = clock_only_padding
-    context.group_port_nets = group_port_nets
-    from .hardware.track_compaction import compact_data_branches
-    context.finalize_tracks = partial(compact_data_branches if compact_wiring else shorten_data_branches,
-        clock_bits=set(context.clock_signals), clock_port_entities=context.clock_port_entities,
-        **({"short_landings":True} if compact_wiring and low_profile else {}))
+    context = _routing_context(plan, surface_y, maximum_y, low_profile=low_profile,
+        dense_logic=dense_logic, compact_io=compact_io, compact_wiring=compact_wiring,
+        clock_only_padding=clock_only_padding, group_port_nets=group_port_nets)
     clusters = context.clusters
     root = plan["root_cluster"]
     counts, limits = {}, {}

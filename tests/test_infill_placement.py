@@ -227,3 +227,41 @@ def test_queue_slide_keeps_all_banks_over_the_same_clear_strip():
     assert not _queue_slide(dict(boxes,foreign=(132,152,-1130,-912)),links,{})
     assert not _queue_slide(dict(boxes,u_vram=(-400,400,-904,-620)),links,{})
     assert not _queue_slide({n:b for n,b in boxes.items() if n != banks[0]},links,{})
+
+def test_compact_vram_controller_can_leave_the_last_queue_tier_for_the_clock_shelf():
+    from types import SimpleNamespace
+    from shamaos.compact_placement import _stacks, _shelf_stacks, _stack_offsets
+    from shamaos.infill_placement import gpu_shelf
+    from shamaos.system_build import PRIVATE_BANKS
+
+    banks = PRIVATE_BANKS["u_gpu"]
+    shapes = {**{n:(288,89,1568) for n in banks},
+              "u_vram": (816,94,176), "u_clock_control": (20709,213,2314)}
+    parts = {n:SimpleNamespace(bounds=Box(Vec3(0,-60,1-z),Vec3(x-1,y-61,0)),
+                               top="shama_clock_control" if n=="u_clock_control" else "logic",
+                               maximum_y=287) for n,(x,y,z) in shapes.items()}
+    original = _stacks(tuple(parts),parts,-60,287)
+    assert any("u_vram" in col.members and set(banks).intersection(col.members) for col in original)
+    stacks = _shelf_stacks(original,parts)
+    assert [n for col in stacks for n in col.members] == list(parts)
+    assert _shelf_stacks(stacks,parts) == stacks
+    assert all(len(col.members)==1 for col in stacks if "u_vram" in col.members)
+    offsets = _stack_offsets(stacks,parts,2,-96,95,-60,1)
+    boxes = {n:Box(part.bounds.min.offset(v.x,v.y,v.z),part.bounds.max.offset(v.x,v.y,v.z))
+             for n,part in parts.items() for v in [offsets[n]]}
+    assert all(not a.intersects(b) for a,b in combinations(boxes.values(),2))
+    owner = {n:i for i,col in enumerate(stacks) for n in col.members}
+    columns, heights = [], []
+    for col in stacks:
+        body = [boxes[n] for n in col.members]
+        columns.append((min(b.min.x for b in body),max(b.max.x for b in body),
+                        min(b.min.z for b in body),max(12,6*len(body)+3)))
+        heights.append((-60,max(b.max.y for b in body),287))
+    shelf = Box(Vec3(240,-60,-2313),Vec3(6127,1,-1362))
+    moves = gpu_shelf(columns,heights,0,shelf,owner,extend=True)
+    assert moves and set(moves) == {owner[n] for n in (*banks,"u_vram")}
+    for n in banks:
+        i = owner[n]
+        assert moves[i].z+columns[i][3] <= columns[owner["u_vram"]][2]+moves[owner["u_vram"]].z
+        assert heights[i][1]+moves[i].y <= 287
+    assert gpu_shelf(columns,heights,0,shelf,dict(owner,unrelated=owner[banks[0]]),extend=True) is None

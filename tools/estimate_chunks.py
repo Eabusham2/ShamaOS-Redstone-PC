@@ -20,7 +20,7 @@ from shamaos.cli import _use_compact_geometry
 from shamaos.band_placement import band_offsets
 from shamaos.cluster_placement import pack_columns, tighten_columns
 from shamaos.clock_placement import counter_offsets
-from shamaos.compact_placement import _stacks, handoff_trials, video_trials
+from shamaos.compact_placement import _shelf_stacks, _stacks, handoff_trials, video_trials
 from shamaos.generator import geometry_from_config, load_config
 from shamaos.hardware.fabric_routes import _assign
 from shamaos.hardware.bundle_routes import bundled_rows
@@ -297,6 +297,16 @@ def _layouts(names, nets, sizes, port_x=None):
         for k,v in sizes.items() if k is not None
     }
     stacks = _stacks(ordered, bodies, -60, 287)
+    yield from _stack_layouts(ordered, stacks, sizes, nets, port_x)
+    video = _shelf_stacks(stacks, bodies)
+    if video != stacks:
+        # The grounded and deck candidates keep their short original row.
+        for label, position, raised in _stack_layouts(ordered, video, sizes, nets, port_x):
+            if label.startswith("counter-") and label != "counter-deck":
+                yield label, position, raised
+
+
+def _stack_layouts(ordered, stacks, sizes, nets, port_x):
     # Reserve twelve central chunks for the local gate ends. Assume
     # central contact strips until the actual pin coordinates are known.
     def front(split):
@@ -577,6 +587,64 @@ def _choose_layout(names,nets,sizes,leads,pin_orders):
     return trials,kind,chosen[1],chosen[2],chosen[3]
 
 
+def _scenario(names, sizes, pin_orders, result, devices, external, added, extra_clearance, scale, ratio):
+    trials, reference, kind, positions, (logic, connections, added_internal) = result
+    fixed = devices["union"]
+    # Reserve the gap at the contact strip. Count only new device-wire
+    # chunks outside the fixed bodies. Actual crossings may overlap more.
+    slots = [x for x in pin_orders[3] if x is not None]
+    strip = Estimate(math.ceil((max(slots)-min(slots)+1)/16),sizes[None].z,0)
+    total = Estimate(max(logic.x, fixed.x, external.x),
+                     max(logic.z + strip.z + fixed.z + extra_clearance, external.z),
+                     logic.occupied + fixed.occupied + added + strip.x*strip.z)
+    covered = trials[kind]
+    inside = covered["unused_inside_envelopes"]
+    logic_gaps = logic.x*logic.z - logic.occupied - inside
+    area = total.x*total.z
+    return {
+        "area_scale": scale, "aspect_scale": ratio, "layout": kind,
+        "layout_trials": trials, "wiring_reference": reference, "contact_pitch": 3,
+        "external_routes": external.report(), "external_routes_outside_devices": added,
+        "modules": {key: sizes[key].report() for key in names if key is not None},
+        "estimated_centers_x_and_fronts_z": {k: list(v) for k,v in positions.items() if k is not None},
+        "internal_routes": connections.report(), "internal_routes_outside_logic": added_internal,
+        "logic_with_routes": logic.report(), "whole_pc": total.report(),
+        "space": {
+            "bounding_rectangle": area,
+            "component_bodies_with_internal_wiring": logic.occupied - added_internal,
+            "extra_inter_component_routes": added_internal,
+            "fixed_devices": fixed.occupied,
+            "extra_device_routes": added,
+            "contact_strip_allowance": strip.x*strip.z,
+            "unused_inside_component_envelopes": inside,
+            "unused_between_logic_components": logic_gaps,
+            "unused_in_device_and_clearance_rows": area - total.occupied - inside - logic_gaps,
+        },
+    }
+
+
+def controller_projection(estimate, modules, geometry, controllers):
+    """Change only the four independently routed controller sizes and replan.
+
+    The stored devices, contact pitch and unmeasured logic keep the central
+    assumptions. Internal logic pin locations are still approximate.
+    """
+    if {"u_"+k for k in controllers} != set(system.MEMORY_ADAPTERS):
+        raise ValueError("the controller projection requires all four adapters")
+    signals = []
+    names, weights, nets = _graph(modules, signals=signals)
+    ports = modules["shama_soc"]["ports"]
+    pin_orders = _pin_columns(geometry, ports, signals)
+    sizes = _sizes(names, weights, estimate["hierarchy"]["external_bits"], 1., 1., (266, 278, 110))
+    for name, record in controllers.items():
+        row = record["shape"]
+        sizes["u_"+name] = Estimate(row["x"], row["z"], row["occupied"], row["max_y"]-row["min_y"]+1)
+    result = _choose_layout(names, nets, sizes, _counter_leads(modules["shama_soc"]), pin_orders)
+    devices = {"union": Estimate(**estimate["fixed_devices"]["union"])}
+    return _scenario(names, sizes, pin_orders, result, devices, Estimate(**estimate["external_routes"]),
+                     estimate["external_routes_outside_devices"], estimate["additional_approach_chunks"], 1., 1.)
+
+
 def estimate(hierarchy, modules):
     config = load_config(ROOT / "configs/default.toml")
     _use_compact_geometry(config)
@@ -598,8 +666,8 @@ def estimate(hierarchy, modules):
     scenarios = {}
     for profile, (scale, ratio, heights) in profiles.items():
         sizes = _sizes(names, weights, hierarchy["external_bits"], scale, ratio, heights)
-        trials,reference,kind,positions,(logic,connections,added_internal) = _choose_layout(
-            names,nets,sizes,leads,pin_orders)
+        result = _choose_layout(names, nets, sizes, leads, pin_orders)
+        trials, _, kind, _, (logic, _, _) = result
         if device_fixture is None:
             # Keep one calibrated connector layout across all density
             # scenarios. The device capacity and ABI are invariant.
@@ -611,38 +679,9 @@ def estimate(hierarchy, modules):
             external = Estimate(routed["x"],routed["z"],routed["occupied"])
             added = routed["extra"]
             extra_clearance = max(0,math.ceil((device_fixture["approach_blocks"]-16)/16))
-        fixed = devices["union"]
-        # Reserve the gap at the contact strip. Count only new device-wire
-        # chunks outside the fixed bodies. Actual crossings may overlap more.
-        slots = [x for x in pin_orders[3] if x is not None]
-        strip = Estimate(math.ceil((max(slots)-min(slots)+1)/16),sizes[None].z,0)
-        total = Estimate(max(logic.x, fixed.x, external.x),
-                         max(logic.z + strip.z + fixed.z + extra_clearance, external.z),
-                         logic.occupied + fixed.occupied + added + strip.x*strip.z)
-        covered = trials[kind]
-        inside = covered["unused_inside_envelopes"]
-        logic_gaps = logic.x*logic.z - logic.occupied - inside
-        area = total.x*total.z
-        scenarios[profile] = {
-            "area_scale": scale, "aspect_scale": ratio, "layout": kind,
-            "layout_trials": trials, "wiring_reference": reference, "contact_pitch": 3,
-            "external_routes": external.report(), "external_routes_outside_devices": added,
-            "modules": {key: sizes[key].report() for key in names if key is not None},
-            "estimated_centers_x_and_fronts_z": {k: list(v) for k,v in positions.items() if k is not None},
-            "internal_routes": connections.report(), "internal_routes_outside_logic": added_internal,
-            "logic_with_routes": logic.report(), "whole_pc": total.report(),
-            "space": {
-                "bounding_rectangle": area,
-                "component_bodies_with_internal_wiring": logic.occupied - added_internal,
-                "extra_inter_component_routes": added_internal,
-                "fixed_devices": fixed.occupied,
-                "extra_device_routes": added,
-                "contact_strip_allowance": strip.x*strip.z,
-                "unused_inside_component_envelopes": inside,
-                "unused_between_logic_components": logic_gaps,
-                "unused_in_device_and_clearance_rows": area - total.occupied - inside - logic_gaps,
-            },
-        }
+        scenarios[profile] = _scenario(
+            names, sizes, pin_orders, result,
+            devices, external, added, extra_clearance, scale, ratio)
     if source != planning_digest(ROOT,geometry):
         raise ValueError("geometry or planner changed during estimation")
     return {

@@ -130,9 +130,14 @@ def memory_timing(prepared, geometry, reports, *, period):
     """Read back the programmed branches and reject unsafe phase overlaps."""
     routes = prepared.fabric_routes
     logic = prepared.logic
-    origins = default_origins(geometry)
     ports = logic.input_ports | logic.output_ports
     offsets = shell_offsets(logic.shell.wiring.tile, dict(logic.partitions))
+    return _memory_paths(routes, geometry, ports, offsets, reports, period)
+
+
+def _memory_paths(routes, geometry, ports, offsets, reports, period):
+    """Match bank terminals and check every phase using the supplied shell delays."""
+    origins = default_origins(geometry)
     paths = defaultdict(list)
     for path in routes.iter_delays():
         prefix = path.name.partition("_")[0]

@@ -450,10 +450,12 @@ def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, m
     assert not {"u_asm_hash","u_asm_value"}.intersection(result["pending_internal_hardware"])
     floor = result["machine_lower_bound"]
     assert not floor["measured_complete_machine"] and floor["clock_control"]["checked_alignments"] == 256
-    assert floor["minimum_chunk_width"] == 1295 and floor["minimum_chunk_depth"] == 267
+    assert floor["minimum_chunk_width"] == 1295 and floor["minimum_chunk_depth"] == 266
     assert floor["minimum_chunk_depth"] == (floor["clock_control"]["minimum_chunk_depth"] +
                                              result["fixed_footprint"]["devices"]["chunk_depth"])
-    assert floor["minimum_occupied_chunks"] == 37_412
+    assert floor["minimum_occupied_chunks"] == 45_510
+    assert floor["minimum_occupied_chunks"] == (floor["clock_control"]["least_stored_chunks"] +
+                                                  result["fixed_footprint"]["devices"]["occupied_horizontal_chunks"])
     report = result["fixed_footprint"]
     assert report["computer"] is None and len(report["components"]) == 8
     cfg = generator.load_config("configs/default.toml")
