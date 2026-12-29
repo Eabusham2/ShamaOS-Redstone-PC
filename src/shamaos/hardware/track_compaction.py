@@ -153,3 +153,62 @@ def compact_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
                 tile.track_base_z += 4 * shift
                 for bit in tile.tracks:
                     tile.tracks[bit] -= shift
+
+
+def clock_row_moves(tiles, clock_bits, clock_ports):
+    """Find spare rows behind matched clocks on one bank of a gate group.
+
+    A clock stays on its original four-block phase. A data trunk may follow
+    it on the finer grid. Keep the order of every overlapping pair of spans,
+    with the same minimum approach and isolation used by pack_bank. The
+    caller must rematch the actual clock tree before accepting any moves.
+    """
+    from .device_rows import _sweep
+
+    if not any(tile.clock_delays for tile in tiles.values()):
+        return ()
+    intervals, rows, limits, signals = [], [], [], []
+    columns = []
+    for key, tile in tiles.items():
+        if (tile.row_pitch != 4 or tile.trunk_y - tile.branch_y != 4
+                or tile.clock_delays.keys() != tile._balanced_positions.keys()
+                or tile.overrides.keys() != set().union(*tile._balanced_positions.values())):
+            return ()
+        io = key[0] == "egress"
+        for net in tile.physical.nets:
+            if net.bit not in tile.tracks:
+                continue
+            endpoints = [tile.escapes[p.pos] for p in (net.source, *net.sinks)]
+            xs = [e.branch_x for e in endpoints]
+            columns.extend(xs)
+            z = tile.track_z(net.bit)
+            clock = net.bit in (clock_ports if io else clock_bits)
+            matched = net.bit in tile.clock_delays
+            if matched and (io or not clock or net.bit in tile.row_offsets):
+                return ()
+            movable = (not clock or matched) and all(e.branch_direction == -1 for e in endpoints)
+            limit = min(e.escape_z for e in endpoints) - 12 if movable else z
+            if limit < z:
+                return ()
+            intervals.append((min(xs), max(xs)))
+            rows.append(z)
+            limits.append(limit)
+            signals.append((key, net.bit, clock))
+
+    # Never reallocate an unresolved lane, an exterior port clock, or two
+    # terminals sharing a branch column at different heights.
+    if not any(clock and hi - lo >= 4 for (_, _, clock), lo, hi in zip(signals, rows, limits, strict=True)):
+        return ()
+    columns.sort()
+    if any(b - a < 2 for a, b in zip(columns, columns[1:])):
+        return ()
+
+    def ceiling(i, end):
+        limit = limits[i] if end is None else min(limits[i], end)
+        if signals[i][2]:
+            limit -= (limit - rows[i]) % 4
+        return limit
+
+    revised = _sweep(intervals, rows, ceiling, pitch=3, separation=3)
+    return tuple((key, bit, clock, new-old)
+                 for (key, bit, clock), old, new in zip(signals, rows, revised, strict=True) if new > old)

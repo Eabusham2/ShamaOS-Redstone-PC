@@ -439,7 +439,8 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             if dense == "levels":
                 from .parent_density import level_exports
                 levels, stair_sides = level_exports(connected, external, child_ports,
-                    front_z-apron, branch_y, context.clock_signals, context.clock_port_entities)
+                    front_z-apron, branch_y, context.clock_signals, context.clock_port_entities,
+                    inset=bool(packing.get("clock_port_inset")))
                 if not levels or all(p.y == terminal_y for p in levels.values()):
                     raise _NoLevelRun("no lower data lanes to extend")
                 packing["level_exports"] = len(levels)

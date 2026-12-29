@@ -57,7 +57,7 @@ def test_registered_pixel_word_keeps_all_four_banks_and_exact_routes(tmp_path, m
     options = dict(low=True, dense=True, inline=True, budget=64, port_budget=120, domain_budget=128)
     part, area = _routed(graph, **options)
     with monkeypatch.context() as patch:
-        patch.setattr(density, "level_exports", lambda *args: ({},{}))
+        patch.setattr(density, "level_exports", lambda *args, **kwargs: ({},{}))
         original, old_area = _routed(graph, **options)
     assert part.placed.packing["level_exports"] >= 60
     assert area < old_area and part.placed.unique_blocks < original.placed.unique_blocks
@@ -74,3 +74,19 @@ def test_registered_pixel_word_keeps_all_four_banks_and_exact_routes(tmp_path, m
     timing = analyze_register_timing(part.plan, part.placed, period_ticks=period_for("u_cpu"))
     assert timing["registers"] == 64
     assert all(timing[k] for k in ("complete", "setup_ok", "hold_ok", "clock_period_ok"))
+
+
+@pytest.mark.parametrize("side", (-1, 1))
+def test_inset_climb_uses_one_upper_lane_to_remove_full_chunk_overhang(side):
+    foot = Vec3(side*64, -59, 8)
+    near = foot.offset(dx=-side*36, dy=30)
+    far = Vec3(-side*68, -29, 8)
+    lanes = {"near":near, "far":far}
+    assert density._clear_stairs(lanes, {foot}, 1)[foot] == side
+    assert lanes == {"near":near, "far":far}
+    assert density._clear_stairs(lanes, {foot}, 1, inset=True)[foot] == -side
+    # The obstructed straight lane needs its own climb. The other remains.
+    assert lanes == {"far":far}
+    narrow = {"near":near}
+    assert density._clear_stairs(narrow, {foot}, 1, inset=True)[foot] == side
+    assert narrow == {"near":near}

@@ -131,7 +131,7 @@ def gate_handoffs(physical, native, clocks):
     return direct, tuple(remaining)
 
 
-def level_exports(connected, external, child_ports, front, branch_y, clocks, clock_ports):
+def level_exports(connected, external, child_ports, front, branch_y, clocks, clock_ports, *, inset=False):
     """Retain the X/Y of ordinary data pins on the front of a stack.
 
     A multipoint connection still needs a trunk. An original port and a
@@ -150,11 +150,11 @@ def level_exports(connected, external, child_ports, front, branch_y, clocks, clo
         return {}, {}
     faces = {p for pins in connected.values() for p in pins if p.z == front}
     faces.update(p for _,p in child_ports.values() if p.z == front)
-    sides = _clear_stairs(direct, faces - set(direct.values()), branch_y)
+    sides = _clear_stairs(direct, faces - set(direct.values()), branch_y, inset=inset)
     return direct, sides
 
 
-def _clear_stairs(direct, others, branch_y):
+def _clear_stairs(direct, others, branch_y, *, inset=False):
     """Give each remaining staircase a side before reserving straight lanes.
 
     At a given height, all south-facing X stairs have the same rising
@@ -170,6 +170,9 @@ def _clear_stairs(direct, others, branch_y):
     profiles, sides = {}, {}
     pending = sorted(others, key=lambda p: (-p.y, p.x))
     levels = {p.y for p in direct.values()}
+    if inset and lanes:
+        xs = [p.x for p in (*direct.values(), *others)]
+        west, east = min(xs), max(xs)
     while pending and lanes:
         p = pending.pop()
         if p.y not in profiles:
@@ -185,10 +188,19 @@ def _clear_stairs(direct, others, branch_y):
         def blocked(sign):
             return {lanes[key] for dx,y in profiles[p.y] if (key := (p.x+sign*dx,y)) in lanes}
         left, right = blocked(-1), blocked(1)
+        prefer_left = len(left) < len(right)
+        if inset and abs(len(left)-len(right)) == 1:
+            # An exterior staircase can widen an entire stack to save
+            # one straight wire. Try one more upper lane if it brings
+            # a full chunk of overhang inside the existing pin span.
+            run = max((dx for dx, _ in profiles[p.y]), default=0)
+            overhang = west-p.x+run if prefer_left else p.x+run-east
+            if overhang >= 16 and 2*run < east-west:
+                prefer_left = not prefer_left
         if left != right:
-            sides[p] = -1 if len(left) < len(right) else 1
+            sides[p] = -1 if prefer_left else 1
         # A lane displaced to the upper plane now needs its own stair.
-        occupied = left if len(left) < len(right) else right
+        occupied = left if prefer_left else right
         lifted = sorted((direct.pop(key) for key in occupied), key=lambda q:(-q.y,q.x))
         for q in lifted:
             del lanes[q.x,q.y]

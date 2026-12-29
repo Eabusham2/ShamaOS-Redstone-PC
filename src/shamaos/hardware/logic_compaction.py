@@ -290,7 +290,7 @@ def _handoff_cost(node):
     return peak, total
 
 
-def _better_group(context, baseline, candidate):
+def _better_group(context, baseline, candidate, *, close_gaps=False):
     if (baseline.terminals.keys() != candidate.terminals.keys()
             or baseline.exposed_ports.keys() != candidate.exposed_ports.keys()
             or baseline.shared_contacts.keys() != candidate.shared_contacts.keys()
@@ -302,9 +302,141 @@ def _better_group(context, baseline, candidate):
     newer, _, size = _measure(candidate)
     if newer > chunks or size > area:
         return False
+    if close_gaps:
+        # A shorter row may lose occupied positions by leaving holes.
+        # Check the actual signed chunk phase and every literal dimension.
+        def unused(node, count):
+            lo, hi = node.bounds.min, node.bounds.max
+            return (hi.x//16 - lo.x//16 + 1) * (hi.z//16 - lo.z//16 + 1) - count
+
+        a, b = baseline.bounds.size, candidate.bounds.size
+        before, after = unused(baseline, chunks), unused(candidate, newer)
+        if b.x > a.x or b.z > a.z or b.y > a.y or after > before:
+            return False
+        candidate.packing = dict(candidate.packing, occupied_chunks=newer,
+                                 unused_chunks_before=before, unused_chunks_after=after)
     if baseline.cluster_id == context.plan["root_cluster"]:
         return _clock_fit(context.plan, baseline, candidate)
     return all(b <= a for a, b in zip(_handoff_cost(baseline), _handoff_cost(candidate), strict=True))
+
+
+def _inset_clock_port(context, root):
+    """Place an isolated top clock strip over its sinks, off the outer edge."""
+    children = {c.cluster_id: c for c in root.children}
+    if root.cluster_id != context.plan["root_cluster"] or len(children) < 2:
+        return root
+    child = max(root.children, key=lambda c: c.bounds.min.y)
+    if (child.children or context.clusters[child.cluster_id]["cell_ids"] or not child.ports
+            or not child.ports.keys() <= context.clock_port_entities):
+        return root
+    others = [c.bounds for c in root.children if c is not child]
+    if any(box.max.y + _VERTICAL_GAP >= child.bounds.min.y for box in others):
+        return root
+    contacts = _contacts(context, root.cluster_id, children)
+    if not contacts:
+        return root
+    key = child.cluster_id
+    targets = sorted(children[other].bounds.min.x + offset - dx
+                     for pins in contacts for owner, dx, _ in pins if owner == key
+                     for other, offset, _ in pins if other != key)
+    if not targets:
+        return root
+    west = min(box.min.x for box in others)
+    east = max(box.max.x for box in others) + 1 - child.bounds.size.x
+    x = max(west, min(east, targets[len(targets)//2]))
+    if east < west or x == child.bounds.min.x:
+        return root
+    origins = {k: c.bounds.min.offset(dy=-context.minimum_y) for k, c in children.items()}
+    origins[key] = origins[key].offset(dx=x-child.bounds.min.x)
+    candidate = _route(context, root.cluster_id, children, root.bounds.max.y, origins,
+                       dict(root.packing, clock_port_inset=x-child.bounds.min.x), 0)
+    if candidate is not None and _better_group(context, root, candidate, close_gaps=True):
+        return candidate
+    return root
+
+
+def _refresh_envelope(context, node):
+    """Recount the shortened wires and all shared contacts after matching."""
+    from .memory import DUST, SUPPORT
+    from .packed_parent_union import PackedParentUnion
+    from .partition_placement import _leaf_literal_summary
+
+    if not node.children:
+        tile, = node.modules.values()
+        node.bounds, node.unique_blocks = _leaf_literal_summary(tile)
+        return
+    for child in node.children:
+        _refresh_envelope(context, child)
+    # Each parent shares exactly the declared pins and supports with its children.
+    touched = {v["position"]: DUST for group in (node.shared_contacts, node.facade_contacts)
+               for v in group.values() if v["parent_cluster"] == node.cluster_id}
+    touched.update({p.offset(dy=-1): SUPPORT for p in tuple(touched)})
+    volume = PackedParentUnion([c.bounds for c in node.children], touched)
+    for tile in (*node.modules.values(), *node.facade_modules.values()):
+        volume.add_tile(tile)
+    union = volume.finish(minimum_y=context.minimum_y, maximum_y=node.bounds.max.y)
+    node.bounds = union.bounds
+    node.unique_blocks = sum(c.unique_blocks for c in node.children) + union.unique_blocks - union.child_duplicates
+
+
+def _close_clock_gaps(context, node):
+    """Refit the winning small group, preserving a complete fallback."""
+    from .track_compaction import clock_row_moves
+
+    node = _inset_clock_port(context, node)
+    pending, moves = [node], {}
+    while pending:
+        item = pending.pop()
+        pending.extend(item.children)
+        if (item.packing.get("clock_padding_blocks", 0) or
+                context.prefix_options(item.cluster_id).get("prefix_banks", 1) > 1):
+            continue
+        steps = clock_row_moves({**item.modules, **item.facade_modules},
+                                context.clock_signals, context.clock_port_entities)
+        if steps:
+            moves[item.cluster_id] = steps
+    if not moves:
+        return node
+
+    # When a crowded leaf cannot supply the new clock delay, still test
+    # the enclosing branch on its own. Never touch the fallback geometry.
+    choices = [moves]
+    if node.cluster_id in moves and len(moves) > 1:
+        choices.append({node.cluster_id: moves[node.cluster_id]})
+    for proposal in choices:
+        trial = node.translated(Vec3(0, 0, 0))
+        tiles = trial.all_modules() | trial.all_facade_modules()
+        moved_clocks = set()
+        for steps in proposal.values():
+            for key, bit, clock, offset in steps:
+                tile = tiles[key]
+                if clock:
+                    moved_clocks.add(key)
+                    tile.tracks[bit] += offset // 4
+                    for point in tile._balanced_positions.pop(bit):
+                        del tile.overrides[point]
+                    del tile.clock_delays[bit]
+                else:
+                    tile.row_offsets[bit] = tile.row_offsets.get(bit, 0) + offset
+        try:
+            clocks = facade._match_subtree(context, trial)
+            for key in sorted(moved_clocks):
+                if key[0] == "domain":
+                    facade._check_clock_data_isolation(
+                        tiles[key], context.clock_signals, context.minimum_y, node.bounds.max.y)
+            _refresh_envelope(context, trial)
+        except (PlacementError, ClockCapacityError):
+            continue
+        _check_clocks(context, node.cluster_id, clocks)
+        prior = node.all_modules()
+        if any(bit not in tiles[key].clock_delays or
+               tiles[key].clock_delays[bit]["balanced_repeater_delay"] > row["balanced_repeater_delay"]
+               for key, old in prior.items() for bit, row in old.clock_delays.items()):
+            continue
+        if _better_group(context, node, trial, close_gaps=True):
+            trial.packing["tightened_tracks"] = sum(map(len, proposal.values()))
+            return trial
+    return node
 
 
 def _refit(context, child, *, storage):
@@ -326,10 +458,19 @@ def fold_group(context, children, connect):
     """
     if (not getattr(context, "dense_logic", False) or not context.compact_routes
             or len(children) > 4 or sum(child.unique_blocks for child in children) >= 1_000_000
-            or not any(not c.children and context.clusters[c.cluster_id]["cell_ids"] for c in children)
             or any(len(c.children) > 4 or any(g.children for g in c.children) for c in children)):
         return connect(children)
 
+    # A bare clock input above an already joined group is still a real
+    # driver. It can have a long approach even when no gate needs refitting.
+    can_fold = any(not c.children and context.clusters[c.cluster_id]["cell_ids"] for c in children)
+    if not can_fold and not any(c.ports.keys() & context.clock_port_entities for c in children):
+        return connect(children)
+    chosen = _choose_group(context, children, connect) if can_fold else connect(children)
+    return _close_clock_gaps(context, chosen)
+
+
+def _choose_group(context, children, connect):
     original = blocked = None
     for storage in (True, False):
         rows = tuple(_refit(context, child, storage=storage) for child in children)
@@ -367,5 +508,6 @@ def fold_root_leaf(context, node):
     for storage in (True, False):
         candidate = _refit(context, node, storage=storage)
         if candidate is not node and _better_group(context, node, candidate):
-            return candidate
-    return node
+            node = candidate
+            break
+    return _close_clock_gaps(context, node)
