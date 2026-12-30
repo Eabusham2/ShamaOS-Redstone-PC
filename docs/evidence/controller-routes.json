@@ -483,7 +483,7 @@
   },
   "memory_links": 410,
   "native_timing_verified": false,
-  "planning_digest": "20f4c87e75c5aefe842dacc8909701bc4fb5e38ccae46e06884e492cecc964ec",
+  "planning_digest": "7f36ef077ebdd826c2a82b221852cfa1cbfefd67c5db335c3db5a636e4b4ea87",
   "projected_with_measured_controllers": {
     "area_scale": 1.0,
     "aspect_scale": 1.0,
@@ -1535,7 +1535,7 @@
     "wiring_reference": "neighbors-interior"
   },
   "scope": "Isolated dense controllers with programmed device wires and zero shell delays.",
-  "source_digest": "4846f75d3e0724607b7c1a8bc12b13f89691000b6c510f349e991caef52ead6f",
+  "source_digest": "6ccf1bc2192052320394a389d7d64bbcce8a1da23d97aea1db750765d228a908",
   "tool_sha256": "d8aedb7381d9893270eefacecb457a8bc64694011e7a7470bc086a27e76f7958",
   "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
 }
