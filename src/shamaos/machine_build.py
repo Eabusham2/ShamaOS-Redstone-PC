@@ -359,6 +359,12 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=Fal
         if register_bank:
             from .register_links import verify_register_links
             verify_register_links(module)
+        # Check the original AND the optional compound wiring. A gate
+        # hidden behind an opcode select can still create real feedback.
+        from .bus_dependencies import verify_shell
+        for compound in ((False,True) if balanced else (False,)):
+            checked = verify_shell(artifacts,path,compounds=compound)
+            progress("dependencies", name="shell", **checked)
     return artifacts, path
 
 

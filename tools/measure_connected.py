@@ -126,8 +126,6 @@ class Study:
         if branches is not None:
             config["memory"].update(staggered=bool(branches),decoder_branches=branches or 1)
         _planning_geometry(config,arch)
-        if mode=="registers" and not register_qualification(ROOT)["eligible"]:
-            raise ValueError("register file lacks paired application evidence")
         with restart._writer_lock(directory/"mapping"):
             artifacts, original = machine.map_machine(ROOT,directory,yosys,
                 reserve_bytes=RESERVE,progress=report,balanced=mode!="reference",register_bank=mode=="registers")
@@ -223,6 +221,10 @@ class Study:
 
     def route(self,layouts=None,*,dense=(),overlay=False):
         """Connect all processors, interfaces, power controls and fixed devices."""
+        # Isolated geometry can be measured in parallel with the application
+        # runs. It cannot enter a board comparison without the paired traces.
+        if self.mode=="registers" and not register_qualification(ROOT)["eligible"]:
+            raise ValueError("register file lacks paired application evidence")
         geometry = generator.geometry_from_config(self.config)
         assembly = self.directory/"connect"/self.mode/machine._digest([asdict(geometry),layouts,sorted(dense)])
         assembly.mkdir(parents=True,exist_ok=True)
