@@ -72,10 +72,13 @@ def stack_data_trunks(wiring, routing):
             or plan.branch_y-5 < tile.physical.minimum_build_y or tile.row_offsets
             or any(net.wired_or for net in plan.nets)):
         return wiring
-    columns = sorted(e.branch_x for e in tile.escapes.values())
+    from . import column_pairs
+    pairs = column_pairs.inventory(plan.nets,tile.escapes)
+    columns = sorted({e.branch_x for e in tile.escapes.values()})
     if plan.column_pitch not in (2,3) or any(b-a < plan.column_pitch for a,b in zip(columns,columns[1:])):
         return wiring
     fixed = fixed_wires(wiring)
+    fixed.update(pairs)
     spans = []
     north = min(min(p.z, e.escape_z, p.z if e.wall_lead_z is None else e.wall_lead_z)
                 for p,e in tile.escapes.items())

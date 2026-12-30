@@ -47,11 +47,13 @@ def close_shell_tracks(plan, routing, *, from_east=False):
     trunk's support. At two rows the support would block the climb. The
     two routing planes therefore still need their four-block separation.
     """
+    from . import column_pairs
+    pairs = column_pairs.inventory(plan.nets,plan.escapes)
     if (plan.bus_timing or plan.extra_ticks or plan.track_spacing != 4
             or plan.trunk_y - plan.branch_y != 4
-            or any(e.branch_direction != -1 for e in plan.escapes.values())):
+            or sum(e.branch_direction!=-1 for e in plan.escapes.values())!=len(pairs)):
         raise ValueError("packing needs ordinary unprogrammed shell tracks")
-    columns = sorted(e.branch_x for e in plan.escapes.values())
+    columns = sorted({e.branch_x for e in plan.escapes.values()})
     # Neighboring parallel Z runs may use a single clear column. The
     # perpendicular X turns above them still need a three-row pitch.
     if plan.column_pitch not in (2,3) or any(b-a < plan.column_pitch for a,b in zip(columns,columns[1:])):
@@ -62,7 +64,9 @@ def close_shell_tracks(plan, routing, *, from_east=False):
         xs = [e.branch_x for e in ends]
         spans.append((min(xs),max(xs),min(e.escape_z for e in ends)-12,i))
         weights.append(len(ends))
+    spans = column_pairs.limits(spans,pairs,3)
     rows = _nearest_rows(spans,weights,3,from_east=from_east) if spans else ()
+    column_pairs.check(rows,pairs)
     trial = replace(plan, track_spacing=3, track_zs=rows,
                     bounds=_bounds(plan.escapes, rows, plan.branch_y, plan.trunk_y))
     _check_upper(trial, [p for p in routing.obstacles if p.pos.y >= plan.branch_y-2],

@@ -373,7 +373,7 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
         clock = partitions["u_clock_control"]
         clock_pins = tuple(p for bank in (clock.input_ports,clock.output_ports)
                            for pins in bank.values() for p in pins)
-        approach = processor_approach(partitions,physical.origin,layered=height_buses)
+        approach = processor_approach(partitions,physical.origin,layered=height_buses,nets=nets)
     routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
         trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,

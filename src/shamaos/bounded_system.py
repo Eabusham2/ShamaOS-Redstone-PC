@@ -527,7 +527,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         if column_pitch != 3:
             source["column_pitch"] = column_pitch
         if height_buses:
-            source["height_buses"] = True
+            source["height_buses"] = height_buses
         if from_east:
             source["east_sweep"] = True
         if close_tracks:

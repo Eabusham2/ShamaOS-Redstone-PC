@@ -152,16 +152,18 @@ class Study:
             graph_plan=pins["graph_plan"].relative_to(self.directory).as_posix())
         return pins
 
-    def open(self,name,scratch,stack,*,dense=False,center=False,fold=False):
+    def open(self,name,scratch,stack,*,dense=False,center=False,fold=False,middle=False,narrow_clock=False):
         top,path = self.maps[name]
         geometry = generator.geometry_from_config(self.config)
         return open_part(name,top,path,geometry,self.mode,lambda n:self.pins(n,dense=dense),
-                         scratch,stack,center=center,fold=fold,reserve=RESERVE)
+                         scratch,stack,center=center,fold=fold,middle=middle,
+                         narrow_clock=narrow_clock,reserve=RESERVE)
 
-    def measure_one(self,name,*,dense=False,center=False,fold=False):
+    def measure_one(self,name,*,dense=False,center=False,fold=False,middle=False,narrow_clock=False):
         """Run the fresh single-component audit even when a placement cache exists."""
         with TemporaryDirectory(dir=self.directory) as temp, ExitStack() as stack:
-            part = self.open(name,temp,stack,dense=dense,center=center,fold=fold)
+            part = self.open(name,temp,stack,dense=dense,center=center,fold=fold,
+                             middle=middle,narrow_clock=narrow_clock)
             mask = ChunkFootprint()
             part.add_footprint(mask)
             native = part.native_cell_counts()
@@ -180,18 +182,23 @@ class Study:
                 if k in timing:
                     data["local_minimum_ticks"] = timing[k]["minimum_period_ticks"]
                     data["hold_margin_ticks"] = timing[k]["minimum_hold_margin_ticks"]
+            if name=="u_clock_control" and narrow_clock:
+                data["narrow_clock"] = True
             if self.maps[name][1] is not None and name!="u_clock_control":
                 data["recipe"] = recipe(name,dense=dense)
                 data["centered_ports"] = center or fold
                 if fold:
                     data["folded_array"] = True
+                if middle:
+                    data["aligned_subgroups"] = True
                 data["clock_receivers"] = sum(count for _,count in part.input_clock_loads().values())
                 if data["clock_receivers"]!=data["registers"]:
                     raise ValueError("missing register clock contact")
             print("measured",name,data,flush=True)
             return data
 
-    def route(self,layouts=None,*,dense=(),center=(),fold=(),overlay=False,seed=None):
+    def route(self,layouts=None,*,dense=(),center=(),fold=(),middle=(),narrow_clock=False,
+              overlay=False,seed=None):
         """Connect all processors, interfaces, power controls and fixed devices."""
         # Isolated geometry can be measured in parallel with the application
         # runs. It cannot enter a board comparison without the paired traces.
@@ -201,12 +208,14 @@ class Study:
         samples = read_workloads(ROOT)
         sources = generator.source_provenance()
         assembly = self.directory/"connect"/self.mode/machine._digest(
-            [asdict(geometry),layouts,sorted(dense),sorted(center),sorted(fold),asdict(seed) if seed else None])
+            [asdict(geometry),layouts,sorted(dense),sorted(center),sorted(fold),sorted(middle),narrow_clock,
+             asdict(seed) if seed else None])
         assembly.mkdir(parents=True,exist_ok=True)
         with restart._writer_lock(assembly), TemporaryDirectory(dir=assembly) as temp, ExitStack() as stack:
             parts = {}
             for name in self.maps:
-                part = self.open(name,temp,stack,dense=name in dense,center=name in center,fold=name in fold)
+                part = self.open(name,temp,stack,dense=name in dense,center=name in center,fold=name in fold,
+                                 middle=name in middle,narrow_clock=narrow_clock)
                 report("placed", name=name, size=asdict(part.bounds.size))
                 parts[name] = part
                 gc.collect()
@@ -226,14 +235,18 @@ class Study:
                 hardware=asdict(generator.geometry_from_config(config)), layout=prepared.logic.shell.source["layout"],
                 workload_ticks={k:v*period for k,v in samples["cycles"][schedule].items()},
                 layout_filter=layouts,dense=sorted(dense),center=sorted(center),fold=sorted(fold),
+                middle=sorted(middle),narrow_clock=narrow_clock,
                 seed=asdict(seed) if seed else None,complete_connection=True,
                 world_generated=False, native_runtime_verified=False)
             if overlay:
                 if __package__:
                     from .connected_masks import project
+                    from .connected_links import link_lengths
                 else:
                     from connected_masks import project
+                    from connected_links import link_lengths
                 report_data["overlay"] = project(prepared,generator.geometry_from_config(config),fp)
+                report_data["links"] = link_lengths(prepared.logic.shell.wiring)
             for name,child in prepared.logic.partitions:
                 child.audit()
             cp.verify_files(cp.BOOT_SOURCES)
@@ -256,6 +269,9 @@ def main():
     from shamaos.hardware.array_fold import PATTERNS
     parser.add_argument("--fold",choices=tuple(PATTERNS),nargs="+",default=(),
                         help="repack groups and share both data planes before lifting the port strip")
+    parser.add_argument("--middle",choices=("u_cpu","u_gpu"),nargs="+",default=(),
+                        help="refit the interior rows and terminal frame of the folded processors")
+    parser.add_argument("--narrow-clock",action="store_true",help="fold counter digits into three tiers")
     parser.add_argument("--layout",action="append",help="restrict the connected comparison to a specific floorplan")
     parser.add_argument("--overlay",action="store_true",help="replay and keep checked per-component chunk masks")
     parser.add_argument("--clock-seed",nargs=2,type=int,metavar=("CAPTURE","CORE"),
@@ -264,6 +280,10 @@ def main():
     stage.add_argument("--parts",nargs="+",help="measure selected individual circuits")
     stage.add_argument("--route",action="store_true",help="wire and check the entire design without a save")
     args = parser.parse_args()
+    if not set(args.middle).issubset(args.fold):
+        parser.error("--middle needs the same processors named in --fold")
+    if args.narrow_clock and args.schedule=="reference":
+        parser.error("the reference layout keeps its original counter")
     study=Study.setup(args.work,args.schedule,yosys=args.yosys,branches=args.branches)
     study.load_receipts(args.reuse)
     if set(args.center).intersection(args.dense) or set(args.fold).intersection((*args.center,*args.dense)):
@@ -276,7 +296,8 @@ def main():
         records = {}
         for part in args.parts:
             records[part] = study.measure_one(part,dense=part in args.dense,center=part in args.center,
-                                              fold=part in args.fold)
+                                              fold=part in args.fold,middle=part in args.middle,
+                                              narrow_clock=args.narrow_clock)
             gc.collect()
         result = dict(schedule=study.mode, source=generator.source_provenance(), parts=records,
                       complete_connection=False, world_generated=False, native_runtime_verified=False)
@@ -284,7 +305,7 @@ def main():
         from shamaos.input_schedule import InputSchedule
         seed = InputSchedule(*args.clock_seed) if args.clock_seed else None
         result = study.route(layouts=args.layout,dense=args.dense,center=args.center,fold=args.fold,
-                             overlay=args.overlay,seed=seed)
+                             middle=args.middle,narrow_clock=args.narrow_clock,overlay=args.overlay,seed=seed)
     if args.export:
         study.save_receipts(args.export)
     args.output.parent.mkdir(parents=True,exist_ok=True)

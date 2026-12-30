@@ -475,13 +475,20 @@ def plan_fabric_routes(
 
     def finish(escapes):
         spans = []
+        pairs = {}
         if targets is None:
             for i, net in enumerate(nets):
                 endpoints = [escapes[p] for p in (net.source, *net.sinks)]
                 xs = [e.branch_x for e in endpoints]
                 limit = min(e.escape_z for e in endpoints) - (12 if short_landings else 16)
                 spans.append((min(xs), max(xs), limit, i))
+            if shell_columns and approach is not None and approach.pairs:
+                from . import column_pairs
+                pairs = column_pairs.inventory(nets,escapes)
+                spans = column_pairs.limits(spans,pairs,track_spacing)
         rows = tracks if targets is not None else (_assign(spans, track_spacing) if spans else ())
+        if pairs:
+            column_pairs.check(rows,pairs)
         result = FabricRoutes(nets, component, branch_y, trunk_y, track_spacing, rows, escapes,
                               _bounds(escapes, rows, branch_y, trunk_y), column_pitch=column_pitch)
         _check_upper(result, upper, [box for box in boxes if box.max.y >= branch_y - 2])

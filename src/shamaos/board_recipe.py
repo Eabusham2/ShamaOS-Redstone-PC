@@ -70,7 +70,8 @@ def map_for(maps,name,mode):
     return top,path
 
 
-def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve, fold=False):
+def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve,
+              fold=False, middle=False, narrow_clock=False):
     settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
     if top=="shama_register_bank":
         return place_register_bank(**settings)
@@ -79,11 +80,13 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
                                 decoder_branches=geometry.memory_decoder_branches)
     if top=="shama_clock_control":
         return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
-            compact_clock=mode!="reference",origin=Vec3(0,geometry.surface_y+1,0),**settings)
+            compact_clock=mode!="reference",narrow_clock=narrow_clock,
+            origin=Vec3(0,geometry.surface_y+1,0),**settings)
     record = pins(name)
     if center or fold:
         from .port_shelf import recenter
-        record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve,fold=fold)
+        record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve,
+                          fold=fold,middle=middle)
     part = cp.seal_placement(**record,cache=Path(scratch)/name,
                              reuse_geometry=True,period_ticks=period_for(name))
     stack.callback(part.close)
@@ -193,14 +196,18 @@ def load_choice(config,root):
             return None
         selected = dict(config,memory=dict(config["memory"],**storage))
         geometry = generator.geometry_from_config(selected)
-        from .hardware.array_fold import PATTERNS
+        from .hardware.array_fold import PATTERNS,MIDDLE_PATTERNS
         from .input_schedule import InputSchedule
         folded = set(row.get("fold",[]))
+        inner = set(row.get("middle",[]))
+        narrow = row.get("narrow_clock",False)
         if "seed" in row:
             InputSchedule(**row["seed"])
         if (geometry.surface_y!=-61 or machine._digest(asdict(geometry))!=machine._digest(bounds)
                 or not row["layout_filter"] or set(row["center"])-{"u_cpu","u_gpu"}
                 or not folded.issubset(PATTERNS) or folded.intersection(row["center"]+row["dense"])
+                or not inner.issubset(folded) or not inner.issubset(MIDDLE_PATTERNS)
+                or type(narrow) is not bool or narrow and mode=="reference"
                 or set(row["dense"]).intersection(row["center"])):
             return None
         return selected,storage,row
@@ -235,13 +242,16 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
             for name,(top,path) in maps.items():
                 progress("placing",name=name)
                 part = open_part(name,top,path,geometry,mode,pins,temp,audit,
-                                 center=name in row["center"],fold=name in row.get("fold",()),reserve=reserve)
+                                 center=name in row["center"],fold=name in row.get("fold",()),
+                                 middle=name in row.get("middle",()),narrow_clock=row.get("narrow_clock",False),
+                                 reserve=reserve)
                 size = part.bounds.size
                 parts[name] = part
                 progress("placed",name=name,width=size.x,height=size.y,depth=size.z)
                 gc.collect()
             output = directory/"assembly"/machine._digest([key,mode,row["layout_filter"],row["center"],
-                                                           row.get("fold",[]),row.get("seed")])
+                                       row.get("fold",[]),row.get("middle",[]),row.get("narrow_clock",False),
+                                       row.get("seed")])
             output.mkdir(exist_ok=True,parents=True)
             # Retiming can shorten data trunks on the already placed board.
             # Seed the original search and rerun it with its frozen geometry.

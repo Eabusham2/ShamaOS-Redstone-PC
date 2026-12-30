@@ -160,6 +160,11 @@ def summarize(record, *, root=ROOT):
         raise ValueError("a full successful static comparison is required")
     _source_checks(record,root)
     clock = timing["clock_profile"]
+    links = record.get("links")
+    if links is not None and any(
+            links[key]!=sum(row.get(key,0) for row in links["groups"])
+            for key in ("steps","nets","receivers","joined_columns","stacked_leads")):
+        raise ValueError("incomplete pin connection inventory")
     schedule = InputSchedule(clock["capture_bit"],clock["core_bit"])
     _require_profile(timing,schedule)
     measurements = read_workloads(root)
@@ -197,7 +202,9 @@ def summarize(record, *, root=ROOT):
                 mask.merge(layers[name])
         groups[label] = bounds(mask.report())
     return dict(schedule=mode,layout=record["layout"],clock=clock,
+                links=links,publication=timing["selector_paths"].get("publication"),
                 fold=record.get("fold",[]),
+                middle=record.get("middle",[]),narrow_clock=record.get("narrow_clock",False),
                 stacks=storage_columns(record["hardware"]),
                 seed=record.get("seed") or {k:timing["local_clock_plan"]["initial"][k]
                                             for k in ("capture_bit","core_bit")},

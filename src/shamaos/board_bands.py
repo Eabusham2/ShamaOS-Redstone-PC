@@ -43,12 +43,21 @@ _FOLDED = {
     "tight-bus-tower": (True,3,-900,3556),
     "tight-bus-narrow": (True,2,-885,3180),
     "tight-bus-levels": (True,2,-885,2216),
-    "tight-bus-cache": (True,2,-900,2624),
-    "tight-bus-cache-wide": (True,3,-900,2624),
+    "tight-bus-cache": (True,2,-900,2448),
+    "tight-bus-cache-wide": (True,3,-900,2448),
+}
+
+
+_INLINE = {
+    # GPU contact face, clock contact face, stack face, first connector clearance.
+    "tight-bus-inline": (-4280,-2770,-4280,2972),
+    "tight-bus-inline-short": (-3970,-2710,-3800,2972),
 }
 
 
 def wiring_options(label,center):
+    if label in _INLINE:
+        return dict(west_front=True,column_center=center-1580,column_pitch=2,height_buses="ordered")
     if label in _FOLDED:
         _,pitch,dx,_ = _FOLDED[label]
         return dict(west_front=True,column_center=center+dx,column_pitch=pitch,
@@ -58,6 +67,8 @@ def wiring_options(label,center):
 
 
 def initial_clearance(label):
+    if label in _INLINE:
+        return _INLINE[label][-1]
     if label in _FOLDED:
         return _FOLDED[label][-1]
     if label in _ELEVATED:
@@ -81,11 +92,36 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         poses[name] = Vec3(x, minimum_y + lift, z - size.z + 1)
         return size
 
-    def stack(first, second, x, z):
-        below = place(first, x, z)
-        above = place(second, x, z, below.y + 2)
+    def stack(first, second, x, z, lift=0):
+        below = place(first, x, z, lift)
+        above = place(second, x, z, lift+below.y+2)
         return x + max(below.x, above.x) + 4
 
+    if elevated in _INLINE:
+        gpu_z, clock_z, stack_z, _ = _INLINE[elevated]
+        # The CPU faces the external program banks. Its memory pins
+        # emerge on the west of the new frame, next to the cache decoder.
+        # The three-tier counter fits alongside the graphics processor.
+        place("cpu",-8800,-40)
+        place("registers",-10400,-1190)
+        place("clock_control",-11220,clock_z)
+        gpu = place("gpu",-3490,gpu_z)
+        qx = -3490+gpu.x+25
+        middle = stack("gpu_queue_0","gpu_queue_1",qx,gpu_z)
+        stack("gpu_queue_2","gpu_queue_3",middle,gpu_z)
+        lift = sum(parts["u_gpu_queue_"+str(i)].bounds.size.y+2 for i in (0,1))
+        place("vram",qx,gpu_z,lift)
+        stack("call_stack","data_stack",8110,stack_z)
+        place("input",5020,-1060)
+        place("input_capture",5020,-80)
+        place("panel_sample",4805,-80,135)
+        place("panel_pulse",4998,-80,84)
+        place("shell_logic",-7220,640)
+        place("cache",-7890,280)
+        place("ram",-3310,610)
+        place("flash",-2460,610)
+        place("display_bridge",920,820)
+        return poses
     if elevated in ("tight-bus-cache","tight-bus-cache-wide"):
         # Put the processor's fetch and load/store contacts at the front
         # edge, close to the execution cache. The GPU queue and controller
@@ -93,13 +129,13 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         place("cpu",-9120,-40)
         place("registers",-10780,-1260)
         place("clock_control",-11700,-2630)
-        gpu = place("gpu",-6550,-4900)
-        qx = -6550+gpu.x+24
-        middle = stack("gpu_queue_0","gpu_queue_1",qx,-4900)
-        stack("gpu_queue_2","gpu_queue_3",middle,-4900)
-        lift = sum(parts["u_gpu_queue_"+str(i)].bounds.size.y+2 for i in (0,1))
+        gpu = place("gpu",-4860,-4900)
+        qx = -4860+gpu.x+24
+        middle = stack("gpu_queue_0","gpu_queue_1",qx,-4900,65)
+        stack("gpu_queue_2","gpu_queue_3",middle,-4900,65)
+        lift = 65+sum(parts["u_gpu_queue_"+str(i)].bounds.size.y+2 for i in (0,1))
         place("vram",qx,-4900,lift)
-        stack("call_stack","data_stack",5110,-4900)
+        stack("call_stack","data_stack",7310,-4900,65)
         place("input",5670,-1060)
         place("input_capture",5670,-80)
         place("panel_sample",5438,-80,135)
@@ -216,6 +252,8 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
             if (cpu.bounds.size.x<20000 and parts["u_gpu"].bounds.size.z<=2180
                     and parts["u_input"].bounds.size.x<=6400):
                 designs = [(name,dict(elevated=name)) for name in _FOLDED] + designs
+                if parts["u_clock_control"].narrow_clock:
+                    designs = [(name,dict(elevated=name)) for name in _INLINE] + designs
         else:
             designs.extend((("tight-bus-inset", dict(inset=True)), ("tight-bus-video", dict(video_west=True))))
     for label, options in designs:
@@ -228,7 +266,11 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
         shifts = {k: Vec3(center.x + pos.x - base[k].bounds.min.x,
                           pos.y - base[k].bounds.min.y, center.z + pos.z - base[k].bounds.min.z)
                   for k, pos in targets.items()}
-        group = _translate(base, shifts)
+        active = base
+        if label in ("tight-bus-cache","tight-bus-cache-wide"):
+            active = dict(base,u_clock_control=replace(base["u_clock_control"],
+                          counter_underpass=True,counter_shelf=True))
+        group = _translate(active, shifts)
         def boxes(part):
             return part.collision_boxes if part is group["u_clock_control"] else (part.bounds,)
         if not any(a.intersects(b) for left,right in combinations(group.values(), 2)

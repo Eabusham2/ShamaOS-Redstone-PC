@@ -17,6 +17,33 @@ from test_mchprs_runtime import run_case
 from test_wall_routes import _check_isolation
 
 
+@pytest.mark.parametrize("step",[-1,1])
+def test_projection_skips_only_true_contacts_in_riser_or_flat_wire(step):
+    from random import Random
+    from shamaos.hardware.external_router import _escape_points
+    from shamaos.hardware.height_buses import _blocked_leads
+    from shamaos.hardware.shell_columns import _reach
+    rng = Random(354)
+    hits = 0
+    for _ in range(60):
+        p = Vec3(rng.randrange(120),rng.randrange(-59,180),-46)
+        x = p.x+rng.choice((-1,1))*rng.randrange(30,190)
+        height = rng.randrange(9,310-p.y)
+        level = p.y+height
+        arms = [(a,a+rng.randrange(25,215),rng.randrange(p.y-2,level+3),rng.randrange(-90,210))
+                for a in (rng.randrange(-180,180) for _ in range(70))]
+        skip = _blocked_leads(arms,p,x,level,-24,130,step)
+        for i,flag in enumerate(skip):
+            if not flag:
+                continue
+            hits += 1
+            z = -24+3*i
+            points = _escape_points(p,z+step*_reach(p,level),x,level,wall_lead_z=z,branch_direction=step)
+            assert any(abs(q.y-y)<=1 and abs(q.z-row)+max(0,left-q.x,q.x-right)<=1
+                       for left,right,y,row in arms for q in points)
+    assert hits>100
+
+
 def rack(layers=4):
     def point(i,side):
         return Vec3(120+6*(i%6)+135*side,5+12*(i//6),100)

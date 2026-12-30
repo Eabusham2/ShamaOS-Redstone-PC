@@ -98,21 +98,64 @@ class Approach:
     early: frozenset = frozenset()
     west: frozenset = frozenset()
     front: int | None = None
+    pairs: tuple = ()
+    rear: int | None = None
+    ordered: bool = False
 
 
-def processor_approach(parts,origin,*,layered=False):
+def processor_approach(parts,origin,*,layered=False,nets=()):
     """Protect the recessed clock face when a bank flanks the processor."""
     front = origin.z-50 if layered else None
+    from .column_pairs import contacts
+    pairs = contacts(nets) if layered=="paired" else ()
+    ordered = layered in ("ordered","paired")
+    rear = None
+    if layered and parts["u_gpu"].bounds.max.z < parts["u_cpu"].bounds.max.z:
+        rear = parts["u_gpu"].bounds.max.z
     bank = parts.get("u_registers")
     if bank is None or bank.bounds.max.z>=parts["u_cpu"].bounds.max.z:
-        return Approach(front=front)
+        return Approach(front=front,pairs=pairs,rear=rear,ordered=ordered)
     cpu = parts["u_cpu"].bounds
     clock = parts["u_clock_control"]
     edge = clock.collision_boxes[0].max.x
     first = frozenset(p for group in (clock.input_ports,clock.output_ports)
                       for pins in group.values() for p in pins if p.x<=edge)
     west = frozenset(clock.output_ports["core_clk"]) if bank.bounds.max.x<cpu.min.x else frozenset()
-    return Approach(first,west,front)
+    return Approach(first,west,front,pairs,rear,ordered)
+
+
+def align_columns(columns,level,front):
+    """Uncross arms on each front level without moving an architectural pin.
+
+    Matching two ordered sequences minimizes summed lateral distance.
+    Keep the original assignment wherever that leaves too little room
+    to climb. A remaining inversion can still exchange just its two
+    columns. Literal routing follows this assignment in both cases.
+    """
+    rows = defaultdict(list)
+    for p in columns:
+        if p.z>=front and p.y<level-6:
+            rows[p.z,p.y].append(p)
+    for line in rows.values():
+        ordered = sorted(line,key=lambda p:p.x)
+        slots = sorted(columns[p] for p in line)
+        reach = _reach(line[0],level)
+        if all(abs(x-p.x)>=reach for p,x in zip(ordered,slots,strict=True)):
+            columns.update(zip(ordered,slots,strict=True))
+            continue
+        a,b = 0,len(ordered)-1
+        while a<b:
+            p,q = ordered[a],ordered[b]
+            if columns[p]<p.x:
+                a += 1
+                continue
+            if columns[q]>q.x:
+                b -= 1
+                continue
+            if p.x-columns[q]>=reach and columns[p]-q.x>=reach:
+                columns[p],columns[q] = columns[q],columns[p]
+            a += 1
+            b -= 1
 
 
 def nearest_columns(points, branch_y, occupied, *, pitch=3, west=()):
@@ -204,7 +247,16 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
     if clock_pins:
         priority = frozenset(clock_pins)
         free.sort(key=lambda p:p not in priority)
-    columns = nearest_columns(free, branch_y, pool.branch_x, pitch=pitch, west=approach.west)
+    targets = {}
+    if approach.pairs:
+        from .column_pairs import partners
+        targets = partners(approach.pairs,exits,set(free)-set(clock_pins),access=access,
+                           level=branch_y,owners=endpoint_bounds,first_z=approach.front)
+    columns = nearest_columns([p for p in free if p not in targets], branch_y, pool.branch_x,
+                              pitch=pitch, west=approach.west)
+    if approach.ordered and approach.front is not None:
+        align_columns(columns,branch_y,approach.front)
+    columns.update({p:peer.branch_x for p,peer in targets.items()})
     # At two-block pitch use the tested parallel branch planner. It
     # checks the full approach without any precomputed delivery hint.
     # Side taps and public contacts already reserved their wider pitch.
@@ -219,15 +271,30 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
             half_pitch=True,compact_faces=True,outward_first=True,**options))
     if approach.front is not None:
         from .height_buses import height_buses
+        if approach.rear is not None:
+            high = [p for p in free if p.z==approach.rear and p.y>branch_y-64]
+            rear = height_buses(high,columns,access,branch_y,endpoint_bounds,boxes,pool,
+                                minimum_y,maximum_y,first_z=approach.rear)
+            free = [p for p in free if p not in rear]
+            exits.update(rear)
         stacked = height_buses(free,columns,access,branch_y,endpoint_bounds,boxes,pool,
-                               minimum_y,maximum_y,first_z=approach.front)
+                               minimum_y,maximum_y,first_z=approach.front,targets=targets or None)
         free = [p for p in free if p not in stacked]
         exits.update(stacked)
+    # If a facing approach has a blocked turn, give it another private X
+    # column. Never borrow a public column without the full rising route.
+    unpaired = [p for p in free if p in targets]
+    if unpaired:
+        fresh = nearest_columns(unpaired,branch_y,pool.branch_x.union(columns.values()),pitch=pitch)
+        columns.update(fresh)
+        if pitch==3:
+            options["delivery_runs"].update(clear_runs(fresh,access,branch_y,boxes,endpoint_bounds))
     # _plan_escapes orders by height itself. Keep the full endpoint
     # inventory in this call so a small low row can search past the
     # other rows' occupied lanes without running out of approach space.
     exits.update(_plan_escapes(free, branch_y, branch_columns=columns,
         half_pitch=True, compact_faces=True, outward_first=True, **options))
-    if len(exits) != len(points) or len({e.branch_x for e in exits.values()}) != len(points):
+    shared = len(targets)-len(unpaired)
+    if len(exits) != len(points) or len({e.branch_x for e in exits.values()}) != len(points)-shared:
         raise ValueError("incomplete or aliased shell branch columns")
     return exits
