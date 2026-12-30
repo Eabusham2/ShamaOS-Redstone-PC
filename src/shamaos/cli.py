@@ -28,6 +28,8 @@ def _parser() -> argparse.ArgumentParser:
 
     plan = sub.add_parser("plan", help="create deterministic machine layout manifest")
     plan.add_argument("--config", default="configs/default.toml")
+    plan.add_argument("--profile", choices=("reference","balanced"),
+                      help="show the regular or optimized candidate geometry")
     plan.add_argument("--manifest", default="build/plan.json")
     plan.add_argument("--chunks", action="store_true",
                       help="show fixed device spans and matching whole-PC estimates without building a save")
@@ -108,6 +110,23 @@ def _use_compact_geometry(config):
         settings.setdefault("memory_across", True)
 
 
+def _planning_geometry(config, profile=None):
+    """Project one identified candidate. The writer still compares real routes."""
+    from .generator import geometry_from_config
+    from .optimization import profile_for
+    from .layout import shared_end_stacks
+    _use_compact_geometry(config)
+    settings = config["generator"]
+    mode = profile or settings.get("profile",config.get("generate",{}).get("profile","reference"))
+    profile_for({"profile":mode})
+    memory = config["memory"]
+    if (mode!="reference" and settings.get("compact_regular_layout") and settings.get("memory_across")
+            and not memory.keys() & {"staggered","decoder_branches","bit_pitch","bank_bit_pitch"}
+            and shared_end_stacks(geometry_from_config(config))):
+        memory.update(staggered=True,decoder_branches=1)
+    return mode
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
 
@@ -121,10 +140,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "plan":
         config = load_config(args.config)
-        _use_compact_geometry(config)
+        mode = _planning_geometry(config,args.profile)
         plan = build_plan(config)
         summary = manifest(config, plan)
         if config.get("generator", {}).get("compact_regular_layout"):
+            summary["planning_profile"] = dict(profile=mode,
+                staggered=config["memory"].get("staggered",False),
+                decoder_branches=config["memory"].get("decoder_branches",1),
+                selection="planning candidate only, final selection requires routed comparisons")
             from .system_build import PARTITION_SPECS, PRIVATE_BANKS, INPUT_HELPERS
             summary["pending_logic"] = [name for name, _ in PARTITION_SPECS]
             summary["pending_internal_hardware"] = [
@@ -143,10 +166,9 @@ def main(argv: list[str] | None = None) -> int:
             print(report["scope"])
             if config.get("generator",{}).get("compact_regular_layout"):
                 from .size_floor import current_estimate, minimum_machine_size
-                mode = config["generator"].get("profile",config.get("generate",{}).get("profile","reference"))
                 floor = minimum_machine_size(report["devices"],compact_clock=mode!="reference")
                 summary["machine_lower_bound"] = floor
-                print(f"Current design needs at least {floor['minimum_chunk_width']:,} × "
+                print(f"This planning candidate needs at least {floor['minimum_chunk_width']:,} × "
                       f"{floor['minimum_chunk_depth']:,} enclosing chunks and "
                       f"{floor['minimum_occupied_chunks']:,} occupied chunks.")
                 print(floor["scope"])

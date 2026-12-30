@@ -113,6 +113,14 @@ jobs:
           tests/test_compact_memory_rtl.py::test_each_controller_receives_the_complete_byte_address
           tests/test_partition_placement.py::test_resume_interrupted_placement_replays_the_same_circuit
           tests/test_local_router.py::test_balance_net_preserves_literal_clock_plan_and_order
+          tests/test_schedule_selection.py tests/test_interleaved_tiers.py
+          tests/test_contours.py::test_sweep_matches_every_legal_integer_translation
+          tests/test_contours.py::test_depth_sweep_matches_exhaustive_branched_trunks
+          tests/test_layered_trunks.py::test_lower_stairs_and_trunks_agree_with_directed_timing_and_every_block
+          tests/test_shared_clock_arms.py::test_minimum_shared_delay_matches_exhaustive_clock_fanout
+          tests/test_register_pair.py::test_manifest_chunk_archive_and_component_seal_roundtrip
+          tests/test_compound_data.py::test_private_products_and_signs
+          tests/test_staggered_clearance.py
       - name: Compile SHA RTL
         run: |
           iverilog -g2012 -Wall -s tb_sha -o build_sha.vvp \

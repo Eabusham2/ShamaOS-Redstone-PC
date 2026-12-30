@@ -313,6 +313,14 @@ def _across_origins(longitudinal):
         y = wall.y + 1
         front = wall.z
         limits = []
+        # East- and west-facing controller contacts turn at ground level,
+        # then climb north. Their first rise has no six-block wall lead.
+        # A narrower tile can pull the first VRAM bank into this riser even
+        # when the higher debug wall still clears it.
+        from .hardware.controls import control_route_access
+        turns = [point for point,modes in control_route_access(origins.input).items()
+                 if modes in (("east",),("west",))]
+        controls = []
         for name, fabric in zip(names, fabrics, strict=True):
             for box in fabric.collision_bounds(getattr(origins,name)):
                 rise = max(0, box.max.y+3-y)
@@ -321,7 +329,19 @@ def _across_origins(longitudinal):
                 # custom-height tile below the first horizontal lead.
                 limit = min(front-8, front+6-run-2)
                 limits.append(limit - box.max.x)
+                for p in turns:
+                    rise = max(0, box.max.y+3-p.y)
+                    run = rise+2*max(0,(rise-1)//10)
+                    controls.append(p.z-run-2-box.max.x)
         dz = max(dz, (min(limits)//16)*16)
+        if longitudinal.memory_staggered:
+            # Keep the repeating return rails together in a chunk. Phase
+            # four saves four occupied device columns on the 106-bank board.
+            # Always round away from the control approaches.
+            safe = min(dz,*controls)
+            dz = safe - (safe-4)%16
+        else:
+            dz = min(dz, (min(controls)//16)*16)
     return replace(origins, **{key: across(getattr(origins, key)).offset(dx=dx, dz=dz) for key in names})
 
 
