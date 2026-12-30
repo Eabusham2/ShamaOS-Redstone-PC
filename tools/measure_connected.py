@@ -15,37 +15,22 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from shamaos import bounded_checkpoint as cp, generator, machine_build as machine
-from shamaos import placement_restart as restart, system_build as system
+from shamaos import placement_restart as restart
+from shamaos.board_recipe import SCHEDULES, map_board, recipe, map_for, open_part, connect_board
 from shamaos.cli import _planning_geometry
 from shamaos.component_build import place_component
 from shamaos.component_metrics import component_metrics
-from shamaos.hardware.clock_control import place_clock_control
-from shamaos.hardware.register_partition import place_register_bank
-from shamaos.hardware.stack_bank import place_stack_bank
-from shamaos.machine_timing import component_timing_problem, period_for
-from shamaos.model import Vec3
 from shamaos.placement_footprint import ChunkFootprint
 from shamaos.register_links import register_qualification
-from shamaos.shell_partition import partition_shell, SHELL_LOGIC_INSTANCE
 from shamaos.workloads import read_workloads
 
 
 ROOT = Path(__file__).resolve().parents[1]
 RESERVE = 8 << 30
-SCHEDULES = ("reference","balanced","registers")
-
-
-def recipe(name, *, dense=False):
-    """Use the same small set of prewired candidates for both schedules."""
-    if not dense and name in ("u_cpu","u_gpu","u_input_capture","u_display_bridge",SHELL_LOGIC_INSTANCE):
-        return dict(port_budget=120 if name in ("u_cpu","u_gpu") else 80, stacked_logic=True,
-                    dense_logic=True, low_profile=True, native_layout=True,
-                    localize=True, stacked_rows=True)
-    return dict(machine._variants(name))["dense"]
 
 
 def report(stage, **fields):
-    if stage in ("mapping","placing","connecting","retiming","placed","selected"):
+    if stage in ("mapping","placing","connecting","retiming","placed","selected","dependencies","clock-candidate"):
         print(stage,fields,flush=True)
 
 
@@ -79,7 +64,14 @@ class Study:
                 if name not in self.maps or self.maps[name][1] is None:
                     raise ValueError("receipt for an unknown mapped circuit")
                 if name in self.imports and self.imports[name] != row:
-                    raise ValueError("conflicting component receipts for "+name)
+                    # The CPU and GPU studies can also include different
+                    # bus-logic maps. Only one may match the current shell.
+                    top, mapped = self.map_for(name)
+                    digest = cp.sha(mapped)
+                    matches = [r for r in (row,self.imports[name]) if r["top"]==top and r["map"]==digest]
+                    if len(matches)!=1:
+                        raise ValueError("conflicting component receipts for "+name)
+                    row, = matches
                 self.imports[name] = row
 
     def save_receipts(self, path):
@@ -126,29 +118,13 @@ class Study:
         if branches is not None:
             config["memory"].update(staggered=bool(branches),decoder_branches=branches or 1)
         _planning_geometry(config,arch)
-        with restart._writer_lock(directory/"mapping"):
-            artifacts, original = machine.map_machine(ROOT,directory,yosys,
-                reserve_bytes=RESERVE,progress=report,balanced=mode!="reference",register_bank=mode=="registers")
-            folder = original.parent/"measurement"
-            folder.mkdir(exist_ok=True)
-            shell = folder/"shell.json"
-            extra = folder/"logic.json"
-            names = [n for n,_,_ in artifacts]+["u_panel_pulse"]
-            extraction = partition_shell(original,"shama_soc",names,shell,extra)
-            if extraction is None:
-                raise ValueError("the production shell must include its connecting logic")
-            artifacts.append((extraction["instance"],extraction["top"],extra))
-        maps = {n:(top,p) for n,top,p in artifacts}
-        # Keep planners source-bound while reusing identical controller maps.
-        key = machine._digest({Path(p).relative_to(cp.PACKAGE).as_posix():v for p,v in cp.BOOT_SOURCES.items()})
-        return cls(directory,mode,config,maps,shell,original,extra,extraction,key)
+        return cls(directory,mode,config,*map_board(ROOT,directory,mode,yosys,RESERVE,report))
+
+    def map_for(self,name):
+        return map_for(self.maps,name,self.mode)
 
     def pins(self,name,*,dense=False):
-        top,path = self.maps[name]
-        if path is None or top=="shama_clock_control":
-            raise ValueError(f"{name} is a fixed template")
-        if top in machine._PROCESSOR_MAPS and self.mode!="reference":
-            path = path.with_suffix(".compounds.json")
+        top,path = self.map_for(name)
         options = recipe(name,dense=dense)
         if name in self.imports:
             return self._restore(name, top, path, options)
@@ -168,31 +144,16 @@ class Study:
             graph_plan=pins["graph_plan"].relative_to(self.directory).as_posix())
         return pins
 
-    def open(self,name,scratch,stack,*,dense=False):
+    def open(self,name,scratch,stack,*,dense=False,center=False):
         top,path = self.maps[name]
         geometry = generator.geometry_from_config(self.config)
-        settings = dict(surface_y=geometry.surface_y,maximum_y=machine.PARTITION_ROOF)
-        if top=="shama_register_bank":
-            return place_register_bank(**settings)
-        if top=="shama_stack_bank":
-            return place_stack_bank(**settings,staggered=geometry.memory_staggered,
-                                    decoder_branches=geometry.memory_decoder_branches)
-        if top=="shama_clock_control":
-            return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
-                compact_clock=self.mode!="reference",origin=Vec3(0,geometry.surface_y+1,0),**settings)
-        pins = self.pins(name,dense=dense)
-        part = cp.seal_placement(**pins,cache=Path(scratch)/name,
-                                  reuse_geometry=True,period_ticks=period_for(name))
-        stack.callback(part.close)
-        error = component_timing_problem(name,part.register_timing())
-        if error:
-            raise ValueError(f"{name} fails static timing: {error}")
-        return part
+        return open_part(name,top,path,geometry,self.mode,lambda n:self.pins(n,dense=dense),
+                         scratch,stack,center=center,reserve=RESERVE)
 
-    def measure_one(self,name,*,dense=False):
+    def measure_one(self,name,*,dense=False,center=False):
         """Run the fresh single-component audit even when a placement cache exists."""
         with TemporaryDirectory(dir=self.directory) as temp, ExitStack() as stack:
-            part = self.open(name,temp,stack,dense=dense)
+            part = self.open(name,temp,stack,dense=dense,center=center)
             mask = ChunkFootprint()
             part.add_footprint(mask)
             native = part.native_cell_counts()
@@ -213,51 +174,48 @@ class Study:
                     data["hold_margin_ticks"] = timing[k]["minimum_hold_margin_ticks"]
             if self.maps[name][1] is not None and name!="u_clock_control":
                 data["recipe"] = recipe(name,dense=dense)
+                data["centered_ports"] = center
                 data["clock_receivers"] = sum(count for _,count in part.input_clock_loads().values())
                 if data["clock_receivers"]!=data["registers"]:
                     raise ValueError("missing register clock contact")
             print("measured",name,data,flush=True)
             return data
 
-    def route(self,layouts=None,*,dense=(),overlay=False):
+    def route(self,layouts=None,*,dense=(),center=(),overlay=False,seed=None):
         """Connect all processors, interfaces, power controls and fixed devices."""
         # Isolated geometry can be measured in parallel with the application
         # runs. It cannot enter a board comparison without the paired traces.
         if self.mode=="registers" and not register_qualification(ROOT)["eligible"]:
             raise ValueError("register file lacks paired application evidence")
         geometry = generator.geometry_from_config(self.config)
-        assembly = self.directory/"connect"/self.mode/machine._digest([asdict(geometry),layouts,sorted(dense)])
+        samples = read_workloads(ROOT)
+        sources = generator.source_provenance()
+        assembly = self.directory/"connect"/self.mode/machine._digest(
+            [asdict(geometry),layouts,sorted(dense),sorted(center),asdict(seed) if seed else None])
         assembly.mkdir(parents=True,exist_ok=True)
         with restart._writer_lock(assembly), TemporaryDirectory(dir=assembly) as temp, ExitStack() as stack:
             parts = {}
             for name in self.maps:
-                part = self.open(name,temp,stack,dense=name in dense)
+                part = self.open(name,temp,stack,dense=name in dense,center=name in center)
                 report("placed", name=name, size=asdict(part.bounds.size))
                 parts[name] = part
                 gc.collect()
-            def connect(**args):
-                if args["logic_backend"]!="bounded" or args["root"]!=ROOT:
-                    raise ValueError("expected a bounded comparison in this checkout")
-                return machine.wire_assignment(parts,self.shell,owner=connect,surface=geometry.surface_y,
-                    paired=geometry,assembly=assembly,buffered=True,
-                    profile="compare",base_origin=args["base_origin"],original_shell=self.original,
-                    extra_child=self.extra,extracted=self.extraction,reserve_bytes=RESERVE,
-                    progress=report,layouts=layouts)
-
-            config,prepared,fp,timing = generator._route_candidate(self.config,assembly,connect)
+            config,prepared,fp,timing = connect_board(
+                self.config,ROOT,parts,assembly,self.shell,self.original,self.extra,self.extraction,
+                reserve=RESERVE,progress=report,layouts=layouts,seed=seed)
             if not fp or not timing or timing["static_violations"] or not timing["clock_profile"]["statically_eligible"]:
-                raise ValueError("physical design failed routed timing qualification")
+                reason = (timing or {}).get("static_violations",["incomplete report"])
+                raise ValueError(f"physical design failed routed timing qualification {reason}")
             if not prepared.metadata["device_connections"]:
                 raise ValueError("missing device contact verification")
-            samples = read_workloads(ROOT)
             schedule = "reference" if self.mode=="reference" else "balanced"
             period = timing["clock_profile"]["turbo_period_ticks"]
-            report_data = dict(schedule=self.mode, source=generator.source_provenance(),
+            report_data = dict(schedule=self.mode,source=sources,
                 footprint=fp, timing=timing, metrics=component_metrics(config,prepared,fp,timing),
                 devices=prepared.metadata["device_connections"], input_schedule=prepared.logic.shell.source["input_schedule"],
-                hardware=asdict(geometry), layout=prepared.logic.shell.source["layout"],
+                hardware=asdict(generator.geometry_from_config(config)), layout=prepared.logic.shell.source["layout"],
                 workload_ticks={k:v*period for k,v in samples["cycles"][schedule].items()},
-                layout_filter=layouts,dense=sorted(dense),complete_connection=True,
+                layout_filter=layouts,dense=sorted(dense),center=sorted(center),complete_connection=True,
                 world_generated=False, native_runtime_verified=False)
             if overlay:
                 if __package__:
@@ -268,6 +226,8 @@ class Study:
             for name,child in prepared.logic.partitions:
                 child.audit()
             cp.verify_files(cp.BOOT_SOURCES)
+            if sources["files_sha256"] != generator.source_provenance()["files_sha256"]:
+                raise ValueError("generation sources changed during connection")
             return report_data
 
 def main():
@@ -280,14 +240,20 @@ def main():
     parser.add_argument("--export",type=Path,help="record local paths and pins for future full re-audits")
     parser.add_argument("--branches",type=int,choices=(0,1,16,32),help="0 selects the original aligned storage")
     parser.add_argument("--dense",nargs="+",default=(),help="use ordinary dense routing for named logic")
+    parser.add_argument("--center",choices=("u_cpu","u_gpu"),nargs="+",default=(),
+                        help="reconnect selected processors with elevated front contacts")
     parser.add_argument("--layout",action="append",help="restrict the connected comparison to a specific floorplan")
     parser.add_argument("--overlay",action="store_true",help="replay and keep checked per-component chunk masks")
+    parser.add_argument("--clock-seed",nargs=2,type=int,metavar=("CAPTURE","CORE"),
+                        help="start at a measured tap pair and perform the full timing search")
     stage = parser.add_mutually_exclusive_group(required=True)
     stage.add_argument("--parts",nargs="+",help="measure selected individual circuits")
     stage.add_argument("--route",action="store_true",help="wire and check the entire design without a save")
     args = parser.parse_args()
     study=Study.setup(args.work,args.schedule,yosys=args.yosys,branches=args.branches)
     study.load_receipts(args.reuse)
+    if set(args.center).intersection(args.dense):
+        parser.error("centered ports require stacked logic")
     if set([*(args.parts or ()), *args.dense])-study.maps.keys():
         parser.error("choose among "+", ".join(study.maps))
     if args.parts:
@@ -295,12 +261,14 @@ def main():
             parser.error("--overlay requires --route")
         records = {}
         for part in args.parts:
-            records[part] = study.measure_one(part,dense=part in args.dense)
+            records[part] = study.measure_one(part,dense=part in args.dense,center=part in args.center)
             gc.collect()
         result = dict(schedule=study.mode, source=generator.source_provenance(), parts=records,
                       complete_connection=False, world_generated=False, native_runtime_verified=False)
     else:
-        result = study.route(layouts=args.layout,dense=args.dense,overlay=args.overlay)
+        from shamaos.input_schedule import InputSchedule
+        seed = InputSchedule(*args.clock_seed) if args.clock_seed else None
+        result = study.route(layouts=args.layout,dense=args.dense,center=args.center,overlay=args.overlay,seed=seed)
     if args.export:
         study.save_receipts(args.export)
     args.output.parent.mkdir(parents=True,exist_ok=True)

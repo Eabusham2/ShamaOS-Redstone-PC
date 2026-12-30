@@ -1,0 +1,129 @@
+"""Move a processor's port subtrees toward the logic they serve.
+
+Start from the real final child geometry. Only the outer routing level
+changes. Its clock tree, directed paths and joint keepouts are constructed
+again and the resulting archive is subject to the ordinary complete seal.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import bounded_checkpoint as cp, placement_restart as restart
+from .bounded_system import BoundedPartition
+from .geometry_archive import ChunkedWriter
+from .hardware import bounded_facade as facade, io_compaction as io
+from .hardware.deferred_translation import finish_parent, trial_children
+from .hardware.local_router import ClockCapacityError
+from .hardware.partition_placement import PlacementError
+from .hardware.register_timing import analyze_register_timing
+from .machine_timing import component_timing_problem, period_for
+from .model import Vec3
+
+
+def centered_root(ctx, root, ceiling, *, clearance=64, apron=64):
+    """Use the nearest nonoverlapping intervals for the full terminal vectors."""
+    cid = ctx.plan["root_cluster"]
+    if (type(clearance) is not int or type(apron) is not int or min(clearance,apron)<12
+            or root.cluster_id != cid or not ctx.compact_routes or not ctx.low_profile):
+        raise ValueError("expected a compact root with clear contact lanes")
+    if (not root.children or sorted(x.cluster_id for x in root.children)
+            != sorted(ctx.clusters[cid]["children"])):
+        raise PlacementError("requires all the original root children")
+    children = trial_children(ctx,cid,root.children)
+    ports = []
+    logic = []
+    for child in children:
+        keys = io._port_group(ctx,child.cluster_id)
+        if keys is None:
+            if child.exposed_ports:
+                raise PlacementError("cannot separate inline logic from its contacts")
+            logic.append(child)
+        elif keys and keys == child.ports.keys() == child.exposed_ports.keys():
+            ports.append(child.cluster_id)
+        else:
+            raise PlacementError("incomplete or unexpected processor port group")
+    if not ports or len(logic)!=1:
+        raise PlacementError("the elevated strip requires one logic group")
+    core = logic[0]
+    top = ceiling-ctx.route_height(cid)
+    if core.bounds.size.y>top-ctx.minimum_y+1:
+        raise PlacementError("processor leaves no space for the connector planes")
+    nets = io._contacts(ctx,cid,children)
+    widths = {c.cluster_id:c.bounds.size.x for c in children}
+    span, order, left = io._front_offsets(core.cluster_id,tuple(ports),widths,nets,gap=4)
+    previous = io._span(nets,{c.cluster_id:c.bounds.min.x for c in children})
+    if span>=previous:
+        raise PlacementError("existing contacts are already closer")
+    depth = max(c.bounds.size.z for c in children if c is not core)
+    front = core.bounds.size.z-1+clearance+depth
+    moves = []
+    for child in children:
+        box = child.bounds
+        y,z = (ctx.minimum_y - box.min.y, -box.min.z) if child is core else (top-box.max.y, front-box.max.z)
+        if box.min.y+y<ctx.minimum_y:
+            raise PlacementError("connector strip drops below the logic floor")
+        moves.append(child.translated(Vec3(left[child.cluster_id]-box.min.x,y,z)))
+    packing = dict(horizontal_layout="centered-ports", io_row_clearance=clearance, io_group_order=list(order),
+                   row_terminal_x_span=previous, io_terminal_x_span=span, export_apron=apron,
+                   export_apron_attempts=[], original_io_egress_ports=len(root.exposed_ports))
+    candidate = facade._connect_attempt(ctx,cid,tuple(moves),ceiling,packing,apron,dense="levels")
+    if candidate.bounds.max.z != front + apron:
+        raise PlacementError("centered ports are buried inside their landing row")
+    clocks = facade._match_subtree(ctx,candidate)
+    io._check_inventories(ctx,candidate,clocks)
+    return candidate
+
+
+def _compact(pins, name):
+    graph, plan = restart.load_plan(pins["mapped"],pins["mapped_sha256"],pins["top"],
+                                    pins["graph_plan"],pins["graph_plan_sha256"])
+    artifact = Path(pins["artifact"])
+    before = restart._read(artifact,pins["expected_sha256"],cp.geometry_reader(artifact.stat().st_size,artifact))
+    floor, roof = pins["surface_y"], pins["maximum_y"]
+    # The original source and the rebuilt map must agree even on a cache hit.
+    original = BoundedPartition(graph,plan,before,floor,roof)
+    original.audit()
+    period = period_for(name)
+    old = analyze_register_timing(plan,before,period_ticks=period)
+    if (problem := component_timing_problem(name,old)):
+        raise ValueError("invalid source for port compaction: "+problem)
+    ctx = restart._routing_context(plan,floor,roof,low_profile=True,dense_logic=True,compact_io=True,
+                                  compact_wiring=True,clock_only_padding=True,group_port_nets=True)
+    ctx.native_layout = ctx.stacked_rows = True
+    trial = centered_root(ctx,before,roof)
+    if trial.unique_blocks >= before.unique_blocks or any(
+            getattr(trial.bounds.size,k)>getattr(before.bounds.size,k) for k in ("x","z")):
+        raise PlacementError("elevating the port groups increased circuit cost")
+    prior, after = io._measure(before), io._measure(trial)
+    if after[0]>prior[0]:
+        raise PlacementError("elevating the port groups increased occupancy")
+    trial.packing.update(previous_occupied_chunks=prior[0], previous_blocks=prior[1])
+    result = finish_parent(trial)
+    timing = analyze_register_timing(plan,result,period_ticks=period)
+    if (component_timing_problem(name,timing) or timing["registers"]!=old["registers"]
+            or timing["minimum_clock_period_ticks"]>old["minimum_clock_period_ticks"]
+            or timing["minimum_hold_margin_ticks"]<old["minimum_hold_margin_ticks"]):
+        raise PlacementError("elevating the port groups worsened register timing")
+    return result
+
+
+def recenter(pins, name, destination, *, reserve_bytes=8<<30):
+    """Return new inputs for seal_placement. Never change the producer's files."""
+    if (name,pins["top"]) not in (("u_cpu","shama_cpu"),("u_gpu","shama_gpu")):
+        raise ValueError("only the two measured array processors support this routing recipe")
+    target = Path(destination).resolve()
+    if target.exists() or target in {Path(pins[k]).resolve() for k in ("mapped","graph_plan","artifact")}:
+        raise ValueError("port compaction needs its own empty temporary destination")
+    with cp.serial_lease():
+        cp.verify_loaded_sources()
+        cp.verify_producer(pins["emitter_source_sha256"])
+        sources = {**cp.BOOT_SOURCES,str(pins["mapped"]):pins["mapped_sha256"],
+                   str(pins["graph_plan"]):pins["graph_plan_sha256"],str(pins["artifact"]):pins["expected_sha256"]}
+        cp.verify_files(sources)
+        try:
+            result = _compact(pins,name)
+        except ClockCapacityError as error:
+            raise PlacementError("new clock contact has no safe matched path") from error
+        restart._publish(target,lambda stream:ChunkedWriter(stream,protocol=5).dump(result),reserve_bytes)
+        cp.verify_files(sources)
+    return dict(pins,artifact=target,expected_sha256=cp.sha(target))

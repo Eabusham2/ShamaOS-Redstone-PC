@@ -1,0 +1,243 @@
+"""One reproducible physical assembly, shared by measurements and generation.
+
+A published comparison can seed the balanced generator. It contains no
+geometry, magic clocks or pass flags that can authorize writing a world.
+All parts are rebuilt or audited, wiring is regenerated from the shell,
+and the complete system must match the measured dimensions and timing.
+"""
+from __future__ import annotations
+
+from contextlib import ExitStack
+from dataclasses import asdict, replace
+import gc
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from . import bounded_checkpoint as cp, machine_build as machine
+from . import generator, placement_restart as restart, system_build as system
+from .component_build import place_component
+from .hardware.clock_control import place_clock_control
+from .hardware.local_router import ClockCapacityError
+from .hardware.partition_placement import PlacementError
+from .hardware.register_partition import place_register_bank
+from .hardware.stack_bank import place_stack_bank
+from .machine_timing import component_timing_problem, period_for
+from .model import Vec3
+from .optimization import Cost
+from .register_links import register_qualification
+from .shell_partition import partition_shell, SHELL_LOGIC_INSTANCE
+
+
+SCHEDULES = ("reference","balanced","registers")
+
+
+def recipe(name, *, dense=False):
+    """Specify layout settings for a complete source-bound candidate."""
+    if not dense and name in ("u_cpu","u_gpu","u_input_capture","u_display_bridge",SHELL_LOGIC_INSTANCE):
+        return dict(port_budget=120 if name in ("u_cpu","u_gpu") else 80, stacked_logic=True,
+                    dense_logic=True, low_profile=True, native_layout=True,
+                    localize=True, stacked_rows=True)
+    return dict(machine._variants(name))["dense"]
+
+
+def map_board(root, directory, mode, yosys, reserve, progress):
+    if mode not in SCHEDULES:
+        raise ValueError("unknown physical processor schedule")
+    with restart._writer_lock(directory/"mapping"):
+        artifacts, original = machine.map_machine(root,directory,yosys,
+            reserve_bytes=reserve,progress=progress,balanced=mode!="reference",register_bank=mode=="registers")
+        folder = original.parent/"measurement"
+        folder.mkdir(exist_ok=True)
+        shell = folder/"shell.json"
+        extra = folder/"logic.json"
+        names = [n for n,_,_ in artifacts]+["u_panel_pulse"]
+        extraction = partition_shell(original,"shama_soc",names,shell,extra)
+        if extraction is None:
+            raise ValueError("the production shell must include its connecting logic")
+        artifacts.append((extraction["instance"],extraction["top"],extra))
+    maps = {n:(top,p) for n,top,p in artifacts}
+    key = machine._digest({Path(p).relative_to(cp.PACKAGE).as_posix():v for p,v in cp.BOOT_SOURCES.items()})
+    return maps,shell,original,extra,extraction,key
+
+
+def map_for(maps,name,mode):
+    top,path = maps[name]
+    if path is None or top=="shama_clock_control":
+        raise ValueError(f"{name} is a fixed template")
+    if top in machine._PROCESSOR_MAPS and mode!="reference":
+        path = path.with_suffix(".compounds.json")
+    return top,path
+
+
+def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve):
+    settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
+    if top=="shama_register_bank":
+        return place_register_bank(**settings)
+    if top=="shama_stack_bank":
+        return place_stack_bank(**settings,staggered=geometry.memory_staggered,
+                                decoder_branches=geometry.memory_decoder_branches)
+    if top=="shama_clock_control":
+        return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
+            compact_clock=mode!="reference",origin=Vec3(0,geometry.surface_y+1,0),**settings)
+    record = pins(name)
+    if center:
+        from .port_shelf import recenter
+        record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve)
+    part = cp.seal_placement(**record,cache=Path(scratch)/name,
+                             reuse_geometry=True,period_ticks=period_for(name))
+    stack.callback(part.close)
+    if problem := component_timing_problem(name,part.register_timing()):
+        raise PlacementError(f"{name} fails static timing: {problem}")
+    return part
+
+
+def connect_board(config, root, parts, assembly, shell, original, extra, extraction,
+                  *, reserve, progress, layouts, seed=None):
+    geometry = generator.geometry_from_config(config)
+    def connect(**args):
+        if args["logic_backend"]!="bounded" or args["root"]!=root or args.get("bounded_options"):
+            raise ValueError("expected a bounded assembly in this checkout")
+        return machine.wire_assignment(parts,shell,owner=connect,surface=geometry.surface_y,
+            paired=geometry,assembly=assembly,buffered=True,
+            profile="compare",base_origin=args["base_origin"],original_shell=original,
+            extra_child=extra,extracted=extraction,reserve_bytes=reserve,progress=progress,layouts=layouts,
+            clock_seed=seed)
+    return generator._route_candidate(config,assembly,connect)
+
+
+def _cost(item, samples):
+    b,clock = item["board"],item["clock"]
+    mode = item["schedule"]
+    if mode not in SCHEDULES:
+        raise ValueError("unrecognized schedule")
+    cycles = samples["cycles"]["reference" if mode=="reference" else "balanced"]
+    period = clock["turbo_period_ticks"]
+    if (clock["normal_period_ticks"]!=2*period or period<clock["minimum_period_ticks"]
+            or not clock["statically_eligible"] or item["firmware"]!=samples["firmware_sha256"]
+            or item["rtl"]!=samples["source_digest"] or
+            item["workload_ticks"]!={k:period*v for k,v in cycles.items()}):
+        raise ValueError("timing or application samples changed")
+    return Cost(b["occupied"],b["x"],b["z"],tuple(sorted(item["workload_ticks"].items())),
+                item["partition_blocks"],item["wire_placements"],clock["minimum_period_ticks"])
+
+
+def choose_record(data,samples,source):
+    """Repeat the size/speed comparison instead of trusting a saved index."""
+    rows = data["designs"]
+    if (data["schema"]!=1 or data["in_game_verified"] is not False or len(rows)<2
+            or rows[0]["schedule"]!="reference" or any(r["sources"]!=source for r in rows)):
+        raise ValueError("a matching full comparison is required")
+    base = _cost(rows[0],samples)
+    original = rows[0]["clock"]
+    ranks = {}
+    for i,row in enumerate(rows):
+        score = _cost(row,samples)
+        if (score.regressions(base) or any(row["clock"][key]>original[key]
+                for key in ("capture_period_ticks","turbo_period_ticks"))):
+            continue
+        ranks[i] = score.rank(base)
+    best = min(ranks,key=ranks.get)
+    if best!=data["selected"]:
+        raise ValueError("comparison ranking changed")
+    return rows[best]
+
+
+def load_choice(config,root):
+    """Only seed an unmodified default machine, never a user-pinned geometry."""
+    from .workloads import read_workloads
+    g = config["generator"]
+    if (g.get("profile")!="balanced" or g.get("bounded_logic") or g.get("logic_backend")!="bounded"
+            or config["memory"].keys() & {"staggered","decoder_branches","bit_pitch","bank_bit_pitch"}):
+        return None
+    path = root/"docs/evidence/connected-comparison.json"
+    if not path.is_file():
+        return None
+    try:
+        provenance = machine._digest(generator.source_provenance()["files_sha256"])
+        row = choose_record(json.loads(path.read_bytes()),read_workloads(root),provenance)
+        mode = row["schedule"]
+        if mode=="registers" and not register_qualification(root)["eligible"]:
+            return None
+        bounds = row["hardware"]
+        storage = dict(staggered=bounds["memory_staggered"],
+                       decoder_branches=bounds["memory_decoder_branches"])
+        if type(storage["staggered"]) is not bool or storage["decoder_branches"] not in (1,16,32):
+            return None
+        selected = dict(config,memory=dict(config["memory"],**storage))
+        geometry = generator.geometry_from_config(selected)
+        if (geometry.surface_y!=-61 or machine._digest(asdict(geometry))!=machine._digest(bounds)
+                or not row["layout_filter"] or set(row["center"])-{"u_cpu","u_gpu"}
+                or set(row["dense"]).intersection(row["center"])):
+            return None
+        return selected,storage,row
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError):
+        return None
+
+
+def reproduce(config,directory,reserve,progress,stack,build_dir):
+    """Rebuild a measured winner under the machine factory's existing lock."""
+    from .clock_profile import _require_profile
+    from .input_schedule import InputSchedule
+    root = system._repo_root()
+    choice = load_choice(config,root)
+    if not choice:
+        return None
+    selected,storage,row = choice
+    mode = row["schedule"]
+    geometry = generator.geometry_from_config(selected)
+    with ExitStack() as audit:
+        maps,shell,original,extra,extraction,key = map_board(root,directory,mode,
+            config["generator"].get("yosys","yosys"),reserve,progress)
+        temp = Path(audit.enter_context(TemporaryDirectory(dir=directory,prefix=".replay-")))
+        def pins(name):
+            top,path = map_for(maps,name,mode)
+            options = recipe(name,dense=name in row["dense"])
+            location = directory/"parts"/key/cp.sha(path)/name/machine._digest(options)
+            return place_component(path,top,location,packed_geometry=True,
+                progress=lambda stage,**info:progress(stage,name=name,**info),
+                reserve_bytes=reserve,surface_y=geometry.surface_y,maximum_y=machine.PARTITION_ROOF,**options)
+        parts = {}
+        try:
+            for name,(top,path) in maps.items():
+                progress("placing",name=name)
+                part = open_part(name,top,path,geometry,mode,pins,temp,audit,
+                                 center=name in row["center"],reserve=reserve)
+                size = part.bounds.size
+                parts[name] = part
+                progress("placed",name=name,width=size.x,height=size.y,depth=size.z)
+                gc.collect()
+            output = directory/"assembly"/machine._digest([key,mode,row["layout_filter"],row["center"]])
+            output.mkdir(exist_ok=True,parents=True)
+            taps = row["clock"]
+            result = connect_board(selected,root,parts,output,shell,original,extra,extraction,
+                                   reserve=reserve,progress=progress,layouts=row["layout_filter"],
+                                   seed=InputSchedule(taps["capture_bit"],taps["core_bit"]))
+        except (PlacementError,ClockCapacityError,system.DeviceRoutingError) as error:
+            progress("layout-rejected",name="board",layout=row["layout"],reason=str(error))
+            return None
+        fitted,prepared,fp,timing = result
+        if not timing or timing["static_violations"] or not prepared.metadata.get("device_connections"):
+            return None
+        c = timing["clock_profile"]
+        _require_profile(timing,InputSchedule(c["capture_bit"],c["core_bit"]))
+        total = fp["computer"]
+        b = row["board"]
+        if (total["occupied_horizontal_chunks"]!=b["occupied"] or
+                total["chunk_width"]!=b["x"] or total["chunk_depth"]!=b["z"] or
+                any(c[k]!=row["clock"][k] for k in ("turbo_period_ticks","capture_period_ticks",
+                                                     "minimum_period_ticks","normal_period_ticks")) or
+                prepared.logic.shell.source["layout"]!=row["layout"] or
+                machine._digest(asdict(generator.geometry_from_config(fitted)))!=machine._digest(row["hardware"])):
+            progress("layout-rejected",name="board",layout=row["layout"],reason="replayed measurement changed")
+            return None
+        for _,part in prepared.logic.partitions:
+            part.audit()
+        cp.verify_files(cp.BOOT_SOURCES)
+        arch = "reference" if mode=="reference" else "balanced"
+        policy = dict(profile="balanced",basis="reconnected measured board",sources=row["sources"],
+                      schedule=mode,layout=row["layout"],runtime_verified=False)
+        generator.write_manifest(build_dir/"layout-comparison.json",policy)
+        metadata = dict(prepared.metadata,optimization=policy,storage_selection=storage,architecture=arch)
+        stack.enter_context(audit.pop_all())
+        return fitted, replace(prepared,metadata=metadata),dict(fp,optimization=policy),dict(timing,architecture=arch)

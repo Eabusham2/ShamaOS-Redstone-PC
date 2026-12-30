@@ -95,16 +95,25 @@ class MailboxWindow(ValueError):
         self.minimum = minimum
 
 
-def connect_local_clock(bridge, fifo, parts, connect):
+def connect_local_clock(bridge, fifo, parts, connect, *, seed=None):
     """Bind real receiver periods first. Widen only when routes require it."""
     from .hardware.partition_placement import PlacementError
 
+    if seed is not None and not isinstance(seed,InputSchedule):
+        raise ValueError("an initial clock choice requires two real counter taps")
     fixed = local_clock_limits(parts)
     feedback = delivery = 0
     tried = set()
     history = []
     while True:
         requested, report = first_local_schedule(bridge,fifo,fixed,delivery=delivery,feedback=feedback)
+        # A previous physical measurement can avoid spending an entire
+        # route on a known capture miss. It never lowers a measured floor.
+        # Rebind and check the candidate, including final faster tap trials.
+        if seed is not None:
+            report["seed"] = seed.report()
+            requested = InputSchedule(max(requested.capture_bit,seed.capture_bit),
+                                      max(requested.core_bit,seed.core_bit))
         for k in dict.fromkeys((requested.core_bit,17)):
             schedule = InputSchedule(requested.capture_bit,k)
             if schedule in tried:

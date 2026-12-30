@@ -1,0 +1,237 @@
+"""Publish measured, connected board layers and paired static timing.
+
+Run on two outputs from measure_connected.py --route --overlay. The earlier
+uncalibrated area forecast is kept separate. No save files are needed.
+"""
+from __future__ import annotations
+
+import argparse
+from base64 import b64encode
+from collections import defaultdict
+import csv
+from hashlib import sha256
+from io import StringIO
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__":
+    sys.path[:0] = [str(ROOT), str(ROOT/"src")]
+
+from tools.compare_board import png
+from tools.connected_masks import read_layers
+from shamaos.board_recipe import choose_record
+from shamaos.clock_profile import _require_profile
+from shamaos.machine_build import _digest
+from shamaos.input_schedule import InputSchedule
+from shamaos.optimization import Cost
+from shamaos.placement_footprint import ChunkFootprint
+from shamaos.workloads import read_workloads
+
+
+NAMES = dict(
+    u_cpu="CPU + SHA", u_registers="CPU register bank", u_call_stack="Call stack",
+    u_data_stack="Data stack", u_gpu="GPU", u_display_bridge="Display bridge",
+    u_input="Input queue", u_input_capture="Input capture", u_panel_sample="Panel sampler",
+    u_panel_pulse="Input latches", u_clock_control="Clock controller", u_shell_logic="Bus logic",
+    u_cache="Cache controller", u_ram="RAM controller", u_flash="Flash controller",
+    u_vram="VRAM controller", cache="8 KiB cache", ram="128 KiB RAM", flash="256 KiB flash",
+    vram="32 KiB VRAM", screen="320 × 180 display", controls="Keyboard and controller",
+    debug_panel="Debug panel", clock="Oscillator", shell="Motherboard wiring",
+    system_interconnect="Device wiring",
+    **{f"u_gpu_queue_{i}":f"GPU command bank {i+1}" for i in range(4)})
+GROUPS = dict(processor=("u_cpu","u_registers","u_call_stack","u_data_stack"),
+    video=("u_gpu",*(f"u_gpu_queue_{i}" for i in range(4)),"u_display_bridge","screen","u_vram","vram"),
+    memory=("u_ram","ram","u_cache","cache","u_flash","flash"),
+    input=("u_input","u_input_capture","u_panel_sample","u_panel_pulse","controls"),
+    control=("u_shell_logic","u_clock_control","clock","debug_panel"),
+    wires=("shell","system_interconnect"))
+GROUP = {name:group for group,items in GROUPS.items() for name in items}
+
+
+def layer_png(mask):
+    """One transparent-background, one-bit cell per chunk. No smoothing."""
+    report = mask.report()
+    rows = defaultdict(int)
+    for (rx,rz),region in mask.regions.items():
+        dx = rx*32 - report["chunk_x_min"]
+        for row in range(32):
+            bits = (region >> (32*row)) & 0xffffffff
+            if bits:
+                rows[rz*32+row] |= bits<<dx if dx>=0 else bits>>(-dx)
+    if sum(v.bit_count() for v in rows.values()) != report["occupied_horizontal_chunks"]:
+        raise ValueError("rendering lost a chunk")
+    image = png(rows,report["chunk_width"],report["chunk_depth"],-report["chunk_z_min"])
+    return b64encode(image).decode("ascii")
+
+
+def bounds(layer):
+    return dict(x=layer["chunk_width"],z=layer["chunk_depth"],
+                min_x=layer["chunk_x_min"],min_z=layer["chunk_z_min"],
+                occupied=layer["occupied_horizontal_chunks"],
+                empty=layer["chunk_width"]*layer["chunk_depth"]-layer["occupied_horizontal_chunks"])
+
+
+def _cost(table):
+    row = table["board"]
+    return Cost(row["occupied"],row["x"],row["z"],tuple(sorted(table["workload_ticks"].items())),
+                table["partition_blocks"],table["wire_placements"],table["clock"]["minimum_period_ticks"])
+
+
+def _local(key, row, timing):
+    clock = timing["clock_profile"]
+    limits = clock["local_minimum_ticks"]
+    if key == "u_input_capture":
+        return clock["capture_period_ticks"], "capture period"
+    if key in ("u_input","u_panel_sample"):
+        return timing["components"][key]["minimum_clock_period_ticks"], "local minimum"
+    if key in ("clock","u_clock_control"):
+        return row["raw_period_ticks"], "raw period"
+    if key in ("shell","system_interconnect"):
+        return row.get("maximum_single_net_repeater_ticks"), "longest wire"
+    if key == "controls":
+        return timing["panel_transport"]["feedback_minimum_ticks"], "input feedback"
+    if key=="debug_panel":
+        return None, "passive output"
+    for name,desc in (("minimum_transaction_ticks","transaction minimum"),
+                      ("minimum_latch_period_ticks","latch minimum"),
+                      ("minimum_period_ticks","local minimum"),
+                      ("minimum_clock_period_ticks","local minimum")):
+        if name in row:
+            return row[name], desc
+    return limits.get(key), "local minimum"
+
+
+def _source_checks(record, root):
+    files = record["source"]["files_sha256"]
+    for name in ("rtl/shama_cpu.sv","rtl/shama_gpu.sv","src/shamaos/generator.py",
+                 "src/shamaos/machine_build.py","configs/default.toml"):
+        if name not in files:
+            raise ValueError("missing generation source "+name)
+    for name,digest in files.items():
+        p = (root/name).resolve()
+        if not p.is_relative_to(root) or sha256(p.read_bytes()).hexdigest()!=digest:
+            raise ValueError(f"stale receipt for {name}")
+
+
+def summarize(record, *, root=ROOT):
+    mode = record["schedule"]
+    expected = set(NAMES) - ({"u_registers"} if mode!="registers" else set())
+    fp = record["footprint"]
+    timing = record["timing"]
+    if (mode not in ("reference","balanced","registers") or record["complete_connection"] is not True
+            or record["world_generated"] is not False or record["native_runtime_verified"] is not False
+            or not record["devices"] or timing["static_violations"]!=[]
+            or timing["runtime_verified"] is not False or fp["runtime_verified"] is not False
+            or set(record["metrics"])!=expected):
+        raise ValueError("a full successful static comparison is required")
+    _source_checks(record,root)
+    clock = timing["clock_profile"]
+    schedule = InputSchedule(clock["capture_bit"],clock["core_bit"])
+    _require_profile(timing,schedule)
+    measurements = read_workloads(root)
+    cycles = measurements["cycles"]["reference" if mode=="reference" else "balanced"]
+    if record["workload_ticks"]!={key:value*schedule.queue for key,value in cycles.items()}:
+        raise ValueError("timing basis differs from the paired program traces")
+    layers = read_layers(record)
+    if layers.keys()!=expected:
+        raise ValueError("incomplete connected layer inventory")
+    parts = {}
+    for key in NAMES:
+        if key not in layers:
+            continue
+        metrics = record["metrics"][key]
+        dim = bounds(layers[key].report())
+        if any(dim[f]!=metrics[f] for f in ("occupied","x","z")) or dim["empty"]!=metrics["unused"]:
+            raise ValueError("component projection size changed for "+key)
+        ticks, scope = _local(key,metrics,timing)
+        parts[key] = dict(name=NAMES[key],group=GROUP[key],**dim,
+            blocks=metrics.get("circuit_blocks"),placements=metrics.get("emitted_placements"),
+            native=metrics.get("native_blocks"),wire_blocks=metrics.get("wiring_and_interface_blocks"),
+            route_placements=metrics.get("emitted_route_placements"),ticks=ticks,timing=scope,
+            origin=metrics.get("origin"),size_blocks=metrics.get("size_blocks"),
+            registers=metrics.get("registers"),image=layer_png(layers[key]))
+    if {key:record["metrics"][key]["bytes"]//1024 for key in ("cache","ram","flash","vram")} != {
+            "cache":8,"ram":128,"flash":256,"vram":32}:
+        raise ValueError("storage capacity changed")
+    # Physical overlaps are counted once. In particular the optional CPU
+    # register bank sits in its own layer and the debug leads are shell nets.
+    groups = {}
+    for label,keys in GROUPS.items():
+        mask = ChunkFootprint()
+        for name in keys:
+            if name in layers:
+                mask.merge(layers[name])
+        groups[label] = bounds(mask.report())
+    return dict(schedule=mode,layout=record["layout"],clock=clock,
+                sources=_digest(record["source"]["files_sha256"]),hardware=record["hardware"],
+                layout_filter=record["layout_filter"],dense=record["dense"],center=record["center"],
+                board=bounds(fp["computer"]),layers=parts,groups=groups,
+                split=record["overlay"]["summary"],workload_ticks=record["workload_ticks"],
+                partition_blocks=sum(row["blocks"] or 0 for row in parts.values()),
+                wire_placements=sum(row["route_placements"] or 0 for row in parts.values()),
+                device_placements=sum(row["placements"] or 0 for row in parts.values()),
+                firmware=measurements["firmware_sha256"],rtl=measurements["source_digest"],
+                matched_receivers=timing["shell_clocks"]["registers"],
+                feedback=timing["panel_transport"]["feedback_setup_margin_ticks"])
+
+
+def table(records):
+    out = StringIO(newline="")
+    writer = csv.writer(out,lineterminator="\n")
+    fields = ("x","z","occupied","empty","min_x","min_z","blocks","native","wire_blocks",
+              "placements","route_placements","registers","ticks","timing")
+    writer.writerow(["Schedule","Group","Component","X chunks","Z chunks","Occupied chunks",
+                     "Empty chunks","West chunk","North chunk","Circuit blocks","Native blocks",
+                     "Wire and interface blocks","Device placements","Wire placements",
+                     "Registers","Redstone ticks","Timing measure","Key"])
+    for rec in records:
+        for key, row in rec["layers"].items():
+            writer.writerow([rec["schedule"],row["group"],row["name"],*(row.get(k) for k in fields),key])
+        for key,row in [*rec["groups"].items(),("whole_pc",rec["board"])]:
+            writer.writerow([rec["schedule"],"Union",key.replace("_"," ").title(),
+                             *(row.get(k) for k in fields),key])
+    return out.getvalue()
+
+
+def publish(paths, target):
+    records = [summarize(json.loads(p.read_bytes())) for p in paths]
+    baseline, *options = records
+    if baseline["schedule"]!="reference" or not options:
+        raise ValueError("start with a connected reference and include a new candidate")
+    if any(r["rtl"]!=baseline["rtl"] or r["firmware"]!=baseline["firmware"] for r in options):
+        raise ValueError("cannot compare different firmware or hardware sources")
+    base = _cost(baseline)
+    for row in records:
+        cost = _cost(row)
+        row["regressions"] = cost.regressions(base)
+        if row["clock"]["capture_period_ticks"]>baseline["clock"]["capture_period_ticks"]:
+            row["regressions"].append("input capture")
+        if row["clock"]["turbo_period_ticks"]>baseline["clock"]["turbo_period_ticks"]:
+            row["regressions"].append("core period")
+    selected = min((i for i,r in enumerate(records) if not r["regressions"]),
+                   key=lambda i:_cost(records[i]).rank(base))
+    result = dict(schema=1, selected=selected, designs=records, in_game_verified=False)
+    if choose_record(result,read_workloads(ROOT),baseline["sources"]) is not records[selected]:
+        raise ValueError("board report and production selection disagree")
+    data = json.dumps(result,separators=(",",":"),ensure_ascii=False,allow_nan=False)
+    html = (ROOT/"tools/connected_board.html").read_text(encoding="utf8")
+    target.mkdir(exist_ok=True,parents=True)
+    (target/"connected-board.html").write_text(html.replace("__BOARD__",data.replace("</","<\\/")),encoding="utf8")
+    (target/"connected-sizes.csv").write_text(table(records),encoding="utf-8-sig")
+    summary = json.loads(data)
+    for item in summary["designs"]:
+        for layer in item["layers"].values():
+            del layer["image"]
+    (target/"connected-comparison.json").write_text(
+        json.dumps(summary,indent=2,sort_keys=True,ensure_ascii=False)+"\n",encoding="utf8")
+    return summary["designs"][selected]["board"]
+
+
+if __name__=="__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("records",type=Path,nargs="+")
+    parser.add_argument("--target",type=Path,default=ROOT/"docs/evidence")
+    args = parser.parse_args()
+    print(publish(args.records,args.target))

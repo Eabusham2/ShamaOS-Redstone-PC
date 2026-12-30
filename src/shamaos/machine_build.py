@@ -440,8 +440,11 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
         # Evaluate a compact stack of complete gate rows. Its measured
         # clock period and wire costs compete with the ordinary layouts.
         if name in {"u_cpu","u_gpu","u_shell_logic","u_input","u_input_capture","u_display_bridge"}:
-            variants.append(("stacked-rows",dict(local,stacked_rows=True,localize=True,
-                                                  port_budget=120 if compound_map is not None else 80)))
+            stacked = dict(local, stacked_rows=True, localize=True,
+                           port_budget=120 if compound_map is not None else 80)
+            variants.append(("stacked-rows",stacked))
+            if (name,top) in (("u_cpu","shama_cpu"),("u_gpu","shama_gpu")):
+                variants.append(("port-shelf",stacked))
         # Smaller cuts may lengthen a critical register path. Leave the
         # unmodified native plan eligible and only route distinct trees.
         if shortlist is None or "localized" in shortlist:
@@ -461,14 +464,17 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
             # Retain the original selected cut, not every failed fallback.
             continue
         fused = label in ("compounds","localized-compounds") or (
-            label=="stacked-rows" and compound_map is not None)
+            label in ("stacked-rows","port-shelf") and compound_map is not None)
         source = compound_map if fused else mapped
-        location = work / name / label
+        location = work / name / ("stacked-rows" if label=="port-shelf" else label)
         if fused:
             location = location / cp.sha(source)
         try:
             pins = place_component(source, top, location, progress=event,
                 reserve_bytes=reserve, packed_geometry=True, **settings, **options)
+            if label=="port-shelf":
+                from .port_shelf import recenter
+                pins = recenter(pins,name,scratch/(name+"-ports.pickle"),reserve_bytes=reserve)
         except (PlacementError, ClockCapacityError) as error:
             details[label] = {"rejected": str(error)}
             progress("layout-rejected", name=name, layout=label, reason=str(error))
@@ -706,7 +712,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
 
 
 def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered, profile, base_origin,
-                    original_shell, extra_child, extracted, reserve_bytes, progress, layouts=None):
+                    original_shell, extra_child, extracted, reserve_bytes, progress, layouts=None, clock_seed=None):
     """Connect and time a complete set of audited placements, including input feedback.
 
     Static design comparisons can restrict the floorplans to be tried.
@@ -727,6 +733,7 @@ def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered,
             parts[key] = parts.pop(key)
 
         def initial(candidate):
+            progress("clock-candidate",name="shell",core_bit=candidate.core_bit,capture_bit=candidate.capture_bit)
             parts["u_panel_pulse"] = place_input_latch_bank(period_ticks=candidate.capture,
                 surface_y=surface,maximum_y=PARTITION_ROOF)
             path = assembly / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
@@ -743,7 +750,7 @@ def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered,
         cache = []
         with repeat_geometry(cache):
             schedule, connected, minimum, bound, local_plan = connect_local_clock(
-                bridge, fifo, parts, initial)
+                bridge, fifo, parts, initial, **({"seed":clock_seed} if clock_seed is not None else {}))
         connected.shell.source["local_clock_plan"] = local_plan
         connected.shell.source["input_schedule"] = dict(schedule.report(),
             delivery_minimum_ticks=minimum, feedback_minimum_ticks=bound, raw_controls=26,
@@ -797,6 +804,8 @@ def _report(stage, *, name, **fields):
     detail = ""
     if stage == "checkpoint":
         detail = f" {fields['saved']}/{fields['total']} groups saved"
+    elif stage == "clock-candidate":
+        detail = f" capture tap {fields['capture_bit']}, core tap {fields['core_bit']}"
     elif stage == "gate-folds":
         detail = f" {fields['cells_before']:,} to {fields['cells_after']:,} gates and registers"
     elif stage == "plan":
@@ -828,6 +837,10 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
         if profile != "reference" and system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys():
             active.original_schedule = open_policy("reference")
             active.register_layout = open_policy(profile, register_source=active)
+            if profile == "balanced":
+                from .board_recipe import reproduce
+                active.reproduce = lambda config, build: reproduce(
+                    config, directory, reserve_bytes, progress, stack, build)
         yield active
 
 

@@ -37,6 +37,20 @@ def test_start_at_first_locally_possible_clock_and_keep_every_contact():
     assert plan["native_runtime_verified"] is False
 
 
+def test_measured_starting_taps_still_have_to_meet_all_clock_limits():
+    bridge,fifo = _reports()
+    calls = []
+    def connect(schedule):
+        calls.append(schedule)
+        return "board",500,1400
+    result = cp.connect_local_clock(bridge,fifo,placed(),connect,seed=InputSchedule(3,8))
+    assert calls == [InputSchedule(3,9),InputSchedule(4,9)]
+    assert result[0]==calls[-1]
+    assert result[-1]["seed"] == InputSchedule(3,8).report()
+    with pytest.raises(ValueError,match="real counter"):
+        cp.connect_local_clock(bridge,fifo,placed(),connect,seed=(4,9))
+
+
 def test_feedback_and_delivery_raise_different_taps_without_a_search_loop():
     bridge,fifo=_reports()
     calls=[]

@@ -808,6 +808,13 @@ def _connect_devices(config, build_dir, logic_factory):
     from .workloads import compare_architectures, available_workloads
     from .system_build import _repo_root
     samples, reason = available_workloads(_repo_root())
+    # A source-bound comparison can select a single placement recipe.
+    # Reproduce every physical measurement before using it. A changed
+    # board or a failed route goes back to the full search below.
+    if samples and hasattr(logic_factory, "reproduce"):
+        matched = logic_factory.reproduce(config, build_dir)
+        if matched is not None:
+            return matched
 
     def trials():
         for name,factory in (("reference",logic_factory.original_schedule),("balanced",logic_factory)):
