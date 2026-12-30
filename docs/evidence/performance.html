@@ -76,7 +76,7 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 </details></section>
 <footer><span id="revision"></span><span>OFFLINE CALCULATOR</span></footer></main>
 <script>
-const samples={"reference":{"raw":70,"firmware":"2fa0337098a6","sources":"5e5a6a0cdbf4","startup":191204,"program":1712198,"apps":2154344,"keys":[2994,3008,2936],"rows":[10,10,10],"intervals":{"native":[279696,224],"software":[333505,4]},"overlap":{"native":[43,42,8316,49535],"software":[1,0,9270,49359]}},"balanced":{"raw":70,"firmware":"2fa0337098a6","sources":"5e5a6a0cdbf4","startup":167088,"program":1430490,"apps":1653431,"keys":[1921,1911,1911],"rows":[10,10,10],"intervals":{"native":[277760,226],"software":[331099,4]},"overlap":{"native":[21,20,3960,23289],"software":[1,0,4524,23113]}}};
+const samples={"reference":{"raw":70,"firmware":"2fa0337098a6","sources":"bf399c76a08e","startup":191204,"program":1712198,"apps":2154344,"keys":[2994,3008,2936],"rows":[10,10,10],"intervals":{"native":[279696,224],"software":[333505,4]},"overlap":{"native":[43,42,8316,49535],"software":[1,0,9270,49359]}},"balanced":{"raw":70,"firmware":"2fa0337098a6","sources":"bf399c76a08e","startup":167088,"program":1430490,"apps":1653431,"keys":[1921,1911,1911],"rows":[10,10,10],"intervals":{"native":[277760,226],"software":[331099,4]},"overlap":{"native":[21,20,3960,23289],"software":[1,0,4524,23113]}}};
 const el=id=>document.getElementById(id), output=(id,value)=>{el(id).textContent=value};
 const fmt=(v,d=0)=>v.toLocaleString('en-US',{maximumFractionDigits:d});
 const precise=v=>v<.001||v>=1e6?v.toExponential(3):v.toLocaleString('en-US',{maximumSignificantDigits:5});
