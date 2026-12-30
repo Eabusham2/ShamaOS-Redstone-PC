@@ -29,6 +29,9 @@ FUNCTIONS = {
     "AND": lambda a,b:a and b, "NAND": lambda a,b:not (a and b),
     "ANDNOT": lambda a,b:a and not b, "ORNOT": lambda a,b:a or not b,
     "MUX": lambda a,b,s:b if s else a, "NMUX": lambda a,b,s:not (b if s else a),
+    "AO22": lambda a,b,c,d:(a and b) or (c and d),
+    "AOI4": lambda a,b,c,d:not ((a and b) or (c and d)),
+    "OAI4": lambda a,b,c,d:not ((a or b) and (c or d)),
 }
 MASKS = ((0,255,0),(0,255,255),(195,60,85),(129,17,128),(170,85,34),(0,0,255))
 
@@ -41,7 +44,10 @@ def test_facing_operands_keep_their_physical_function(kind):
     inventory = native_cell_inventory({(kind,True,True,True,"north-register"):1})
     assert inventory["literal_unique_cell_blocks"] == len({p.pos for p in blocks}) == len(blocks)
     assert {p.z for p in gate.pins.values()} == {1-gate.depth}
-    assert gate.pins["Y"].x == gate.pins["B"].x+2
+    last = "D" if "D" in gate.pins else "B"
+    assert gate.pins["Y"].x == gate.pins[last].x+2
+    if last=="D":
+        assert [gate.pins[k].x for k in "ABCD"]==[0,6,12,18]
     assert gate.pins["B"].x == (12 if "S" in gate.pins else 6)
     pins = {k:p.offset(32,32,32) for k,p in gate.pins.items()}
     y = pins.pop("Y")
@@ -60,6 +66,39 @@ def test_facing_operands_keep_their_physical_function(kind):
     drivers = {name:pin.offset(dz=-2) for name,pin in pins.items()}
     assert {p.offset(dz=1) for p in drivers.values()}.isdisjoint(p.pos for p in blocks)
     result = run_case(blocks, drivers, {"y":y}, steps+steps[::-1])
+    assert not result["has_pending_ticks_after_scenario"]
+
+
+@pytest.mark.parametrize("kind", ("AO22", "AOI4", "OAI4"))
+def test_four_registered_operands_reach_the_result_in_two_edges(tmp_path, kind):
+    from shamaos.hardware.partition_planner import Graph
+    from shamaos.compact_data import compact_data
+    from tools.measure_processor_folds import registered_example
+    import json
+
+    module, _ = compact_data(registered_example("AO22"),wide=True,compounds=True)
+    module["cells"]["$node22"]["type"] = kind
+    path = tmp_path / "four-input.json"
+    path.write_text(json.dumps({"modules":{"probe":module}}))
+    part,chunks = _routed(Graph.read(path,"probe"),native=True,**OPTIONS)
+    tile, = part.placed.modules.values()
+    assert tile.physical.cell_poses == {"$node22":"north-register"}
+    assert chunks <= 6 and part.placed.unique_blocks <= 1024
+    clock, loads = part.input_clock_loads()["clk",0]
+    assert clock <= 15 and loads==5
+    report = analyze_register_timing(part.plan,part.placed,period_ticks=26)
+    assert all(report[k] for k in ("complete","setup_ok","hold_ok","clock_period_ok"))
+    lo = part.bounds.min
+    unit = part.translated(Vec3(32-lo.x,16-lo.y,32-lo.z))
+    inputs = {f"{k}{i}":p for k,pins in unit.input_ports.items() for i,p in enumerate(pins)}
+    steps = []
+    for vector in product((False,True),repeat=4):
+        steps.append(dict(ticks=60,drive={f"data{i}":v for i,v in enumerate(vector)}))
+        for _ in range(2):
+            steps.extend([dict(ticks=13,drive={"clk0":True}),dict(ticks=13,drive={"clk0":False})])
+        steps.append(dict(ticks=60,drive={},expect={"q":FUNCTIONS[kind](*vector)}))
+    result = run_case(list(unit.iter_placements()),inputs,{"q":unit.output_ports["q"][0]},
+                      steps,initial_ticks=256)
     assert not result["has_pending_ticks_after_scenario"]
 
 

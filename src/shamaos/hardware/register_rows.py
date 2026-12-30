@@ -14,7 +14,8 @@ from .parent_density import _reserve
 from ..model import Vec3
 
 
-_ALIGNED = {"XOR", "XNOR", "MUX", "NMUX", "OR", "AND", "NOR", "NAND", "ANDNOT", "ORNOT"}
+_PAIR_GATES = {"AO22", "AOI4", "OAI4"}
+_ALIGNED = {"XOR", "XNOR", "MUX", "NMUX", "OR", "AND", "NOR", "NAND", "ANDNOT", "ORNOT"} | _PAIR_GATES
 
 
 def _lanes(physical, clocks):
@@ -42,7 +43,8 @@ def _lanes(physical, clocks):
         return None
     slots, required = [], set()
     for gate in sorted(gates, key=lambda k:(physical.cell_origins[k].x,k)):
-        keys = "ASB" if kinds[gate] in ("MUX","NMUX") else "AB"
+        keys = ("ABCD" if kinds[gate] in _PAIR_GATES else
+                "ASB" if kinds[gate] in ("MUX","NMUX") else "AB")
         group = []
         for key in keys:
             driver = drivers.get((gate,key))
@@ -89,6 +91,10 @@ def facing_row(physical, clocks):
             if reg is not None:
                 origins[reg] = base.offset(dx=x)
             x += 6
+        # A four-input product spans five DFF lanes. Its middle clock
+        # contact is clear of the data approaches and halves the long arm.
+        if gate is not None and len(group) == 5:
+            midpoints.append(x - 3 * len(group) - 1)
         midpoints.append(x-4)
     placed = replace(physical,packed_cells=True, folded_registers=True, cell_poses=poses)
     front = distance
@@ -119,7 +125,15 @@ def facing_row(physical, clocks):
             ports[b.pos] = Vec3(p.x,base.y+1,base.z+front)
     roof = max(op.pos.y for name,p in origins.items() for op in placed.cell_template(name).emitter(p,name))
     center = min(midpoints,key=lambda c:abs(2*c-x))
-    ports[clock.source.pos] = base.offset(center,roof-base.y,front)
+    # The rear OR line of a wide gate can occupy the group's center.
+    # Lift the clock entrance above it by one supported wiring layer.
+    contact = base.offset(center, roof-base.y, front)
+    if any(op.pos.y == roof and abs(op.pos.x-contact.x) + abs(op.pos.z-contact.z) <= 1
+           for name, p in origins.items()
+           for op in placed.cell_template(name).emitter(p, name)):
+        roof += 2
+        contact = contact.offset(dy=2)
+    ports[clock.source.pos] = contact
     def port_group(bank):
         return {name:tuple(ports[p] for p in ps) for name,ps in bank.items()}
     def move(endpoint):
@@ -133,6 +147,10 @@ def facing_row(physical, clocks):
     positions = [p.pos for n in placed.nets for p in (n.source,*n.sinks)]
     if len(set(positions)) != len(positions):
         raise ValueError("facing gates cannot share contacts")
+    gate_positions = {item.pos for name,p in origins.items()
+                      for item in placed.cell_template(name).emitter(p, name)}
+    if any(p in gate_positions or p.offset(dy=-1) in gate_positions for p in ports.values()):
+        raise ValueError("register row contact enters a cell body")
     native = list(placed._iter_local_placements("local-tile"))
     reservations = _PrefixReservations(positions,native)
     reservations.heads.update(op.pos.offset(dy=2) for op in native

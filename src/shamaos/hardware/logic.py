@@ -297,6 +297,31 @@ def _compound(origin, component, *, pairs, conjunction, pitch=4, positive=False)
     yield from _return_bus(origin, component, output, -8, invert=conjunction and not positive, tight=tight)
 
 
+def _register_compound(origin, component, *, kind):
+    """Merge two registered pairs at six-column register pitch.
+
+    Tap the two short buses toward their shared output. The longer
+    return has fourteen dust positions before the restoring repeater.
+    """
+    for left, tap in ((0,4),(12,14)):
+        for x in (left,left+6):
+            if kind == "OAI4":
+                yield from _dust(origin, x, 0, component)
+                yield from _repeater(origin, x, -1, "north", component)
+                for z in (-2,-3):
+                    yield from _dust(origin, x, z, component)
+            else:
+                yield from _inverted_input(origin, component, x, invert=True)
+        for x in range(left,left+7):
+            yield from _dust(origin, x, -4, component)
+        yield from _repeater(origin, tap, -5, "north", component)
+        yield _place(origin, tap, 1, -6, SUPPORT, component)
+        yield _place(origin, tap, 1, -7, WALL_TORCH_N, component)
+    for x in range(4,18):
+        yield from _dust(origin, x, -8, component)
+    yield from _return_bus(origin, component, 20, -8, invert=kind=="AOI4", tight=True)
+
+
 def _select(origin: Vec3, component: str, *, invert: bool, pitch=4):
     """Select A for S=0 or B for S=1. Balance all three paths."""
     # Invert A and B at tick three. The select wire forks through two
@@ -904,6 +929,10 @@ def oriented_template(kind, narrow, packed, folded, pose, turns=0):
             source = replace(PACKED_TEMPLATES[key], width=15, depth=6,
                 pins={k: Vec3(x,1,0) for k,x in (("A",0),("S",6),("B",12),("Y",14))},
                 emitter=partial(_folded_select, invert=key == "NMUX", pitch=6))
+        elif key in ("AO22","AOI4","OAI4"):
+            source = replace(PACKED_TEMPLATES[key], width=21, depth=9,
+                pins={k: Vec3(x,1,0) for k,x in (("A",0),("B",6),("C",12),("D",18),("Y",20))},
+                emitter=partial(_register_compound, kind=key))
         elif key in ("AND","OR","NOR","NAND","ANDNOT","ORNOT"):
             source = replace(PACKED_TEMPLATES[key], width=9, depth=3 if key == "OR" else 5,
                 pins={k: Vec3(x,1,0) for k,x in (("A",0),("B",6),("Y",8))},
