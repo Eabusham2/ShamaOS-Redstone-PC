@@ -65,6 +65,35 @@ def test_all_fourteen_receipts_use_real_outer_pins_and_physical_clocks(tmp_path)
             assert _literal_ticks(states,net.source.pos,net.sinks[0].pos)>0
 
 
+def test_clock_receipt_and_all_fourteen_payloads_in_the_redstone_engine(tmp_path):
+    from test_mchprs_runtime import run_case
+
+    row = receipt_row(_meter_grid(tmp_path))
+    access = native_access(row)
+    for bank in (row.input_ports, row.output_ports):
+        for pins in bank.values():
+            access.update(dict.fromkeys(pins,("south",)))
+    local = tuple(row._iter_local_placements("registers"))
+    board = wire_shell(row,RoutingInterfaces(access,local,{},(),-60),{},maximum_y=319)
+    def position(p):
+        return p.offset(64,80,256)
+    blocks = [replace(block,pos=position(block.pos)) for block in chain(local,board.iter_placements("data"))]
+    drivers = {f"d{i}":p for i,p in enumerate(row.input_ports["data"])}
+    drivers["clock"] = row.input_ports["clock"][0]
+    inputs = {k:position(p).offset(dz=-2) for k,p in drivers.items()}
+    assert {p.offset(dz=1) for p in inputs.values()}.isdisjoint(b.pos for b in blocks)
+    outputs = {f"q{i}":position(p) for i,p in enumerate(row.output_ports["out"])}
+    def levels(tag,n):
+        return {f"{tag}{i}":bool(n & (1<<i)) for i in range(14)}
+    steps = []
+    for n in (0,0x3fff,0x1555,0x2aaa,1,0x2000,0):
+        steps.append(dict(ticks=120,drive=levels("d",n)))
+        for clock in (True,False):
+            steps.append(dict(ticks=120,drive=dict(clock=clock),expect=dict(levels("q",n),q14=clock)))
+    results = run_case(blocks,inputs,outputs,steps,initial_ticks=300)
+    assert not results["has_pending_ticks_after_scenario"]
+
+
 def test_receipt_row_does_not_rewrite_unrelated_or_tied_arrays(tmp_path):
     original = _meter_grid(tmp_path)
     tied = replace(original,constant_high=(original.cell_origins["meter03"].offset(dy=1),))

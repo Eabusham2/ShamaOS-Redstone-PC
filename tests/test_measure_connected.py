@@ -74,6 +74,39 @@ def test_relay_refuses_wrong_placement_inputs(tmp_path, monkeypatch, damage):
         fresh.pins("u_pipeline")
 
 
+def test_equivalent_checkpoint_directories_still_require_exact_plan_and_geometry(tmp_path, monkeypatch):
+    import shutil
+    monkeypatch.setattr(tool, "RESERVE", 0)
+    original = _study(tmp_path)
+    expected = original.measure_one("u_pipeline")
+    left, right = tmp_path/"left.json", tmp_path/"right.json"
+    original.save_receipts(left)
+    row = original.receipts["u_pipeline"]
+    other = "2"*64
+    shutil.copytree(tmp_path/"parts"/original.key, tmp_path/"parts"/other)
+    row["producer"] = other
+    for key in ("graph_plan","artifact"):
+        row[key] = row[key].replace(original.key, other)
+    original.save_receipts(right)
+    for pair in ([left,right],[right,left]):
+        fresh = _study(tmp_path)
+        fresh.load_receipts(pair)
+        assert fresh.measure_one("u_pipeline") == expected
+    for key in ("sha256","plan_sha256"):
+        previous = row[key]
+        row[key] = "a"*64
+        original.save_receipts(right)
+        with pytest.raises(ValueError,match="conflicting component"):
+            _study(tmp_path).load_receipts([left,right])
+        row[key] = previous
+    original.save_receipts(right)
+    (tmp_path/row["graph_plan"]).write_bytes(b"changed")
+    fresh = _study(tmp_path)
+    fresh.load_receipts([left,right])
+    with pytest.raises(ValueError, match="changed"):
+        fresh.measure_one("u_pipeline")
+
+
 def test_named_trial_rewires_every_pin_and_refuses_unknown_layout(tmp_path, monkeypatch):
     _tiny(tmp_path,monkeypatch)
     with machine.machine_factory(tmp_path/"build",reserve_bytes=0,progress=lambda *a,**k:None) as factory:

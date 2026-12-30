@@ -69,6 +69,14 @@ class Study:
                     top, mapped = self.map_for(name)
                     digest = cp.sha(mapped)
                     matches = [r for r in (row,self.imports[name]) if r["top"]==top and r["map"]==digest]
+                    if len(matches)==2:
+                        # Identical plans and geometry may live under two
+                        # producer directories. The selected paths are still
+                        # pinned again before either archive is opened.
+                        identity = lambda item: {k:v for k,v in item.items()
+                                                 if k not in ("producer","artifact","graph_plan")}
+                        if identity(matches[0])==identity(matches[1]):
+                            matches = matches[:1]
                     if len(matches)!=1:
                         raise ValueError("conflicting component receipts for "+name)
                     row, = matches
