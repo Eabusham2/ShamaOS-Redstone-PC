@@ -255,6 +255,10 @@ def _inventory_literals(operations):
             placements = method(operation.start, operation.end,
                 signal_forward=operation.signal_forward, component=operation.component,
                 include_start=operation.include_start, include_end=operation.include_end)
+            if isinstance(operation, packed._RepeatingLanding):
+                from itertools import islice
+                _,_,_,_,a,b,_ = operation.parameters()
+                placements = islice(placements, 2*a, 2*(b+1))
         else:
             assert isinstance(operation, packed._TrunkWire)
             placements = _trunk(operation.source, operation.sinks,
@@ -528,3 +532,34 @@ def test_page_intern_eviction_keeps_previously_stored_geometry_and_order():
     union.add_domain(_blocks(*extensions))
     assert dict(union.iter_states()) == dict([*expected, (extension, SUPPORT), *extensions])
     assert union._store.cache_info().currsize == 1024
+
+
+@pytest.mark.parametrize("sign,forward,early", list(product((1,-1),(True,False),(True,False))))
+def test_repeating_stair_tops_equal_every_directed_diode_and_literal_support(sign,forward,early):
+    from shamaos.hardware.external_router import _corner_stair, _gate_turn
+    from shamaos.hardware.routing import iter_stair
+    from shamaos.hardware.local_router import _clock_axis
+    for rise in (2,4,10,11,12,19,22,50,117,302):
+        for length in (8, 108, 530, 631):
+            start = Vec3(-37,-57,-410)
+            stop = start.offset(dx=sign*(rise+rise//5+length),dy=rise,dz=15 if early else 0)
+            def original():
+                return list(_gate_turn(_corner_stair(start,stop),forward,"wire") if early else
+                            iter_stair(start,stop,axis="x",signal_forward=forward,component="wire"))
+            def shortened():
+                return list(packed._stair_inventory(start,stop,signal_forward=forward,
+                                                    component="wire",early=early))
+            try:
+                blocks = original()
+            except ValueError:
+                with pytest.raises(ValueError):
+                    shortened()
+                continue
+            ops = shortened()
+            assert blocks == list(_inventory_literals(ops))
+            if length>500:
+                assert sum(isinstance(p,packed._RepeatingLanding) for p in ops)==1
+            old = sum(p.block.name=="minecraft:repeater" for p in blocks)
+            new = sum(_clock_axis(p,stop.y+4,-100,100)[0] if isinstance(p,packed._AxisWire)
+                      else p.block.name=="minecraft:repeater" for p in ops)
+            assert new==old

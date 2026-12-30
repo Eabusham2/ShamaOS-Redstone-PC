@@ -178,6 +178,61 @@ class _AxisWire:
         return a, b, length, step, first, last, _REPEATERS[direction]
 
 
+class _RepeatingLanding(_AxisWire):
+    """Interior of a flat stair landing, starting one step past a diode.
+
+    Two virtual 10-block margins keep the ordinary corner refreshers
+    outside [first,last]. Only the regular ten-block pattern contributes.
+    These descriptors are local to the inventory and never serialized.
+    """
+    def parameters(self):
+        a,b,n,step,_,_,state = super().parameters()
+        if self.axis!="x" or n<30 or n%10:
+            raise ValueError("invalid recurring stair landing")
+        return a,b,n,step,11,n-10,state
+
+
+def _stair_inventory(start, end, *, signal_forward, component, early=False):
+    """Keep the exact slope and both transitions. Compress only flat X steps.
+
+    On a flat segment the next diode is ten steps from the last. Removing
+    a whole number of periods from the middle preserves both the rising
+    and falling thresholds in the emitter's forward and reverse searches.
+    """
+    from .external_router import _corner_stair, _gate_turn
+    rise = abs(end.y-start.y)
+    run = rise + 2*max(0,(rise-1)//10)
+    n = abs(end.x-start.x)
+    extra = max(0,(n-run-48)//10)*10
+
+    def literal(target):
+        if early:
+            return _gate_turn(_corner_stair(start,target),signal_forward,component)
+        return iter_stair(start,target,axis="x",signal_forward=signal_forward,component=component)
+
+    if n <= 96 or not extra:
+        yield from literal(end)
+        return
+    sign = 1 if end.x>=start.x else -1
+    stop = end.offset(dx=-sign*extra)
+    expanded = False
+    for block in literal(stop):
+        point = block.pos
+        if expanded:
+            yield Placement(point.offset(dx=sign*extra),block.block,component)
+        else:
+            yield block
+            if (point.y==end.y and block.block.name=="minecraft:repeater"
+                    and 14<=abs(stop.x-point.x)<=31):
+                # Keep this repeater, then insert complete periods ending
+                # on an identical repeater just before the remaining tail.
+                yield _RepeatingLanding(point.offset(dx=-10*sign),point.offset(dx=sign*(extra+10)),
+                                        "x",signal_forward,component)
+                expanded = True
+    if not expanded:
+        raise ValueError("a long stair has no stable periodic landing")
+
+
 class _RepeaterRun(NamedTuple):
     """One tap gap with ten-block spacing and a final sink refresh."""
     low: int
@@ -223,10 +278,10 @@ def _endpoint_inventory(endpoint, escape_z, branch_x, branch_y, track_z, *, sour
 
     def lower(forward):
         if early_rise:
-            from .external_router import _corner_stair, _gate_turn
-            points = _corner_stair(endpoint, landing)
-            yield from _axis_inventory(endpoint, points[0], "z", forward, component, include_end=False)
-            yield from _gate_turn(points, forward, component)
+            direction = 1 if escape_z > endpoint.z else -1
+            foot = Vec3(endpoint.x,endpoint.y,escape_z-2*direction)
+            yield from _axis_inventory(endpoint, foot, "z", forward, component, include_end=False)
+            yield from _stair_inventory(endpoint, landing, signal_forward=forward, component=component, early=True)
         elif wall_lead_z is not None:
             local = Vec3(endpoint.x, endpoint.y, wall_lead_z)
             corner = Vec3(branch_x, endpoint.y, wall_lead_z)
@@ -236,7 +291,7 @@ def _endpoint_inventory(endpoint, escape_z, branch_x, branch_y, track_z, *, sour
         elif escape_x is None:
             local = Vec3(endpoint.x, endpoint.y, escape_z)
             yield from _axis_inventory(endpoint, local, 'z', forward, component, include_end=False)
-            yield from iter_stair(local, landing, axis='x', signal_forward=forward, component=component)
+            yield from _stair_inventory(local, landing, signal_forward=forward, component=component)
         else:
             local = Vec3(escape_x, endpoint.y, endpoint.z)
             corner = Vec3(escape_x, branch_y - 4, escape_z)
