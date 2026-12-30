@@ -1,6 +1,8 @@
 """Keep aligned handoffs on their own face and spread other stairs both ways."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 
 from .external_router import _PrefixReservations, _climb_headroom, _plan_escapes
@@ -42,10 +44,39 @@ class _Columns:
         return self.reserve(min((west, east), key=cost))
 
 
+_BRIDGE_COLUMNS = ContextVar("shama_guarded_bridge_columns", default=None)
+
+
+@contextmanager
+def bridge_columns(children):
+    """Scope the two-block pitch to a single, identifiable bridge handoff.
+
+    The facade emitter is pinned. Its column allocator receives only
+    (x, key) requests. Carry the exact child port positions in the local
+    context so other placements keep their normal pitch, even on failure.
+    """
+    contacts = frozenset((p.x, key) for child in children for key, p in child.exposed_ports.items())
+    if len(contacts) not in (545, 559):
+        raise ValueError("unexpected display port group")
+    token = _BRIDGE_COLUMNS.set(contacts)
+    try:
+        yield
+    finally:
+        _BRIDGE_COLUMNS.reset(token)
+
+
 def export_columns(requests, *, pitch=3):
     """Keep exact alignments before displacing repeated or nearby columns."""
     if type(pitch) is not int or pitch not in (2, 3):
         raise ValueError("contact pitch must isolate adjacent wires")
+    contacts = _BRIDGE_COLUMNS.get()
+    if contacts is not None:
+        # The inner bank has 545 private ports and 14 graph contacts.
+        # The outer handoff carries all 559 original port bits.
+        requests = tuple(requests)
+        if len(requests)!=559 or len({key for _,key in requests})!=559 or not contacts.issubset(requests):
+            raise ValueError("expected all guarded display column requests")
+        pitch = 2
     slots = _Columns(pitch)
     columns, waiting = {}, []
     for x, key in sorted(requests, key=lambda item: (item[0], str(item[1]))):

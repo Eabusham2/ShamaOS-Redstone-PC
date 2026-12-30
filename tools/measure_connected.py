@@ -266,11 +266,11 @@ def main():
     parser.add_argument("--dense",nargs="+",default=(),help="use ordinary dense routing for named logic")
     parser.add_argument("--center",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="reconnect selected processors with elevated front contacts")
-    from shamaos.hardware.array_fold import PATTERNS
-    parser.add_argument("--fold",choices=tuple(PATTERNS),nargs="+",default=(),
+    from shamaos.hardware.array_fold import FOLDABLE, REFITTABLE, valid_folds
+    parser.add_argument("--fold",choices=sorted(FOLDABLE),nargs="+",default=(),
                         help="repack groups and share both data planes before lifting the port strip")
-    parser.add_argument("--middle",choices=("u_cpu","u_gpu"),nargs="+",default=(),
-                        help="refit the interior rows and terminal frame of the folded processors")
+    parser.add_argument("--middle",choices=sorted(REFITTABLE),nargs="+",default=(),
+                        help="refit the interior rows and contacts of folded circuits")
     parser.add_argument("--narrow-clock",action="store_true",help="fold counter digits into three tiers")
     parser.add_argument("--layout",action="append",help="restrict the connected comparison to a specific floorplan")
     parser.add_argument("--overlay",action="store_true",help="replay and keep checked per-component chunk masks")
@@ -280,8 +280,8 @@ def main():
     stage.add_argument("--parts",nargs="+",help="measure selected individual circuits")
     stage.add_argument("--route",action="store_true",help="wire and check the entire design without a save")
     args = parser.parse_args()
-    if not set(args.middle).issubset(args.fold):
-        parser.error("--middle needs the same processors named in --fold")
+    if not valid_folds(args.fold,args.middle):
+        parser.error("--middle requires --fold on the same circuits and the display bridge needs both")
     if args.narrow_clock and args.schedule=="reference":
         parser.error("the reference layout keeps its original counter")
     study=Study.setup(args.work,args.schedule,yosys=args.yosys,branches=args.branches)

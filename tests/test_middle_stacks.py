@@ -125,7 +125,7 @@ def test_rewire_protects_registers_and_final_hold_gate(tmp_path,lanes,levels,acc
                 assert list(iter_net_delays(first,n))==list(iter_net_delays(tile,n))
 
 
-@pytest.mark.parametrize("part,fold,middle",[("u_cpu",False,True),("u_gpu",True,1),("u_input",True,True)])
+@pytest.mark.parametrize("part,fold,middle",[("u_cpu",False,True),("u_gpu",True,1),("u_ram",True,True)])
 def test_middle_recipe_requires_explicit_eligible_processor(tmp_path,part,fold,middle):
     with pytest.raises(ValueError,match="folded processor"):
         recenter({},part,tmp_path/"untouched",fold=fold,middle=middle)

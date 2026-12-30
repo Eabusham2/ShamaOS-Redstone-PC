@@ -196,7 +196,7 @@ def load_choice(config,root):
             return None
         selected = dict(config,memory=dict(config["memory"],**storage))
         geometry = generator.geometry_from_config(selected)
-        from .hardware.array_fold import PATTERNS,MIDDLE_PATTERNS
+        from .hardware.array_fold import valid_folds
         from .input_schedule import InputSchedule
         folded = set(row.get("fold",[]))
         inner = set(row.get("middle",[]))
@@ -205,8 +205,7 @@ def load_choice(config,root):
             InputSchedule(**row["seed"])
         if (geometry.surface_y!=-61 or machine._digest(asdict(geometry))!=machine._digest(bounds)
                 or not row["layout_filter"] or set(row["center"])-{"u_cpu","u_gpu"}
-                or not folded.issubset(PATTERNS) or folded.intersection(row["center"]+row["dense"])
-                or not inner.issubset(folded) or not inner.issubset(MIDDLE_PATTERNS)
+                or not valid_folds(folded,inner) or folded.intersection(row["center"]+row["dense"])
                 or type(narrow) is not bool or narrow and mode=="reference"
                 or set(row["dense"]).intersection(row["center"])):
             return None

@@ -126,14 +126,22 @@ def _compact(pins, name, *, fold=False, middle=False):
     ctx = restart._routing_context(plan,floor,roof,low_profile=True,dense_logic=True,compact_io=True,
                                   compact_wiring=True,clock_only_padding=True,group_port_nets=True)
     ctx.native_layout = ctx.stacked_rows = True
-    if fold:
+    display = name == "u_display_bridge" and fold and middle
+    if display:
+        from .hardware.bridge_stack import bridge_stack
+        trial = bridge_stack(ctx,before,roof)
+    elif fold:
         from .hardware.array_fold import MIDDLE_PATTERNS, PATTERNS, fold_array
         pattern = (MIDDLE_PATTERNS if middle else PATTERNS)[name]
-        packed = fold_array(ctx,before,roof,pattern,middle=middle,
-                            align_top=middle and name=="u_cpu")
         # Keep the capture port strip under the FIFO's incoming wires.
         # The two circuits need separate clock contacts on the same side.
         limit = min(roof,floor+304) if name=="u_input_capture" else roof
+        if middle and name in ("u_input","u_input_capture"):
+            from .hardware.control_stacks import fold_controls
+            packed = fold_controls(ctx,before,limit,pattern)
+        else:
+            packed = fold_array(ctx,before,roof,pattern,middle=middle,
+                                align_top=middle and name=="u_cpu")
         trial = centered_root(ctx,packed,limit,clearance=pattern.front,apron=pattern.apron)
     else:
         trial = centered_root(ctx,before,roof)
@@ -144,7 +152,9 @@ def _compact(pins, name, *, fold=False, middle=False):
         # Recheck the definitive coordinates after materializing all child
         # offsets. The clock tree is matched and protected at this point.
         trial = finish_parent(trial)
-        del original,before,packed
+        del original,before
+        if not display:
+            del packed
         trial = shorten_groups(ctx,fold_frame(ctx,trial))
     after = io._measure(trial)
     if after[1]>=prior[1] or after[0]>prior[0] or after[2]>prior[2] or (
@@ -152,17 +162,26 @@ def _compact(pins, name, *, fold=False, middle=False):
         raise PlacementError("the connector or array layout increased circuit cost")
     trial.packing.update(previous_occupied_chunks=prior[0], previous_blocks=prior[1])
     result = trial if middle else finish_parent(trial)
-    if not _preserves_timing(old,_timing(plan,result,name)):
+    if display:
+        BoundedPartition(graph,plan,result,floor,roof).audit()
+        if result.bounds.size.y>300 or result.bounds.max.y>239:
+            raise PlacementError("display bridge leaves the low routing shelf")
+    timing = _timing(plan,result,name)
+    if not _preserves_timing(old,timing):
         raise PlacementError("elevating the port groups worsened register timing")
+    if display:
+        from .hardware.bridge_stack import check_bridge_timing
+        check_bridge_timing(timing)
     return result
 
 
 def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle=False):
     """Return new inputs for seal_placement. Never change the producer's files."""
-    from .hardware.array_fold import MIDDLE_PATTERNS, PATTERNS
-    if type(middle) is not bool or (middle and (fold is not True or name not in MIDDLE_PATTERNS)):
-        raise ValueError("middle stacks require a folded processor")
-    if name not in (PATTERNS if fold else ("u_cpu","u_gpu")) or pins["top"]!="shama_"+name[2:]:
+    from .hardware.array_fold import valid_folds
+    if (type(fold) is not bool or type(middle) is not bool or
+            not valid_folds([name] if fold else [], [name] if middle else [])):
+        raise ValueError("middle stacks require a folded processor, input controller or display bridge")
+    if (not fold and name not in ("u_cpu","u_gpu")) or pins["top"]!="shama_"+name[2:]:
         raise ValueError("unrecognized circuit or routing recipe")
     target = Path(destination).resolve()
     if target.exists() or target in {Path(pins[k]).resolve() for k in ("mapped","graph_plan","artifact")}:

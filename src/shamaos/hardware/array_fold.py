@@ -42,7 +42,21 @@ PATTERNS = {
 MIDDLE_PATTERNS = {
     "u_cpu": replace(PATTERNS["u_cpu"], gap=96, landing=160),
     "u_gpu": replace(PATTERNS["u_gpu"], landing=156),
+    "u_input": replace(PATTERNS["u_input"], columns=2, landing=258),
+    "u_input_capture": replace(PATTERNS["u_input_capture"], columns=2, landing=132),
 }
+
+# The display reuses the same folding pipeline, with a dedicated layout
+# for its decoder and latch rows. A generic array fold cannot drive it.
+MIDDLE_ONLY = frozenset({"u_display_bridge"})
+FOLDABLE = frozenset(PATTERNS) | MIDDLE_ONLY
+REFITTABLE = frozenset(MIDDLE_PATTERNS) | MIDDLE_ONLY
+
+
+def valid_folds(folded, middle):
+    folded, middle = set(folded), set(middle)
+    return (folded <= FOLDABLE and middle <= folded and middle <= REFITTABLE
+            and not (folded - middle) & MIDDLE_ONLY)
 
 
 def _order(ctx, cid, parts, ceiling, pattern):
