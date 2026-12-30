@@ -274,7 +274,7 @@ def _tile_inventory(tile: LocalTile):
         for endpoint in (net.source, *net.sinks):
             source = endpoint == net.source
             escape = tile.escapes[endpoint.pos]
-            branch = Vec3(escape.branch_x, tile.branch_y, track_z - (5 if lowered else 4)*escape.branch_direction)
+            branch = Vec3(escape.branch_x, tile.branch_y, track_z - tile.turn_length(net.bit)*escape.branch_direction)
             trunk = Vec3(escape.branch_x, level, track_z)
             for operation in _endpoint_inventory(endpoint.pos, escape.escape_z, escape.branch_x,
                     tile.branch_y, branch.z, source=source, component=component,

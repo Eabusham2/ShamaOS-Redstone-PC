@@ -361,8 +361,8 @@ class LocalTile:
     # indices and moving only data preserves all programmed clock sites.
     row_offsets: dict[int,int] = field(default_factory=dict)
 
-    # Only rebuilt system shells may use the lower plane. Retained local
-    # component geometry always has an empty set.
+    # Lower rows have a flat landing at the X trunk. A bounded parent
+    # must leave three levels above its tallest enclosed child.
     lower_bits: frozenset[int] = frozenset()
 
     @property
@@ -375,7 +375,15 @@ class LocalTile:
         return self.track_base_z + self.row_pitch * self.tracks[bit] + self.row_offsets.get(bit,0)
 
     def track_y(self, bit):
-        return self.branch_y - 4 if bit in self.lower_bits else self.trunk_y
+        if bit not in self.lower_bits:
+            return self.trunk_y
+        # At a six-block branch height, dropping four places dust two
+        # above a gate. A torch can strongly power the intervening support.
+        local = self.physical.top.startswith(("domain-","leaf-"))
+        return self.branch_y - (3 if local else 4)
+
+    def turn_length(self, bit):
+        return 1+self.branch_y-self.track_y(bit) if bit in self.lower_bits else 4
 
     def direct_run(self, net: RoutedNet) -> Iterator[Placement]:
         """Trackless pairs point at each other in the ordinary escape table."""
@@ -398,7 +406,7 @@ class LocalTile:
         escape=self.escapes[endpoint.pos]
         source=endpoint==net.source
         lowered = net.bit in self.lower_bits
-        branch=Vec3(escape.branch_x,self.branch_y,track_z-(5 if lowered else 4)*escape.branch_direction)
+        branch=Vec3(escape.branch_x,self.branch_y,track_z-self.turn_length(net.bit)*escape.branch_direction)
         trunk=Vec3(escape.branch_x,self.track_y(net.bit),track_z)
         component = f"local-tile:net-{net.bit}"
         blocks = path(endpoint.pos, escape.escape_z, escape.branch_x,

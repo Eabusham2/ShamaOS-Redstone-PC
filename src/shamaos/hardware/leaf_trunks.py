@@ -2,8 +2,8 @@
 
 Only the portions north of every cell face, direct turn and port stair
 are eligible. Gate bodies, clock programming and terminal coordinates
-within the group are unchanged. The same five-step turns and lower dust
-contacts used by the system bus are emitted by LocalTile.
+within the group are unchanged. LocalTile uses three blocks of vertical
+separation on either side and one additional flat step on the lower tap.
 """
 from __future__ import annotations
 
@@ -17,14 +17,22 @@ from .route_timing import delay_reader
 
 def _channels(tile):
     """Return an X interval and last safe northbound landing for each trunk."""
-    if not tile.physical.top.startswith("leaf-") or not tile.physical.cell_origins:
+    parent = tile.physical.top.startswith("domain-") and not tile.physical.cell_origins
+    if not parent and (not tile.physical.top.startswith("leaf-") or not tile.physical.cell_origins):
         return None
     if tile.trunk_y-tile.branch_y!=4 or tile.row_pitch!=4 or not tile.escapes:
         return None
+    if not parent:
+        # A redstone torch strongly powers the block above it, which can
+        # drive dust on the next block. Check the real template heights,
+        # including the bodies that extend behind their front contacts.
+        floor = tile.branch_y-3
+        if any(p.pos.y>floor-3 for p in tile.physical._iter_local_placements("height-check")):
+            return None
     # The closest direct cell turn can extend two blocks in front of a
     # face. Protect that dust and an additional air block above each riser.
-    front = min(p.z for p in tile.physical.cell_origins.values())
-    front = min(front,min(p.z for p in tile.escapes))
+    front = min(p.z for p in tile.escapes)
+    front = min(front,min((p.z for p in tile.physical.cell_origins.values()),default=front))
     limit = front-9
     intervals = {}
     columns = []
@@ -76,7 +84,7 @@ def verify_lower_rows(tile):
         rows.setdefault(z,[]).append((a,b))
 
 
-def _move(tile, clocks, channels, *, fanout):
+def _move(tile, clocks, channels, *, fanout, freeze_upper=False):
     limit,spans = channels
     fixed = set(clocks) | tile._balanced_positions.keys() | tile.clock_delays.keys()
     lower = set()
@@ -105,7 +113,7 @@ def _move(tile, clocks, channels, *, fanout):
         bit = upper[i]
         cap = old[bit] if bit in fixed else spans[bit][2]
         return cap if end is None else min(cap,end)
-    if upper:
+    if upper and not freeze_upper:
         assigned = _sweep([spans[k][:2] for k in upper],[old[k] for k in upper],ceiling,pitch=3,separation=3)
         for k,z in zip(upper,assigned,strict=True):
             if z>old[k]:
@@ -141,6 +149,43 @@ def lower_leaf(tile, clocks):
     return min((first,second),key=rank)
 
 
+def _lower_parent(context, node):
+    """Keep sibling planes and the exposed facade in their checked positions."""
+    if not node.children or not node.modules or node.packing.get("clock_padding_blocks"):
+        return node,0
+    if context.prefix_options(node.cluster_id).get("prefix_banks",1)>1:
+        return node,0
+    all_tiles = (*node.modules.values(),*node.facade_modules.values())
+    points = [p for tile in all_tiles for p in tile.escapes]
+    if not points or any(t.lower_bits for t in all_tiles):
+        return node,0
+    # Stay clear of every direct turn and high approach in sibling domains.
+    north = min(min(points,key=lambda p:p.z).z-9,
+                min(e.escape_z for t in all_tiles for e in t.escapes.values())-14)
+    roof = max(child.bounds.max.y for child in node.children)
+    columns = sorted(e.branch_x for t in all_tiles for e in t.escapes.values() if e.branch_direction)
+    if any(b-a<2 for a,b in zip(columns,columns[1:])):
+        return node,0
+    # Different domains can share a row on the original upper plane.
+    # Only one takes the new plane. Keep the best reduction in wire length.
+    best, winner, count = 0,node,0
+    for key,tile in node.modules.items():
+        if len(tile.tracks)<2 or tile.branch_y<roof+6:
+            continue
+        group = _channels(tile)
+        if group is None:
+            continue
+        cutoff,spans = group
+        candidate = _move(tile,context.clock_signals,(min(cutoff,north),spans),
+                          fanout=True,freeze_upper=True)
+        saved = sum((candidate.track_z(bit)-tile.track_z(bit))*values[3]
+                    for bit,values in spans.items())
+        if saved>best:
+            winner = replace(node, modules={**node.modules,key:candidate})
+            best,count = saved,len(candidate.lower_bits)
+    return winner,count
+
+
 def lower_group(context,node):
     """Recount only a bounded, fully connected group after clock matching."""
     from .logic_compaction import _better_group, _refresh_envelope
@@ -168,6 +213,8 @@ def lower_group(context,node):
                        packing=dict(child.packing))
 
     trial = visit(node)
+    trial, parent_count = _lower_parent(context,trial)
+    changed += parent_count
     if not changed:
         return node
     try:
@@ -187,4 +234,6 @@ def lower_group(context,node):
     if not _better_group(context,node,trial):
         return node
     trial.packing.update(lower_data_trunks=changed,prior_group_blocks=node.unique_blocks)
+    if parent_count:
+        trial.packing["lower_parent_trunks"] = parent_count
     return trial

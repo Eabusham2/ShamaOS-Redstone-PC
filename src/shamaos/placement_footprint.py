@@ -164,7 +164,7 @@ class ChunkFootprint:
                     self.horizontal(landing, turn, branch)
                 # Include both stair turns even when the track doubles back.
                 turn = landing + 6*escape.branch_direction
-                approach = track - (5 if net.bit in tile.lower_bits else 4)*escape.branch_direction
+                approach = track - tile.turn_length(net.bit)*escape.branch_direction
                 self.vertical(branch, min(landing, turn, approach, track),
                               max(landing, turn, approach, track))
             self.horizontal(track, min(columns), max(columns))
