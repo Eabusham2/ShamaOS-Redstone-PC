@@ -6,6 +6,7 @@ from pathlib import Path
 from shamaos.machine_build import _sources, _digest
 from shamaos.hardware.logic import template_for
 from tools.measure_logic_area import DATAPATHS
+from tools.check_registered_datapath import examples
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT/"docs/evidence"
@@ -18,12 +19,22 @@ def read(key):
 def test_all_thirteen_datapaths_have_a_paired_mask_and_minimum_clock():
     records = read("native-layouts")
     assert not records["full_machine_placed"] and not records["runtime_verified"]
+    assert records["local_engine_checked"] and records["circuit_checks"]==26
+    assert records["vector_checks"]==544
     assert records["examples"].keys() == DATAPATHS.keys()
     floor = 2*template_for("DFF").minimum_clock_half_period
     for name,item in records["examples"].items():
         assert item["rtl_sha256"] == sha256(f"module {name} {DATAPATHS[name]}\nendmodule\n".encode()).hexdigest()
         assert len(bytes.fromhex(item["map_sha256"])) == 32
+        stimuli = list(examples(name))
+        digest = sha256(json.dumps(stimuli,sort_keys=True).encode()).hexdigest()
         for trial in item["samples"].values():
+            observed = trial["electrical_probe"]
+            assert observed["vectors_sha256"]==digest and observed["vectors"]==len(stimuli)
+            assert observed["backend"]=="interpreted" and observed["settled"]
+            assert observed["revision"]=="f9e10d2572116bf5dcb9a36a305f28e40641a61a"
+            assert observed["ticks"]==observed["phase_ticks"]*(observed["steps"]+2)
+            assert observed["phase_ticks"]>=trial["minimum_period_ticks"]
             assert trial["registers"]==item["registers"]
             assert trial["minimum_period_ticks"]==max(floor,trial["data_path_ticks"])
             assert trial["minimum_hold_margin_ticks"]>=0
@@ -45,6 +56,19 @@ def test_all_thirteen_datapaths_have_a_paired_mask_and_minimum_clock():
                              for i in records["examples"].values())
     assert records["totals"]["dense"]["registers"] == records["totals"]["selected"]["registers"] == 766
     assert records["totals"]["selected"]["wire_and_port_blocks"] < records["totals"]["dense"]["wire_and_port_blocks"]
+
+
+def test_report_keeps_every_stimulus_and_rejects_a_mixed_engine_run():
+    from copy import deepcopy
+    import pytest
+    from tools.compare_native_layouts import summarize
+    record = read("native-layouts")
+    assert summarize(record["examples"],record["yosys"],engine=True)==record
+    for key,value in (("revision","invalid"),("settled",False),("vectors_sha256","wrong")):
+        copy = deepcopy(record["examples"])
+        copy["add16"]["samples"]["dense"]["electrical_probe"][key] = value
+        with pytest.raises(ValueError):
+            summarize(copy,record["yosys"],engine=True)
 
 
 def test_fold_receipts_do_not_assume_a_smaller_gate_means_less_wire():

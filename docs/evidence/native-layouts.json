@@ -1,4 +1,6 @@
 {
+  "circuit_checks": 26,
+  "engine_scope": "Stable outputs and clocked data with extended phases. Minimum periods are static.",
   "examples": {
     "add16": {
       "map_sha256": "73df473f5b3f43fa8b450e1f26a35108f33bdf90b4bfc3e95137e8a5e84e7867",
@@ -16,6 +18,17 @@
             ".WWWWWWWWWWWWWWWWWW.WWWW"
           ],
           "data_path_ticks": 283,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 17,
+            "phase_ticks": 480,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 48960,
+            "vectors": 20,
+            "vectors_sha256": "6afe0ef223644b3ba2c430a3ec8cad6d86e7c94743c2ebf4f5aca834d181feba"
+          },
           "gate_and_register_blocks": 8374,
           "gate_and_register_chunks": 46,
           "height_blocks": 73,
@@ -39,23 +52,34 @@
             "WWWWWWWWWWWWWWWWWWWWWWWW",
             ".WWWWWWWWWWWWWWWWWW.WWWW"
           ],
-          "data_path_ticks": 283,
+          "data_path_ticks": 278,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 17,
+            "phase_ticks": 475,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 48450,
+            "vectors": 20,
+            "vectors_sha256": "6afe0ef223644b3ba2c430a3ec8cad6d86e7c94743c2ebf4f5aca834d181feba"
+          },
           "gate_and_register_blocks": 8374,
           "gate_and_register_chunks": 46,
           "height_blocks": 73,
-          "minimum_hold_margin_ticks": 28,
-          "minimum_period_ticks": 283,
+          "minimum_hold_margin_ticks": 26,
+          "minimum_period_ticks": 278,
           "occupied_chunks": 139,
           "registers": 49,
-          "unique_blocks": 59080,
+          "unique_blocks": 57008,
           "unused_chunks": 5,
-          "wire_and_port_blocks": 50706,
+          "wire_and_port_blocks": 48634,
           "wire_and_port_only_chunks": 93,
           "x": 24,
           "z": 6
         }
       },
-      "selected": "dense"
+      "selected": "local"
     },
     "add32": {
       "map_sha256": "bb2aa2f264b5b5697e34f0d43675a4b1dba082dd9ef399e0bfaa9fbb2bf02756",
@@ -74,6 +98,17 @@
             "....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...."
           ],
           "data_path_ticks": 385,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 33,
+            "phase_ticks": 621,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 63342,
+            "vectors": 20,
+            "vectors_sha256": "f3cd7418cdddc8e5fcd5cd9f646f2193b217a35c3cf4faf056e11c5e29600391"
+          },
           "gate_and_register_blocks": 17264,
           "gate_and_register_chunks": 118,
           "height_blocks": 121,
@@ -90,26 +125,37 @@
         },
         "local": {
           "chunk_rows": [
-            ".......WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWW",
-            "W......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW",
-            "W......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW",
-            "W...WWWGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWW",
+            ".......WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW....",
+            ".......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW..",
+            ".......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW",
+            ".......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW",
+            "WWWWWWWGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWW",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW....",
             "....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...."
           ],
-          "data_path_ticks": 382,
+          "data_path_ticks": 374,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 33,
+            "phase_ticks": 612,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 62424,
+            "vectors": 20,
+            "vectors_sha256": "f3cd7418cdddc8e5fcd5cd9f646f2193b217a35c3cf4faf056e11c5e29600391"
+          },
           "gate_and_register_blocks": 17264,
           "gate_and_register_chunks": 118,
           "height_blocks": 121,
           "minimum_hold_margin_ticks": 35,
-          "minimum_period_ticks": 382,
-          "occupied_chunks": 253,
+          "minimum_period_ticks": 374,
+          "occupied_chunks": 241,
           "registers": 97,
-          "unique_blocks": 141796,
-          "unused_chunks": 34,
-          "wire_and_port_blocks": 124532,
-          "wire_and_port_only_chunks": 135,
+          "unique_blocks": 138138,
+          "unused_chunks": 46,
+          "wire_and_port_blocks": 120874,
+          "wire_and_port_only_chunks": 123,
           "x": 41,
           "z": 7
         }
@@ -131,6 +177,17 @@
             "WWWWWWWWWWWWW.WWWW"
           ],
           "data_path_ticks": 178,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 9,
+            "phase_ticks": 402,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 41004,
+            "vectors": 20,
+            "vectors_sha256": "0c0b90aae16dcfb00afe3a53b102e81a2a8ca841cf0498f636b73a695fd95bcd"
+          },
           "gate_and_register_blocks": 3916,
           "gate_and_register_chunks": 30,
           "height_blocks": 42,
@@ -153,17 +210,28 @@
             "W.WWWWWWWWWWWWWWWW",
             "WWWWWWWWWWWWW.WWWW"
           ],
-          "data_path_ticks": 178,
+          "data_path_ticks": 175,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 9,
+            "phase_ticks": 402,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 41004,
+            "vectors": 20,
+            "vectors_sha256": "0c0b90aae16dcfb00afe3a53b102e81a2a8ca841cf0498f636b73a695fd95bcd"
+          },
           "gate_and_register_blocks": 3916,
           "gate_and_register_chunks": 30,
           "height_blocks": 42,
           "minimum_hold_margin_ticks": 35,
-          "minimum_period_ticks": 178,
+          "minimum_period_ticks": 175,
           "occupied_chunks": 82,
           "registers": 25,
-          "unique_blocks": 22636,
+          "unique_blocks": 22118,
           "unused_chunks": 8,
-          "wire_and_port_blocks": 18720,
+          "wire_and_port_blocks": 18202,
           "wire_and_port_only_chunks": 52,
           "x": 18,
           "z": 5
@@ -185,6 +253,17 @@
             "WW.W.WWWW.WWWWWW.W"
           ],
           "data_path_ticks": 53,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 8,
+            "phase_ticks": 355,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 36210,
+            "vectors": 20,
+            "vectors_sha256": "38a778ef58a91075e42bd89633d63fda4453f64fcd1e5d77b11296f23dde8c7e"
+          },
           "gate_and_register_blocks": 2412,
           "gate_and_register_chunks": 36,
           "height_blocks": 31,
@@ -207,6 +286,17 @@
             "WW.W.WWWW.WWWWWW.W"
           ],
           "data_path_ticks": 53,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 8,
+            "phase_ticks": 355,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 36210,
+            "vectors": 20,
+            "vectors_sha256": "38a778ef58a91075e42bd89633d63fda4453f64fcd1e5d77b11296f23dde8c7e"
+          },
           "gate_and_register_blocks": 2412,
           "gate_and_register_chunks": 36,
           "height_blocks": 31,
@@ -214,15 +304,15 @@
           "minimum_period_ticks": 53,
           "occupied_chunks": 65,
           "registers": 23,
-          "unique_blocks": 9914,
+          "unique_blocks": 9842,
           "unused_chunks": 7,
-          "wire_and_port_blocks": 7502,
+          "wire_and_port_blocks": 7430,
           "wire_and_port_only_chunks": 29,
           "x": 18,
           "z": 4
         }
       },
-      "selected": "dense"
+      "selected": "local"
     },
     "enable32": {
       "map_sha256": "0e5b484ef7bbfcb7e02604b804687cec05d6a8b6482430125ba7264e66d3fdf8",
@@ -238,6 +328,17 @@
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 39,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 32,
+            "phase_ticks": 354,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 60,
+            "ticks": 21948,
+            "vectors": 20,
+            "vectors_sha256": "d8e2972db2c364e7fdf01771b6b6e791f1cd3f290d430e0ee47d670cd4fa58be"
+          },
           "gate_and_register_blocks": 3392,
           "gate_and_register_chunks": 58,
           "height_blocks": 12,
@@ -259,6 +360,17 @@
             "GGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
           ],
           "data_path_ticks": 23,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 32,
+            "phase_ticks": 352,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 60,
+            "ticks": 21824,
+            "vectors": 20,
+            "vectors_sha256": "d8e2972db2c364e7fdf01771b6b6e791f1cd3f290d430e0ee47d670cd4fa58be"
+          },
           "gate_and_register_blocks": 3776,
           "gate_and_register_chunks": 58,
           "height_blocks": 12,
@@ -290,6 +402,17 @@
             ".WW.WWWWWWW.WW.WW.WW.WW"
           ],
           "data_path_ticks": 64,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 397,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 40494,
+            "vectors": 20,
+            "vectors_sha256": "4a612fc496b23db69e6034f948d7dc3e30ca8faa3453127a327dba7d877532fc"
+          },
           "gate_and_register_blocks": 5792,
           "gate_and_register_chunks": 23,
           "height_blocks": 54,
@@ -307,24 +430,34 @@
         "local": {
           "chunk_rows": [
             "GGGGGGGGGGGGGGGGGGGGGGG",
-            "GGGGGGGGGGGGGGGGGGGGGGG",
-            ".WWWWWWWWWWWWWWWWWWWWWW",
-            ".W.WW.WW.WW.WW.W.WW.WW."
+            "WWWWWWWWWWWWWWWWWWWWWWW",
+            ".W.WW.WWWWWWWW.W.WW.WW."
           ],
-          "data_path_ticks": 56,
+          "data_path_ticks": 53,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 397,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 40494,
+            "vectors": 20,
+            "vectors_sha256": "4a612fc496b23db69e6034f948d7dc3e30ca8faa3453127a327dba7d877532fc"
+          },
           "gate_and_register_blocks": 5792,
-          "gate_and_register_chunks": 46,
+          "gate_and_register_chunks": 23,
           "height_blocks": 50,
           "minimum_hold_margin_ticks": 28,
-          "minimum_period_ticks": 56,
-          "occupied_chunks": 82,
+          "minimum_period_ticks": 53,
+          "occupied_chunks": 62,
           "registers": 64,
-          "unique_blocks": 29152,
-          "unused_chunks": 10,
-          "wire_and_port_blocks": 23360,
-          "wire_and_port_only_chunks": 36,
+          "unique_blocks": 27840,
+          "unused_chunks": 7,
+          "wire_and_port_blocks": 22048,
+          "wire_and_port_only_chunks": 39,
           "x": 23,
-          "z": 4
+          "z": 3
         }
       },
       "selected": "local"
@@ -342,6 +475,17 @@
             "WWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 35,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 393,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 40086,
+            "vectors": 20,
+            "vectors_sha256": "d93bee0502b353eafae2c1d9650b8936074de3dc654a1333069d07713a4f820e"
+          },
           "gate_and_register_blocks": 4480,
           "gate_and_register_chunks": 32,
           "height_blocks": 54,
@@ -363,6 +507,17 @@
             "WWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 34,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 393,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 40086,
+            "vectors": 20,
+            "vectors_sha256": "d93bee0502b353eafae2c1d9650b8936074de3dc654a1333069d07713a4f820e"
+          },
           "gate_and_register_blocks": 4480,
           "gate_and_register_chunks": 32,
           "height_blocks": 54,
@@ -393,6 +548,17 @@
             "W.WWWWWWWWWWWWWWWWW.WWWWWWW"
           ],
           "data_path_ticks": 43,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 32,
+            "phase_ticks": 419,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 42738,
+            "vectors": 20,
+            "vectors_sha256": "50f7424b23af542b72c415c82fcc742cccc700e373cd63b91af612760d51e2f4"
+          },
           "gate_and_register_blocks": 9984,
           "gate_and_register_chunks": 50,
           "height_blocks": 64,
@@ -414,6 +580,17 @@
             "W.WWWWWWWWWWWWWWWWW.WWWWWWW"
           ],
           "data_path_ticks": 43,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 32,
+            "phase_ticks": 419,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 42738,
+            "vectors": 20,
+            "vectors_sha256": "50f7424b23af542b72c415c82fcc742cccc700e373cd63b91af612760d51e2f4"
+          },
           "gate_and_register_blocks": 9984,
           "gate_and_register_chunks": 50,
           "height_blocks": 64,
@@ -446,6 +623,17 @@
             "WWWWWWWWWWWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 153,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 413,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 42126,
+            "vectors": 20,
+            "vectors_sha256": "038fcadd0681ceb00c7e5748e45ccabd0af029f9d8d9a423c0a702bc8abcf990"
+          },
           "gate_and_register_blocks": 7678,
           "gate_and_register_chunks": 48,
           "height_blocks": 64,
@@ -463,23 +651,34 @@
         "local": {
           "chunk_rows": [
             "WWWWWWWWWWWWWWWWWWWWWWWW.",
-            "GGGGGGGGGGGGGGGGGGGGGGGGW",
+            "GGGGGGGGGGGGGGGGGGGGGGGG.",
             "GGGGGGGGGGGGGGGGGGGGGGGGW",
             "WWWWWWWWWWWWWWWWWWWWWWWWW",
             "WWWWWWWWWWWWWWWWWWWWWWWWW"
           ],
-          "data_path_ticks": 153,
+          "data_path_ticks": 152,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 413,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 42126,
+            "vectors": 20,
+            "vectors_sha256": "038fcadd0681ceb00c7e5748e45ccabd0af029f9d8d9a423c0a702bc8abcf990"
+          },
           "gate_and_register_blocks": 7678,
           "gate_and_register_chunks": 48,
           "height_blocks": 64,
           "minimum_hold_margin_ticks": 22,
-          "minimum_period_ticks": 153,
-          "occupied_chunks": 124,
+          "minimum_period_ticks": 152,
+          "occupied_chunks": 123,
           "registers": 82,
-          "unique_blocks": 41330,
-          "unused_chunks": 1,
-          "wire_and_port_blocks": 33652,
-          "wire_and_port_only_chunks": 76,
+          "unique_blocks": 41054,
+          "unused_chunks": 2,
+          "wire_and_port_blocks": 33376,
+          "wire_and_port_only_chunks": 75,
           "x": 25,
           "z": 5
         }
@@ -499,6 +698,17 @@
             "WWWWWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 104,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 393,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 40086,
+            "vectors": 20,
+            "vectors_sha256": "d180f622de6dd88ee3fcbdd277e44cb5559cd47e2243d9c696adea9d7c340e72"
+          },
           "gate_and_register_blocks": 4002,
           "gate_and_register_chunks": 32,
           "height_blocks": 36,
@@ -520,6 +730,17 @@
             "WWWWWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 104,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 393,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 40086,
+            "vectors": 20,
+            "vectors_sha256": "d180f622de6dd88ee3fcbdd277e44cb5559cd47e2243d9c696adea9d7c340e72"
+          },
           "gate_and_register_blocks": 4002,
           "gate_and_register_chunks": 32,
           "height_blocks": 36,
@@ -553,6 +774,17 @@
             ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 219,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 422,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 43044,
+            "vectors": 20,
+            "vectors_sha256": "243bbbbd30c95bbbdab00ac9badd1e4d5cf19a6ce7da7e9f8a4d23f94999f67e"
+          },
           "gate_and_register_blocks": 6927,
           "gate_and_register_chunks": 61,
           "height_blocks": 50,
@@ -569,30 +801,40 @@
         },
         "local": {
           "chunk_rows": [
-            "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWW..",
-            ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "...WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
             ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
-            "WWGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWW",
+            ".WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWW",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
             ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
           ],
-          "data_path_ticks": 219,
+          "data_path_ticks": 207,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 422,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 43044,
+            "vectors": 20,
+            "vectors_sha256": "243bbbbd30c95bbbdab00ac9badd1e4d5cf19a6ce7da7e9f8a4d23f94999f67e"
+          },
           "gate_and_register_blocks": 6927,
           "gate_and_register_chunks": 61,
           "height_blocks": 50,
           "minimum_hold_margin_ticks": 23,
-          "minimum_period_ticks": 219,
-          "occupied_chunks": 191,
+          "minimum_period_ticks": 207,
+          "occupied_chunks": 159,
           "registers": 36,
-          "unique_blocks": 67947,
-          "unused_chunks": 7,
-          "wire_and_port_blocks": 61020,
-          "wire_and_port_only_chunks": 130,
+          "unique_blocks": 64669,
+          "unused_chunks": 6,
+          "wire_and_port_blocks": 57742,
+          "wire_and_port_only_chunks": 98,
           "x": 33,
-          "z": 6
+          "z": 5
         }
       },
-      "selected": "dense"
+      "selected": "local"
     },
     "shift32": {
       "map_sha256": "a64198000a63fe036e773cfa6a2ba592025c786e876e345101491a4e8b60b65a",
@@ -616,6 +858,17 @@
             ".WWWWWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWW.W."
           ],
           "data_path_ticks": 432,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 32,
+            "phase_ticks": 650,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 160,
+            "ticks": 105300,
+            "vectors": 32,
+            "vectors_sha256": "fd8c2fc20af8d09be4a7610e67a2f3edf04a352ea2e122a408be52ae53edf5df"
+          },
           "gate_and_register_blocks": 16129,
           "gate_and_register_chunks": 39,
           "height_blocks": 90,
@@ -632,37 +885,45 @@
         },
         "local": {
           "chunk_rows": [
-            ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
-            ".WW.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..W.",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..W.",
+            "........WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.W.",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
             "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
-            ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+            ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.W.",
             ".WWWWWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWW.W.",
             ".WWWWWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWW.W.",
             ".WWWWWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWW.W."
           ],
-          "data_path_ticks": 432,
+          "data_path_ticks": 428,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 32,
+            "phase_ticks": 658,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 160,
+            "ticks": 106596,
+            "vectors": 32,
+            "vectors_sha256": "fd8c2fc20af8d09be4a7610e67a2f3edf04a352ea2e122a408be52ae53edf5df"
+          },
           "gate_and_register_blocks": 16129,
           "gate_and_register_chunks": 39,
           "height_blocks": 88,
-          "minimum_hold_margin_ticks": 41,
-          "minimum_period_ticks": 432,
-          "occupied_chunks": 441,
+          "minimum_hold_margin_ticks": 39,
+          "minimum_period_ticks": 428,
+          "occupied_chunks": 363,
           "registers": 69,
-          "rejected": "wire_and_port_blocks, unique_blocks",
-          "unique_blocks": 186545,
+          "unique_blocks": 175567,
           "unused_chunks": 27,
-          "wire_and_port_blocks": 170416,
-          "wire_and_port_only_chunks": 402,
+          "wire_and_port_blocks": 159438,
+          "wire_and_port_only_chunks": 324,
           "x": 39,
-          "z": 12
+          "z": 10
         }
       },
-      "selected": "dense"
+      "selected": "local"
     },
     "xor16": {
       "map_sha256": "48f6bbcb90b555965edd2839ba31a1524982ef8b3e080e984d22dda4b91ab193",
@@ -677,6 +938,17 @@
             "GGGGGGGGGGGGGGGGGGGGGGGGGGG"
           ],
           "data_path_ticks": 36,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 357,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 36414,
+            "vectors": 20,
+            "vectors_sha256": "ad0aa672fe8d1916131bfe108efb52a20c421bd75e28d4eee027f5d5da1ccb22"
+          },
           "gate_and_register_blocks": 4256,
           "gate_and_register_chunks": 54,
           "height_blocks": 15,
@@ -698,6 +970,17 @@
             "GGGGGGGGGGGGGGGGGGGGGGGGGGG"
           ],
           "data_path_ticks": 36,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 357,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 36414,
+            "vectors": 20,
+            "vectors_sha256": "ad0aa672fe8d1916131bfe108efb52a20c421bd75e28d4eee027f5d5da1ccb22"
+          },
           "gate_and_register_blocks": 4256,
           "gate_and_register_chunks": 54,
           "height_blocks": 15,
@@ -717,6 +1000,7 @@
     }
   },
   "full_machine_placed": false,
+  "local_engine_checked": true,
   "runtime_verified": false,
   "scope": "Isolated registered logic. Period sums compare examples only. No extrapolation to the PC.",
   "totals": {
@@ -731,13 +1015,14 @@
     },
     "selected": {
       "gate_and_register_blocks": 94990,
-      "minimum_period_ticks": 1997,
-      "occupied_chunks": 1723,
+      "minimum_period_ticks": 1961,
+      "occupied_chunks": 1580,
       "registers": 766,
-      "unique_blocks": 652290,
-      "unused_chunks": 107,
-      "wire_and_port_blocks": 557300
+      "unique_blocks": 630592,
+      "unused_chunks": 116,
+      "wire_and_port_blocks": 535602
     }
   },
+  "vector_checks": 544,
   "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
 }

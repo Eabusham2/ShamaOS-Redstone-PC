@@ -27,7 +27,7 @@ def _cost(row):
                 row["unique_blocks"],row["wire_and_port_blocks"])
 
 
-def compare_one(name, directory, tool):
+def compare_one(name, directory, tool, *, probe=None):
     text = f"module {name} {DATAPATHS[name]}\nendmodule\n"
     source = directory/(name+".sv")
     mapped = directory/(name+".json")
@@ -43,7 +43,7 @@ def compare_one(name, directory, tool):
     samples = {}
     for mode, settings in profiles.items():
         try:
-            row = measure_datapath(mapped, name, directory/name/mode, settings=settings)
+            row = measure_datapath(mapped, name, directory/name/mode, settings=settings, probe=probe)
         except (PlacementError, ClockCapacityError) as error:
             if mode == "dense":
                 raise
@@ -72,34 +72,63 @@ def compare_one(name, directory, tool):
                 map_sha256=ident, registers=expected, mapped_cells=len(cells))
 
 
-def compare(names, yosys="yosys"):
+def compare(names, yosys="yosys", *, engine=False):
     tool = density._tool(yosys)
     results = {}
+    probe = None
+    if engine:
+        if __package__:
+            from .check_registered_datapath import check as probe
+        else:
+            from check_registered_datapath import check as probe
     with TemporaryDirectory(prefix="shama-tiers-") as tmp:
         for name in names:
-            item = compare_one(name, Path(tmp), tool["path"])
+            item = compare_one(name, Path(tmp), tool["path"], probe=probe)
             results[name] = item
             before = item["samples"]["dense"]
             after = item["samples"][item["selected"]]
             print(name, item["selected"], before["occupied_chunks"], after["occupied_chunks"],
                   before["minimum_period_ticks"], after["minimum_period_ticks"], file=sys.stderr, flush=True)
+    return summarize(results, tool["version"], engine=engine)
+
+
+def summarize(results, version, *, engine):
+    """Check the evidence from each paired circuit before combining totals."""
+    probes = []
+    if not results:
+        raise ValueError("no registered circuits to compare")
+    for name,item in results.items():
+        text = f"module {name} {DATAPATHS[name]}\nendmodule\n"
+        if item["rtl_sha256"] != sha256(text.encode()).hexdigest():
+            raise ValueError("the measured circuit definition changed")
+        if engine:
+            pair = [row["electrical_probe"] for row in item["samples"].values()]
+            if (len(pair)!=2 or len({p["vectors_sha256"] for p in pair})!=1
+                    or any(p["settled"] is not True or p["backend"]!="interpreted" for p in pair)):
+                raise ValueError("the paired electrical traces do not use one complete stimulus")
+            probes.extend(pair)
+    if probes and len({p["revision"] for p in probes}) != 1:
+        raise ValueError("inconsistent simulator versions")
     fields = ("occupied_chunks","unused_chunks","unique_blocks","wire_and_port_blocks",
               "gate_and_register_blocks","registers","minimum_period_ticks")
     totals = {label:{f:sum(item["samples"][item["selected"] if label=="selected" else "dense"][f]
                            for item in results.values()) for f in fields} for label in ("dense","selected")}
     return dict(scope="Isolated registered logic. Period sums compare examples only. No extrapolation to the PC.",
-                yosys=tool["version"], examples=results, totals=totals, full_machine_placed=False,
-                runtime_verified=False)
+                yosys=version, examples=results, totals=totals, full_machine_placed=False,
+                circuit_checks=len(probes),vector_checks=sum(row["vectors"] for row in probes),
+                engine_scope="Stable outputs and clocked data with extended phases. Minimum periods are static.",
+                local_engine_checked=engine,runtime_verified=False)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--yosys", default="yosys")
+    parser.add_argument("--engine", action="store_true", help="also exercise every placed datapath in MCHPRS")
     parser.add_argument("examples", nargs="*", help="defaults to all registered datapaths")
     args = parser.parse_args()
     if set(args.examples)-set(DATAPATHS):
         parser.error("unknown example")
-    result = compare(args.examples or DATAPATHS, args.yosys)
+    result = compare(args.examples or DATAPATHS, args.yosys,engine=args.engine)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(result, sort_keys=True, indent=2)+"\n")

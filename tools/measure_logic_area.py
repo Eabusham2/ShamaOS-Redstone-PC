@@ -109,7 +109,7 @@ class _CellFootprint(density.ChunkFootprint):
                 for z in range(area["chunk_z_min"],area["chunk_z_max"]+1)]
 
 
-def measure_datapath(path, name, workspace, *, settings=None):
+def measure_datapath(path, name, workspace, *, settings=None, probe=None):
     """Report leftover columns without counting overlapping wiring twice."""
     period = density.period_for("u_cpu")
     options = dict(density._variants("u_cpu"))["dense"] if settings is None else dict(settings)
@@ -137,6 +137,8 @@ def measure_datapath(path, name, workspace, *, settings=None):
         if settings is not None:
             details["data_path_ticks"] = minimum
             minimum = max(minimum,timing["minimum_clock_period_ticks"])
+        if probe is not None:
+            details["electrical_probe"] = probe(name,part,timing)
         return dict(x=x,z=z,height_blocks=part.bounds.size.y,occupied_chunks=occupied,
                     gate_and_register_chunks=len(mask.cells), chunk_rows=mask.key_rows(area),
                     wire_and_port_only_chunks=occupied-len(mask.cells),unused_chunks=x*z-occupied,
