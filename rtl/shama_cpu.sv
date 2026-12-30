@@ -1422,16 +1422,21 @@ module shama_cpu (
     wire direction_hint = backward;
 `endif
 `ifdef SHAMA_CPU_LOOP_EXIT
-    // The counter lives in its architectural register. For any subtract
-    // without incoming borrow, all 32 propagate bits are one exactly
-    // when the operands match. INC wraps to zero on an all-ones input.
-    // Resolve either loop polarity without waiting for the sum. A held
-    // or interrupted producer still retires separately from its branch.
+    // A subtract without borrow is zero exactly when its operands match.
+    // Take the ordinary operand lanes before the hash comparison mux.
+    // Its live memory input must never feed a prediction or the address
+    // of the transaction that supplies that very word. The instruction
+    // and its branch continue to retire independently.
     wire subtract_count = opcode==OP_DEC || opcode==OP_SUB || opcode==OP_SUBI ||
                           opcode==OP_SUBIS || opcode==OP_CMP;
     wire count_branch = predict_op==OP_BRS && predict_condition[3:1]==0 &&
                         !extension && (subtract_count || opcode==OP_INC);
-    wire last_count = opcode==OP_INC ? &rd_value : &bit_xor;
+    wire [31:0] count_right;
+    for (genvar p=0; p<32; p++) begin : count_lanes
+        assign count_right[p] = operand_lanes[p].b_or_imm ||
+                                (ra_value[p] && rhs_a) || (bump && p==0);
+    end
+    wire last_count = opcode==OP_INC ? &rd_value : alu_left==count_right;
     wire count_zero = state==S_EXEC ? last_count : flag_z;
     wire hint_taken = count_branch ? count_zero ^ predict_condition[0] : direction_hint;
 `else
