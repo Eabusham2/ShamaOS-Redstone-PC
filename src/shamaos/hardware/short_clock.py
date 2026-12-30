@@ -11,8 +11,89 @@ from .shell_clock import _clock_domains, _routed_resources, check_clock_arrivals
 from ..model import Vec3
 
 
-def _shared_ticks(tile, net, needed, programmed):
-    """Place unit-delay repeaters only where every downstream tap needs them."""
+def _share_plan(gaps, needs, capacities, *, delay_limit=1):
+    """Minimum shared delay that rescues all private branch shortfalls.
+
+    Each arm is a chain of taps. Walking inwards propagates only the
+    shortfall that cannot be programmed closer to the receiving registers.
+    A non-clock output has zero slack and cannot inherit any of this delay.
+    """
+    required = {}
+    for previous, x, step, first, _, _ in reversed(gaps):
+        want = max(required.get(x, 0), needs[x]-capacities[x])
+        if want > needs[x]:
+            return None
+        required[x] = want
+        # Exclude both neighbors of each tap plus every existing refresh.
+        start = previous+2*step
+        length = max(0, abs(x-previous)-3)
+        skip = ((first-start)*step) % 10
+        room = length*delay_limit-max(0,(length-skip+9)//10)
+        required[previous] = max(required.get(previous,0), want-room)
+    if gaps and required.get(gaps[0][0], 0):
+        return None
+    for previous,x,*_ in gaps:
+        required[x] = max(required.get(previous,0),required[x])
+        if required[x] > needs[x]:
+            return None
+    return {x:required[x] for x in needs}
+
+
+def match_short_branches(tile, net, tails, shortage):
+    """Use free space on existing trunk arms before extending a whole bus.
+
+    Return a new tile or the residual shortfall. Use the same four-tick limit as the
+    independent clock branches. Never change a data-bearing clock tap.
+    Preserve the fastest common arrival of the unextended bus. The caller
+    still checks all receiving registers and the complete STEP handshake.
+    """
+    raw = tuple(iter_net_delays(tile,net))
+    arrivals = {r.sink:r.ticks+tails[r.sink.pos] for r in raw if r.sink.pos in tails}
+    target = max(arrivals.values())
+    source = tile._clock_endpoint(net,net.source)[0]
+    ends, needs, capacities, points = {}, {}, {}, []
+    for sink in net.sinks:
+        trunk,_,capacity = tile._clock_endpoint(net,sink)
+        if trunk.x == source.x or trunk.x in ends:
+            return None, shortage
+        points.append(trunk)
+        ends[trunk.x] = sink
+        needs[trunk.x] = target-arrivals.get(sink,target)
+        capacities[trunk.x] = capacity
+    gaps = tuple(_trunk_gaps(source,tuple(points)))
+    plan = _share_plan(gaps,needs,capacities,delay_limit=4)
+    if plan is None:
+        # The first private branch to fail need not be the worst. Measure
+        # the minimum additional capacity assuming equal extensions. This
+        # is only a suggestion for the next row, always rechecked there.
+        low,high = 0,shortage
+        while high-low>1:
+            mid = (low+high)//2
+            trial = {x: room+mid for x,room in capacities.items()}
+            if _share_plan(gaps,needs,trial,delay_limit=4) is None:
+                low = mid
+            else:
+                high = mid
+        return None, high
+    applied = set()
+    trial = replace(tile, overrides=dict(tile.overrides), clock_delays=dict(tile.clock_delays),
+                    _balanced_positions={**tile._balanced_positions, net.bit:applied})
+    common = {ends[x]:ticks for x,ticks in plan.items()}
+    if _shared_ticks(trial, net, common, applied, delay_limit=4) != common:
+        raise ValueError("clock tree differs from its shared delay budget")
+    from .shell_clock import _pad_sink
+    for x,end in ends.items():
+        _pad_sink(trial, net, end, needs[x]-plan[x])
+    expected = {r.sink:r.ticks+needs[tile.escapes[r.sink.pos].branch_x] for r in raw}
+    if {r.sink:r.ticks for r in iter_net_delays(trial,net)} != expected:
+        raise ValueError("shared clock padding changed another tap")
+    trial.clock_delays[net.bit] = dict(unbalanced_repeater_delay={s.name:d for s,d in arrivals.items()},
+                                       balanced_repeater_delay=target)
+    return trial, 0
+
+
+def _shared_ticks(tile, net, needed, programmed, *, delay_limit=1):
+    """Program the common delay allowed by every downstream tap."""
     z = tile.track_z(net.bit)
     def tap(end):
         return Vec3(tile.escapes[end.pos].branch_x, tile.trunk_y, z)
@@ -30,19 +111,25 @@ def _shared_ticks(tile, net, needed, programmed):
     added = {starts.x:0}
     for previous,x,step,first,_,_ in gaps:
         count = added[previous]
-        # Keep the dust taps, both neighboring blocks and the existing
-        # regular refreshers. Every new repeater replaces one dust block.
-        for pos in range(previous+2*step, x-step, step):
-            if count >= suffix[x]:
-                break
-            if (pos-first) % 10 == 0:
+        # Prefer increasing an existing refresh delay over replacing dust.
+        # Never replace a tap or either of its neighbors.
+        start = previous+2*step
+        refresh = start+step*(((first-start)*step)%10)
+        for regular,positions in ((1, range(refresh,x-step,10*step)), (0,range(start,x-step,step))):
+            if delay_limit <= regular:
                 continue
-            point = Vec3(pos, starts.y, z)
-            if point in tile.overrides:
-                raise ValueError("overlapping clock trunk compensation")
-            tile.overrides[point] = repeater("east" if step > 0 else "west")
-            programmed.add(point)
-            count += 1
+            for pos in positions:
+                if count >= suffix[x]:
+                    break
+                if not regular and (pos-first) % 10 == 0:
+                    continue
+                point = Vec3(pos, starts.y, z)
+                if point in tile.overrides:
+                    raise ValueError("overlapping clock trunk compensation")
+                extra = min(suffix[x]-count, delay_limit-regular)
+                tile.overrides[point] = repeater("east" if step > 0 else "west", delay=regular+extra)
+                programmed.add(point)
+                count += extra
         added[x] = count
     return {end:added[x] for x,end in sinks.items()}
 

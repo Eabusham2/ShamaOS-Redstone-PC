@@ -271,7 +271,7 @@ def check_clock_arrivals(tile, loads, *, step=False):
     return result
 
 
-def match_shell_clocks(original, loads, *, step=False):
+def match_shell_clocks(original, loads, *, step=False, shared=False):
     """Program real repeater positions, growing only tracks that lack capacity."""
     if original.overrides or original.clock_delays or original._balanced_positions:
         raise ValueError("shell clock matching needs the original unprogrammed routes")
@@ -288,9 +288,15 @@ def match_shell_clocks(original, loads, *, step=False):
                 break
             except ClockCapacityError as failure:
                 missing = failure.remaining_delay
-                if failure.sink in previous and previous[failure.sink] <= missing:
+                if shared:
+                    from .short_clock import match_short_branches
+                    compact, missing = match_short_branches(tile, net, tails, missing)
+                    if compact is not None:
+                        tile = compact
+                        break
+                if failure.sink in previous and previous[failure.sink] <= failure.remaining_delay:
                     raise
-                previous[failure.sink] = missing
+                previous[failure.sink] = failure.remaining_delay
                 _move_track(tile, net, missing)
     if step:
         paths = _step_paths(tile)
@@ -408,7 +414,7 @@ def _program_shell(physical, partitions, routes):
     step = physical.top == "shama_soc" and "u_clock_control" in partitions
     if step:
         _check_step_source(partitions["u_clock_control"])
-    tile, timing = match_shell_clocks(original, loads, step=step)
+    tile, timing = match_shell_clocks(original, loads, step=step, shared=physical.track_pitch == 3)
     lanes, schedule, panel = (), None, None
     if "u_panel_pulse" in partitions:
         from .panel_timing import match_panel
