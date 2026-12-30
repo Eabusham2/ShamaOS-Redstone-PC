@@ -8,6 +8,9 @@ module shama_gpu #(
     parameter bit PACKED_RASTER = 1'b0,
 `endif
     parameter bit WORD_COPY = PACKED_RASTER,
+`ifdef SHAMA_GPU_WORD_JOURNAL
+    parameter integer JOURNAL_WORDS = 8,
+`endif
 `ifdef SHAMA_SERIAL_GPU_PRODUCT
     parameter bit SERIAL_PRODUCT = 1'b1,
 `else
@@ -514,7 +517,23 @@ module shama_gpu #(
     // checking every row. Odd-width frames can share words between rows.
     logic all_rows;
     wire dense_copy = SCAN_BITS==1 || all_rows;
-    wire copy_done = (state==ST_COPY_WRITE && vram_ready && work_word==FRAME_WORDS-1) ||
+`ifdef SHAMA_GPU_WORD_JOURNAL
+    // Each entry holds one relative address (row * ROW_WORDS + column).
+    // A swap changes the bases, never the set of differing addresses.
+    localparam integer SLOTS = JOURNAL_WORDS>0 ? JOURNAL_WORDS : 1;
+    logic [SLOTS-1:0] journal_valid;
+    logic journal_overflow;
+    wire journal_mode = COLUMN_SPAN && JOURNAL_WORDS>0 && !dense_copy && !journal_overflow;
+    // The in-flight word was removed when its read address was loaded.
+    // Its linear value can be the final screen word at any point.
+    wire final_copy_word = journal_mode ? !journal_valid[0] : work_word==FRAME_WORDS-1;
+`endif
+    wire copy_done = (state==ST_COPY_WRITE && vram_ready &&
+`ifdef SHAMA_GPU_WORD_JOURNAL
+                      final_copy_word) ||
+`else
+                      work_word==FRAME_WORDS-1) ||
+`endif
                      (state==ST_COPY_FIND && push_row>=HEIGHT);
     wire advance_row = (state==ST_PUSH_FIND && !send_row) ||
                        (state==ST_PUSH_SEND && disp_ready && last_scan_beat);
@@ -590,6 +609,52 @@ module shama_gpu #(
     wire [COLUMN_BITS-1:0] copy_start_column = COLUMN_SPAN ? first_dirty_word : 0;
     wire copy_last_column = push_word_column==(COLUMN_SPAN ? last_dirty_word : ROW_WORDS-1);
     wire empty_copy = COLUMN_SPAN && first_dirty_word>last_dirty_word;
+
+`ifdef SHAMA_GPU_WORD_JOURNAL
+    // Keep the ordinary row bitmap and bounds current even on overflow.
+    // Distinct writes push into a short stack. Copy pops one address per
+    // completed pair, newest first. No extra memory port or VRAM bytes.
+    logic [SLOTS*FRAME_BITS-1:0] journal;
+    wire [SLOTS-1:0] journal_hit;
+    for(genvar i=0;i<SLOTS;i++)
+        assign journal_hit[i]=journal_valid[i] && journal[i*FRAME_BITS+:FRAME_BITS]==pixel_word_index;
+    wire journal_add = journal_mode && mark_pixel && !(|journal_hit);
+    wire journal_take = journal_mode && journal_valid[0] &&
+                        ((state==ST_DISPATCH && cur_op==GPU_COPY_BUFFER) ||
+                         (state==ST_COPY_WRITE && vram_ready));
+    // Keep addresses stationary and shift only the occupancy vector.
+    // Its leading edge selects the newest entry and the next empty slot.
+    wire [SLOTS-1:0] next_slot = ~journal_valid & ((journal_valid<<1) | 1'b1);
+    wire [SLOTS-1:0] latest = journal_valid & ~(journal_valid>>1);
+    wire [FRAME_BITS-1:0] journal_head;
+    for(genvar i=0;i<SLOTS;i++)
+        always_ff @(posedge clk)
+            if(journal_add && next_slot[i]) journal[i*FRAME_BITS+:FRAME_BITS]<=pixel_word_index;
+    for(genvar b=0;b<FRAME_BITS;b++) begin : address_lane
+        wire [(SLOTS+1)/2-1:0] terms;
+        for(genvar p=0;p<SLOTS;p=p+2) begin : read_pair
+            if(p+1<SLOTS) begin
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+                AO22 read(.A(journal[p*FRAME_BITS+b]),.B(latest[p]),
+                          .C(journal[(p+1)*FRAME_BITS+b]),.D(latest[p+1]),.Y(terms[p/2]));
+`else
+                assign terms[p/2]=(journal[p*FRAME_BITS+b] && latest[p]) ||
+                                  (journal[(p+1)*FRAME_BITS+b] && latest[p+1]);
+`endif
+            end else assign terms[p/2]=journal[p*FRAME_BITS+b] && latest[p];
+        end
+        assign journal_head[b]=|terms;
+    end
+    always_ff @(posedge clk) begin
+        if(mark_all || copy_done) begin
+            journal_valid<='0;
+            journal_overflow<=0;
+        end else if(journal_add) begin
+            if(journal_valid[SLOTS-1]) journal_overflow<=1;
+            else journal_valid<=(journal_valid<<1) | 1'b1;
+        end else if(journal_take) journal_valid<=journal_valid>>1;
+    end
+`endif
 
     // Share one bit select and replacement path between pixel RMW and
     // overlay composition. The latter operates only on the scanout copy.
@@ -1229,6 +1294,10 @@ module shama_gpu #(
         (state==ST_TEXT_ADV && text_col==4 && text_row==6) ||
         (vram_ready && (state==ST_COPY_WRITE || state==ST_CLEAR_WRITE || state==ST_SCROLL_WORD_WRITE));
     always_ff @(posedge clk) begin
+`ifdef SHAMA_GPU_WORD_JOURNAL
+        if(journal_take) work_word<=journal_head;
+        else
+`endif
         if(state==ST_DISPATCH && (payload_start || cur_op==GPU_CLEAR ||
                                   cur_op==GPU_SCROLL || cur_op==GPU_COPY_BUFFER))
             work_word<=payload_start ? ca[0][WORK_BITS-1:0] :
@@ -1456,6 +1525,9 @@ module shama_gpu #(
                         GPU_COPY_BUFFER:begin
                             if(dense_copy) state<=ST_COPY_READ;
                             else if(empty_copy) state<=ST_IDLE;
+`ifdef SHAMA_GPU_WORD_JOURNAL
+                            else if(journal_mode) state<=ST_COPY_READ;
+`endif
                             else begin push_row<=0;state<=ST_COPY_FIND;end
                         end
                         GPU_SWAP_BUFFER:begin
@@ -1612,7 +1684,12 @@ module shama_gpu #(
                 end
                 ST_COPY_READ:if(vram_ready) state<=ST_COPY_WRITE;
                 ST_COPY_WRITE:if(vram_ready) begin
+`ifdef SHAMA_GPU_WORD_JOURNAL
+                    if(final_copy_word) state<=ST_IDLE;
+                    else if(journal_mode) state<=ST_COPY_READ;
+`else
                     if(work_word==FRAME_WORDS-1) state<=ST_IDLE;
+`endif
                     else if(!dense_copy && copy_last_column) begin
                         push_row<=push_row+1'b1;state<=ST_COPY_FIND;
                     end else begin

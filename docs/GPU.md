@@ -228,6 +228,61 @@ to 990 mapped cells, retaining all 331 registers. These counts cover
 isolated logic. Physical route timing, occupied chunks and in-game
 throughput require separate measurements.
 
+### Optional exact dirty-word journal
+
+Defining `SHAMA_GPU_WORD_JOURNAL` alongside `SHAMA_PACKED_GPU` adds
+a small stack of distinct framebuffer word addresses. Each entry stores
+the row and column together as `row × 10 + column` on the native screen.
+The optional `JOURNAL_WORDS` parameter defaults to eight. Neither
+production wrapper enables this experiment.
+
+Only a completed framebuffer write adds an entry. Repeated writes to
+different bits of the same word consume one slot, even when the stack
+is full. A swap retains the relative addresses. COPY_BUFFER reads each
+listed word from the current front buffer and writes it to the back.
+The addresses stay in place as the occupancy bits shift. A new address
+loads only at dispatch or after the preceding write acknowledgment.
+No staging space or unreserved VRAM is used.
+
+The row bitmap and column bounds stay up to date throughout. A further
+distinct write at capacity switches the entire copy to those bounds.
+The next completed copy starts a fresh journal. Reset, clear and scroll
+still select a full copy. Scanout still sends complete rows, and cursor
+and notice changes leave the journal intact.
+
+The [copy benchmark](../tests/test_gpu_word_journal.py) compares the
+same compact adapter and private queue with and without the journal.
+Counts include dispatch and exclude queue time.
+
+| Starting condition | Packed clocks | Eight-entry clocks | Packed → eight-entry word pairs |
+|---|---:|---:|---:|
+| One changed word | 193 | 12 | 1 → 1 |
+| Two ends of the same row | 292 | 23 | 10 → 2 |
+| Opposite screen corners | 401 | 23 | 20 → 2 |
+| W covering seven rows | 259 | 78 | 7 → 7 |
+| One word on each of eight rows | 1,062 | 89 | 80 → 8 |
+| Ninth distinct word on a ninth row | 1,172 | 1,172 | 90 → 90 |
+| All words edited by FILL_RECT | 19,981 | 19,981 | 1,800 → 1,800 |
+| After clear or interrupted copy and reset | 19,801 | 19,801 | 1,800 → 1,800 |
+
+Run `python -m pytest -q -s tests/test_gpu_word_journal.py` to repeat
+the two-, four- and eight-entry comparisons and stalled-bus pixel checks.
+
+An independent Yosys 0.33 run used the same balanced compilation unit
+for each case with `abc-data` and wide GPU gate folding. Recompiling the
+pre-journal GPU in that unit reproduced the disabled counts.
+
+| Journal entries | Folded GPU cells | Registers | Estimated gate path in ticks |
+|---|---:|---:|---:|
+| Disabled | 14,108 | 1,646 | 283 |
+| 2 | 14,241 | 1,671 | 283 |
+| 4 | 14,294 | 1,695 | 284 |
+| 8 | 14,528 | 1,743 | 283 |
+
+The eight-entry option adds 420 cells including 97 registers. Its benefit
+depends on how often a copy follows a small edit. The isolated results
+do not establish a smaller or faster connected machine.
+
 ### Presentation and cursor
 
 PUSH_DIRTY never swaps and does not expose unpresented back-buffer edits. With
