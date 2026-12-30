@@ -25,6 +25,32 @@ def _sizes(registers):
     return {f"u_{k}":SimpleNamespace(bounds=SimpleNamespace(size=Vec3(*v))) for k,v in dims.items()}
 
 
+def test_low_logic_travels_under_cpu_and_memory_is_behind_its_contacts():
+    from shamaos.board_bands import _TIERED, initial_clearance, wiring_options
+    parts = _sizes(True)
+    measured = dict(cpu=(13569,346,2316),gpu=(10725,346,1743),input_capture=(2909,302,658),
+                    input=(3872,346,1081),shell_logic=(3206,260,358),clock_control=(7667,213,2170),
+                    display_bridge=(1500,287,288))
+    for key,size in measured.items():
+        parts["u_"+key].bounds.size = Vec3(*size)
+    for label in _TIERED:
+        coords = _positions(parts,-60,elevated=label)
+        assert coords.keys()==parts.keys()
+        boxes = {}
+        for key,p in coords.items():
+            size = parts[key].bounds.size
+            boxes[key] = Box(p,p.offset(size.x-1,size.y-1,size.z-1))
+            assert -60<=p.y<=boxes[key].max.y<=287
+        for a,b in combinations(boxes,2):
+            assert not boxes[a].intersects(boxes[b]),(a,b)
+        assert boxes["u_shell_logic"].max.y<=209
+        assert boxes["u_cpu"].min.x<boxes["u_cache"].min.x<boxes["u_cpu"].max.x
+        assert boxes["u_registers"].min.x>boxes["u_cpu"].min.x
+        assert boxes["u_vram"].min.y>boxes["u_gpu_queue_1"].max.y
+        assert 0 < boxes["u_gpu_queue_0"].min.x-boxes["u_gpu"].max.x<=30
+        assert initial_clearance(label)>=16 and wiring_options(label,0)["height_buses"]=="tiers"
+
+
 @pytest.mark.parametrize("options", [{}, {"inset":True}, {"video_west":True}, {"reference":True}])
 def test_full_board_lanes_are_grounded_and_disjoint(options):
     parts = _sizes("reference" not in options)

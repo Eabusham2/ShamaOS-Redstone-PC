@@ -33,6 +33,18 @@ def _plan(nets, links, **changes):
     return plan_fabric_routes(nets,**{**options,**changes})
 
 
+def test_unused_counter_taps_stay_obstacles_without_getting_their_own_wire(monkeypatch):
+    from shamaos.hardware import register_bank_boundary
+    nets,links = _array(4)
+    spare = Vec3(140,-59,0)
+    links = replace(links,access={**links.access,spare:("south",)},
+                    obstacles=(*links.obstacles,Placement(spare,DUST,"unselected")))
+    monkeypatch.setattr(register_bank_boundary,"plan_register_prefixes",lambda *a,**kw:{})
+    proposal = shell_columns.Approach(early=frozenset((spare,)),front=-30,ordered=True,tiers=(-65,20))
+    plan = _plan(nets,links,register_bank=object(),column_pitch=2,column_center=10,approach=proposal)
+    assert plan.escapes.keys()==set(links.access)-{spare}
+
+
 def test_adjacent_pins_keep_independent_signals_and_strength():
     nets, links = _array()
     plan = _plan(nets,links)

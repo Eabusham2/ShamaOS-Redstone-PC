@@ -55,6 +55,20 @@ def rack(layers=4):
     return wires,routing
 
 
+def test_tiered_connectors_keep_a_full_rise_and_never_reorder_a_fixed_target():
+    from shamaos.hardware.height_buses import _ordered_rows
+    from shamaos.hardware.shell_columns import _reach
+    pins = [Vec3(10+12*i,42,100) for i in range(5)]
+    columns = dict(zip(pins,(190,178,200,-108,-94)))
+    _ordered_rows(pins,columns,72,{pins[1]:object()})
+    assert [columns[p] for p in pins]==[-108,178,-94,190,200]
+    assert all(abs(p.x-x)>=_reach(p,72) for p,x in columns.items())
+    # A fully sorted row would put x=10 back at the first pin.
+    initial = dict(zip(pins,(190,110,140,10,100)))
+    _ordered_rows(pins,initial,72,None)
+    assert all(abs(p.x-x)>=_reach(p,72) for p,x in initial.items())
+
+
 def route(wires,links,*,pitch=3,stacked=True):
     routes = plan_fabric_routes(wires,branch_y=72,trunk_y=76,minimum_y=2,maximum_y=319,
         obstacles=links.obstacles,endpoint_bounds=links.endpoint_bounds,access=links.access,

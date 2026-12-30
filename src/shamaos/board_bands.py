@@ -54,8 +54,16 @@ _INLINE = {
     "tight-bus-inline-short": (-3970,-2710,-3800,2972),
 }
 
+_TIERED = {
+    # Parallel register taps fit in the approach to the controller row.
+    # The GPU bank face stays below the adjacent elevated VRAM decoder.
+    "tight-bus-tiered": (-3360,1960,350),
+}
+
 
 def wiring_options(label,center):
+    if label in _TIERED:
+        return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses="tiers")
     if label in _INLINE:
         return dict(west_front=True,column_center=center-1580,column_pitch=2,height_buses="ordered")
     if label in _FOLDED:
@@ -67,6 +75,8 @@ def wiring_options(label,center):
 
 
 def initial_clearance(label):
+    if label in _TIERED:
+        return _TIERED[label][-1]
     if label in _INLINE:
         return _INLINE[label][-1]
     if label in _FOLDED:
@@ -97,6 +107,30 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         above = place(second, x, z, lift+below.y+2)
         return x + max(below.x, above.x) + 4
 
+    if elevated in _TIERED:
+        gpu_z,register_z,_ = _TIERED[elevated]
+        place("cpu",-8320,-40)
+        place("registers",-5220,register_z)
+        place("clock_control",-11220,-2710)
+        gpu = place("gpu",-3490,gpu_z)
+        qx = -3490+gpu.x+25
+        middle = stack("gpu_queue_0","gpu_queue_1",qx,gpu_z)
+        stack("gpu_queue_2","gpu_queue_3",middle,gpu_z)
+        lift = sum(parts["u_gpu_queue_"+str(i)].bounds.size.y+2 for i in (0,1))
+        place("vram",qx,gpu_z,lift)
+        stack("call_stack","data_stack",-8870,-240)
+        place("input",5520,-780)
+        place("input_capture",5520,-80,19)
+        place("panel_sample",5305,-80,135)
+        place("panel_pulse",5498,-80,84)
+        # Lift adjacent controller outlets to avoid broadside dust
+        # contact with the vertical screen decoder and processor leads.
+        place("shell_logic",-6970,416,4)
+        place("cache",-3300,300,6)
+        place("ram",-2290,475,6)
+        place("flash",-1440,475,6)
+        place("display_bridge",2000,880)
+        return poses
     if elevated in _INLINE:
         gpu_z, clock_z, stack_z, _ = _INLINE[elevated]
         # The CPU faces the external program banks. Its memory pins
@@ -254,6 +288,12 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
                 designs = [(name,dict(elevated=name)) for name in _FOLDED] + designs
                 if parts["u_clock_control"].narrow_clock:
                     designs = [(name,dict(elevated=name)) for name in _INLINE] + designs
+        if (parts["u_clock_control"].narrow_clock and cpu.bounds.size.x<=13569
+                and parts["u_gpu"].bounds.size.x<=10725
+                and parts["u_shell_logic"].bounds.size.y<=260
+                and parts["u_display_bridge"].bounds.size.y<=287
+                and parts["u_input_capture"].bounds.size.z<=658):
+            designs = [(name,dict(elevated=name)) for name in _TIERED] + designs
         else:
             designs.extend((("tight-bus-inset", dict(inset=True)), ("tight-bus-video", dict(video_west=True))))
     for label, options in designs:

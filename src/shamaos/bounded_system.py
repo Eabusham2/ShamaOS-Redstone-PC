@@ -467,7 +467,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     unbound = physical
     wiring = None
     gap = front_clearance
-    if "u_registers" in partitions:
+    if "u_registers" in partitions and height_buses!="tiers":
         # The staggered bottom taps and 512 debug outputs have known
         # minimum column spans. Start beyond the nearest landing. Other
         # obstacles can still force a longer route and an audited retry.
@@ -482,6 +482,13 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             slots = device_columns(device_geometry,unbound.input_ports,unbound.output_ports)
             source["facing_device_strip"] = True
         columns = packed_front(unbound, pitch=physical.track_pitch, device_slots=slots, west=west_front)
+        if height_buses=="tiers":
+            if not (west_front and slots and close_tracks and column_pitch==2):
+                raise ValueError("tiered connectors require aligned external devices")
+            # Move every device pin together. The final alignment pass
+            # must match all projected slots at the same rigid offset.
+            shift = shell_origin.x+506-min(columns.values())
+            columns = {p:x+shift for p,x in columns.items()}
         if west_front:
             source["west_front"] = True
             if column_center is not None:

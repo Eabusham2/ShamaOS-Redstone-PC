@@ -43,6 +43,26 @@ def routed(nets,links,*,joined=True,pitch=2):
     return close_shell_tracks(plan,links)
 
 
+def test_clock_programming_preserves_data_pairs_but_rejects_a_shared_clock():
+    from shamaos.hardware.shell_clock import match_shell_clocks, ClockLoad
+    from shamaos.hardware.local_router import LocalTile
+    from shamaos.synthesis import Endpoint,PhysicalNetlist,RoutedNet
+    nets,links = array(8)
+    layout = routed(nets,links)
+    paths = tuple(RoutedNet(i,Endpoint("driver","Q",n.source,True),
+                            (Endpoint("consumer","D",n.sinks[0],False),),0)
+                  for i,n in enumerate(nets))
+    circuit = PhysicalNetlist("paired",Vec3(0,2,0),{},{},{},{},paths,(),track_pitch=3,
+                               routing_branch_y=72,routing_trunk_y=76,minimum_build_y=2)
+    base = min(layout.track_zs)
+    tracks = {i:(z-base)//3 for i,z in enumerate(layout.track_zs)}
+    tile = LocalTile(circuit,layout.escapes,tracks,base,72,76)
+    fitted,report = match_shell_clocks(tile,{})
+    assert fitted.escapes==tile.escapes and report["registers"]==0
+    with pytest.raises(ValueError,match="northbound"):
+        match_shell_clocks(tile,{nets[0].sinks[0]:ClockLoad(0,1,"clock")})
+
+
 @pytest.mark.parametrize("pitch",[2,3])
 def test_only_opposite_ends_of_one_signal_can_share_a_column(pitch):
     nets,links = array(24)

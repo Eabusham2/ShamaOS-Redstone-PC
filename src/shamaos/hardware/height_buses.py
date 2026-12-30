@@ -126,7 +126,38 @@ def _try_level(p,x,level,own,edge,start,pool,volumes,*,target=None,arms=()):
     return None
 
 
-def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maximum_y,*,first_z,targets=None):
+def _ordered_rows(lines, columns, level, targets):
+    """Keep runs parallel on each height, retaining enough room to turn.
+
+    A complete sorted row minimizes total horizontal travel. When a
+    sorted landing is too close, uncross only opposing neighbors. Each
+    exchange removes an inversion without moving another row's landing.
+    """
+    from .shell_columns import _reach
+    rows = {}
+    for p in lines:
+        if not targets or p not in targets:
+            rows.setdefault((p.y,p.z),[]).append(p)
+    for row in rows.values():
+        row.sort(key=lambda p:p.x)
+        span = _reach(row[0], level)
+        slots = sorted(columns[p] for p in row)
+        if all(abs(x-p.x)>=span for p,x in zip(row,slots,strict=True)):
+            columns.update(zip(row,slots,strict=True))
+            continue
+        for _ in row:
+            changed = False
+            for p,q in zip(row,row[1:]):
+                a,b = columns[p],columns[q]
+                if a>b and b<=p.x-span and a>=q.x+span:
+                    columns[p],columns[q] = b,a
+                    changed = True
+            if not changed:
+                break
+
+
+def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maximum_y,*,first_z,
+                 targets=None,tiers=None):
     """Reserve independent X runs in stacked layers of a south-facing connector.
 
     An unsuccessful attempt cannot claim a pin or change a reservation. All
@@ -148,6 +179,8 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
         all_x = sorted([*pool.branch_x,*(columns[p] for p in points)])
     if any(b-a<2 for a,b in zip(all_x,all_x[1:])):
         raise ValueError("height buses require isolated branch columns")
+    if tiers is not None:
+        _ordered_rows(lines,columns,branch_y,targets)
     volumes = _VolumeIndex(boxes)
     edge = max(p.z for p in lines)
     def heading(p):
@@ -165,7 +198,15 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
             pool.blocked_wires.discard(p)
             try:
                 target = targets.get(p) if targets else None
-                lead = _try_level(p,x,branch_y,owners[p],edge,i,pool,volumes,target=target,arms=arms)
+                start, position = edge,i
+                if tiers is not None:
+                    high,station = tiers
+                    # The high processor lanes can turn over short
+                    # devices immediately. Low outlets rise beyond the
+                    # controllers so they do not block their neighbors.
+                    start,position = (p.z,0) if p.y>=high else (max(station,p.z),i)
+                lead = _try_level(p,x,branch_y,owners[p],start,position,pool,volumes,
+                                  target=target,arms=arms)
             finally:
                 pool.blocked_wires.add(p)
             if lead is not None:

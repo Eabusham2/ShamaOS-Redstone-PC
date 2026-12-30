@@ -101,6 +101,7 @@ class Approach:
     pairs: tuple = ()
     rear: int | None = None
     ordered: bool = False
+    tiers: tuple[int,int] | None = None
 
 
 def processor_approach(parts,origin,*,layered=False,nets=()):
@@ -108,20 +109,21 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
     front = origin.z-50 if layered else None
     from .column_pairs import contacts
     pairs = contacts(nets) if layered=="paired" else ()
-    ordered = layered in ("ordered","paired")
+    tiers = (origin.y-70,origin.z+590) if layered=="tiers" else None
+    ordered = layered in ("ordered","paired","tiers")
     rear = None
     if layered and parts["u_gpu"].bounds.max.z < parts["u_cpu"].bounds.max.z:
         rear = parts["u_gpu"].bounds.max.z
     bank = parts.get("u_registers")
-    if bank is None or bank.bounds.max.z>=parts["u_cpu"].bounds.max.z:
+    if bank is None or (tiers is None and bank.bounds.max.z>=parts["u_cpu"].bounds.max.z):
         return Approach(front=front,pairs=pairs,rear=rear,ordered=ordered)
     cpu = parts["u_cpu"].bounds
     clock = parts["u_clock_control"]
     edge = clock.collision_boxes[0].max.x
     first = frozenset(p for group in (clock.input_ports,clock.output_ports)
                       for pins in group.values() for p in pins if p.x<=edge)
-    west = frozenset(clock.output_ports["core_clk"]) if bank.bounds.max.x<cpu.min.x else frozenset()
-    return Approach(first,west,front,pairs,rear,ordered)
+    west = frozenset(clock.output_ports["core_clk"]) if tiers or bank.bounds.max.x<cpu.min.x else frozenset()
+    return Approach(first,west,front,pairs,rear,ordered,tiers)
 
 
 def align_columns(columns,level,front):
@@ -228,9 +230,23 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
                    endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
                    north_lane_limit=max(128, len(points)), reservations=pool)
     exits = _plan_escapes(front, branch_y, **options)
+    if approach.tiers is not None:
+        if pitch!=2 or center is None or approach.front is None or register_bank is None:
+            raise ValueError("tiered wiring requires the paired register and clock layout")
+        # The divider has recessed output pins with as few as six
+        # unobstructed blocks before the next circuit. Route them before
+        # the register array can consume their short column choices.
+        # The physical timer has spare outputs for other divider settings.
+        # They remain obstacles, never phantom wires in this tap inventory.
+        priority = sorted((p for p in points if p in approach.early and access.get(p)==("south",)),
+                          key=lambda p:(abs(p.x-center),-p.y,p.z,p.x))
+        fixed_columns = nearest_columns(priority,branch_y,pool.branch_x,pitch=pitch,west=approach.west)
+        exits.update(_plan_escapes(priority,branch_y,branch_columns=fixed_columns,
+            half_pitch=True,compact_faces=True,outward_first=True,close_columns=True,**options))
     if register_bank is not None:
         from .register_bank_boundary import plan_register_prefixes
-        bound = plan_register_prefixes(register_bank, branch_y=branch_y, pool=pool, boxes=boxes)
+        bound = plan_register_prefixes(register_bank, branch_y=branch_y, pool=pool, boxes=boxes,
+                                       parallel=approach.tiers is not None)
         if not bound.keys() <= set(points) or not bound.keys().isdisjoint(exits):
             raise ValueError("CPU register bank has unconnected or repeated pins")
         exits.update(bound)
@@ -264,9 +280,12 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         options["close_columns"] = True
     else:
         options["delivery_runs"] = clear_runs(columns, access, branch_y, boxes, endpoint_bounds)
-    if approach.early:
-        priority = [p for p in free if p in approach.early]
-        free = [p for p in free if p not in approach.early]
+    if approach.early or approach.tiers is not None:
+        initial = set(approach.early)
+        if approach.tiers is not None:
+            initial.update(p for p in free if p not in endpoint_bounds)
+        priority = [p for p in free if p in initial]
+        free = [p for p in free if p not in initial]
         exits.update(_plan_escapes(priority,branch_y,branch_columns=columns,
             half_pitch=True,compact_faces=True,outward_first=True,**options))
     if approach.front is not None:
@@ -274,11 +293,12 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         if approach.rear is not None:
             high = [p for p in free if p.z==approach.rear and p.y>branch_y-64]
             rear = height_buses(high,columns,access,branch_y,endpoint_bounds,boxes,pool,
-                                minimum_y,maximum_y,first_z=approach.rear)
+                                minimum_y,maximum_y,first_z=approach.rear,tiers=approach.tiers)
             free = [p for p in free if p not in rear]
             exits.update(rear)
         stacked = height_buses(free,columns,access,branch_y,endpoint_bounds,boxes,pool,
-                               minimum_y,maximum_y,first_z=approach.front,targets=targets or None)
+                               minimum_y,maximum_y,first_z=approach.front-(30 if approach.tiers else 0),
+                               targets=targets or None,tiers=approach.tiers)
         free = [p for p in free if p not in stacked]
         exits.update(stacked)
     # If a facing approach has a blocked turn, give it another private X

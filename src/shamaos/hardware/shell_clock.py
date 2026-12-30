@@ -276,7 +276,22 @@ def match_shell_clocks(original, loads, *, step=False, shared=False):
     if original.overrides or original.clock_delays or original._balanced_positions:
         raise ValueError("shell clock matching needs the original unprogrammed routes")
     if any(e.branch_direction != -1 for e in original.escapes.values()):
-        raise ValueError("clock matching requires northbound branches")
+        # Only data contacts on an exclusive facing pair can point back
+        # toward the front. No clock or STEP lead may change direction.
+        from . import column_pairs
+        from .external_router import ExternalNet
+        nets = original.physical.nets
+        wires = [ExternalNet(str(n.bit),n.source.pos,tuple(s.pos for s in n.sinks)) for n in nets]
+        pairs = column_pairs.inventory(wires,original.escapes)
+        column_pairs.check([original.track_z(n.bit) for n in nets],pairs)
+        protected = set(_clock_domains(original,loads))
+        if step:
+            core, _, received, _, issue, _, returned = _step_paths(original)
+            protected.update(n.bit for n in (core,received,issue,returned))
+        for i, net in enumerate(nets):
+            if (i not in pairs or net.bit in protected) and any(
+                    original.escapes[e.pos].branch_direction != -1 for e in (net.source,*net.sinks)):
+                raise ValueError("clock matching requires northbound branches")
     tile = replace(original, tracks=dict(original.tracks), overrides={}, clock_delays={},
                    _balanced_positions={})
     domains = _clock_domains(tile, loads)
