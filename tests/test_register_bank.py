@@ -20,8 +20,9 @@ def _bus(name, value, width=32):
 
 
 def _pins(bank):
-    inputs = {f"{name}:{i}": p.offset(dz=-2) for name, pins in bank.input_ports.items()
-              for i, p in enumerate(pins)}
+    access = bank.access_faces() if bank.centered_clock else {}
+    inputs = {f"{name}:{i}": p if access.get(p) == ("south",) else p.offset(dz=-2)
+              for name, pins in bank.input_ports.items() for i, p in enumerate(pins)}
     outputs = {f"{name}:{i}": p for name, pins in bank.output_ports.items() for i, p in enumerate(pins)}
     return inputs, outputs
 
@@ -97,6 +98,15 @@ def test_local_comparison_preserves_qualified_boundaries():
     result = register_bank_report()
     assert not result["selected"] and not result["connected"]
     direct, shared = (result["variants"][name] for name in ("incoming", "shared_write"))
+    for key, old in result["variants"].items():
+        matched = result["matched_variants"][key]
+        assert old["width_blocks"] - matched["width_blocks"] == 10
+        assert old["literal_blocks"] > matched["literal_blocks"]
+        assert matched["occupied_chunks"] <= old["occupied_chunks"]
+        assert matched["longest_select_ticks"] == old["longest_select_ticks"]
+        assert matched["clock"]["master_lock_ticks"] + 40 == old["clock"]["master_lock_ticks"]
+        model = matched["matched_clock_model"]
+        assert model["checked_lanes"] == 1056 and model["setup_ok"] and model["hold_ok"]
     assert direct["literal_blocks"] == 85098 and shared["literal_blocks"] == 164438
     assert direct["inputs"] == 561 and shared["inputs"] == 241
     assert shared["outputs"] == direct["outputs"] == 608
@@ -164,8 +174,9 @@ def test_native_three_concurrent_reads_round_shifts_trap_bypass_and_clear(local)
 
 
 @pytest.mark.parametrize("local", (False, True))
-def test_native_clock_edges_are_simultaneous_at_all_bits(local):
-    bank = RegisterBank(ORIGIN, local_writes=local)
+@pytest.mark.parametrize("centered", (False, True))
+def test_native_clock_edges_are_simultaneous_at_all_bits(local, centered):
+    bank = RegisterBank(ORIGIN, local_writes=local, centered_clock=centered)
     receipt = bank.profile()
     inputs, outputs = _pins(bank)
     for r in range(1, 16):

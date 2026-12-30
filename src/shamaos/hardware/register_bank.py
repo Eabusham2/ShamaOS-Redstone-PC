@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Iterator
 
-from ..model import BlockState, Placement, Vec3
+from ..model import BlockState, Box, Placement, Vec3
 from .memory import DUST, SUPPORT, TORCH, TORCH_OFF, _same_polarity_riser, comparator, repeater
 from .routing import _wire_for_point, iter_stair
 
@@ -44,7 +44,7 @@ def _clock_delay(extra: int, stage: int) -> int:
     return 1 + min(3, max(0, extra - 3*stage))
 
 
-def _clock(start: Vec3, bits: int, pitch: int, name: str) -> Iterator[Placement]:
+def _clock(start: Vec3, bits: int, pitch: int, entry: int, stages_x: int, name: str) -> Iterator[Placement]:
     """Balance two repeaters per eight-block turn and every horizontal tap."""
     points = _clock_points(start, bits)
     stages = 3 if pitch == 8 else 2
@@ -53,17 +53,22 @@ def _clock(start: Vec3, bits: int, pitch: int, name: str) -> Iterator[Placement]
     longest = len(range(first, far, stride))
     for i, p in enumerate(points):
         phase = i % 12
-        block = (repeater("west") if phase == 1 else repeater("east") if phase == 7
-                 else _wire_for_point(points, i))
+        if phase in (1, 7):
+            # Below the feed, the same staircase conducts downward.
+            west = (phase == 1) != (i // 12 < entry)
+            block = repeater("west" if west else "east")
+        else:
+            block = _wire_for_point(points, i)
         yield from _cell(p, block, name)
     for i in range(bits):
         tap = start.offset(dy=8*i)
-        # The longest climb costs 62 ticks. Twenty-one series buffers
-        # provide up to 63 extra ticks for the near end of the helix.
-        for stage in range(21):
-            delay = _clock_delay(2 * (bits - 1 - i), stage)
+        # Each buffer can add three extra ticks. Both directions of
+        # the helix cost exactly two ticks per completed turn.
+        extra = 2 * (max(entry, bits - 1 - entry) - abs(i - entry))
+        for stage in range(stages_x):
+            delay = _clock_delay(extra, stage)
             yield from _cell(tap.offset(dx=1+stage), repeater("east", delay=delay), name)
-        left = tap.offset(dx=27)
+        left = tap.offset(dx=stages_x + 6)
         for x in range(-5, far+1):
             refresh = (x - first) % stride == 0
             yield from _cell(left.offset(dx=x), repeater("east") if refresh else DUST, name)
@@ -99,11 +104,26 @@ def _register(point: Vec3, name: str) -> Iterator[Placement]:
     yield from _cell(point.offset(1, 0, 4), repeater("west", powered=True), name)
 
 
-def _select(point: Vec3, bits: int, name: str, *, shared=False) -> Iterator[Placement]:
+def _contact(north: Vec3, key: str, centered: bool, local: bool) -> Vec3:
+    """Separate the bottom controls without adding any clocked stages."""
+    if centered:
+        if key in ("keep", "d"):
+            return north.offset(dz=2)
+        if key == "a" and local:
+            return north.offset(dx=-2, dz=1)
+        if key in ("b", "trap_write"):
+            return north.offset(dx=2, dz=1)
+    return north
+
+
+def _select(point: Vec3, bits: int, name: str, *, shared=False, contact=None) -> Iterator[Placement]:
     """An active high select drops the full-strength inhibit on each slice."""
-    if not shared:
-        yield from _cell(point, DUST, name)
     base = point.offset(dz=1)
+    if not shared:
+        pin = point if contact is None else contact
+        yield from _cell(pin, DUST, name)
+        if pin.x != base.x:
+            yield from _cell(base.offset(dx=(pin.x-base.x)//2), DUST, name)
     yield Placement(base, _TARGET, name)
     for y in range(1, 6 + 8*(bits-1)):
         state = (TORCH if y % 4 == 1 else TORCH_OFF) if y % 2 else SUPPORT
@@ -167,7 +187,7 @@ def _writer(point: Vec3, row: int, name: str) -> Iterator[Placement]:
     yield from _cell(at(1, 0, -7), repeater("west"), name)
 
 
-def _write_buses(origin: Vec3, bits: int, name: str):
+def _write_buses(origin: Vec3, bits: int, name: str, centered: bool):
     for bit in range(bits):
         for x in range(5, 121):
             state = repeater("east") if (x - 17) % 16 == 0 else DUST
@@ -177,10 +197,13 @@ def _write_buses(origin: Vec3, bits: int, name: str):
         yield from _cell(origin.offset(x, -5, -10), state, name)
     for row in range(1, 16):
         at = origin.offset(dx=8*row).offset
-        yield from _select(at(-2, -5, -2), bits, name)
+        keep = at(-2, -5, -2)
+        yield from _select(keep, bits, name, contact=_contact(keep, "keep", centered, True))
         yield from _select(at(2, -5, -15), bits, name)
         if row <= 8 or row == 15:
-            yield from _select(at(2, -5, -10), bits, name, shared=row <= 8)
+            enable = at(2, -5, -10)
+            yield from _select(enable, bits, name, shared=row <= 8,
+                               contact=_contact(enable, "trap_write", centered, True))
 
 
 @dataclass(frozen=True)
@@ -195,8 +218,11 @@ class RegisterBank:
     origin: Vec3
     bits: int = 32
     local_writes: bool = False
+    centered_clock: bool = False
 
     def __post_init__(self):
+        if type(self.centered_clock) is not bool:
+            raise ValueError("centered_clock must be a boolean")
         if type(self.local_writes) is not bool:
             raise ValueError("local_writes must be a boolean")
         if type(self.bits) is not int or not 1 <= self.bits <= 32:
@@ -209,8 +235,20 @@ class RegisterBank:
         return 8 if self.local_writes else 4
 
     @property
+    def clock_entry(self):
+        return (self.bits - 1) // 2 if self.centered_clock else 0
+
+    @property
+    def clock_stages(self):
+        return max(1, (2 * (self.bits - 1 - self.clock_entry) + 2) // 3) if self.centered_clock else 21
+
+    @property
+    def clock_base(self):
+        return self.origin.offset(-self.clock_stages - 6, -3, -6 if self.local_writes else -5)
+
+    @property
     def clock(self):
-        return self.origin.offset(-27, -3, -6 if self.local_writes else -5)
+        return self.clock_base.offset(dy=8*self.clock_entry)
 
     @property
     def input_ports(self):
@@ -219,8 +257,9 @@ class RegisterBank:
         if self.local_writes:
             inputs["write_data"] = tuple(self.origin.offset(5, 8*i, -16) for i in range(self.bits))
             inputs["round_write"] = (self.origin.offset(5, -5, -10),)
-            inputs["trap_write"] = (self.origin.offset(122, -5, -10),)
-            inputs["keep"] = tuple(self.origin.offset(8*r-2, -5, -2) for r in range(1, 16))
+            inputs["trap_write"] = (_contact(self.origin.offset(122, -5, -10), "trap_write", self.centered_clock, True),)
+            inputs["keep"] = tuple(_contact(self.origin.offset(8*r-2, -5, -2), "keep", self.centered_clock, True)
+                                   for r in range(1, 16))
             inputs["from_bus"] = tuple(self.origin.offset(8*r+2, -5, -15) for r in range(1, 16))
             for row, key in ((1, "round_a"), (5, "round_e"), (15, "trap_data")):
                 inputs[key] = tuple(self.origin.offset(8*row-3, 8*i+3, -18) for i in range(self.bits))
@@ -228,7 +267,8 @@ class RegisterBank:
             for row in range(1, 16):
                 inputs[f"incoming[{row}]"] = tuple(self.origin.offset(self.pitch*row, 8*i, -2) for i in range(self.bits))
         for port, z in _PORTS:
-            pins = tuple(self.origin.offset(self.pitch*row+2, -5, z-3) for row in range(16))
+            pins = tuple(_contact(self.origin.offset(self.pitch*row+2, -5, z-3), port,
+                                  self.centered_clock, self.local_writes) for row in range(16))
             inputs[f"bypass_{port}"] = pins[:1]
             inputs[f"select_{port}"] = pins[1:]
         return inputs
@@ -242,13 +282,16 @@ class RegisterBank:
         return outputs
 
     def iter_placements(self, component="register") -> Iterator[Placement]:
-        yield from _clock(self.clock, self.bits, self.pitch, component + ":clock")
+        yield from _clock(self.clock_base, self.bits, self.pitch, self.clock_entry, self.clock_stages,
+                          component + ":clock")
         if self.local_writes:
-            yield from _write_buses(self.origin, self.bits, component + ":write")
+            yield from _write_buses(self.origin, self.bits, component + ":write", self.centered_clock)
         for row in range(16):
             base = self.origin.offset(dx=self.pitch*row)
             for port, z in _PORTS:
-                yield from _select(base.offset(2, -5, z-3), self.bits, f"{component}:select_{port}")
+                point = base.offset(2, -5, z-3)
+                contact = _contact(point, port, self.centered_clock, self.local_writes)
+                yield from _select(point, self.bits, f"{component}:select_{port}", contact=contact)
             for bit in range(self.bits):
                 point = base.offset(dy=8*bit)
                 if row:
@@ -287,16 +330,17 @@ class RegisterBank:
                 raise ValueError(f"invalid register clock diode at {pos}")
             return ticks
 
-        taps = _clock_points(self.clock, self.bits)
-        elapsed = 0
+        taps = _clock_points(self.clock_base, self.bits)
+        turns = []
+        for i in range(self.bits - 1):
+            first, second = ("east", "west") if i < self.clock_entry else ("west", "east")
+            turns.append(delay(taps[12*i+1], first) + delay(taps[12*i+7], second))
         arrivals = []
         for i in range(self.bits):
-            if i:
-                elapsed += delay(taps[12*(i-1) + 1], "west")
-                elapsed += delay(taps[12*(i-1) + 7], "east")
+            lo, hi = sorted((self.clock_entry, i))
             root = taps[12*i]
-            prefix = elapsed + sum(delay(root.offset(dx=n), "east") for n in range(1, 22))
-            bus = root.offset(dx=27)
+            prefix = sum(turns[lo:hi]) + sum(delay(root.offset(dx=n), "east") for n in range(1, self.clock_stages+1))
+            bus = root.offset(dx=self.clock_stages + 6)
             for x in range(-5, 15*self.pitch + 3):
                 position = bus.offset(dx=x)
                 if states.get(position) != DUST:
@@ -325,6 +369,46 @@ class RegisterBank:
             raise ValueError("register latch phases are not separated by two ticks")
         return dict(storage_bits=len(arrivals), master_lock_ticks=master, slave_unlock_ticks=slave,
                     slave_update_ticks=slave+1, debug_update_ticks=slave+5, clock_skew_ticks=0)
+
+    @property
+    def bounds(self):
+        return Box(self.origin.offset(-self.clock_stages-9, -6, -18 if self.local_writes else -5),
+                   self.origin.offset(15*self.pitch+7, 8*(self.bits-1)+3, 26))
+
+    def access_faces(self):
+        """Straight exterior approaches, including select wires below bit zero."""
+        if not self.centered_clock:
+            raise ValueError("the original register control columns have no isolated approach")
+        access = {}
+        for key, pins in self.input_ports.items():
+            south = (key in ("keep", "select_d", "bypass_d") or
+                     self.local_writes and key in ("select_a", "bypass_a", "select_b", "bypass_b"))
+            for pin in pins:
+                access[pin] = ("south" if south else "north",)
+        for key, pins in self.output_ports.items():
+            for pin in pins:
+                access[pin] = ("south" if key == "debug_registers" else "east",)
+        return access
+
+    def routing_interfaces(self):
+        from .interfaces import RoutingInterfaces
+        access = self.access_faces()
+        bounds = self.bounds
+        return RoutingInterfaces(access, tuple(self.iter_placements()), dict.fromkeys(access, bounds),
+                                 (bounds,), bounds.min.y)
+
+    def input_clock_loads(self):
+        """Include the path to every receiver's C in shell clock matching."""
+        from .register_bank_timing import _measure
+        phase, _ = _measure(self)
+        return {("clk", 0): (phase, self.bits * 15)}
+
+    def register_timing(self, *, period_ticks=None, include_transfers=True):
+        from .register_bank_timing import register_timing
+        if period_ticks is None:
+            from ..machine_timing import CORE_PERIOD
+            period_ticks = CORE_PERIOD
+        return register_timing(self, period_ticks=period_ticks, include_transfers=include_transfers)
 
     def profile(self) -> dict:
         """Measure a standalone candidate including all internal routing."""
@@ -374,12 +458,26 @@ def _template_cost(local_writes: bool) -> dict:
     return result
 
 
-def register_bank_report() -> dict:
-    """Local comparison only. External timing and route qualification remain open."""
-    variants = {}
+def register_bank_report(*, check_contacts=False) -> dict:
+    """Compare both feed positions without presuming a connected CPU shell."""
+    from .register_bank_timing import check_register_boundary, matched_windows
+    from .register_bank_boundary import plan_register_prefixes
+
+    original, matched = {}, {}
     for key, local in (("incoming", False), ("shared_write", True)):
-        bank = RegisterBank(Vec3(32, 10, 32), local_writes=local)
-        variants[key] = bank.profile() | {"isolated_template_blocks": _template_cost(local)}
-    return dict(variants=variants, connected=False, selected=False,
-                reason="The uncompensated root clock violates a two-tick input hold. External timing and contacts are unqualified.",
-                scope="Register, guard and bypass terms. Template totals omit inter-cell wiring and any synthesis rewrites.")
+        base = Vec3(32, 10, 32)
+        bank = RegisterBank(base, local_writes=local)
+        original[key] = bank.profile() | {"isolated_template_blocks": _template_cost(local)}
+        bank = RegisterBank(base, local_writes=local, centered_clock=True)
+        launch, receive = matched_windows(bank)
+        check = check_register_boundary(bank, period_ticks=176, launches=launch, captures=receive)
+        check["checked_lanes"] = len(check.pop("lanes"))
+        matched[key] = bank.profile() | {"matched_clock_model": check}
+        if check_contacts:
+            paths = plan_register_prefixes(bank, branch_y=bank.bounds.max.y + 16)
+            matched[key]["prefixes"] = dict(count=len(paths),
+                max_z_displacement=max(abs(p.z-path.escape_z) for p, path in paths.items()),
+                external_trunks_included=False)
+    return dict(variants=original, matched_variants=matched, connected=False, selected=False,
+                reason="Clock matching closes the local model. Real CPU shell routing and timing remain unverified.",
+                scope="Isolated templates omit inter-cell wiring. Matched windows assume external DFFs and zero wire delay.")

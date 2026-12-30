@@ -1,10 +1,11 @@
 # Three-port CPU register bank experiment
 
-Both [physical emitters](../src/shamaos/hardware/register_bank.py) remain
-disabled. Their internal latch clocks arrive together, but a two-tick hold
-at the external clock input can capture the following value. Integrating
-either circuit would require matching the clock and data routes with the
-surrounding CPU and checking setup and hold on every path.
+Both [physical emitters](../src/shamaos/hardware/register_bank.py) now
+have a matched clock option. A neighboring 32-bit register bank can launch
+new data on the same effective edge without overwriting the current
+capture. The production CPU still uses its existing implementation.
+Selection requires a complete CPU connection and a timing check of the
+resulting routes.
 
 ## What the two layouts share
 
@@ -21,10 +22,13 @@ from its read riser, three blocks above the register. A full block
 directly after a repeater isolates each Q tap. Replacing that block
 with dust at four-column pitch let an adjacent reader energize Q.
 
-The clock climbs a four-by-four spiral with two refreshers per turn.
-Each turn rises eight blocks. Twenty-one programmable repeaters on
-each slice compensate for the difference in climb time. Separate
-delays at the column taps balance the horizontal distribution.
+A four-by-four spiral distributes the clock through the vertical stack.
+Each turn spans eight blocks and contains two refreshers. The original
+feed starts at the bottom and uses 21 programmable repeaters on each
+slice. With `centered_clock=True`, the edge enters at slice 15 and
+travels up and down from there. The longest path crosses 16 turns, so
+11 programmable repeaters suffice. Separate delays at the column taps
+balance the horizontal distribution.
 A four-tick repeater between the master and slave prevents the
 falling edge from accepting a new value before the slave locks.
 
@@ -64,7 +68,7 @@ register's own Q. Round and trap take priority over scalar writes to
 their affected rows. The upstream enables must suppress the lower
 priority terms. The macro does not decode CPU instructions.
 
-## Local measurements
+## Original bottom-feed measurements
 
 `register_bank_report()` counts the emitted circuits at origin
 `(32, 10, 32)`, with the X/Z chunk phase held constant. Each
@@ -100,7 +104,74 @@ The working fixture gives signals 176 redstone ticks per phase. It
 does not establish a minimum clock period. A separate early-launch test
 changes the scalar data two ticks after the root rises. The new value
 reaches the master before its lock engages and is captured on that
-same pulse. The clock path must therefore participate in the global
-clock balance before either layout can be selected. External
-routing of the bottom control pins, accelerated execution and
-saved-world behavior also remain unverified.
+same pulse. This failing example remains a regression test. Merely
+lengthening the next period does not prevent this capture.
+
+## Matched clock and contact layout
+
+The bank now reports its internal distribution delay to
+`input_clock_loads()`. The common phase is measured at each latch's
+clock input C, one tick before its master locks. The shell can delay
+neighboring clock branches to the same phase. The [clock boundary
+fixture](../src/shamaos/hardware/register_bank_boundary.py) also taps
+the physical clock spine to drive 32 folded DFFs. Each launch wire has
+two data repeaters for the incoming-vector bank or one for the shared
+scalar bus. The test checks the previous word in the bank and the new
+word at the DFFs after each edge.
+
+The bottom control taps enter from different sides of their target
+blocks. The extra connections use dust and maintain the same select
+delay. All 96 read outputs leave the east face. The remaining wires
+leave through the north and south faces. The comparison uses the same
+origin as the original layout.
+
+| Measurement | Incoming-vector | Shared-write |
+|---|---:|---:|
+| Width × height × depth | 88 × 258 × 32 | 148 × 258 × 45 |
+| Occupied horizontal chunks | 16 | 29 |
+| Unique bank blocks | 84,490 | 163,864 |
+| Root to C, ticks | 51 | 56 |
+| Master lock | 52 | 57 |
+| Slave unlock | 54 | 59 |
+| Stored Q update | 55 | 60 |
+| Debug update | 59 | 64 |
+| Longest select path | 136 | 139 |
+| Directed paths checked | 4,032 | 6,048 |
+| Isolated contact prefixes | 1,169 | 849 |
+
+The [timing model](../src/shamaos/hardware/register_bank_timing.py)
+uses four ticks from C to the local slave Q. An ordinary external DFF
+launches after seven ticks. The CPU bank's debug wires add four ticks
+after Q. The shared-write variant includes five ticks of Q-to-D feedback
+and seven ticks on its six inter-register shifts. Each one-hot select,
+bypass and data bit retains its own path to the applicable receivers.
+
+`register_timing()` reports the local clock domain, register paths,
+constant R0 taps and the weighted input-to-output graph consumed by
+the shell. `check_register_boundary()` accepts a launch window for
+each active input and a capture window for each nonconstant output.
+It returns the earliest and latest arrivals, setup and hold margins,
+and missing hold delay for every storage bit and every active output.
+The 32 constant R0 pins do not consume a register timing window.
+
+The default comparison uses `matched_windows()` with coincident C
+phases and zero external wire delay. It requires a period of at least
+151 ticks for incoming vectors or 154 ticks for shared writes. At a
+176-tick period the corresponding minimum setup margins are 25 and
+22 ticks. Minimum hold margins are 5 and 6 ticks. Actual routes must
+supply their own windows. A separate test injects an early source and
+checks that even a 10,000-tick period still reports the hold violation.
+
+[Native tests](../tests/test_register_bank_boundary.py) run consecutive
+176-tick cycles, launching controller signals seven ticks after the
+matched C phase. They cover all 15 scalar destinations, round shifts,
+hold, clear and trap replacement. Another test uses the shell clock
+matcher to route a bank and an adjacent DFF, checking all 481 loads.
+The neighboring 32-bit fixture runs separately with extra settling time.
+
+Pass `check_contacts=True` to `register_bank_report()` to exercise the
+router on every bank contact. The checks stop at the branch landings.
+Some approaches span thousands of blocks. Their delays and footprint
+must be charged when the complete shell is wired. The internal counts
+above exclude those approaches and the test-only launch registers.
+Accelerated execution and saved-world behavior remain unverified.
