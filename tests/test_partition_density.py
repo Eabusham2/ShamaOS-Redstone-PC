@@ -260,3 +260,25 @@ def test_direct_bus_policy_reserves_one_landing_only_for_dense_physical_ports():
         build_plan(_pipeline(),direct_bus=True)
     with pytest.raises(PlanningError, match="direct bus"):
         build_plan(_pipeline(),direct_bus=1)
+
+
+@pytest.mark.parametrize("lanes,budget", [(4,16),(8,32),(16,64),(32,32)])
+def test_local_moves_shorten_paths_and_preserve_full_endpoint_inventory(tmp_path,lanes,budget):
+    cells, ports = _lanes(lanes)
+    graph = _read(tmp_path,cells,ports)
+    options = dict(cell_budget=budget,boundary_budget=128,domain_budget=128,arity=4,
+                   ports_at_root=True,port_budget=120,facade=True,inline_ports=True,dense_groups=True,
+                   shared_prefix_budget=4096,prefix_banks=None)
+    original = build_plan(graph,**options)
+    improved = build_plan(graph,**options,localize=True)
+    a, b = (_checked_cost(graph,plan) for plan in (original,improved))
+    assert b.links < a.links and b.terminals < a.terminals and b.peak <= a.peak
+    assert b.depth == a.depth
+    for field in ("native_cells","original_port_bits","original_signal_endpoints_sha256",
+                  "clock_leaf_uses","original_sink_uses"):
+        assert original["summary"][field]==improved["summary"][field]
+    assert all(a["port_ids"]==b["port_ids"] for a,b in zip(original["clusters"],improved["clusters"],strict=True))
+    reverse = _read(tmp_path,dict(reversed(cells.items())),dict(reversed(ports.items())))
+    assert build_plan(reverse,**options,localize=True)["summary"]==improved["summary"]
+    with pytest.raises(PlanningError,match="locality"):
+        build_plan(graph,localize=True)

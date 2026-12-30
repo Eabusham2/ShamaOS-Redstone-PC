@@ -116,7 +116,7 @@ def place_component(mapped: Path, top: str, directory: Path, *, progress=None, r
             _set_aside(plan)
             record = restart.prepare_plan(mapped, mapped_digest, top, plan,
                                           reserve_bytes=reserve_bytes, port_budget=port_budget,
-                                          dense_groups=dense_logic)
+                                          dense_groups=dense_logic, localize=native_layout)
             state.update(plan_sha256=record["plan_sha256"], metadata_sha256=_json_digest(record))
             checkpoint.verify_files({metadata: state["metadata_sha256"]})
             restart._save_json(receipt, state, reserve_bytes)

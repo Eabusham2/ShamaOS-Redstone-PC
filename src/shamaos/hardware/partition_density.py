@@ -259,7 +259,7 @@ def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
 
 def choose_tree(graph, original, *, cell_budget, boundary_budget, domain_budget, arity,
                 port_budget, ports_at_root, facade, shared_prefix_budget, prefix_banks, inline_ports=False,
-                direct_bus=False):
+                direct_bus=False, localize=False):
     """Prefer a shorter audited tree only when it fits the same prefix banks."""
     incidence, population = _incidence(graph)
     for inline in ((False,True) if inline_ports else (False,)):
@@ -268,6 +268,14 @@ def choose_tree(graph, original, *, cell_budget, boundary_budget, domain_budget,
                           port_budget=port_budget,inline_ports=inline,direct_bus=direct_bus)
         original = _prefer(graph,original,candidate,incidence,population,domain_budget=domain_budget,
                            facade=facade,shared_prefix_budget=shared_prefix_budget,prefix_banks=prefix_banks)
+    if localize and graph.cell_count > cell_budget:
+        from .signal_locality import refine
+        trial = refine(original, incidence, population, cell_count=graph.cell_count,
+                       cell_budget=cell_budget, boundary_budget=boundary_budget)
+        if trial is not original and _profile(trial,incidence,population,facade).peak <= _profile(
+                original,incidence,population,facade).peak:
+            original = _prefer(graph,original,trial,incidence,population,domain_budget=domain_budget,
+                               facade=facade,shared_prefix_budget=shared_prefix_budget,prefix_banks=prefix_banks)
     return original
 
 
