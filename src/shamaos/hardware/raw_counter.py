@@ -169,6 +169,13 @@ FOLDED_SHA = "969d47d63eb833d4206cc9be7bf34e0a61b13b6894d09b1a624256e28ed37ca8"
 FOLDED_DEPTH_SAVED = 3689
 FOLDED_WIDTH_SAVED = 3192
 FOLDED_LITERAL_BLOCKS = 1683254
+# The second pass moves the north edge and the last eleven digits.
+# The reset receipt and divider are still in the first fold's frame.
+COMPACT_TEMPLATE = TEMPLATE.with_name("compact_counter.blocks.xz")
+COMPACT_SHA = "59fe1955e386bb44cc864245f40aa57c26a2c225338d9d609665a041a59fd02a"
+COMPACT_DEPTH_SAVED = FOLDED_DEPTH_SAVED + 64
+COMPACT_WIDTH_SAVED = FOLDED_WIDTH_SAVED + 319
+COMPACT_LITERAL_BLOCKS = FOLDED_LITERAL_BLOCKS - 17034
 RECORD = Struct("<hhhH")
 RECEIPT_CLOCK = Vec3(-42,-59,412)
 RECEIPT_VALID = Vec3(-32,-59,412)
@@ -181,6 +188,14 @@ RECEIPT_PORTS = {
 RECEIPT_GEOMETRY_SHA256 = "081edb318c4a56844159205cc31a941190f6abbeacc0560a3fbc1c171ee7fec4"
 RELEASE_GEOMETRY_SHA256 = "6862df7f4b29ac6fbb5e3d5a7b05615ab39adf403c1bbb7c936a0ccc41732c47"
 LITERAL_BLOCKS = 2088968
+
+
+def _layout(folded, compact_clock):
+    if compact_clock:
+        if not folded:
+            raise ValueError("compact clock requires the folded counter")
+        return COMPACT_TEMPLATE, COMPACT_SHA
+    return (FOLDED_TEMPLATE, FOLDED_SHA) if folded else (TEMPLATE, TEMPLATE_SHA)
 
 
 def _receipt_route(corners, *, delay_line=False):
@@ -262,20 +277,24 @@ class RawCounterPartition:
     surface_y: int
     maximum_y: int
     folded: bool = False
+    compact_clock: bool = False
     top = "shama_raw_counter"
 
     @property
     def literal_blocks(self):
+        if self.compact_clock:
+            return COMPACT_LITERAL_BLOCKS
         return FOLDED_LITERAL_BLOCKS if self.folded else LITERAL_BLOCKS
 
     @classmethod
-    def from_mapped(cls, mapped, *, origin, surface_y, maximum_y, folded=False):
+    def from_mapped(cls, mapped, *, origin, surface_y, maximum_y, folded=False, compact_clock=False):
         source = Path(mapped).resolve()
         source_identity = _identity(source)
         module, description = load_mapped_module(source, cls.top)
         roles = _counter_cells(module)
-        layout = (FOLDED_TEMPLATE if folded else TEMPLATE).read_bytes()
-        if sha256(layout).hexdigest() != (FOLDED_SHA if folded else TEMPLATE_SHA):
+        template, digest = _layout(folded, compact_clock)
+        layout = template.read_bytes()
+        if sha256(layout).hexdigest() != digest:
             raise ValueError("raw counter layout differs from its recorded placement")
         with lzma.open(BytesIO(layout), "rb") as file:
             header = json.loads(file.readline())
@@ -289,7 +308,7 @@ class RawCounterPartition:
         paths = {bit for cell in module["cells"].values()
                  for pins in cell["connections"].values() for bit in pins if type(bit) is int}
         result = cls(source, description["container_sha256"], source_identity, layout, header,
-                     roles, types, len(paths), translation, surface_y, maximum_y, folded)
+                     roles, types, len(paths), translation, surface_y, maximum_y, folded, compact_clock)
         result.audit()
         return result
 
@@ -326,7 +345,7 @@ class RawCounterPartition:
         return updated
 
     def audit(self):
-        if sha256(self.layout).hexdigest() != (FOLDED_SHA if self.folded else TEMPLATE_SHA):
+        if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock)[1]:
             raise ValueError("raw counter layout differs from its recorded placement")
         if (_identity(self.mapped) != self.source_identity
                 or sha256(self.mapped.read_bytes()).hexdigest() != self.source_digest
@@ -347,6 +366,17 @@ class RawCounterPartition:
                     or info["depth_saved"] != FOLDED_DEPTH_SAVED or info["width_saved"] != FOLDED_WIDTH_SAVED
                     or self.metadata["assigned"] != self.literal_blocks):
                 raise ValueError("inconsistent folded counter receipt")
+            if self.compact_clock:
+                extra = self.metadata.get("compaction", {})
+                if (extra.get("source_sha256") != FOLDED_SHA
+                        or extra.get("blocks_saved") != FOLDED_LITERAL_BLOCKS-COMPACT_LITERAL_BLOCKS
+                        or self.metadata["min"] != [-124,-60,3717] or self.metadata["max"] != [20195,37,4617]):
+                    raise ValueError("inconsistent compact counter receipt")
+                # No role or external contact may be silently relocated by
+                # changing the metadata after binding the compressed stream.
+                with lzma.open(BytesIO(self.layout), "rb") as stream:
+                    if json.loads(stream.readline()) != self.metadata:
+                        raise ValueError("compact counter descriptor changed")
         elif _receipt_fingerprint(_receipt_states()) != RECEIPT_GEOMETRY_SHA256:
             raise ValueError("counter receipt differs from the measured native geometry; requalification is required")
 
@@ -393,7 +423,8 @@ class RawCounterPartition:
                 "net_count":self.net_count,"routing_tracks":16*self.metadata["digit_router_tracks"],
                 "strategy":"native-zero-initialized-binary-counter",
                 "bounds":asdict(self.bounds),"literal_blocks":self.literal_blocks,
-                "mapped_source_sha256":self.source_digest,"layout_sha256":FOLDED_SHA if self.folded else TEMPLATE_SHA,
+                "mapped_source_sha256":self.source_digest,"layout_sha256":_layout(self.folded,self.compact_clock)[1],
+                **({"compact_routes":self.metadata["compaction"]} if self.compact_clock else {}),
                 **({"folded_routes":self.metadata["folded"], "folded_native_runtime_verified":False}
                    if self.folded else {"receipt_native_geometry_sha256":RECEIPT_GEOMETRY_SHA256}),
                 "additional_native_cells":len(self.metadata["auxiliary"])-1,

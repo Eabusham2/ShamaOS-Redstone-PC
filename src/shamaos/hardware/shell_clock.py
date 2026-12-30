@@ -387,10 +387,15 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
 
 
 def _check_step_source(controller):
-    from .clock_control import TEMPLATE, TEMPLATE_SHA, FOLDED_SHA, check_step_corridors
+    from .clock_control import (TEMPLATE, TEMPLATE_SHA, FOLDED_SHA, FOLDED_TEMPLATE,
+                                COMPACT_SHA, check_step_corridors, check_compact_step)
 
     layout = controller.manifest()["layout_sha256"]
-    if getattr(controller, "folded", False):
+    if getattr(controller, "compact_clock", False):
+        if not getattr(controller, "folded", False) or layout != COMPACT_SHA:
+            raise ValueError("STEP phase requires the pinned compact controller")
+        layout = check_compact_step(FOLDED_TEMPLATE.read_bytes(),controller.layout)
+    elif getattr(controller, "folded", False):
         if layout != FOLDED_SHA:
             raise ValueError("STEP phase requires the pinned folded controller")
         layout = check_step_corridors(TEMPLATE.read_bytes(), controller.layout)

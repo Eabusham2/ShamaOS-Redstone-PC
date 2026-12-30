@@ -16,6 +16,7 @@ from ..model import BlockState, Box, Placement, Vec3
 from ..worldio import validate_position
 from .interfaces import RoutingInterfaces
 from .logic import template_for
+from .memory import DUST, SUPPORT, repeater
 from .partition_planner import load_mapped_module
 from .pulse import rotate_point
 from . import raw_counter, speed_selector
@@ -37,10 +38,28 @@ FOLDED_TEMPLATE = TEMPLATE.with_name("folded_clock_control.blocks.xz")
 FOLDED_SHA = "0978c4eb8428cae821a7a8dc56d1aea4de0b60b5cdca6cfa2a59c4b204ef4870"
 FOLDED_DEPTH_SAVED = 834
 FOLDED_BLOCKS_SAVED = 37944
+COMPACT_TEMPLATE = TEMPLATE.with_name("compact_clock_control.blocks.xz")
+COMPACT_SHA = "d3898ab094fa7eacf7bec8e63caceaa294ee298cb01abad3d773521677390ff4"
+COMPACT_DEPTH_SAVED = FOLDED_DEPTH_SAVED + 80
+COMPACT_BLOCKS_SAVED = FOLDED_BLOCKS_SAVED + 128
 COUNTER_ACCESS = 128
 # The compact western bay stays 15 blocks behind the receipt crossing
 # at Z4600. East and uncovered taps still keep their full stair strip.
 SHELF_ACCESS = 32
+
+
+def _layout(folded, compact_clock):
+    if compact_clock:
+        if not folded:
+            raise ValueError("compact clock requires a folded controller")
+        return COMPACT_TEMPLATE, COMPACT_SHA
+    return (FOLDED_TEMPLATE, FOLDED_SHA) if folded else (TEMPLATE, TEMPLATE_SHA)
+
+
+def _counter_offset(compact_clock):
+    if compact_clock:
+        return raw_counter.COMPACT_WIDTH_SAVED, raw_counter.COMPACT_DEPTH_SAVED
+    return raw_counter.FOLDED_WIDTH_SAVED, raw_counter.FOLDED_DEPTH_SAVED
 
 
 def _controller_rows(blob):
@@ -119,11 +138,101 @@ def check_step_corridors(original, shorter):
     return TEMPLATE_SHA
 
 
+def check_detours(lines, blocks, *, axis, start, stop):
+    """Follow physical neighbors, independent of the asset builder's paths."""
+    directions = {(1,0):"east",(-1,0):"west",(0,1):"south",(0,-1):"north"}
+    if axis not in (0,2) or stop<=start:
+        raise ValueError("invalid compact corridor extent")
+    advance = (1,0) if axis==0 else (0,1)
+    wires = {p for p,b in blocks.items() if b!=SUPPORT}
+    if len(blocks)!=2*len(wires) or any(blocks.get((x,y-1,z))!=SUPPORT for x,y,z in wires):
+        raise ValueError("compact corridor has a missing or stray support")
+    if any((x+dx,y+dy,z+dz) in wires for x,y,z in wires for dx,dz in directions for dy in (1,2)):
+        raise ValueError("compact lanes cross without vertical clearance")
+    covered, counts = set(), Counter()
+    for (lane,y), old in lines.items():
+        source = (start,y,lane) if axis==0 else (lane,y,start)
+        end = (stop-1,y,lane) if axis==0 else (lane,y,stop-1)
+        before = [i for i,b in enumerate(old) if b!=DUST]
+        if len(before)<2:
+            raise ValueError("a compact lane needs two anchored refreshes")
+        dx,dz=advance
+        forward = dict(old[before[0]].properties)["facing"] == directions[-dx,-dz]
+        sign = 1 if forward else -1
+        point, previous = source, None
+        path = []
+        while True:
+            if point not in wires or point in covered:
+                raise ValueError("disconnected, shared or cyclic compact lane")
+            path.append(point)
+            covered.add(point)
+            x,y,z=point
+            adjacent = [(x+dx,y,z+dz) for dx,dz in directions]
+            choices = [p for p in adjacent if p in wires and p!=previous]
+            if point==end and not choices:
+                break
+            if len(choices)!=1 or point==end:
+                raise ValueError("compact lane has a branch or missing endpoint")
+            previous,point=point,choices[0]
+
+        after = [i for i,p in enumerate(path) if blocks[p]!=DUST]
+        if (len(before)!=len(after) or before[0]!=after[0] or len(old)-before[-1]!=len(path)-after[-1]
+                or any(not min(b-a,2)<=d-c<=14 for a,b,c,d in
+                       zip(before,before[1:],after,after[1:]))):
+            raise ValueError("compact line changed refresh spacing or stage count")
+        for j,k in zip(before,after,strict=True):
+            x,_,z = path[k]
+            step = advance if k==0 else (x-path[k-1][0],z-path[k-1][2])
+            out = advance if k+1==len(path) else (path[k+1][0]-x,path[k+1][2]-z)
+            delay = int(dict(old[j].properties)["delay"])
+            if (step!=out or old[j]!=repeater(directions[sign*advance[0],sign*advance[1]],delay=delay)
+                    or blocks[path[k]]!=repeater(directions[sign*step[0],sign*step[1]],delay=delay)):
+                raise ValueError("compact line changed diode order, direction or delay")
+            counts.update(diodes=1,ticks=delay)
+        for i,p in enumerate(path):
+            if i<=after[0] or i>=after[-1]:
+                coordinate = start+i if i<=after[0] else stop-len(path)+i
+                if p[axis]!=coordinate or p[2-axis]!=lane:
+                    raise ValueError("compact line moved a terminal segment")
+        counts.update(lines=1,detours=int(len(path)>stop-start),blocks_saved=2*(len(old)-len(path)))
+    if covered!=wires:
+        raise ValueError("unconnected conductors in compact corridor")
+    return dict(counts)
+
+
+@lru_cache(maxsize=1)
+def check_compact_step(folded, compact):
+    """Require the original STEP source, then replay the final 14 bent lanes."""
+    if sha256(folded).hexdigest()!=FOLDED_SHA or sha256(compact).hexdigest()!=COMPACT_SHA:
+        raise ValueError("unrecognized compact STEP timing source")
+    reference = check_step_corridors(TEMPLATE.read_bytes(),folded)
+    old, left = _controller_rows(folded)
+    new, right = _controller_rows(compact)
+    proof = new.pop("compaction")
+    first,last,end = 5862,5966,5886
+    new["assigned"] += COMPACT_BLOCKS_SAVED-FOLDED_BLOCKS_SAVED
+    new["max"][2] += last-end
+    if (old!=new or proof.get("source_sha256")!=FOLDED_SHA or
+            proof.get("cuts")!=[dict(axis=2,first=first,stop=last,width=end-first,lanes=14)]):
+        raise ValueError("compact STEP controller changed its fixed interface")
+    active = _pulse_signature(left,old["palette"],first,last)
+    palette = [BlockState.of(p["name"],**p["properties"]) for p in old["palette"]]
+    lines = {p:[palette[left[z][p]] for z in range(first,last)] for p in active}
+    blocks = {(x,y,z):palette[k] for z in range(first,end) for (x,y),k in right[z].items()}
+    counts = check_detours(lines,blocks,axis=2,start=first,stop=end)
+    if len(lines)!=14 or any(n!=proof.get(k) for k,n in counts.items()):
+        raise ValueError("compact STEP delay inventory changed")
+    fixed = {z if z<last else z-(last-end):row for z,row in left.items() if not first<=z<last}
+    if fixed!={z:row for z,row in right.items() if not first<=z<end}:
+        raise ValueError("compact STEP changed outside the isolated corridor")
+    return reference
+
+
 @lru_cache(maxsize=1)
 def _counter_profile(layout):
     """The high reset receipt stays west of the low, repeated counter cells."""
     digest = sha256(layout).hexdigest()
-    if digest == raw_counter.FOLDED_SHA:
+    if digest in (raw_counter.FOLDED_SHA,raw_counter.COMPACT_SHA):
         # Only the western receipt rises above the flat counter.
         return 1, max(p.x for p in raw_counter.RECEIPT_PORTS.values())
     if digest != raw_counter.TEMPLATE_SHA:
@@ -139,7 +248,7 @@ def _counter_profile(layout):
 @lru_cache(maxsize=2)
 def _east_edge(layout):
     """Measure every wrapper block once in its pinned coordinate frame."""
-    if sha256(layout).hexdigest() not in (TEMPLATE_SHA,FOLDED_SHA):
+    if sha256(layout).hexdigest() not in (TEMPLATE_SHA,FOLDED_SHA,COMPACT_SHA):
         raise ValueError("unknown clock layout for clearance measurement")
     with lzma.open(BytesIO(layout),"rb") as stream:
         header = json.loads(stream.readline())
@@ -304,6 +413,7 @@ class ClockControlPartition:
     counter_underpass: bool = False
     counter_shelf: bool = False
     folded: bool = False
+    compact_clock: bool = False
     top = TOP
 
     @property
@@ -317,8 +427,9 @@ class ClockControlPartition:
     def bounds(self):
         lower, upper = self.point(self.metadata["min"]), self.point(self.metadata["max"])
         if self.folded:
-            lower = lower.offset(dz=raw_counter.FOLDED_DEPTH_SAVED)
-            upper = upper.offset(dx=-raw_counter.FOLDED_WIDTH_SAVED)
+            dx, dz = _counter_offset(getattr(self,"compact_clock",False))
+            lower = lower.offset(dz=dz)
+            upper = upper.offset(dx=-dx)
         return Box(lower, upper)
 
     @property
@@ -460,8 +571,12 @@ class ClockControlPartition:
         return updated
 
     def audit(self):
-        if sha256(self.layout).hexdigest() != (FOLDED_SHA if self.folded else TEMPLATE_SHA):
+        if sha256(self.layout).hexdigest() != _layout(self.folded,self.compact_clock)[1]:
             raise ValueError("clock-control layout differs from its recorded placement")
+        if self.compact_clock:
+            with lzma.open(BytesIO(self.layout),"rb") as stream:
+                if json.loads(stream.readline()) != self.metadata:
+                    raise ValueError("compact clock descriptor changed")
         if (_identity(self.mapped) != self.source_identity
                 or sha256(self.mapped.read_bytes()).hexdigest() != self.source_digest
                 or _identity(self.mapped) != self.source_identity):
@@ -470,10 +585,11 @@ class ClockControlPartition:
             child.audit()
             expected = self.point(self.metadata["child_origins"][name])
             if name == "u_raw_counter":
-                if child.folded != self.folded or child.translation != self.translation:
+                if (child.folded != self.folded or child.compact_clock != self.compact_clock
+                        or child.translation != self.translation):
                     raise ValueError("different clock and counter coordinate frames")
                 if self.folded:
-                    expected = expected.offset(dz=raw_counter.FOLDED_DEPTH_SAVED)
+                    expected = expected.offset(dz=_counter_offset(self.compact_clock)[1])
             if self.folded and child.bounds.max.z+1 >= self.translation.z+self.metadata["corridors"]["cuts"][0]["start"]:
                 raise ValueError("clock-control child crosses the folded wire corridor")
             if child.bounds.min != expected:
@@ -599,7 +715,9 @@ class ClockControlPartition:
                 "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
-                "mapped_source_sha256": self.source_digest, "layout_sha256": FOLDED_SHA if self.folded else TEMPLATE_SHA,
+                "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock)[1],
+                **({"compact_clock":True,"compact_clock_routes":self.metadata["compaction"]}
+                   if self.compact_clock else {}),
                 "literal_blocks": sum(child_blocks.values())+self.metadata["assigned"]+speed_selector.NET_BLOCKS,
                 "child_blocks": child_blocks,
                 "additional_interface_blocks": self.metadata["assigned"]+speed_selector.NET_BLOCKS,
@@ -645,7 +763,7 @@ class ClockControlPartition:
                 chunks.add((block.pos.x//16, block.pos.z//16))
         expected = LITERAL_BLOCKS + speed_selector.NET_BLOCKS - COUNTER_BLOCKS + dict(self.children)["u_raw_counter"].literal_blocks
         if self.folded:
-            expected -= FOLDED_BLOCKS_SAVED
+            expected -= COMPACT_BLOCKS_SAVED if self.compact_clock else FOLDED_BLOCKS_SAVED
         if total != expected or routes+len(positions) != total:
             raise ValueError("native cell inventory differs from the literal clock-control layout")
         regions = {(x//32, z//32) for x, z in chunks}
@@ -656,7 +774,8 @@ class ClockControlPartition:
                             "maximum_single_net_delay_lower_bound_redstone_ticks": 0}}
 
 
-def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285, folded=False):
+def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285,
+                        folded=False, compact_clock=False):
     from ..bounded_system import place_startup_control, place_step_control
 
     if set(children) != set(CHILD_TOPS):
@@ -665,9 +784,12 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     source_identity = _identity(source)
     module, description = load_mapped_module(source, TOP)
     net_count = _binding(module)
-    layout = (FOLDED_TEMPLATE if folded else TEMPLATE).read_bytes()
-    if sha256(layout).hexdigest() != (FOLDED_SHA if folded else TEMPLATE_SHA):
+    template, digest = _layout(folded,compact_clock)
+    layout = template.read_bytes()
+    if sha256(layout).hexdigest() != digest:
         raise ValueError("clock-control layout differs from its recorded placement")
+    if compact_clock:
+        check_compact_step(FOLDED_TEMPLATE.read_bytes(),layout)
     with lzma.open(BytesIO(layout), "rb") as stream:
         metadata = json.loads(stream.readline())
         palette = [BlockState.of(p["name"],**p["properties"]) for p in metadata["palette"]]
@@ -677,17 +799,17 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
             or metadata.get("step_native_geometry_sha256")
             != "8473f19ef769772302a1b1e6cd96e35524715104eb4ea4151ada2285a86b7e31"):
         raise ValueError("clock-control layout requires the qualified format-2 source/receipt ticket island at divider bit 17")
-    lower = Vec3(*metadata["min"]).offset(dz=raw_counter.FOLDED_DEPTH_SAVED if folded else 0)
+    counter_shift = _counter_offset(compact_clock)[1] if folded else 0
+    lower = Vec3(*metadata["min"]).offset(dz=counter_shift)
     origin = origin or lower
     delta = Vec3(origin.x-lower.x, origin.y-lower.y, origin.z-lower.z)
     placed = []
     for name in CHILD_TOPS:
         point = delta.offset(*metadata["child_origins"][name])
         if name == "u_raw_counter":
-            if folded:
-                point = point.offset(dz=raw_counter.FOLDED_DEPTH_SAVED)
+            point = point.offset(dz=counter_shift)
             child = RawCounterPartition.from_mapped(children[name], origin=point, surface_y=surface_y,
-                                                    maximum_y=maximum_y, folded=folded)
+                                                    maximum_y=maximum_y, folded=folded, compact_clock=compact_clock)
         elif name == "u_counter_release":
             child = place_counter_release(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y)
         else:
@@ -699,6 +821,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
             child = child.translated(Vec3(point.x-old.x, point.y-old.y, point.z-old.z))
         placed.append((name, child))
     result = ClockControlPartition(source, description["container_sha256"], source_identity,
-                                   tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count, folded=folded)
+                                   tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count,
+                                   folded=folded, compact_clock=compact_clock)
     result.audit()
     return result

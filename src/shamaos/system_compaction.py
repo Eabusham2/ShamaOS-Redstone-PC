@@ -343,7 +343,8 @@ def _chunk_alignments(prepared, geometry):
         # These ordered exits coincide at the two ends of each column.
         # A horizontal phase shift of the logic alone would break them.
         return _device_options(prepared, geometry)
-    dx,dz = clock_shift(clock.translation)
+    dx,dz = (clock_shift(clock.translation, compact_clock=True)
+             if getattr(clock,"compact_clock",False) else clock_shift(clock.translation))
     slack = prepared.metadata.get("device_approach_slack", 0)
     # A move of 16 blocks preserves the clock's chunk coverage. Prefer
     # its nearest copy toward the devices, and also try closing the full

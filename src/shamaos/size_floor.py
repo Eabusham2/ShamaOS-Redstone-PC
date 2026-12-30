@@ -41,14 +41,16 @@ def _extent(width,depth,height):
                 maximum_chunk_width=(width+30)//16,maximum_chunk_depth=(depth+30)//16)
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _stored_clock(control, counter):
     from .hardware import clock_control,raw_counter
     rows = {}
     limits = None
-    folded = sha256(counter).hexdigest() == raw_counter.FOLDED_SHA
+    digest = sha256(counter).hexdigest()
+    compact = digest == raw_counter.COMPACT_SHA
+    folded = compact or digest == raw_counter.FOLDED_SHA
     for packed,source in ((control,clock_control),(counter,raw_counter)):
-        required = source.FOLDED_SHA if folded else source.TEMPLATE_SHA
+        required = source.COMPACT_SHA if compact else source.FOLDED_SHA if folded else source.TEMPLATE_SHA
         if sha256(packed).hexdigest() != required:
             raise ValueError("unrecognized clock data for size floor")
         with lzma.open(BytesIO(packed),"rb") as stream:
@@ -60,9 +62,10 @@ def _stored_clock(control, counter):
                 if folded:
                     # The control tower keeps its own frame. Only the east
                     # and north limits of the counter change.
-                    east -= raw_counter.FOLDED_WIDTH_SAVED
-                    north += raw_counter.FOLDED_DEPTH_SAVED
-                    limits["child_origins"]["u_raw_counter"][2] += raw_counter.FOLDED_DEPTH_SAVED
+                    dx, dz = clock_control._counter_offset(compact)
+                    east -= dx
+                    north += dz
+                    limits["child_origins"]["u_raw_counter"][2] += dz
                 width = east-west+1
                 row_bytes = (width+7)//8
             elif header["min"] != limits["child_origins"]["u_raw_counter"]:
@@ -98,19 +101,23 @@ def _stored_clock(control, counter):
                 checked_alignments=256)
 
 
-def clock_shift(translation):
-    """Closest minimum, leaving the console clearance at least as large."""
+def clock_size(*, compact_clock=False):
     from .hardware import clock_control,raw_counter
-    counts = _stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())["counts"]
+    prefix = "COMPACT_TEMPLATE" if compact_clock else "FOLDED_TEMPLATE"
+    return dict(_stored_clock(*(getattr(m,prefix).read_bytes() for m in (clock_control, raw_counter))))
+
+
+def clock_shift(translation, *, compact_clock=False):
+    """Closest minimum, leaving the console clearance at least as large."""
+    counts = clock_size(compact_clock=compact_clock)["counts"]
     _,_,_,x,z = min((counts[(translation.x+dx)%16][(translation.z+dz)%16],
                      abs(dx)-dz,abs(dz),dx,dz) for dx in range(-8,8) for dz in range(-15,1))
     return x,z
 
 
-def minimum_machine_size(devices):
+def minimum_machine_size(devices, *, compact_clock=False):
     """A lower bound for the compact command with the pinned clock island."""
-    from .hardware import clock_control,raw_counter
-    clock = dict(_stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(), raw_counter.FOLDED_TEMPLATE.read_bytes()))
+    clock = clock_size(compact_clock=compact_clock)
     clock.pop("counts")
     # The device clearance preserves a chunk boundary between the logic
     # envelope and fixed devices. No clock column can count twice.
@@ -139,7 +146,7 @@ def planning_digest(root, geometry):
     return sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 
-def current_estimate(geometry):
+def current_estimate(geometry, *, profile=None):
     """Read the matching planning table without launching Yosys or the router."""
     from .system_build import _repo_root
 
@@ -147,6 +154,10 @@ def current_estimate(geometry):
     source = root / "docs/evidence/flash-chunk-estimate.json"
     try:
         data = json.loads(source.read_bytes())
+        if profile is not None:
+            mode = "balanced" if profile == "compare" else profile
+            if mode != data.get("hierarchy",{}).get("architecture","reference"):
+                return None
         if (data.get("measured_complete_machine") is not False or data.get("native_timing_verified") is not False
                 or data.get("planning_digest") != planning_digest(root,geometry)):
             return None
