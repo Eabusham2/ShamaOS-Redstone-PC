@@ -372,6 +372,10 @@ class LocalTile:
 
     def direct_run(self, net: RoutedNet) -> Iterator[Placement]:
         """Trackless pairs point at each other in the ordinary escape table."""
+        source = self.escapes.get(net.source.pos)
+        if (source is not None and source.escape_z == net.source.pos.z and not source.branch_direction):
+            from .register_pair import paired_arms
+            return chain.from_iterable(paired_arms(self, net).values())
         if net.bit in self.tracks or len(net.sinks) != 1:
             raise ValueError("direct data routes need a single trackless sink")
         a, b = net.source.pos, net.sinks[0].pos
@@ -621,7 +625,7 @@ def shorten_data_branches(tiles: Sequence[LocalTile], clock_bits, clock_port_ent
 def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell_pitch: bool = False,
                  group_port_nets: bool = False, low_profile: bool = False, front_clearance=None,
                  dense_leaf: bool = False, clock_bits=(), cell_order=None,
-                 single_gap=False, compact_contacts=False) -> LocalTile:
+                 single_gap=False, compact_contacts=False, register_pairs=False) -> LocalTile:
     """Plan a bounded native row. With per-cell spacing, cell_stride is its maximum pitch."""
     if max_cells<1:
         raise ValueError("tile cell budget must be positive")
@@ -639,6 +643,12 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     order = connected_order(physical) if cell_order is None else list(cell_order)
     if len(order) != len(physical.cell_types) or set(order) != physical.cell_types.keys():
         raise ValueError("a gate row must contain every native cell exactly once")
+    owners = {}
+    if register_pairs:
+        if not single_gap:
+            raise ValueError("register feedback needs a packed one-column gap")
+        from .register_pair import arrange
+        physical, order, owners = arrange(physical, order, clock_bits, register_pairs)
     origin = physical.origin
     dense = low_profile and (physical.packed_cells or any(physical.cell_template(name).width in (7,9) for name in order))
     all_storage = dense and all(physical.cell_template(name).edge_triggered for name in order)
@@ -655,6 +665,11 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     new_origins = {}
     x = 8 if low_profile else 32
     for name in order:
+        if name in owners:
+            # The selector occupies the open middle of its DFF's return.
+            reg, dx = owners[name]
+            new_origins[name] = new_origins[reg].offset(dx=dx)
+            continue
         new_origins[name] = origin.offset(x)
         x += pitches[name] if compact_cell_pitch else stride
     positions={}
@@ -672,6 +687,13 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
             if endpoint.name.startswith("port:"):
                 pin_cells[endpoint.pos].extend(positions[e.pos].x for e in (net.source,*net.sinks)
                                               if e.name in new_origins)
+    if owners:
+        registers = {reg for reg, _ in owners.values()}
+        for net in physical.nets:
+            if net.source.name in registers and net.source.pin == "Q":
+                for pin in net.sinks:
+                    if pin.name.startswith("port:"):
+                        pin_cells[pin.pos] = [positions[net.source.pos].x]
     # Boundary terminals stay in one clear front strip. Choose the nearest
     # free four-block slot to their connected cells instead of one remote I/O
     # apron, while preserving every named bus and bit index.
@@ -728,10 +750,14 @@ def compact_tile(physical: PhysicalNetlist, *, max_cells: int = 64, compact_cell
     access={p:("north",) for p in positions.values() if p.z==origin.z+front}
     if dense_leaf and order:
         from .parent_density import gate_handoffs
-        direct, remaining = gate_handoffs(updated, native, clock_bits)
+        if register_pairs:
+            from .register_pair import reserve_pairs
+            direct, remaining = reserve_pairs(updated, native, clock_bits)
+        else:
+            direct, remaining = gate_handoffs(updated, native, clock_bits)
         if direct:
             if not remaining:
-                if front > 6 and access and all(p in direct for p in access):
+                if not register_pairs and front > 6 and access and all(p in direct for p in access):
                     # Every exporting wire is flat. Strip the now-unused
                     # stair corridor and replay all native contact checks.
                     return compact_tile(physical, max_cells=max_cells, compact_cell_pitch=True,

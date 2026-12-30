@@ -332,6 +332,19 @@ def _face_leaf(context, cluster_id, finalize_tracks, baseline, *, data=False, st
         trial.packing.update({**best.packing, **trial.packing}, oriented_cells=len(
             trial.modules["leaf", cluster_id].physical.cell_poses))
         best = trial
+    if storage and getattr(context, "native_layout", False):
+        from .register_pair import pair_trials
+        for mode in pair_trials(original, context.clock_signals):
+            trial = _dense_leaf(context, cluster_id, finalize_tracks, best, packed=True,
+                                cell_order=order, single_gap=True, folded_gates=True,
+                                folded_registers=True, register_pairs=mode)
+            if trial is not best:
+                poses = trial.modules["leaf", cluster_id].physical.cell_poses
+                trial.packing.update(register_pairs=sum(v.startswith("return") for v in poses.values()),
+                                     register_pair_mode=mode)
+                best = trial
+                if mode == "feedback":
+                    break
     return best
 
 
@@ -407,7 +420,7 @@ def _pack_gate_row(context, cluster_id, finalize_tracks, normal):
 def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                 baseline: PlacedCluster, *, packed=False, cell_order=None,
                 single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False,
-                orient=False) -> PlacedCluster:
+                orient=False, register_pairs=False) -> PlacedCluster:
     """Bound both longest and total directed delay on a smaller gate row."""
     from ..placement_footprint import ChunkFootprint
     from .route_timing import delay_reader
@@ -421,7 +434,8 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                            group_port_nets=getattr(context, "group_port_nets", False),
                            low_profile=True, dense_leaf=True, packed_cells=packed,
                            cell_order=cell_order, single_gap=single_gap, wider_apron=wider_apron,
-                           folded_gates=folded_gates, folded_registers=folded_registers, orient=orient)
+                           folded_gates=folded_gates, folded_registers=folded_registers, orient=orient,
+                           register_pairs=register_pairs)
     except ValueError:
         return baseline
     a, b = baseline.bounds.size, trial.bounds.size
@@ -467,7 +481,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                 group_port_nets: bool = False, low_profile: bool = False,
                 dense_leaf: bool = False, packed_cells: bool = False, cell_order=None,
                 single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False,
-                orient=False) -> PlacedCluster:
+                orient=False, register_pairs=False) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -553,6 +567,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                        compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,
                        low_profile=low_profile, dense_leaf=dense_leaf, cell_order=cell_order,
                        clock_bits=getattr(context, "clock_signals", ()), single_gap=single_gap,
+                       register_pairs=register_pairs,
                        # Keep the wider landings for busier parent crossings.
                        # Sparse faces predominantly extend straight out.
                        compact_contacts=single_gap and (not boundary_names if wider_apron else len(boundary_names) <= 8))

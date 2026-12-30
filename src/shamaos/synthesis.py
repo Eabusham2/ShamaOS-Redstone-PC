@@ -81,10 +81,14 @@ class PhysicalNetlist:
     def cell_variant(self, name):
         kind = self.cell_types[name]
         folded = self.folded_registers if normalize_cell_type(kind) == "DFF" else self.folded_gates
-        return kind, self.uses_narrow_cell(name), self.packed_cells, folded
+        key = kind, self.uses_narrow_cell(name), self.packed_cells, folded
+        # A return routed behind a selector has more literal blocks than
+        # a normal DFF. Other poses preserve the four-field inventory key.
+        pose = self.cell_poses.get(name, "")
+        return (*key, pose) if pose.startswith("return") else key
 
     def cell_template(self, name):
-        kind, narrow, packed, folded = self.cell_variant(name)
+        kind, narrow, packed, folded = self.cell_variant(name)[:4]
         if name in self.cell_poses:
             from .hardware.logic import oriented_template
             return oriented_template(kind, narrow, packed, folded, self.cell_poses[name])
@@ -97,6 +101,9 @@ class PhysicalNetlist:
             raise ValueError("invalid native circuit orientation inventory")
         for key in self.cell_poses:
             self.cell_template(key)
+        if self.cell_poses:
+            from .hardware.register_pair import validate_feedback
+            validate_feedback(self)
 
     @property
     def track_count(self) -> int:

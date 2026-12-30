@@ -140,6 +140,13 @@ class _TileTiming:
 
     def delays(self, net: RoutedNet) -> Iterator[LocalDelay]:
         if net.bit not in self.tile.tracks:
+            if len(net.sinks) > 1:
+                from .register_pair import paired_arms
+                arms = paired_arms(self.tile, net)
+                for sink in net.sinks:
+                    ticks = sum(_ticks(op.block) for op in arms[sink] if op.block != SUPPORT)
+                    yield LocalDelay(net.bit, net.source, sink, 0, ticks, 0)
+                return
             ticks = sum(_ticks(self.tile.overrides.get(op.pos, op.block))
                         for op in self.tile.direct_run(net) if op.block != SUPPORT)
             yield LocalDelay(net.bit, net.source, net.sinks[0], 0, ticks, 0)

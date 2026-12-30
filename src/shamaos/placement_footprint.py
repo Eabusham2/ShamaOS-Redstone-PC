@@ -127,6 +127,10 @@ class ChunkFootprint:
                 self.point(p.pos.x + dx, p.pos.z + dz)
         for net in tile.physical.nets:
             if net.bit not in tile.tracks:
+                if len(net.sinks) > 1:
+                    for block in tile.direct_run(net):
+                        self.point(block.pos.x + dx, block.pos.z + dz)
+                    continue
                 a, b = net.source.pos, net.sinks[0].pos
                 if a.z == b.z:
                     turn = tile.escapes[a].escape_z + dz

@@ -163,8 +163,11 @@ def router_resource_lower_bound(
 
 
 @lru_cache(maxsize=64)
-def _cell_counts(cell_type: str, narrow=False, packed=False, folded=False) -> tuple[int, int]:
-    blocks = list(template_for(cell_type,narrow=narrow,packed=packed,folded=folded).emitter(Vec3(0, 64, 0), "resource-profile"))
+def _cell_counts(cell_type: str, narrow=False, packed=False, folded=False, pose=None) -> tuple[int, int]:
+    from .hardware.logic import oriented_template
+    template = (oriented_template(cell_type, narrow, packed, folded, pose) if pose else
+                template_for(cell_type, narrow=narrow, packed=packed, folded=folded))
+    blocks = list(template.emitter(Vec3(0, 64, 0), "resource-profile"))
     return len(blocks), len({block.pos for block in blocks})
 
 

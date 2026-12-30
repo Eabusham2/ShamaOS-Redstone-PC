@@ -498,9 +498,10 @@ def _register(origin: Vec3, component: str, *, clock: int, output: int, back: in
 
     for z in range(-7, -back-1, -1):
         yield from _dust(origin, 0, z, component)
-    for x in range(1, output+1):
+    step = -1 if output < 0 else 1
+    for x in range(step, output+step, step):
         if x == output//2:
-            yield from _repeater(origin, x, -back, "east", component)
+            yield from _repeater(origin, x, -back, "east" if step > 0 else "west", component)
         else:
             yield from _dust(origin, x, -back, component)
     for z in range(1-back, 1):
@@ -741,7 +742,7 @@ for _n, _pairs in (("AO21",1),("AO22",2)):
         emitter=partial(_compound, pairs=_pairs, conjunction=True, pitch=2, positive=True))
 
 
-def _folded_select(origin, component, *, invert):
+def _folded_select(origin, component, *, invert, reverse=False):
     """Merge the select at the data inputs and turn both products inward."""
     # At tick two the two dust lanes carry (A | S) and (B | !S).
     # They are isolated from each input by a diode or the selector torch.
@@ -754,8 +755,12 @@ def _folded_select(origin, component, *, invert):
     yield from _dust(origin, 2, 0, component)
     yield from _repeater(origin, 2, -1, "north", component)
     yield _place(origin, 2, 1, -2, SUPPORT, component)
-    yield from _repeater(origin, 1, -2, "west", component)
-    yield _place(origin, 3, 1, -2, WALL_TORCH_E, component)
+    if reverse:
+        yield _place(origin, 1, 1, -2, WALL_TORCH_W, component)
+        yield from _repeater(origin, 3, -2, "east", component)
+    else:
+        yield from _repeater(origin, 1, -2, "west", component)
+        yield _place(origin, 3, 1, -2, WALL_TORCH_E, component)
 
     # Their NOR outputs form the complement of the selected bit at tick
     # four. Restore the specified polarity and exact six/seven-tick delay.
@@ -886,6 +891,10 @@ def oriented_template(kind, narrow, packed, folded, pose, turns=0):
     only selects F/M. Rotated templates expose their new physical pins.
     """
     source = template_for(kind, narrow=narrow, packed=packed, folded=folded)
+    if (type(pose) is str and pose.startswith(("return", "reverse-data"))
+            and type(turns) is int and turns == 0 and packed and folded):
+        from .register_pair import pair_template
+        return pair_template(source, pose)
     names = ''.join(sorted(set(source.pins) - {"Y"}))
     if (type(pose) is not str or not pose or pose[0] not in ("F", "M")
             or sorted(pose[1:]) != list(names) or "Y" not in source.pins
