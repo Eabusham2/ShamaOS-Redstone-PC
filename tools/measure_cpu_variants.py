@@ -33,6 +33,8 @@ VARIANTS = {
     "balanced": ("BALANCED",),
     "sliced": ("SLICED",),
     "balanced_sliced": ("BALANCED", "SLICED"),
+    "pla": ("PLA",),
+    "balanced_pla": ("BALANCED", "PLA"),
     "sha_lanes": ("SHA_LANES",),
     "sha_ports": ("SHA_PORTS",),
     "sha_both": ("SHA_LANES", "SHA_PORTS"),
@@ -234,6 +236,7 @@ def run(work, variants, *, base=None, stall=4, yosys=None):
             else:
                 expected[case] = observed
             schedule = {"reference": "original", "sliced": "reference",
+                        "pla": "reference", "balanced_pla": "balanced",
                         "balanced_sliced": "balanced", "sha_lanes": "reference",
                         "sha_ports": "reference", "sha_both": "reference"}.get(name)
             if schedule in runs and metrics != runs[schedule]["workloads"][case]:
@@ -244,7 +247,7 @@ def run(work, variants, *, base=None, stall=4, yosys=None):
             (directory / "map.json").unlink()
         runs[name] = row
     inputs = ("shama_boot_params.svh", "shama_flash_params.svh", "sha256_compress.sv",
-              "shama_native_cells.svh", "shama_alu_slices.svh")
+              "shama_native_cells.svh", "shama_alu_slices.svh", "shama_control_pla.svh")
     report = dict(variants=runs, wait_clocks=stall, rtl_sha256={
         name: sha256((RTL/name).read_bytes()).hexdigest() for name in inputs}, compared_events={
         case: len(events) for case, (_, events) in expected.items()},

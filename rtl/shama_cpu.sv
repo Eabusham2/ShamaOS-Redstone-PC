@@ -1,5 +1,8 @@
 `include "shama_boot_params.svh"
 `include "shama_native_cells.svh"
+`ifdef SHAMA_CPU_PLA
+`include "shama_control_pla.svh"
+`endif
 `ifdef SHAMA_CPU_SLICED
 `include "shama_alu_slices.svh"
 `endif
@@ -122,6 +125,20 @@ module shama_cpu (
     logic [31:0] ir;
     logic [31:0] immediate_value, branch_target;
     wire [7:0] opcode = ir[31:24];
+`ifdef SHAMA_CPU_PLA
+    wire select_third, is_store, read_unary, test_pair, bump, offset_alu, register_pair;
+    wire subtract, with_carry, shift_left, rotation, shift_one, shift_signed;
+    wire use_or, use_and, use_xor, invert_result, use_sum, use_shift, use_pop;
+    wire choose_op, majority_op, big0_op, big1_op, small0_op, small1_op, read_pmc_word;
+    wire ex_extended, ex_scalar, ex_zn, ex_memory;
+    shama_control_pla execute_controls(
+        .opcode, .extended(ex_extended), .memory(ex_memory), .stream(), .jump(), .branch(),
+        .is_store, .select_third, .read_unary, .test_pair, .bump, .offset_alu, .register_pair,
+        .subtract, .with_carry, .shift_left, .rotation, .shift_one, .shift_signed,
+        .use_or, .use_and, .use_xor, .invert_result, .use_sum, .use_shift, .use_pop,
+        .choose_op, .majority_op, .big0_op, .big1_op, .small0_op, .small1_op, .read_pmc_word,
+        .scalar(ex_scalar), .write_flags(ex_zn));
+`endif
     logic [3:0] rd, ra, rb;
     logic signed [11:0] imm12;
 
@@ -542,7 +559,9 @@ module shama_cpu (
     // CH and MAJ differ only in bit 0. Select their shared four-bit
     // source before decoding it in parallel with the other two ports.
     wire [3:0] third_read = ir[3:0];
+`ifndef SHAMA_CPU_PLA
     wire select_third = opcode[7:1]==OP_CH[7:1] || opcode==OP_RDPMC;
+`endif
     wire [3:0] d_index = select_third ? third_read : rd;
     wire [15:1] select_a, select_b, select_d;
     assign regs[0] = 32'b0;
@@ -719,7 +738,9 @@ module shama_cpu (
 
     // IR is held through every wait state. Supervisor stack transfers use
     // the default full-word size, just like LDW and STW.
+`ifndef SHAMA_CPU_PLA
     wire is_store = opcode==OP_STB || opcode==OP_STH || opcode==OP_STW;
+`endif
     wire [1:0] mem_size = (opcode==OP_LDB || opcode==OP_STB) ? 2'd0 :
                           (opcode==OP_LDH || opcode==OP_STH) ? 2'd1 : 2'd2;
 
@@ -771,7 +792,11 @@ module shama_cpu (
         if (opcode==OP_JMPS || opcode==OP_CALLS) immediate_value[31:20] = {8'd0,ir[23:20]};
         if (opcode==OP_BRS) immediate_value[31:20] = 0;
         // INCNONCE uses the same bus after its acknowledged read.
+`ifdef SHAMA_CPU_PLA
+        if (ex_extended || opcode==OP_INCNONCE) immediate_value = ext_word;
+`else
         if (needs_ext(opcode) || opcode==OP_INCNONCE) immediate_value = ext_word;
+`endif
         if (opcode==OP_LUI) immediate_value = {ext_word[19:0],12'd0};
         branch_target = immediate_value;
 
@@ -857,10 +882,12 @@ module shama_cpu (
     // Select independent short groups beside each adder lane. Only
     // instructions consuming the ALU or Boolean outputs need a defined
     // pair. Address, immediate and arithmetic consumers are disjoint.
+`ifndef SHAMA_CPU_PLA
     wire read_unary = opcode==OP_NEG || opcode==OP_MOV || opcode==OP_NOT;
     wire test_pair = opcode==OP_CMP || opcode==OP_TEST;
     wire bump = opcode==OP_INC || opcode==OP_DEC;
     wire offset_alu = opcode[7:4]==OP_LDB[7:4];
+`endif
     // The 18..1d, 2c..2e and 30..34 families consume rd. Shift
     // instructions use the separate barrel and ignore these selectors.
     wire lhs_d = !opcode[6] && ( (&opcode[5:4]) || (opcode[3] && |opcode[5:4]) );
@@ -882,8 +909,10 @@ module shama_cpu (
     wire pair_op = 0, compare_op = 0, mask_bit = 0;
     wire [31:0] compare_target = 0, compare_source = 0, pair_lhs = 0;
 `endif
+`ifndef SHAMA_CPU_PLA
     wire register_pair = opcode[7:2]==OP_ADD[7:2] ||
                          opcode[7:2]==OP_AND[7:2] || opcode[7:1]==OP_NAND[7:1] || opcode==OP_MAJ;
+`endif
     wire lhs_a = register_pair || offset_alu;
     wire rhs_b = register_pair || (pair_op && !mask_bit);
     for (genvar lane=0; lane<32; lane++) begin : operand_lanes
@@ -906,12 +935,17 @@ module shama_cpu (
         assign alu_left[lane] = d_or_a || h_or_pair || (lane==0 && opcode==OP_INCNONCE);
         assign alu_right[lane] = b_or_imm || combined || (bump && lane==0);
     end
+`ifdef SHAMA_CPU_PLA
+    wire alu_subtract = compare_op || subtract;
+    wire alu_carry_in = with_carry ? flag_c : alu_subtract;
+`else
     // In group 1, use subtraction for 12,13,15..17,19,1b and 1d.
     // Both restoring division operations share the subtract input with CMP.
     wire alu_subtract = compare_op || opcode==OP_CMP ||
         (opcode[7:4]==OP_ADD[7:4] &&
          ((opcode[0] && (opcode[3] || opcode[2])) || (opcode[1] && !opcode[3])));
     wire alu_carry_in=(opcode[7:2]==OP_ADD[7:2] && opcode[0]) ? flag_c : alu_subtract;
+`endif
     wire [31:0] alu_b=alu_right ^ {32{alu_subtract}};
 `ifdef SHAMA_CPU_SLICED
     wire [32:0] alu_wide;
@@ -936,11 +970,19 @@ module shama_cpu (
     function automatic [31:0] reverse_bits(input logic [31:0] value);
         for(integer k=0;k<32;k=k+1) reverse_bits[k]=value[31-k];
     endfunction
+`ifdef SHAMA_CPU_PLA
+    wire [4:0] shift_count=shift_one ? 5'd1 : rb_value[4:0];
+`else
     wire shift_left=opcode==OP_SHL || opcode==OP_ROL;
     wire rotation=opcode==OP_ROL || opcode==OP_ROR;
     wire [4:0] shift_count=opcode==OP_RSH1 ? 5'd1 : rb_value[4:0];
+`endif
     wire [31:0] shift_word=shift_left ? reverse_bits(ra_value) : ra_value;
+`ifdef SHAMA_CPU_PLA
+    wire sign_fill=shift_signed && ra_value[31];
+`else
     wire sign_fill=opcode==OP_SAR && ra_value[31];
+`endif
     wire [31:0] barrel [0:5];
     assign barrel[0]=shift_word;
     // Each stage can wrap only the low 1, 2, 4, 8 or 16 bits. Select
@@ -980,6 +1022,7 @@ module shama_cpu (
     wire [31:0] bit_majority = bit_and | (bit_xor & rd_value);
     logic scalar_op, write_zn;
 
+`ifndef SHAMA_CPU_PLA
     // Decode adjacent encodings together. MOV/LDI and LUI/LDIS pass
     // through OR with a zero operand, leaving the flags untouched.
     wire move_op = opcode[7:1]==OP_MOV[7:1] || opcode[7:1]==OP_LUI[7:1];
@@ -996,6 +1039,7 @@ module shama_cpu (
                    opcode[7:1]==OP_ADDIS[7:1];
     wire use_shift = opcode==OP_SHL || opcode[7:2]==OP_SHR[7:2] || opcode==OP_RSH1;
     wire use_pop = opcode==OP_POP;
+`endif
 `ifdef SHAMA_PRIVATE_STACKS
     wire [31:0] popped = data_selected_word;
 `else
@@ -1009,7 +1053,9 @@ module shama_cpu (
 
     // RDTIME and counter four share the same low word. The bank selects
     // include all upper bits so unassigned counter numbers still read zero.
+`ifndef SHAMA_CPU_PLA
     wire read_pmc_word = opcode==OP_RDPMC;
+`endif
     wire read_counts = read_pmc_word && ir[11:3]==0;
     wire read_debug = read_pmc_word && ir[11:3]==4;
     wire use_register = read_pmc_word && ir[11:4]==1;
@@ -1033,9 +1079,11 @@ module shama_cpu (
     wire [31:0] big0 = rotr(spread,2) ^ rotr(ra_value,22), big1 = f_bsig1(ra_value);
     wire [31:0] small0 = rotr(spread,7) ^ (ra_value>>3), small1 = f_ssig1(ra_value);
     wire [31:0] selected;
+`ifndef SHAMA_CPU_PLA
     wire choose_op = opcode==OP_CH, majority_op = opcode==OP_MAJ;
     wire big0_op = opcode==OP_BSIG0, big1_op = opcode==OP_BSIG1;
     wire small0_op = opcode==OP_SSIG0, small1_op = opcode==OP_SSIG1;
+`endif
     // An inactive pair contributes zero. Join only ten full-width
     // terms and the sparse monitor word on each result bit.
     for (genvar lane=0; lane<32; lane++) begin : scalar_lanes
@@ -1058,6 +1106,10 @@ module shama_cpu (
     end
     always @* begin
         result = selected ^ {32{invert_result}};
+`ifdef SHAMA_CPU_PLA
+        write_zn = ex_zn;
+        scalar_op = ex_scalar || (use_pop && pop_ready);
+`else
         write_zn = (use_or && !move_op) || use_and || use_xor || use_shift || (use_sum && opcode!=OP_LEA);
         // CMP and TEST update flags only. CH through SSIG1 write a
         // register without disturbing the integer flags.
@@ -1065,6 +1117,7 @@ module shama_cpu (
                     (use_sum && opcode!=OP_CMP) || (use_pop && pop_ready) ||
                     opcode[7:2]==OP_CH[7:2] || opcode[7:1]==OP_SSIG0[7:1] ||
                     opcode==OP_RDTIME || read_pmc_word;
+`endif
 `ifndef SHAMA_COMPACT_ARITHMETIC
         case (opcode)
             OP_MUL: begin result = ra_value*rb_value; scalar_op=1; write_zn=1; end
@@ -1210,17 +1263,32 @@ module shama_cpu (
 `else
     wire group_arithmetic = 0, wait_arithmetic = 0;
 `endif
-    wire chain = state==S_EXEC && front_valid && !memory_op(opcode) && !wait_arithmetic && prediction_ok &&
+`ifdef SHAMA_CPU_PLA
+    wire executing_memory = ex_memory;
+`else
+    wire executing_memory = memory_op(opcode);
+`endif
+    wire chain = state==S_EXEC && front_valid && !executing_memory && !wait_arithmetic && prediction_ok &&
                  !dependency && !irq_wait && !invalid_vector;
     wire dispatch = chain ||
         (need_word && valid_fetch && word_matches &&
          (state==S_FETCH_EXT || (!invalid_vector && !irq_wait)));
     wire extension = state==S_FETCH_EXT;
-    wire decode_extension = !extension && needs_ext(decode_op);
     wire [7:0] predict_op = extension ? opcode : decode_op;
     wire [3:0] predict_condition = extension ? rd : decode_word[23:20];
+`ifdef SHAMA_CPU_PLA
+    // ID and EX overlap. ID needs only the five fetch controls and
+    // cannot borrow EX's opcode when the two instructions differ.
+    wire predict_branch, predict_jump, front_extended, front_memory, front_stream;
+    shama_control_pla fetch_controls(.opcode(predict_op), .extended(front_extended),
+        .stream(front_stream), .memory(front_memory), .branch(predict_branch), .jump(predict_jump));
+    wire decode_extension = !extension && front_extended;
+`else
     wire predict_branch = predict_op==OP_BRS || predict_op==OP_BR;
     wire predict_jump = predict_op==OP_JMPS || predict_op==OP_JMP;
+    wire decode_extension = !extension && needs_ext(decode_op);
+    wire front_memory = memory_op(predict_op), front_stream = stream_op(predict_op);
+`endif
     wire [16:0] decoded_target = decode_word[16:0];
     wire target_high = |decode_word[19:17] || ((extension || !predict_branch) && |decode_word[23:20])
                        || (extension && |decode_word[31:24]);
@@ -1248,8 +1316,8 @@ module shama_cpu (
     wire predict_taken = !decode_extension &&
         (predict_jump || (predict_branch && !target_high && hint_taken));
     wire [16:0] predicted_pc = predict_taken ? decoded_target : next_pc[16:0];
-    wire stream_next = decode_extension || group_arithmetic || memory_op(predict_op) ||
-        (stream_op(predict_op) && (!predict_branch || predict_condition<=11));
+    wire stream_next = decode_extension || group_arithmetic || front_memory ||
+        (front_stream && (!predict_branch || predict_condition<=11));
 `ifdef SHAMA_CPU_RETURN
     // The dedicated user stack presents the top word throughout RET.
     // Start IF at EX while the row is still stable. A nested RET reads

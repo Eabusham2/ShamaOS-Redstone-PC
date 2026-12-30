@@ -122,6 +122,45 @@ than the interlocked schedule at the same revision.
 | Balanced with data pairs | 18,542 | 2,576 | 1,074,681 | 234 |
 | Balanced with both | 18,590 | 2,583 | 1,075,277 | 240 |
 
+### Shared instruction control option
+
+`SHAMA_CPU_PLA` selects a [combinational control matrix](../rtl/shama_control_pla.svh).
+It decodes the high opcode nibble into instruction families and reuses low
+nibble terms for the 34 control outputs. AO21 and AO22 gates combine the
+common products. Decode and execute can see different instructions on the
+same edge, so decode has its own copy supplying just the five fetch controls.
+The existing state machine still checks stack bounds, privileges, traps and
+multi-cycle completion. The option adds no state or instruction bits.
+
+The [control tests](../tests/test_control_pla.py) prove all 34 outputs against
+the existing equations for every opcode byte. The paired CPU simulation
+matched 100,000 clocks across all 256 opcode bytes. The [control probe](../tools/measure_control_pla.py)
+compares the full combinational decoder and separately routes a registered
+fetch example with eight opcode inputs and five outputs.
+
+| Measured path | Distributed | Shared |
+| --- | ---: | ---: |
+| Decoder folded cells | 170 | 119 |
+| Decoder packed template blocks | 6,276 | 4,234 |
+| Decoder peak data fanout | 15 | 12 |
+| Decoder combinational ticks | 56 | 37 |
+| Balanced CPU folded cells | 18,011 | 17,951 |
+| Balanced CPU packed template blocks | 1,044,206 | 1,041,211 |
+| Balanced CPU combinational ticks | 236 | 228 |
+| Registered fetch occupied chunks | 232 | 286 |
+| Registered fetch unique blocks | 44,440 | 52,746 |
+| Registered fetch minimum period in ticks | 283 | 272 |
+
+Both fetch examples passed static setup and hold checks with 96-cell groups.
+The routed example saved eleven ticks but used 54 additional chunks. The
+shared decoder therefore remains optional on both schedules.
+
+```sh
+python -m pytest tests/test_control_pla.py
+python tools/measure_control_pla.py --route
+python tools/measure_cpu_variants.py --variant pla --variant balanced --variant balanced_pla --yosys yosys
+```
+
 ### Carry-cancel ALU option
 
 `SHAMA_CPU_SLICED` selects [four eight-bit sections](../rtl/shama_alu_slices.svh)
