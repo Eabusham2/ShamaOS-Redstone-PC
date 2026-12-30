@@ -100,3 +100,22 @@ def test_routed_arithmetic_candidates_include_their_tradeoffs():
     assert pla["grouped"]["all_controls"]["folded_cells"] < pla["distributed"]["all_controls"]["folded_cells"]
     assert pla["grouped"]["registered_fetch"]["occupied_chunks"] > pla["distributed"]["registered_fetch"]["occupied_chunks"]
     assert "100000 clocks" in read("byte-slices")["pin_comparison"]
+
+
+def test_extra_word_tracking_and_control_matrix_work_on_the_same_programs():
+    trial = read("journal-trial")
+    assert not trial["selected"]
+    assert trial["defines"]==["SHAMA_CPU_PLA","SHAMA_GPU_WORD_JOURNAL"]
+    for key,directory in (("editor","compact-rtl"),("apps","flash-apps")):
+        base = read(directory+"/session")
+        run = trial[key]
+        assert run["firmware_sha256"]==base["firmware_sha256"]
+        assert run["rtl_source_digest"]==base["rtl_source_digest"]
+        assert run["architecture"]=="journal" and not run["physical_runtime_verified"]
+        assert [(r["name"],r["rows_sha256"]) for r in run["frames"]]==[
+            (r["name"],r["rows_sha256"]) for r in base["frames"]]
+        assert all(n==0 for n in trial["differing_pixels"][key].values())
+        assert run["frames"][-1]["core_edges"] < base["frames"][-1]["core_edges"]
+    assert trial["editor"]["program_checked"] and trial["editor"]["save_reopen_checked"]
+    assert trial["apps"]["apps_checked"]
+    assert trial["periodic"]["miner"]==read("app-cycles")["miner"]

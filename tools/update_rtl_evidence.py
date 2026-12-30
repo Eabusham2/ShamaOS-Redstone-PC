@@ -132,6 +132,20 @@ def publish(args):
                     where.mkdir(exist_ok=True)
                     shutil.copyfile(raw,where/raw.name)
         _write(dest/"processor-reference.json",dict(stages["reference"], differing_pixels=changes))
+        extra = (args.journal_editor,args.journal_apps,args.journal_cycles)
+        if any(extra):
+            if not all(extra):
+                raise ValueError("all three experimental traces must be provided together")
+            experimental = collect(*extra)
+            for part in ("editor","apps","periodic"):
+                result = experimental[part]
+                if (result["architecture"]!="journal" or result["physical_runtime_verified"] is not False or
+                        result["firmware_sha256"]!=firmware or result["rtl_source_digest"]!=rtl):
+                    raise ValueError("experimental journal results use different inputs")
+            changes_to_balanced = {key:verify_pair(getattr(args,"balanced_"+key),getattr(args,"journal_"+key))
+                                   for key in ("editor","apps")}
+            _write(dest/"journal-trial.json",dict(experimental,differing_pixels=changes_to_balanced,
+                selected=False,defines=["SHAMA_CPU_PLA","SHAMA_GPU_WORD_JOURNAL"]))
         for item,folder,source,stem in ((video,"sprite-pages",args.sprites,"pages"),
                                         (live,"miner-live",args.live,"live")):
             prefix = dest/folder
@@ -154,6 +168,8 @@ if __name__=="__main__":
     for schedule in ("reference","balanced"):
         for part in ("editor","apps","cycles"):
             parser.add_argument("--"+schedule+"-"+part, type=Path,required=True)
+    for part in ("editor","apps","cycles"):
+        parser.add_argument("--journal-"+part,type=Path)
     parser.add_argument("--sprites",type=Path,required=True)
     parser.add_argument("--live",type=Path,required=True)
     parser.add_argument("--output",type=Path,default=ROOT/"docs/evidence")
