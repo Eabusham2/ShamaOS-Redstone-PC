@@ -59,6 +59,7 @@ module cpu_pipeline;
            (inject==2 && state==2 && instruction[31:24]==8'h19 && !freeze) ||
 `ifndef BASELINE
            (inject==3 && state==0 && instruction[31:24]==8'h52 && cpu.front_valid) ||
+           (inject==5 && state==3 && cpu.data_hit && !freeze) ||
 `endif
            (inject==4 && state==2 && instruction[31:24]==8'h43 && !freeze))) begin
             event_valid=1;

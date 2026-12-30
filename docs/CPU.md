@@ -38,8 +38,11 @@ the same encoding, privilege checks, trap frame and counter definitions.
 | --- | --- |
 | `SHAMA_CPU_BYPASS` | Mask the stale row in the read decoder and select the pending scalar in the last pair on each of the three read ports. Each result bit has three additional local taps. Register zero stays hardwired. SHAROUND, SYS, CFLUSH and IRET still interlock. |
 | `SHAMA_CPU_FLAG_HINTS` | Predict from stable flags. If the current operation is writing flags, use branch direction as the fallback. Execute checks the prediction and cancels a wrong successor. |
-| `SHAMA_CPU_LOOP_EXIT` | For DEC followed by backward BRS.NE, predict exit when the input is one or use the completed decrement’s Z flag. Both instructions retire and remain separately interruptible. |
+| `SHAMA_CPU_LOOP_EXIT` | Resolve BRS.EQ and BRS.NE directly after INC, DEC, SUB, SUBI, SUBIS or CMP. The hint works in either direction and uses the saved Z flag if the producer has already completed. |
 | `SHAMA_CPU_RETURN` | Read the legal user return target directly from the selected private stack row during execute. Fetch a resolved call target during the independent stack setup phase. The supervisor keeps its protected RAM stack. |
+| `SHAMA_CPU_EXEC_MATRIX` | Share 31 execute controls across arithmetic, Boolean, shift and other instruction families. Fetch has its own five control terms. |
+| `SHAMA_CPU_ARITHMETIC_FETCH` | Start fetching a sequential instruction during a 16-cycle multiply, divide or modulo operation, including across an instruction-line boundary. |
+| `SHAMA_CPU_PAIR_READ` | Issue a matching second word on the existing memory port when decode accepts the adjacent load and no instruction fetch owns the port. |
 
 All schedules share the integer adder for the nonce increment and reuse the
 compact writeback selector for a latched scalar. Independent zero and sign
@@ -47,29 +50,48 @@ flag enables remove state transition muxes from the final arithmetic pair.
 A counter read samples its pre-increment value. Faster execution changes the
 elapsed cycle count while preserving the instruction count.
 
+The loop counter is the ordinary architectural operand. A subtract or
+comparison with no incoming borrow reaches zero exactly when all 32 bits
+of `left XOR ~right` are high. Increment reaches zero on an all-ones
+input. The predictor checks these existing lanes before the sum settles.
+The [counter tests](../tests/test_cpu_frontend.py) cover six producer
+opcodes, both conditional exits, stalled reads and interrupts. A hot
+single-word instruction stream can already retire one instruction per
+active edge. Fusing a decrement with its branch would remove a Step,
+debug and interrupt boundary. Both remain independently visible.
+
 ### Automatic caches
 
 The default instruction cache has four direct-mapped pairs with separate
 word-valid bits. The tag includes privilege and every offset bit needed by
-the larger of the linked firmware and user windows. A separate data word
-caches repeated reads, including byte and halfword loads. A completed store
+the larger of the linked firmware and user windows. The reference schedule
+keeps a separate data word. The balanced CPU uses one aligned two-word
+line with a common tag and individual valid bits. Either half can fill
+first. A completed store
 invalidates conflicting data, including partial, SHA and nonce writes.
 Writes in the visible program window invalidate user code. Reset, app
 replacement, FENCE and CFLUSH invalidate both caches. MMIO bypasses them.
 These small buffers are separate from the existing 8 KiB executable store
 counted by the FAST meter.
 
+On a data hit the resident word goes straight to writeback. If the next
+instruction is already decoded, its fetch can use the free bus on the
+same edge. An interrupt suppresses that handoff. Stores invalidate at the
+owner’s latched address, keeping fetch arbitration off the invalidation
+path. For two consecutive LDWs, the compact refill checks a common base,
+unchanged address register, aligned data pair and identical signed
+displacement group. It can advance bit 2 directly. All other accesses
+keep the normal load path.
+
 Two additional options can be enabled independently of the schedule.
 
 - `SHAMA_CPU_INSTRUCTION_PAIRS` keeps eight words in two sets with two
   ways each. It fills a matching partial pair first, then an empty way,
   then the least recently used way. The selected way stays fixed through
-  bus stalls. The adjacent instruction can refill while an even-addressed
-  MUL, DIV or MOD occupies the arithmetic unit.
+  bus stalls. It supports the same overlapping MUL, DIV and MOD fetches.
 - `SHAMA_CPU_DATA_PAIRS` holds two fully associative pairs with the same
-  replacement policy. Two adjacent LDW instructions can use consecutive
-  port transfers if the second instruction dispatches, its base is unchanged,
-  the addresses share an aligned pair, and fetch leaves the port free.
+  replacement policy. Its full signed displacement check also accepts
+  adjacent loads with an unaligned base and aligned effective address.
   A pending second read continues through execute into load. A miss for
   an isolated word requires just one transfer.
 
@@ -87,56 +109,65 @@ counters on its own clock. A local Git reference is optional.
 
 ```sh
 python -m pytest tests/test_cpu_frontend.py tests/test_cpu_pipeline.py
-python tools/measure_cpu_variants.py --all --base e8b133f --yosys yosys
+python tools/measure_cpu_variants.py --variant balanced --variant both --variant instruction --variant data --yosys yosys --report build/cpu-schedules.json
 ```
 
-With four wait clocks per request, the eight programs produced 1,993
-matching trace events per configuration. The following values are simulated
-CPU clocks from user entry through halt. The last column enables both
-optional paired caches on the balanced schedule.
+With four wait clocks per request, the [eight programs](evidence/cpu-schedules.json)
+produced 1,993 matching trace events per configuration. The following
+values are simulated CPU clocks from user entry through halt. The last
+column enables both optional associative caches on the balanced schedule.
 
-| Program | Reference | Balanced | Balanced with both paired caches |
+| Program | Reference | Balanced | Balanced with both associative caches |
 | --- | ---: | ---: | ---: |
 | Independent arithmetic | 354 | 352 | 352 |
 | Dependent arithmetic | 611 | 420 | 420 |
 | Branches with stable flags | 485 | 352 | 352 |
 | Calls and returns | 674 | 544 | 544 |
-| Multiply loop | 136 | 134 | 125 |
+| Multiply loop | 136 | 125 | 125 |
 | Conflicting code addresses | 652 | 647 | 159 |
-| Adjacent word scan | 581 | 579 | 517 |
-| Repeated adjacent loads | 1,057 | 1,055 | 551 |
+| Adjacent word scan | 581 | 517 | 517 |
+| Repeated adjacent loads | 1,057 | 425 | 425 |
 
-The isolated CPU maps at d3992ea used Yosys 0.33, ABC data gates and wide
-reduction folding. The later SHA layout changes are measured separately below. The block column sums packed gate and register
-templates. Delay counts only combinational gate ticks. Placement, routing,
-clock distribution, setup and hold, and Minecraft execution remain outside
-this measurement. The balanced and paired options use more template blocks
-than the interlocked schedule at the same revision.
+The sequential scan still reads all 64 words. The repeated pair reads
+twice and hits locally 126 times. The two-way instruction option helps
+conflicting addresses, but adds 21 gate ticks to the balanced CPU map.
+
+The isolated maps use Yosys 0.33, ABC data gates and wide reduction
+folding. The block column sums packed gate and register templates. Delay
+counts only combinational gate ticks. Placement, routing, clock distribution,
+setup and hold, and Minecraft execution remain outside this measurement.
+The balanced CPU spends 34 extra registers on the second data word and
+refill control. Compared with the previous balanced design, it saves 169
+folded cells, 1,855 template blocks and 30 gate ticks. The separate
+processor folding report also applies further compound gate reductions.
 
 | Configuration | Folded cells | Registers | Template blocks | Gate ticks |
 | --- | ---: | ---: | ---: | ---: |
-| Original e8b133f | 18,047 | 2,466 | 1,044,804 | 274 |
-| Reference at d3992ea | 17,895 | 2,458 | 1,035,793 | 239 |
-| Balanced | 18,043 | 2,458 | 1,044,282 | 236 |
-| Balanced with instruction pairs | 18,103 | 2,465 | 1,045,970 | 234 |
-| Balanced with data pairs | 18,542 | 2,576 | 1,074,681 | 234 |
-| Balanced with both | 18,590 | 2,583 | 1,075,277 | 240 |
+| [Previous balanced at 8117b6a](https://github.com/Eabusham2/ShamaOS-Redstone-PC/blob/8117b6ac41a6609b0ad4af604b2ea21b66a671ba/docs/CPU.md) | 18,011 | 2,458 | 1,044,206 | 236 |
+| Reference | 17,911 | 2,458 | 1,037,493 | 238 |
+| Balanced | 17,842 | 2,492 | 1,042,351 | 206 |
+| Balanced with two-way instruction lines | 17,890 | 2,499 | 1,045,195 | 227 |
+| Balanced with two-way data lines | 18,173 | 2,576 | 1,062,946 | 212 |
+| Balanced with both | 18,234 | 2,583 | 1,065,853 | 237 |
 
-### Shared instruction control option
+### Shared instruction control
 
-`SHAMA_CPU_PLA` selects a [combinational control matrix](../rtl/shama_control_pla.svh).
-It decodes the high opcode nibble into instruction families and reuses low
+The balanced schedule uses a [combinational control matrix](../rtl/shama_control_pla.svh)
+in execute. `SHAMA_CPU_PLA` explicitly applies the matrix to both stages.
+The matrix decodes the high opcode nibble into instruction families and reuses low
 nibble terms for the 34 control outputs. AO21 and AO22 gates combine the
 common products. Decode and execute can see different instructions on the
-same edge, so decode has its own copy supplying just the five fetch controls.
+same edge. The execute stage uses 31 controls. Fetch uses five, of which
+two have the same role as the execute stage’s extension and memory terms.
 The existing state machine still checks stack bounds, privileges, traps and
 multi-cycle completion. The option adds no state or instruction bits.
 
 The [control tests](../tests/test_control_pla.py) prove all 34 outputs against
-the existing equations for every opcode byte. The paired CPU simulation
-matched 100,000 clocks across all 256 opcode bytes. The [control probe](../tools/measure_control_pla.py)
-compares the full combinational decoder and separately routes a registered
-fetch example with eight opcode inputs and five outputs.
+the existing equations for every opcode byte. The paired simulation
+checks CPU state and memory transactions with and without the fetch
+matrix. The [control probe](../tools/measure_control_pla.py)
+compares the full combinational decoder and separately routes both stages
+with eight registered opcode inputs and all of their registered outputs.
 
 | Measured path | Distributed | Shared |
 | --- | ---: | ---: |
@@ -144,16 +175,17 @@ fetch example with eight opcode inputs and five outputs.
 | Decoder packed template blocks | 6,276 | 4,234 |
 | Decoder peak data fanout | 15 | 12 |
 | Decoder combinational ticks | 56 | 37 |
-| Balanced CPU folded cells | 18,011 | 17,951 |
-| Balanced CPU packed template blocks | 1,044,206 | 1,041,211 |
-| Balanced CPU combinational ticks | 236 | 228 |
-| Registered fetch occupied chunks | 232 | 286 |
-| Registered fetch unique blocks | 44,440 | 52,746 |
-| Registered fetch minimum period in ticks | 283 | 272 |
+| Registered fetch occupied chunks | 211 | 231 |
+| Registered fetch unique blocks | 38,610 | 46,646 |
+| Registered fetch minimum period in ticks | 209 | 232 |
+| Registered execute occupied chunks | 481 | 375 |
+| Registered execute unique blocks | 167,710 | 127,152 |
+| Registered execute minimum period in ticks | 624 | 329 |
 
-Both fetch examples passed static setup and hold checks with 96-cell groups.
-The routed example saved eleven ticks but used 54 additional chunks. The
-shared decoder therefore remains optional on both schedules.
+All four [routed examples](evidence/pla.json) passed static setup and hold
+checks with 96-cell groups. The execute matrix saves 106 occupied chunks
+and 295 ticks on its registered probe, with 30 ticks of hold margin.
+The independent fetch equations save 20 occupied chunks and 23 ticks.
 
 ```sh
 python -m pytest tests/test_control_pla.py
@@ -161,15 +193,19 @@ python tools/measure_control_pla.py --route
 python tools/measure_cpu_variants.py --variant pla --variant balanced --variant balanced_pla --yosys yosys
 ```
 
-### Carry-cancel ALU option
+### Carry-cancel ALU
 
-`SHAMA_CPU_SLICED` selects [four eight-bit sections](../rtl/shama_alu_slices.svh)
-on either schedule. The existing subtraction and carry controls feed the
+The synthesized balanced CPU uses [four eight-bit sections](../rtl/shama_alu_slices.svh).
+`SHAMA_CPU_SLICED` selects the same structure in RTL simulations on
+either schedule. The existing subtraction and carry controls feed the
 sections. Each section reuses the AND and OR terms for Boolean operations,
 parity and lookahead, and computes pair, quartet and byte summaries in
 parallel with its incoming carry. Only the next section needs that byte’s
-carry output. The second step of compact multiplication and division keeps
-its existing adder.
+carry output. The second step of compact multiplication and division uses
+the sum-only section. It can omit unused Boolean taps. When the operands
+disagree, the next carry equals the current carry. When they agree, their
+common value determines the next carry. A locally generated carry takes
+priority even when the byte cancels its input.
 
 A [native carry gate](../src/shamaos/hardware/logic.py) implements
 `C | (A & ~B)`. A is the incoming carry, B cancels it and C is the local
@@ -187,8 +223,7 @@ all 256 opcode bytes.
 
 ```sh
 python -m pytest tests/test_alu_slices.py
-python tools/measure_alu_slices.py --pins
-python tools/measure_alu_slices.py --native --budget 55 --budget 64
+python tools/measure_alu_slices.py --native --budget 64 --budget 55 --pins --word-engine
 python tools/measure_cpu_variants.py --variant sliced --variant balanced --variant balanced_sliced --yosys yosys
 ```
 
@@ -196,25 +231,36 @@ Set `SHAMA_MCHPRS_RUNNER` to the project’s redstone test executable for
 the physical gate transition checks. The isolated word includes the sum,
 carry and three Boolean results. Using the same gate mapping as above,
 the sliced version reduces 266 folded cells to 224, packed template blocks
-from 13,516 to 11,128 and gate delay from 57 to 44 ticks.
+from 13,516 to 10,264 and gate delay from 57 to 44 ticks.
 
 Routing changes the result. The registered byte probe uses the same
-17 input and 33 output registers on each side. The two smaller gate
-budgets enable mirroring and chain ordering. At 64 cells the router
-retained the original arrangement. A single group used the standard
-layout. Each row passed its own static setup and hold checks.
+17 input and 33 output registers on each side. Both gate budgets enable
+mirroring and chain ordering. Each row passed its own static setup and
+hold checks.
 
 | Maximum gates per group | Reference chunks | Sliced chunks | Reference minimum period | Sliced minimum period |
 | --- | ---: | ---: | ---: | ---: |
-| 55 | 218 | 256 | 255 ticks | 251 ticks |
-| 64 | 299 | 331 | 267 ticks | 268 ticks |
-| 128 | 413 | 487 | 297 ticks | 376 ticks |
+| 55 | 191 | 179 | 232 ticks | 165 ticks |
+| 64 | 206 | 213 | 209 ticks | 259 ticks |
 
-The 55-cell layout saved four ticks while adding 38 occupied chunks.
-At the larger budgets both measures grew. The sliced option stays
-separate from the default and balanced schedules. These layouts cover
-only the registered byte and its connections. They do not establish the
-size or clock of the complete CPU.
+The 55-cell layout saves 12 occupied chunks, 4,832 blocks and 67 ticks.
+At 64 cells the same change costs seven chunks and 50 ticks. The
+[registered word trials](evidence/byte-slices.json) provide a separate
+test of the full carry chain. Each uses 96-cell groups, two 32-bit inputs
+and a 33-bit result. The independent Boolean outputs are unused here.
+
+| Registered word | Occupied chunks | Unique blocks | Static minimum period | Hold margin |
+| --- | ---: | ---: | ---: | ---: |
+| Built-in sum | 1,190 | 288,298 | 444 ticks | 19 ticks |
+| Sum-only carry groups | 576 | 221,097 | 506 ticks | 29 ticks |
+| ALU carry groups | 1,183 | 306,274 | 487 ticks | 26 ticks |
+
+All three word layouts passed the same 20 interpreted MCHPRS input
+cases with extended clock phases. The sum-only layout saves 614 chunks
+at this cut while increasing the static minimum period by 62 ticks.
+These results demonstrate why the complete processor comparison must
+include its surrounding routes and timing. The small circuits do not
+determine the clock period or occupied chunks of the connected machine.
 
 Architectural requirements:
 
@@ -279,8 +325,12 @@ rotation directly to its parity inputs. Logical shifts tie high lanes to
 zero. The balanced CPU also enables `SHAMA_CPU_SHA_LANES`. Each stage
 feeds both its sum and its one-bit-shifted carry straight into the next
 stage. The round constant arrives at the last stage, giving the ROM time
-to settle alongside the earlier operations. All 64 rounds, input ordering,
-feed-forward arithmetic, status signals and retirement edges are retained.
+to settle alongside the earlier operations. The message schedule produces
+its last new word on round 47. During rounds 60 through 63, the same adder
+can retire four upper digest words while another lane retires the lower
+words. This removes one full adder. The two final additions of each round
+continue to run in parallel. All 64 rounds, input ordering, feed-forward
+arithmetic, status signals and retirement edges are retained.
 
 `SHAMA_CPU_SHA_PORTS` is a separate experiment. It distributes the manual
 and block selects through local repeaters and selects each lane with an
@@ -289,11 +339,11 @@ increased the routed size and delay of the selector sample.
 
 | Isolated streaming engine | Folded cells | Template blocks | Gate ticks | Peak data fanout |
 | --- | ---: | ---: | ---: | ---: |
-| Reference | 6,345 | 398,743 | 220 | 67 |
-| Grouped carries | 6,327 | 399,470 | 200 | 67 |
-| Grouped carries and alternate selectors | 6,194 | 397,755 | 202 | 36 |
+| Reference | 6,354 | 399,739 | 220 | 67 |
+| Grouped carries | 6,092 | 389,582 | 201 | 65 |
+| Grouped carries and alternate selectors | 5,948 | 389,204 | 198 | 51 |
 
-All three maps have 1,032 registers. The grouped map used 727 additional
+All three maps have 1,032 registers. The grouped map saves 10,157
 template blocks before routing. The [route probe](../tools/measure_sha_lanes.py)
 checks two registered subcircuits with identical endpoints and 64-cell
 groups. The carry sample includes four adjacent lanes of the five-input
@@ -303,10 +353,10 @@ static setup and hold checks.
 
 | Routed sample | Occupied chunks | Unique blocks | Minimum period in ticks |
 | --- | ---: | ---: | ---: |
-| Carry group, original | 156 | 35,476 | 179 |
-| Carry group, balanced | 119 | 30,948 | 157 |
-| Selector, original | 137 | 37,692 | 123 |
-| Selector, optional | 148 | 40,898 | 140 |
+| Carry group, original | 169 | 33,087 | 167 |
+| Carry group, balanced | 119 | 30,292 | 155 |
+| Selector, original | 125 | 32,478 | 105 |
+| Selector, optional | 133 | 35,186 | 115 |
 
 The [wiring checks](../tests/test_sha_lane_layout.py) prove the four fixed
 bit permutations and compare the schedule and visible signals before and

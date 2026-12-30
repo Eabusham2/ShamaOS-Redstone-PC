@@ -1,4 +1,4 @@
-"""Compare a 32-bit ALU and optional small registered byte layouts.
+"""Compare 32-bit arithmetic and optional registered byte and word layouts.
 
 No whole CPU placement or world writer is involved. Reuse each mapped
 byte circuit at every specified gate budget, including the register pins.
@@ -89,6 +89,37 @@ def _route(graph, budget, native):
                 minimum_hold_margin_ticks=timing["minimum_hold_margin_ticks"])
 
 
+def _registered_word(folder, name, yosys):
+    """Compare identical two-stage, 33-bit result interfaces with real carry chains."""
+    from tools.check_registered_datapath import check
+    from tools.measure_logic_area import DATAPATHS
+
+    top = "add32"
+    body = DATAPATHS[top]
+    if name != "baseline":
+        if name not in ("sum", "alu") or "q<=x+y" not in body:
+            raise ValueError("unexpected registered adder interface")
+        stage = (f" wire [32:0] z; shama_alu_slices #(.SUM_ONLY({int(name=='sum')})) "
+                 "unit(x,y,1'b0,z,,,);\n always @")
+        body = body.replace(" always @", stage).replace("q<=x+y", "q<=z")
+    source, mapped = folder/"trial.sv", folder/"trial.json"
+    source.write_text('`include "shama_alu_slices.svh"\nmodule '+top+' '+body+'\nendmodule\n')
+    synthesize_json([source], top=top, output_json=mapped, mapping_mode="abc-data", yosys=yosys)
+    data = json.loads(mapped.read_bytes())
+    data["modules"][top], _ = compact_data(data["modules"][top], wide=True, compounds=True)
+    mapped.write_text(json.dumps(data))
+    part, chunks = _routed(Graph.read(mapped, top), low=True, budget=96, domain_budget=192,
+                           dense=True, port_budget=120, native=True)
+    timing = analyze_register_timing(part.plan, part.placed, period_ticks=8192)
+    if timing["registers"] != 97 or not all(timing[k] for k in
+            ("complete", "setup_ok", "hold_ok", "clock_period_ok")):
+        raise ValueError(f"{name} lost registers or failed timing")
+    return dict(occupied_chunks=chunks, unique_blocks=part.placed.unique_blocks,
+                minimum_period_ticks=timing["minimum_period_ticks"],
+                minimum_hold_margin_ticks=timing["minimum_hold_margin_ticks"],
+                probe=check(top, part, timing))
+
+
 def compare_pins(folder):
     """Run the balanced CPU beside its sliced counterpart on identical clocks."""
     unit, binary = folder/"pair.sv", folder/"pair.vvp"
@@ -131,11 +162,19 @@ if __name__ == "__main__":
     parser.add_argument("--budget", type=int, action="append", help="route both byte circuits at this leaf size")
     parser.add_argument("--report", type=Path)
     parser.add_argument("--pins", action="store_true", help="also compare 100,000 balanced CPU clocks")
+    parser.add_argument("--word-engine", action="store_true",
+                        help="route three 32-bit adders and check their registers in interpreted MCHPRS")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="shama-alu-") as directory:
         report = measure(Path(directory), yosys=args.yosys, budgets=args.budget or (), native=args.native)
         if args.pins:
             report["pin_comparison"] = compare_pins(Path(directory))
+        if args.word_engine:
+            report["registered_words"] = {
+                key: _registered_word(Path(directory), key, args.yosys) for key in ("baseline", "sum", "alu")}
+            report["word_scope"] = (
+                "Isolated 32-bit additions with both inputs registered and 33 result registers. "
+                "All use 96-cell groups. Static timing minima are separate from the long test phases.")
     result = json.dumps(report, indent=2)+"\n"
     if args.report:
         args.report.write_text(result)

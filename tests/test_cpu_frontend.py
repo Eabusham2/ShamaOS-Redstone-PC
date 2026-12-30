@@ -139,8 +139,9 @@ def test_per_instruction_state_for_all_forwarded_ports_and_bulk_writers(core, st
     assert regs[5] == 0 and regs[6] != regs[7] and regs[8] & 16
 
 
+@pytest.mark.parametrize("variant", ["balanced", "both"])
 @pytest.mark.parametrize("inject", [2, 3, 4])
-def test_irq_during_counted_loop_pair_or_return_resumes_precisely(core, inject):
+def test_irq_during_counted_loop_pair_or_return_resumes_precisely(core, inject, variant):
     kernel = RESET + """
         LDI R11 0x02001000
         LDW R12 R11 32
@@ -169,7 +170,8 @@ def test_irq_during_counted_loop_pair_or_return_resumes_precisely(core, inject):
         INC R5
         IRET
     """
-    (regs, _, fault, _), _, _ = _paired(core, source, kernel=kernel, stall=5, hold=True, inject=inject)
+    (regs, _, fault, _), _, _ = _paired(
+        core, source, variant=variant, kernel=kernel, stall=5, hold=True, inject=inject)
     assert not fault and regs[10] == 1 and regs[15] == 77
     assert regs[3:6] == [11, 0, 3]
 
@@ -440,3 +442,47 @@ def test_balanced_line_fills_high_half_first_and_forgets_evicted_sibling(core):
     assert not fault and regs[3:9]==[99,0,99,0,0,99]
     assert [a-0x3000 for _,_,_,fetch,we,a in _bus(core,"balanced") if not (fetch or we)] == [
         4,0,8,12,4]
+
+
+def test_interrupt_on_cache_hit_writes_back_then_replays_the_waiting_header(core):
+    kernel = RESET + """
+        LDI R11 0x02001000
+        LDW R12 R11 32
+        ADD R10 R3 R4
+        IRET
+    """
+    source = """
+        LDIS R1 0x3000
+        LDIS R2 42
+        STW R1 R2 0
+        LDW R3 R1 0
+        LDW R4 R1 0
+        INC R4
+        HLT
+    """
+    (regs, _, fault, _), _, counts = _paired(
+        core, source, variant="balanced", kernel=kernel, inject=5, hold=True, stall=4)
+    assert not fault and counts["data_hits"] == 1
+    assert regs[3:5]==[42,43] and regs[10]==84
+
+
+def test_counted_hint_matches_real_subtract_or_increment_for_all_operands(tmp_path):
+    from test_cpu_compaction import _prove
+    alu = _extract("    logic [31:0] alu_left", "    function automatic [31:0] reverse_bits")
+    outputs = _extract("    wire [31:0] bit_and", "    logic scalar_op")
+    hint = _extract("    wire subtract_count =", "`else\n    wire hint_taken = direction_hint;")
+    _prove(tmp_path, """
+module verify(input [31:0] ra_value,rb_value,rd_value,immediate_value, input [7:0] opcode,predict_op,
+              input [3:0] predict_condition,input flag_z,flag_c,direction_hint,extension,
+              input [5:0] state,output mismatch);
+    localparam [5:0] S_EXEC=2;
+    wire [11:0] imm12=0;
+""" + OPS + alu + outputs + hint + """
+    wire admitted = !extension && predict_op==8'h47 && predict_condition<=1 &&
+                    (opcode==8'h18 || opcode==8'h19 || opcode==8'h12 ||
+                     opcode==8'h1b || opcode==8'h1d || opcode==8'h30);
+    wire zero = state==2 ? alu_value==0 : flag_z;
+    wire expected = admitted ? (predict_condition==0 ? zero : !zero) : direction_hint;
+    assign mismatch = count_branch!=admitted || hint_taken!=expected;
+endmodule
+""")

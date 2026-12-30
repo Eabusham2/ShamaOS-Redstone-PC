@@ -1,5 +1,7 @@
 """Carry-cancel lookahead, registered port behavior and physical carry gates."""
+from hashlib import sha256
 from itertools import product
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,6 +16,24 @@ from shamaos.hardware.register_timing import _GATE
 from shamaos.model import Vec3
 from test_mchprs_runtime import ORIGIN, run_case
 from tools.measure_cpu_variants import RTL, VARIANTS, build, trace
+
+
+def test_registered_word_reports_preserve_stimulus_and_every_result_bit():
+    from tools.check_registered_datapath import examples
+    report = json.loads((RTL.parent/"docs/evidence/byte-slices.json").read_bytes())
+    words = report["registered_words"]
+    vectors = list(examples("add32"))
+    digest = sha256(json.dumps(vectors, sort_keys=True).encode()).hexdigest()
+    assert set(words) == {"sum", "alu", "baseline"}
+    assert len({row["probe"]["revision"] for row in words.values()}) == 1
+    for sample in words.values():
+        probe = sample["probe"]
+        assert probe["backend"] == "interpreted" and probe["settled"]
+        assert probe["vectors_sha256"] == digest and probe["vectors"] == len(vectors)
+        assert probe["steps"] == 5*len(vectors) and probe["output_bits"] == 33
+        assert probe["phase_ticks"] >= sample["minimum_period_ticks"]
+        assert probe["ticks"] == (probe["steps"]+2)*probe["phase_ticks"]
+        assert sample["minimum_hold_margin_ticks"] >= 0
 
 
 @pytest.mark.parametrize("sum_only", [0, 1])

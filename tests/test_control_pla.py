@@ -1,4 +1,5 @@
 """Exhaustively qualify the shared opcode plane before any physical trial."""
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -7,11 +8,25 @@ import sys
 import pytest
 
 from test_cpu_pipeline import RESET
-from tools.measure_control_pla import CONTROLS, probe
+from tools.measure_control_pla import CONTROLS, EXECUTE, FETCH, probe
 from tools.measure_cpu_variants import VARIANTS, build, trace
 
 
 RTL = Path(__file__).resolve().parents[1]/"rtl"
+
+
+def test_execute_matrix_and_independent_fetch_have_same_registered_boundaries():
+    report = json.loads((RTL.parent/"docs/evidence/pla.json").read_bytes())["architecture"]
+    assert set(EXECUTE) & set(FETCH) == {"extended", "memory"}
+    assert set(EXECUTE) | set(FETCH) == set(CONTROLS)
+    for stage, outputs, winner in (("registered_execute", EXECUTE, "grouped"),
+                                   ("registered_fetch", FETCH, "distributed")):
+        current = report[winner][stage]
+        alternative = report["distributed" if winner=="grouped" else "grouped"][stage]
+        assert current["registers"] == alternative["registers"] == 8 + len(outputs)
+        assert min(current["minimum_hold_margin_ticks"], alternative["minimum_hold_margin_ticks"]) >= 0
+        for key in ("occupied_chunks", "unique_blocks", "minimum_period_ticks"):
+            assert current[key] < alternative[key]
 
 
 def test_all_control_lines_match_for_every_opcode_including_reserved_bytes(tmp_path):

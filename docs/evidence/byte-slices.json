@@ -12,27 +12,27 @@
       "registered_byte": {
         "64": {
           "registers": 50,
-          "occupied_chunks": 299,
+          "occupied_chunks": 206,
           "bounds_xyz": [
-            501,
+            500,
             56,
-            163
+            141
           ],
-          "unique_blocks": 77966,
-          "minimum_period_ticks": 267,
-          "minimum_hold_margin_ticks": 21
+          "unique_blocks": 66010,
+          "minimum_period_ticks": 209,
+          "minimum_hold_margin_ticks": 11
         },
         "55": {
           "registers": 50,
-          "occupied_chunks": 218,
+          "occupied_chunks": 191,
           "bounds_xyz": [
             463,
             56,
             137
           ],
-          "unique_blocks": 74556,
-          "minimum_period_ticks": 255,
-          "minimum_hold_margin_ticks": 20
+          "unique_blocks": 68314,
+          "minimum_period_ticks": 232,
+          "minimum_hold_margin_ticks": 13
         }
       }
     },
@@ -41,39 +41,93 @@
         "mapped_cells": 224,
         "folded_cells": 224,
         "registers": 0,
-        "packed_template_blocks": 11128,
+        "packed_template_blocks": 10264,
         "max_gate_ticks": 44,
         "max_data_fanout": 5
       },
       "registered_byte": {
         "64": {
           "registers": 50,
-          "occupied_chunks": 331,
+          "occupied_chunks": 213,
           "bounds_xyz": [
-            540,
-            56,
-            170
+            499,
+            53,
+            142
           ],
-          "unique_blocks": 95666,
-          "minimum_period_ticks": 268,
-          "minimum_hold_margin_ticks": 26
+          "unique_blocks": 78008,
+          "minimum_period_ticks": 259,
+          "minimum_hold_margin_ticks": 17
         },
         "55": {
           "registers": 50,
-          "occupied_chunks": 256,
+          "occupied_chunks": 179,
           "bounds_xyz": [
-            449,
-            56,
-            178
+            453,
+            53,
+            120
           ],
-          "unique_blocks": 87330,
-          "minimum_period_ticks": 251,
-          "minimum_hold_margin_ticks": 27
+          "unique_blocks": 63482,
+          "minimum_period_ticks": 165,
+          "minimum_hold_margin_ticks": 17
         }
       }
     }
   },
   "native_layout": true,
   "scope": "Combinational 32-bit gate costs and optional isolated routed byte. No whole-machine timing, clock qualification or Minecraft world.",
-  "pin_comparison": "CPU matched 100000 clocks across 24 outputs and all 256 opcode bytes"
+  "pin_comparison": "CPU matched 100000 clocks across 24 outputs and all 256 opcode bytes",
+  "registered_words": {
+    "baseline": {
+      "occupied_chunks": 1190,
+      "unique_blocks": 288298,
+      "minimum_period_ticks": 444,
+      "minimum_hold_margin_ticks": 19,
+      "probe": {
+        "backend": "interpreted",
+        "output_bits": 33,
+        "phase_ticks": 808,
+        "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+        "settled": true,
+        "steps": 100,
+        "ticks": 82416,
+        "vectors": 20,
+        "vectors_sha256": "f3cd7418cdddc8e5fcd5cd9f646f2193b217a35c3cf4faf056e11c5e29600391"
+      }
+    },
+    "sum": {
+      "occupied_chunks": 576,
+      "unique_blocks": 221097,
+      "minimum_period_ticks": 506,
+      "minimum_hold_margin_ticks": 29,
+      "probe": {
+        "backend": "interpreted",
+        "output_bits": 33,
+        "phase_ticks": 776,
+        "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+        "settled": true,
+        "steps": 100,
+        "ticks": 79152,
+        "vectors": 20,
+        "vectors_sha256": "f3cd7418cdddc8e5fcd5cd9f646f2193b217a35c3cf4faf056e11c5e29600391"
+      }
+    },
+    "alu": {
+      "occupied_chunks": 1183,
+      "unique_blocks": 306274,
+      "minimum_period_ticks": 487,
+      "minimum_hold_margin_ticks": 26,
+      "probe": {
+        "backend": "interpreted",
+        "output_bits": 33,
+        "phase_ticks": 831,
+        "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+        "settled": true,
+        "steps": 100,
+        "ticks": 84762,
+        "vectors": 20,
+        "vectors_sha256": "f3cd7418cdddc8e5fcd5cd9f646f2193b217a35c3cf4faf056e11c5e29600391"
+      }
+    }
+  },
+  "word_scope": "Isolated 32-bit additions with both inputs registered and 33 result registers. All use 96-cell groups. Static timing minima are separate from the long test phases."
 }

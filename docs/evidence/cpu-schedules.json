@@ -1,0 +1,587 @@
+{
+  "variants": {
+    "reference": {
+      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "defines": [],
+      "workloads": {
+        "independent": {
+          "cycles": 354,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 251,
+          "mispredictions": 1,
+          "data_hits": 0
+        },
+        "dependent": {
+          "cycles": 611,
+          "issued": 386,
+          "fetches": 8,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 189,
+          "parallel": 125,
+          "mispredictions": 1,
+          "data_hits": 0
+        },
+        "stable_flags": {
+          "cycles": 485,
+          "issued": 322,
+          "fetches": 8,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 252,
+          "parallel": 125,
+          "mispredictions": 65,
+          "data_hits": 0
+        },
+        "calls": {
+          "cycles": 674,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 189,
+          "parallel": 0,
+          "mispredictions": 1,
+          "data_hits": 0
+        },
+        "multiply": {
+          "cycles": 136,
+          "issued": 18,
+          "fetches": 6,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 8,
+          "parallel": 0,
+          "mispredictions": 1,
+          "data_hits": 0
+        },
+        "code_conflict": {
+          "cycles": 652,
+          "issued": 129,
+          "fetches": 130,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 0,
+          "parallel": 0,
+          "mispredictions": 1,
+          "data_hits": 0
+        },
+        "adjacent": {
+          "cycles": 581,
+          "issued": 163,
+          "fetches": 8,
+          "reads": 64,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 93,
+          "parallel": 61,
+          "mispredictions": 1,
+          "data_hits": 0
+        },
+        "repeated": {
+          "cycles": 1057,
+          "issued": 259,
+          "fetches": 7,
+          "reads": 128,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 126,
+          "parallel": 62,
+          "mispredictions": 1,
+          "data_hits": 0
+        }
+      },
+      "map": {
+        "mapped_cells": 18687,
+        "folded_cells": 17911,
+        "registers": 2458,
+        "packed_template_blocks": 1037493,
+        "max_gate_ticks": 238,
+        "max_data_fanout": 146
+      }
+    },
+    "balanced": {
+      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "defines": [
+        "SHAMA_CPU_BALANCED"
+      ],
+      "workloads": {
+        "independent": {
+          "cycles": 352,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 251,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "dependent": {
+          "cycles": 420,
+          "issued": 386,
+          "fetches": 8,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 378,
+          "parallel": 314,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "stable_flags": {
+          "cycles": 352,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 188,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "calls": {
+          "cycles": 544,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 189,
+          "parallel": 0,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "multiply": {
+          "cycles": 125,
+          "issued": 18,
+          "fetches": 6,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 8,
+          "parallel": 3,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "code_conflict": {
+          "cycles": 647,
+          "issued": 129,
+          "fetches": 129,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 0,
+          "parallel": 0,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "adjacent": {
+          "cycles": 517,
+          "issued": 163,
+          "fetches": 8,
+          "reads": 64,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 93,
+          "parallel": 61,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "repeated": {
+          "cycles": 425,
+          "issued": 259,
+          "fetches": 7,
+          "reads": 2,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 126,
+          "parallel": 62,
+          "mispredictions": 0,
+          "data_hits": 126
+        }
+      },
+      "map": {
+        "mapped_cells": 18657,
+        "folded_cells": 17842,
+        "registers": 2492,
+        "packed_template_blocks": 1042351,
+        "max_gate_ticks": 206,
+        "max_data_fanout": 149
+      }
+    },
+    "both": {
+      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "defines": [
+        "SHAMA_CPU_BALANCED",
+        "SHAMA_CPU_INSTRUCTION_PAIRS",
+        "SHAMA_CPU_DATA_PAIRS"
+      ],
+      "workloads": {
+        "independent": {
+          "cycles": 352,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 251,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "dependent": {
+          "cycles": 420,
+          "issued": 386,
+          "fetches": 8,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 378,
+          "parallel": 314,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "stable_flags": {
+          "cycles": 352,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 188,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "calls": {
+          "cycles": 544,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 189,
+          "parallel": 0,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "multiply": {
+          "cycles": 125,
+          "issued": 18,
+          "fetches": 6,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 8,
+          "parallel": 3,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "code_conflict": {
+          "cycles": 159,
+          "issued": 129,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 122,
+          "parallel": 60,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "adjacent": {
+          "cycles": 517,
+          "issued": 163,
+          "fetches": 8,
+          "reads": 64,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 93,
+          "parallel": 61,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "repeated": {
+          "cycles": 425,
+          "issued": 259,
+          "fetches": 7,
+          "reads": 2,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 126,
+          "parallel": 62,
+          "mispredictions": 0,
+          "data_hits": 126
+        }
+      },
+      "map": {
+        "mapped_cells": 19067,
+        "folded_cells": 18234,
+        "registers": 2583,
+        "packed_template_blocks": 1065853,
+        "max_gate_ticks": 237,
+        "max_data_fanout": 149
+      }
+    },
+    "instruction": {
+      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "defines": [
+        "SHAMA_CPU_BALANCED",
+        "SHAMA_CPU_INSTRUCTION_PAIRS"
+      ],
+      "workloads": {
+        "independent": {
+          "cycles": 352,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 251,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "dependent": {
+          "cycles": 420,
+          "issued": 386,
+          "fetches": 8,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 378,
+          "parallel": 314,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "stable_flags": {
+          "cycles": 352,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 188,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "calls": {
+          "cycles": 544,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 189,
+          "parallel": 0,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "multiply": {
+          "cycles": 125,
+          "issued": 18,
+          "fetches": 6,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 8,
+          "parallel": 3,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "code_conflict": {
+          "cycles": 159,
+          "issued": 129,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 122,
+          "parallel": 60,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "adjacent": {
+          "cycles": 517,
+          "issued": 163,
+          "fetches": 8,
+          "reads": 64,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 93,
+          "parallel": 61,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "repeated": {
+          "cycles": 425,
+          "issued": 259,
+          "fetches": 7,
+          "reads": 2,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 126,
+          "parallel": 62,
+          "mispredictions": 0,
+          "data_hits": 126
+        }
+      },
+      "map": {
+        "mapped_cells": 18736,
+        "folded_cells": 17890,
+        "registers": 2499,
+        "packed_template_blocks": 1045195,
+        "max_gate_ticks": 227,
+        "max_data_fanout": 151
+      }
+    },
+    "data": {
+      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "defines": [
+        "SHAMA_CPU_BALANCED",
+        "SHAMA_CPU_DATA_PAIRS"
+      ],
+      "workloads": {
+        "independent": {
+          "cycles": 352,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 251,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "dependent": {
+          "cycles": 420,
+          "issued": 386,
+          "fetches": 8,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 378,
+          "parallel": 314,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "stable_flags": {
+          "cycles": 352,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 315,
+          "parallel": 188,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "calls": {
+          "cycles": 544,
+          "issued": 322,
+          "fetches": 7,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 189,
+          "parallel": 0,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "multiply": {
+          "cycles": 125,
+          "issued": 18,
+          "fetches": 6,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 8,
+          "parallel": 3,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "code_conflict": {
+          "cycles": 647,
+          "issued": 129,
+          "fetches": 129,
+          "reads": 0,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 0,
+          "parallel": 0,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "adjacent": {
+          "cycles": 517,
+          "issued": 163,
+          "fetches": 8,
+          "reads": 64,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 93,
+          "parallel": 61,
+          "mispredictions": 0,
+          "data_hits": 0
+        },
+        "repeated": {
+          "cycles": 425,
+          "issued": 259,
+          "fetches": 7,
+          "reads": 2,
+          "writes": 0,
+          "io_reads": 0,
+          "chains": 126,
+          "parallel": 62,
+          "mispredictions": 0,
+          "data_hits": 126
+        }
+      },
+      "map": {
+        "mapped_cells": 18987,
+        "folded_cells": 18173,
+        "registers": 2576,
+        "packed_template_blocks": 1062946,
+        "max_gate_ticks": 212,
+        "max_data_fanout": 148
+      }
+    }
+  },
+  "wait_clocks": 4,
+  "rtl_sha256": {
+    "shama_boot_params.svh": "e0493f16d0912164572117cb0dcad8ae2471ca4cdc79eba90e9ac483f4142e20",
+    "shama_flash_params.svh": "0a195c554169b544c09e9777ee79db9daf33b83763e4ba909a3fc013969ef161",
+    "sha256_compress.sv": "1706c47c19a2eb3a4b54640e3bd5c49517b5b02833f718194423d364110f6b7d",
+    "shama_native_cells.svh": "a2b07608f8ada7a17bce1df7d1bf2e982b18302c13821189088365da59442d83",
+    "shama_alu_slices.svh": "baeca14dec4cbdd0cae1f67e47c4be0b0f9b44750c50d40eb7c9a9399c0635a8",
+    "shama_control_pla.svh": "9a63f068b46daa4e0b04c05a91743b8c0847967a49e8bf1a2d33e578d950b192"
+  },
+  "compared_events": {
+    "independent": 323,
+    "dependent": 387,
+    "stable_flags": 323,
+    "calls": 387,
+    "multiply": 19,
+    "code_conflict": 130,
+    "adjacent": 164,
+    "repeated": 260
+  },
+  "scope": "Icarus processor only. Template totals and combinational delays exclude placement, routes, clock distribution, setup and hold. No Minecraft timing or world generation.",
+  "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
+}
