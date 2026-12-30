@@ -255,12 +255,17 @@ the same 23 bus groups and 638 memory contacts.
 
 | Storage geometry | Fixed device chunks | Wire chunks | Wire steps | Longest wire, ticks | Bank interval, ticks |
 |---|---:|---:|---:|---:|---:|
-| Four-block reference | 28,725 | 49,019 | 6,511,175 | 595 | 56,460 |
-| Staggered, one decoder | 23,323 | 43,115 | 6,095,551 | 577 | 55,884 |
-| Staggered, 16 branches | 26,405 | 46,192 | 6,330,555 | 589 | 56,012 |
-| Staggered, 32 branches | 26,405 | 46,192 | 6,330,555 | 589 | 56,012 |
+| Four-block reference | 28,725 | 49,019 | 6,511,175 | 595 | 4,358 |
+| Staggered, one decoder | 23,323 | 43,115 | 6,095,551 | 577 | 3,628 |
+| Staggered, 16 branches | 26,405 | 46,192 | 6,330,555 | 589 | 3,696 |
+| Staggered, 32 branches | 26,405 | 46,192 | 6,330,555 | 589 | 3,672 |
 
 The single decoder gave the smallest fixture and lowest required interval.
+The [bank timing model](../src/shamaos/memory_timing.py) follows the serial
+repeater and torch stages, including row selection, returns and branch
+gating, instead of assigning a tick to every block in the bank's physical
+span. Hardware with unknown geometry keeps the conservative length bound.
+These figures are static timing limits for the controller fixture.
 Branch isolation can reduce switching on unselected addresses. The
 [generator](OPTIMIZATION.md) compares the complete routed candidates before
 accepting any substitution.

@@ -16,6 +16,33 @@ def read(key):
     return json.loads((DATA/(key+".json")).read_bytes())
 
 
+def test_shelf_comparison_has_identical_registers_and_safe_local_timing():
+    from copy import deepcopy
+    import pytest
+    from tools.compare_ports import validate, compare
+    from shamaos.generator import source_provenance
+
+    result = read("port-shelves")
+    validate(result)
+    for name, count in (("u_cpu", 2012), ("u_gpu", 1607)):
+        assert result["before"][name]["registers"] == result["after"][name]["clock_receivers"] == count
+    assert result["support"]["u_registers"]["registers"] == 15*32
+    def item(key):
+        return dict(schedule="registers", complete_connection=False, world_generated=False,
+                    native_runtime_verified=False, parts=result[key], source=source)
+    source = source_provenance()
+    assert compare(item("before"),item("after"),item("support")) == result
+    source["files_sha256"].pop("rtl/shama_cpu.sv")
+    with pytest.raises(ValueError, match="source"):
+        compare(item("before"),item("after"),item("support"))
+    for field, value in (("clock_receivers",0), ("local_minimum_ticks",99999),
+                         ("hold_margin_ticks",-1), ("connected",True), ("blocks",1)):
+        altered = deepcopy(result)
+        altered["after"]["u_cpu"][field] = value
+        with pytest.raises(ValueError):
+            validate(altered)
+
+
 def test_all_thirteen_datapaths_have_a_paired_mask_and_minimum_clock():
     records = read("native-layouts")
     assert not records["full_machine_placed"] and not records["runtime_verified"]

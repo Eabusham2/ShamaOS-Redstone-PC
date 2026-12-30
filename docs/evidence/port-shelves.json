@@ -1,0 +1,1024 @@
+{
+  "after": {
+    "u_cpu": {
+      "blocks": 107588985,
+      "bounds": {
+        "max": {
+          "x": 26951,
+          "y": 285,
+          "z": 3344
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "centered_ports": true,
+      "clock_receivers": 2012,
+      "connected": false,
+      "empty": 46787,
+      "footprint": {
+        "chunk_depth": 210,
+        "chunk_width": 1685,
+        "chunk_x_max": 1684,
+        "chunk_x_min": 0,
+        "chunk_z_max": 209,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 1260769280,
+        "occupied_horizontal_chunks": 307063,
+        "occupied_regions": 371
+      },
+      "hold_margin_ticks": 22,
+      "in_game_verified": false,
+      "local_minimum_ticks": 21209,
+      "native_blocks": 819576,
+      "part": "u_cpu",
+      "recipe": {
+        "dense_logic": true,
+        "localize": true,
+        "low_profile": true,
+        "native_layout": true,
+        "port_budget": 120,
+        "stacked_logic": true,
+        "stacked_rows": true
+      },
+      "registers": 2012,
+      "schedule": "registers",
+      "size": {
+        "x": 26952,
+        "y": 346,
+        "z": 3345
+      },
+      "top": "shama_cpu",
+      "wire_and_port_blocks": 106769409
+    },
+    "u_gpu": {
+      "blocks": 41999757,
+      "bounds": {
+        "max": {
+          "x": 11726,
+          "y": 285,
+          "z": 2880
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "centered_ports": true,
+      "clock_receivers": 1607,
+      "connected": false,
+      "empty": 30893,
+      "footprint": {
+        "chunk_depth": 181,
+        "chunk_width": 733,
+        "chunk_x_max": 732,
+        "chunk_x_min": 0,
+        "chunk_z_max": 180,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 418021376,
+        "occupied_horizontal_chunks": 101780,
+        "occupied_regions": 138
+      },
+      "hold_margin_ticks": 22,
+      "in_game_verified": false,
+      "local_minimum_ticks": 13003,
+      "native_blocks": 733097,
+      "part": "u_gpu",
+      "recipe": {
+        "dense_logic": true,
+        "localize": true,
+        "low_profile": true,
+        "native_layout": true,
+        "port_budget": 120,
+        "stacked_logic": true,
+        "stacked_rows": true
+      },
+      "registers": 1607,
+      "schedule": "registers",
+      "size": {
+        "x": 11727,
+        "y": 346,
+        "z": 2881
+      },
+      "top": "shama_gpu",
+      "wire_and_port_blocks": 41266660
+    }
+  },
+  "before": {
+    "u_cpu": {
+      "blocks": 136184139,
+      "bounds": {
+        "max": {
+          "x": 30570,
+          "y": 283,
+          "z": 4166
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": -139
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 2012,
+      "connected": false,
+      "empty": 123614,
+      "footprint": {
+        "chunk_depth": 270,
+        "chunk_width": 1911,
+        "chunk_x_max": 1910,
+        "chunk_x_min": 0,
+        "chunk_z_max": 260,
+        "chunk_z_min": -9,
+        "minimum_anvil_bytes": 1611251712,
+        "occupied_horizontal_chunks": 392356,
+        "occupied_regions": 508
+      },
+      "hold_margin_ticks": 22,
+      "in_game_verified": false,
+      "local_minimum_ticks": 21209,
+      "native_blocks": 819576,
+      "part": "u_cpu",
+      "recipe": {
+        "dense_logic": true,
+        "localize": true,
+        "low_profile": true,
+        "native_layout": true,
+        "port_budget": 120,
+        "stacked_logic": true,
+        "stacked_rows": true
+      },
+      "registers": 2012,
+      "schedule": "registers",
+      "size": {
+        "x": 30571,
+        "y": 344,
+        "z": 4306
+      },
+      "top": "shama_cpu",
+      "wire_and_port_blocks": 135364563
+    },
+    "u_gpu": {
+      "blocks": 43683197,
+      "bounds": {
+        "max": {
+          "x": 11726,
+          "y": 278,
+          "z": 2905
+        },
+        "min": {
+          "x": -390,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 1607,
+      "connected": false,
+      "empty": 34186,
+      "footprint": {
+        "chunk_depth": 182,
+        "chunk_width": 758,
+        "chunk_x_max": 732,
+        "chunk_x_min": -25,
+        "chunk_z_max": 181,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 426205184,
+        "occupied_horizontal_chunks": 103770,
+        "occupied_regions": 142
+      },
+      "hold_margin_ticks": 22,
+      "in_game_verified": false,
+      "local_minimum_ticks": 13003,
+      "native_blocks": 733097,
+      "part": "u_gpu",
+      "recipe": {
+        "dense_logic": true,
+        "localize": true,
+        "low_profile": true,
+        "native_layout": true,
+        "port_budget": 120,
+        "stacked_logic": true,
+        "stacked_rows": true
+      },
+      "registers": 1607,
+      "schedule": "registers",
+      "size": {
+        "x": 12117,
+        "y": 339,
+        "z": 2906
+      },
+      "top": "shama_gpu",
+      "wire_and_port_blocks": 42950100
+    }
+  },
+  "complete_connection": false,
+  "native_runtime_verified": false,
+  "schedule": "registers",
+  "schema": 1,
+  "sources": "cb28aa42373ebb1d92532887bdbb5ca2ba2e79b3e35673c8329b51c5a743bcce",
+  "support": {
+    "u_cache": {
+      "blocks": 118966,
+      "bounds": {
+        "max": {
+          "x": 575,
+          "y": 3,
+          "z": 108
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 56,
+      "connected": false,
+      "empty": 1,
+      "footprint": {
+        "chunk_depth": 7,
+        "chunk_width": 36,
+        "chunk_x_max": 35,
+        "chunk_x_min": 0,
+        "chunk_z_max": 6,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 1044480,
+        "occupied_horizontal_chunks": 251,
+        "occupied_regions": 2
+      },
+      "hold_margin_ticks": 13,
+      "in_game_verified": false,
+      "local_minimum_ticks": 269,
+      "native_blocks": 10780,
+      "part": "u_cache",
+      "recipe": {
+        "dense_logic": true,
+        "low_profile": true,
+        "port_budget": 96,
+        "stacked_logic": true
+      },
+      "registers": 56,
+      "schedule": "registers",
+      "size": {
+        "x": 576,
+        "y": 64,
+        "z": 109
+      },
+      "top": "shama_cache_adapter",
+      "wire_and_port_blocks": 108186
+    },
+    "u_call_stack": {
+      "blocks": 700104,
+      "bounds": {
+        "max": {
+          "x": 208,
+          "y": 28,
+          "z": 1564
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "connected": false,
+      "empty": 4,
+      "footprint": {
+        "chunk_depth": 98,
+        "chunk_width": 14,
+        "chunk_x_max": 13,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 5636096,
+        "occupied_horizontal_chunks": 1368,
+        "occupied_regions": 4
+      },
+      "hold_margin_ticks": null,
+      "in_game_verified": false,
+      "local_minimum_ticks": null,
+      "native_blocks": 162940,
+      "part": "u_call_stack",
+      "registers": null,
+      "schedule": "registers",
+      "size": {
+        "x": 209,
+        "y": 89,
+        "z": 1565
+      },
+      "top": "shama_stack_bank",
+      "wire_and_port_blocks": 537164
+    },
+    "u_clock_control": {
+      "blocks": 1941154,
+      "bounds": {
+        "max": {
+          "x": 20389,
+          "y": 152,
+          "z": 2169
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "connected": false,
+      "empty": 155917,
+      "footprint": {
+        "chunk_depth": 136,
+        "chunk_width": 1275,
+        "chunk_x_max": 1274,
+        "chunk_x_min": 0,
+        "chunk_z_max": 135,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 72445952,
+        "occupied_horizontal_chunks": 17483,
+        "occupied_regions": 102
+      },
+      "hold_margin_ticks": null,
+      "in_game_verified": false,
+      "local_minimum_ticks": null,
+      "native_blocks": 62146,
+      "part": "u_clock_control",
+      "registers": null,
+      "schedule": "registers",
+      "size": {
+        "x": 20390,
+        "y": 213,
+        "z": 2170
+      },
+      "top": "shama_clock_control",
+      "wire_and_port_blocks": 1879008
+    },
+    "u_data_stack": {
+      "blocks": 700104,
+      "bounds": {
+        "max": {
+          "x": 208,
+          "y": 28,
+          "z": 1564
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "connected": false,
+      "empty": 4,
+      "footprint": {
+        "chunk_depth": 98,
+        "chunk_width": 14,
+        "chunk_x_max": 13,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 5636096,
+        "occupied_horizontal_chunks": 1368,
+        "occupied_regions": 4
+      },
+      "hold_margin_ticks": null,
+      "in_game_verified": false,
+      "local_minimum_ticks": null,
+      "native_blocks": 162940,
+      "part": "u_data_stack",
+      "registers": null,
+      "schedule": "registers",
+      "size": {
+        "x": 209,
+        "y": 89,
+        "z": 1565
+      },
+      "top": "shama_stack_bank",
+      "wire_and_port_blocks": 537164
+    },
+    "u_display_bridge": {
+      "blocks": 1221008,
+      "bounds": {
+        "max": {
+          "x": 1741,
+          "y": 268,
+          "z": 377
+        },
+        "min": {
+          "x": -381,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 331,
+      "connected": false,
+      "empty": 1047,
+      "footprint": {
+        "chunk_depth": 24,
+        "chunk_width": 133,
+        "chunk_x_max": 108,
+        "chunk_x_min": -24,
+        "chunk_z_max": 23,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 8826880,
+        "occupied_horizontal_chunks": 2145,
+        "occupied_regions": 5
+      },
+      "hold_margin_ticks": 34,
+      "in_game_verified": false,
+      "local_minimum_ticks": 573,
+      "native_blocks": 69590,
+      "part": "u_display_bridge",
+      "recipe": {
+        "dense_logic": true,
+        "localize": true,
+        "low_profile": true,
+        "native_layout": true,
+        "port_budget": 80,
+        "stacked_logic": true,
+        "stacked_rows": true
+      },
+      "registers": 331,
+      "schedule": "registers",
+      "size": {
+        "x": 2123,
+        "y": 329,
+        "z": 378
+      },
+      "top": "shama_display_bridge",
+      "wire_and_port_blocks": 1151418
+    },
+    "u_flash": {
+      "blocks": 200888,
+      "bounds": {
+        "max": {
+          "x": 624,
+          "y": 47,
+          "z": 145
+        },
+        "min": {
+          "x": -93,
+          "y": -60,
+          "z": -23
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 61,
+      "connected": false,
+      "empty": 84,
+      "footprint": {
+        "chunk_depth": 12,
+        "chunk_width": 46,
+        "chunk_x_max": 39,
+        "chunk_x_min": -6,
+        "chunk_z_max": 9,
+        "chunk_z_min": -2,
+        "minimum_anvil_bytes": 1966080,
+        "occupied_horizontal_chunks": 468,
+        "occupied_regions": 6
+      },
+      "hold_margin_ticks": 13,
+      "in_game_verified": false,
+      "local_minimum_ticks": 397,
+      "native_blocks": 13774,
+      "part": "u_flash",
+      "recipe": {
+        "dense_logic": true,
+        "low_profile": true,
+        "port_budget": 120,
+        "stacked_logic": true
+      },
+      "registers": 61,
+      "schedule": "registers",
+      "size": {
+        "x": 718,
+        "y": 108,
+        "z": 169
+      },
+      "top": "shama_flash_adapter",
+      "wire_and_port_blocks": 187114
+    },
+    "u_gpu_queue_0": {
+      "blocks": 700104,
+      "bounds": {
+        "max": {
+          "x": 208,
+          "y": 28,
+          "z": 1564
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "connected": false,
+      "empty": 4,
+      "footprint": {
+        "chunk_depth": 98,
+        "chunk_width": 14,
+        "chunk_x_max": 13,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 5636096,
+        "occupied_horizontal_chunks": 1368,
+        "occupied_regions": 4
+      },
+      "hold_margin_ticks": null,
+      "in_game_verified": false,
+      "local_minimum_ticks": null,
+      "native_blocks": 162940,
+      "part": "u_gpu_queue_0",
+      "registers": null,
+      "schedule": "registers",
+      "size": {
+        "x": 209,
+        "y": 89,
+        "z": 1565
+      },
+      "top": "shama_stack_bank",
+      "wire_and_port_blocks": 537164
+    },
+    "u_gpu_queue_1": {
+      "blocks": 700104,
+      "bounds": {
+        "max": {
+          "x": 208,
+          "y": 28,
+          "z": 1564
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "connected": false,
+      "empty": 4,
+      "footprint": {
+        "chunk_depth": 98,
+        "chunk_width": 14,
+        "chunk_x_max": 13,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 5636096,
+        "occupied_horizontal_chunks": 1368,
+        "occupied_regions": 4
+      },
+      "hold_margin_ticks": null,
+      "in_game_verified": false,
+      "local_minimum_ticks": null,
+      "native_blocks": 162940,
+      "part": "u_gpu_queue_1",
+      "registers": null,
+      "schedule": "registers",
+      "size": {
+        "x": 209,
+        "y": 89,
+        "z": 1565
+      },
+      "top": "shama_stack_bank",
+      "wire_and_port_blocks": 537164
+    },
+    "u_gpu_queue_2": {
+      "blocks": 700104,
+      "bounds": {
+        "max": {
+          "x": 208,
+          "y": 28,
+          "z": 1564
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "connected": false,
+      "empty": 4,
+      "footprint": {
+        "chunk_depth": 98,
+        "chunk_width": 14,
+        "chunk_x_max": 13,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 5636096,
+        "occupied_horizontal_chunks": 1368,
+        "occupied_regions": 4
+      },
+      "hold_margin_ticks": null,
+      "in_game_verified": false,
+      "local_minimum_ticks": null,
+      "native_blocks": 162940,
+      "part": "u_gpu_queue_2",
+      "registers": null,
+      "schedule": "registers",
+      "size": {
+        "x": 209,
+        "y": 89,
+        "z": 1565
+      },
+      "top": "shama_stack_bank",
+      "wire_and_port_blocks": 537164
+    },
+    "u_gpu_queue_3": {
+      "blocks": 700104,
+      "bounds": {
+        "max": {
+          "x": 208,
+          "y": 28,
+          "z": 1564
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "connected": false,
+      "empty": 4,
+      "footprint": {
+        "chunk_depth": 98,
+        "chunk_width": 14,
+        "chunk_x_max": 13,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 5636096,
+        "occupied_horizontal_chunks": 1368,
+        "occupied_regions": 4
+      },
+      "hold_margin_ticks": null,
+      "in_game_verified": false,
+      "local_minimum_ticks": null,
+      "native_blocks": 162940,
+      "part": "u_gpu_queue_3",
+      "registers": null,
+      "schedule": "registers",
+      "size": {
+        "x": 209,
+        "y": 89,
+        "z": 1565
+      },
+      "top": "shama_stack_bank",
+      "wire_and_port_blocks": 537164
+    },
+    "u_input": {
+      "blocks": 14488735,
+      "bounds": {
+        "max": {
+          "x": 6797,
+          "y": 278,
+          "z": 1450
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 344,
+      "connected": false,
+      "empty": 7277,
+      "footprint": {
+        "chunk_depth": 91,
+        "chunk_width": 425,
+        "chunk_x_max": 424,
+        "chunk_x_min": 0,
+        "chunk_z_max": 90,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 128925696,
+        "occupied_horizontal_chunks": 31398,
+        "occupied_regions": 39
+      },
+      "hold_margin_ticks": 13,
+      "in_game_verified": false,
+      "local_minimum_ticks": 8120,
+      "native_blocks": 178213,
+      "part": "u_input",
+      "recipe": {
+        "dense_logic": true,
+        "low_profile": true,
+        "port_budget": 120,
+        "stacked_logic": true
+      },
+      "registers": 344,
+      "schedule": "registers",
+      "size": {
+        "x": 6798,
+        "y": 339,
+        "z": 1451
+      },
+      "top": "shama_input",
+      "wire_and_port_blocks": 14310522
+    },
+    "u_input_capture": {
+      "blocks": 6392782,
+      "bounds": {
+        "max": {
+          "x": 4223,
+          "y": 249,
+          "z": 827
+        },
+        "min": {
+          "x": -355,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 1156,
+      "connected": false,
+      "empty": 3532,
+      "footprint": {
+        "chunk_depth": 52,
+        "chunk_width": 287,
+        "chunk_x_max": 263,
+        "chunk_x_min": -23,
+        "chunk_z_max": 51,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 46825472,
+        "occupied_horizontal_chunks": 11392,
+        "occupied_regions": 20
+      },
+      "hold_margin_ticks": 5,
+      "in_game_verified": false,
+      "local_minimum_ticks": {
+        "clk": 1540,
+        "queue_clk": 1923
+      },
+      "native_blocks": 178516,
+      "part": "u_input_capture",
+      "recipe": {
+        "dense_logic": true,
+        "localize": true,
+        "low_profile": true,
+        "native_layout": true,
+        "port_budget": 80,
+        "stacked_logic": true,
+        "stacked_rows": true
+      },
+      "registers": 1156,
+      "schedule": "registers",
+      "size": {
+        "x": 4579,
+        "y": 310,
+        "z": 828
+      },
+      "top": "shama_input_capture",
+      "wire_and_port_blocks": 6214266
+    },
+    "u_panel_sample": {
+      "blocks": 4518,
+      "bounds": {
+        "max": {
+          "x": 162,
+          "y": -49,
+          "z": 14
+        },
+        "min": {
+          "x": 8,
+          "y": -60,
+          "z": -10
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 26,
+      "connected": false,
+      "empty": 0,
+      "footprint": {
+        "chunk_depth": 2,
+        "chunk_width": 11,
+        "chunk_x_max": 10,
+        "chunk_x_min": 0,
+        "chunk_z_max": 0,
+        "chunk_z_min": -1,
+        "minimum_anvil_bytes": 106496,
+        "occupied_horizontal_chunks": 22,
+        "occupied_regions": 2
+      },
+      "hold_margin_ticks": null,
+      "in_game_verified": false,
+      "local_minimum_ticks": 24,
+      "native_blocks": 1508,
+      "part": "u_panel_sample",
+      "recipe": {
+        "dense_logic": true,
+        "low_profile": true,
+        "port_budget": 120,
+        "stacked_logic": true
+      },
+      "registers": 26,
+      "schedule": "registers",
+      "size": {
+        "x": 155,
+        "y": 12,
+        "z": 25
+      },
+      "top": "shama_panel_sample",
+      "wire_and_port_blocks": 3010
+    },
+    "u_ram": {
+      "blocks": 176226,
+      "bounds": {
+        "max": {
+          "x": 827,
+          "y": 27,
+          "z": 138
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 12
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 60,
+      "connected": false,
+      "empty": 38,
+      "footprint": {
+        "chunk_depth": 9,
+        "chunk_width": 52,
+        "chunk_x_max": 51,
+        "chunk_x_min": 0,
+        "chunk_z_max": 8,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 1777664,
+        "occupied_horizontal_chunks": 430,
+        "occupied_regions": 2
+      },
+      "hold_margin_ticks": 24,
+      "in_game_verified": false,
+      "local_minimum_ticks": 507,
+      "native_blocks": 13630,
+      "part": "u_ram",
+      "recipe": {
+        "dense_logic": true,
+        "low_profile": true,
+        "port_budget": 104,
+        "stacked_logic": true
+      },
+      "registers": 60,
+      "schedule": "registers",
+      "size": {
+        "x": 828,
+        "y": 88,
+        "z": 127
+      },
+      "top": "shama_ram_adapter",
+      "wire_and_port_blocks": 162596
+    },
+    "u_registers": {
+      "blocks": 163864,
+      "bounds": {
+        "max": {
+          "x": 147,
+          "y": 197,
+          "z": 44
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "connected": false,
+      "empty": 2,
+      "footprint": {
+        "chunk_depth": 3,
+        "chunk_width": 10,
+        "chunk_x_max": 9,
+        "chunk_x_min": 0,
+        "chunk_z_max": 2,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 122880,
+        "occupied_horizontal_chunks": 28,
+        "occupied_regions": 1
+      },
+      "hold_margin_ticks": 7,
+      "in_game_verified": false,
+      "local_minimum_ticks": 24,
+      "native_blocks": 103278,
+      "part": "u_registers",
+      "registers": 480,
+      "schedule": "registers",
+      "size": {
+        "x": 148,
+        "y": 258,
+        "z": 45
+      },
+      "top": "shama_register_bank",
+      "wire_and_port_blocks": 60586
+    },
+    "u_shell_logic": {
+      "blocks": 3183156,
+      "bounds": {
+        "max": {
+          "x": 3411,
+          "y": 227,
+          "z": 406
+        },
+        "min": {
+          "x": -332,
+          "y": -60,
+          "z": -134
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 352,
+      "connected": false,
+      "empty": 1868,
+      "footprint": {
+        "chunk_depth": 35,
+        "chunk_width": 235,
+        "chunk_x_max": 213,
+        "chunk_x_min": -21,
+        "chunk_z_max": 25,
+        "chunk_z_min": -9,
+        "minimum_anvil_bytes": 26169344,
+        "occupied_horizontal_chunks": 6357,
+        "occupied_regions": 16
+      },
+      "hold_margin_ticks": 23,
+      "in_game_verified": false,
+      "local_minimum_ticks": 1915,
+      "native_blocks": 100100,
+      "part": "u_shell_logic",
+      "recipe": {
+        "dense_logic": true,
+        "localize": true,
+        "low_profile": true,
+        "native_layout": true,
+        "port_budget": 80,
+        "stacked_logic": true,
+        "stacked_rows": true
+      },
+      "registers": 352,
+      "schedule": "registers",
+      "size": {
+        "x": 3744,
+        "y": 288,
+        "z": 541
+      },
+      "top": "shama_shell_logic",
+      "wire_and_port_blocks": 3083056
+    },
+    "u_vram": {
+      "blocks": 163899,
+      "bounds": {
+        "max": {
+          "x": 709,
+          "y": 31,
+          "z": 151
+        },
+        "min": {
+          "x": -37,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "centered_ports": false,
+      "clock_receivers": 58,
+      "connected": false,
+      "empty": 24,
+      "footprint": {
+        "chunk_depth": 10,
+        "chunk_width": 48,
+        "chunk_x_max": 44,
+        "chunk_x_min": -3,
+        "chunk_z_max": 9,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 1892352,
+        "occupied_horizontal_chunks": 456,
+        "occupied_regions": 3
+      },
+      "hold_margin_ticks": 13,
+      "in_game_verified": false,
+      "local_minimum_ticks": 349,
+      "native_blocks": 12903,
+      "part": "u_vram",
+      "recipe": {
+        "dense_logic": true,
+        "low_profile": true,
+        "port_budget": 96,
+        "stacked_logic": true
+      },
+      "registers": 58,
+      "schedule": "registers",
+      "size": {
+        "x": 747,
+        "y": 92,
+        "z": 152
+      },
+      "top": "shama_vram_adapter",
+      "wire_and_port_blocks": 150996
+    }
+  },
+  "world_generated": false
+}

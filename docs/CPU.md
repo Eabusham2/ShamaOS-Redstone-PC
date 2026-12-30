@@ -50,10 +50,17 @@ flag enables remove state transition muxes from the final arithmetic pair.
 A counter read samples its pre-increment value. Faster execution changes the
 elapsed cycle count while preserving the instruction count.
 
-The loop counter is the ordinary architectural operand. A subtract or
-comparison with no incoming borrow reaches zero exactly when all 32 bits
-of `left XOR ~right` are high. Increment reaches zero on an all-ones
-input. The predictor checks these existing lanes before the sum settles.
+The architectural register supplies the loop count. A subtract or
+comparison with no incoming borrow reaches zero when its operands
+match. Increment reaches zero on an all-ones input. The loop predictor
+uses the ordinary register and immediate lanes before the live hash
+comparison input enters the ALU. Reading the final ALU propagate bits
+here would create a physical feedback path from returned memory data
+to the address of the same transaction. The [request check](../src/shamaos/hardware/bus_isolation.py)
+traces all 33 response bits against all 38 address and request control
+bits. The [system check](../src/shamaos/bus_dependencies.py) then checks
+combinational paths across the original mapped components. The final
+routed analysis includes the wire delays and clock phases.
 The [counter tests](../tests/test_cpu_frontend.py) cover six producer
 opcodes, both conditional exits, stalled reads and interrupts. A hot
 single-word instruction stream can already retire one instruction per
@@ -130,25 +137,27 @@ column enables both optional associative caches on the balanced schedule.
 
 The sequential scan still reads all 64 words. The repeated pair reads
 twice and hits locally 126 times. The two-way instruction option helps
-conflicting addresses, but adds 21 gate ticks to the balanced CPU map.
+conflicting addresses, but adds 18 gate ticks to the balanced CPU map.
 
 The isolated maps use Yosys 0.33, ABC data gates and wide reduction
 folding. The block column sums packed gate and register templates. Delay
 counts only combinational gate ticks. Placement, routing, clock distribution,
 setup and hold, and Minecraft execution remain outside this measurement.
 The balanced CPU spends 34 extra registers on the second data word and
-refill control. Compared with the previous balanced design, it saves 169
-folded cells, 1,855 template blocks and 30 gate ticks. The separate
-processor folding report also applies further compound gate reductions.
+refill control. Compared with the previous balanced design, it saves 80
+folded cells and 26 gate ticks. Isolating the prediction path and adding
+cache state cost 3,741 more template blocks overall. The separate
+[processor folding report](evidence/processor-folds.json) applies further
+compound gate reductions to the production compilation unit.
 
 | Configuration | Folded cells | Registers | Template blocks | Gate ticks |
 | --- | ---: | ---: | ---: | ---: |
 | [Previous balanced at 8117b6a](https://github.com/Eabusham2/ShamaOS-Redstone-PC/blob/8117b6ac41a6609b0ad4af604b2ea21b66a671ba/docs/CPU.md) | 18,011 | 2,458 | 1,044,206 | 236 |
 | Reference | 17,911 | 2,458 | 1,037,493 | 238 |
-| Balanced | 17,842 | 2,492 | 1,042,351 | 206 |
-| Balanced with two-way instruction lines | 17,890 | 2,499 | 1,045,195 | 227 |
-| Balanced with two-way data lines | 18,173 | 2,576 | 1,062,946 | 212 |
-| Balanced with both | 18,234 | 2,583 | 1,065,853 | 237 |
+| Balanced | 17,931 | 2,492 | 1,047,947 | 210 |
+| Balanced with two-way instruction lines | 17,992 | 2,499 | 1,050,308 | 228 |
+| Balanced with two-way data lines | 18,262 | 2,576 | 1,068,558 | 217 |
+| Balanced with both | 18,329 | 2,583 | 1,071,126 | 232 |
 
 ### Shared instruction control
 
@@ -279,6 +288,24 @@ Local enables feed the scalar write path, the fixed SHA lanes and trap state. Th
 [isolated bank comparison](evidence/cpu-paths.json) measured a peak
 data fanout of 33 sinks, down from 256, with the same 27-tick logic delay.
 External wiring is measured separately during placement.
+
+The [shared-write register bank](../src/shamaos/hardware/register_partition.py)
+places 15 writable words in 32 vertical slices, with three simultaneous
+reads. A hardwired zero supplies the sixteenth word. Each bit has a
+dedicated scalar write lane, six short SHA shift connections, and access to
+the trap and return state. Debug reads expose the raw storage before
+forwarding. On the [standalone fixture](evidence/register-harness.json)
+the 148 × 258 × 45 block bank touches 28 horizontal chunks. Its 849
+surface contacts and 352 direct CPU taps require substantial surrounding
+wiring. The generator charges those leads to the motherboard exactly once.
+
+The [opposing gate rows](../src/shamaos/hardware/register_rows.py) also
+align a four-input product with four source registers and a destination
+register. Raising the clock contact two blocks keeps it off the gate's
+rear output line. The registered AO22 probe drops from 41 to 24 ticks
+and from 2,988 to 2,800 blocks. Its occupied footprint stays at 21 chunks.
+The [electrical test](../tests/test_facing_register_rows.py) checks all
+16 input combinations through two active clock edges for AO22, AOI4 and OAI4.
 
 ## Flags
 

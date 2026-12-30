@@ -33,8 +33,10 @@ The reference path and the balanced path share the four-stage 32-bit
 reads and hardwired R0. The balanced path forwards pending scalar values
 at the read masks, predicts using stable flags, bypasses return address
 setup when the stack is ready, and handles dependent loops without adding
-an instruction. The DEC destination supplies the hardware loop count.
-The exit predictor checks for the last iteration. Both instructions retire,
+an instruction. The architectural register supplies the hardware loop
+count. The predictor checks for the final iteration of an INC, DEC, SUB,
+SUBI, SUBIS or CMP loop. It reads the arithmetic inputs before the shared
+hash comparison mux, keeping the memory response off the request path. Both instructions retire,
 and trap, hold and branch recovery continue to work. With four wait clocks,
 the dependent arithmetic test went from 611 to 420 clocks.
 
@@ -50,16 +52,16 @@ The [gate mapper](../src/shamaos/compact_data.py) tries prewired reductions,
 carry joins and compound Boolean gates on private networks. It checks
 each changed truth table, pin delay, fanout, constant, direction and public
 boundary. Both native choices start from the same ABC mapping. The extra
-folding pass removed 44 CPU and 87 GPU cells in the [balanced maps](evidence/processor-folds.json).
-No register disappeared. Two small examples used more wiring after folding,
-so the physical comparison retains the original map.
+folding pass removed 32 CPU and 82 GPU cells in the [balanced maps](evidence/processor-folds.json).
+All registers remained. One carry probe used more wiring even though it
+needed fewer gates. Both maps remain available for a physical comparison.
 
 The [register pair router](../src/shamaos/hardware/register_pair.py) brings
 Q back behind its selector while retaining the independent output. Busy Q
 nets can use only the short forward path. Existing MUX, NMUX, AO21, AO22
 and lowered enable circuits keep their original gate identities. These
 placements have their own physical counts, direction checks and checkpoint
-replay. A 32-bit enabled row uses 86 occupied chunks and 6,980 wire and
+replay. A 32-bit enabled row uses 85 occupied chunks and 6,980 wire and
 port blocks, compared with 115 chunks and 15,300 blocks. Its minimum
 period is 24 ticks including the register pulse floor.
 
@@ -71,8 +73,9 @@ The four private banks keep pending commands available without competing
 for the CPU's application memory. The packed implementation combines
 adjacent updates, uses glyph-row masks for both fonts, splits at word
 boundaries, clips sprites and lines, and shares coordinate calculations.
-Dirty rows plus word bounds allow partial synchronization of the two
-framebuffers. The bridge receives scanout row and column coordinates
+The copier records changed words separately for the first two affected
+rows and shares a column mask across subsequent changed rows. It can
+recopy a clean word on a later changed row but cannot omit a change. The bridge receives scanout row and column coordinates
 directly. It retains the full 510 panel connections, independent lamp
 latches and stable double-buffer output.
 
@@ -122,8 +125,9 @@ clock-matched branch layer. Local circuits leave three blocks between the
 wire and the highest gate so torches cannot power a support from below.
 A [16-bit registered shifter](../tests/test_parent_trunks.py) checks
 all shift amounts and replays the physical contacts. The 32-bit shifter
-drops from 441 to 363 chunks, and its static minimum period falls from
-432 to 428 ticks.
+drops from 441 to 308 chunks, and its static minimum period falls from
+432 to 410 ticks. A 233-chunk 32-bit adder trial took 441 ticks. The
+selected 212-chunk version needs 340 ticks.
 
 Long motherboard buses can use an additional X plane four blocks below the Z
 branches. Explicit descending stairs have a flat lower contact. Clock,
@@ -147,15 +151,48 @@ The component ceiling is 287, the motherboard can use 301 and 305, and
 the device routes can reach 315 and 319. The upper layers are reserved
 for the circuitry that must cross the processors and memory.
 
+### Processor connections
+
+The [port shelf](../src/shamaos/port_shelf.py) keeps each processor's
+complete interior and reconnects its outer buses. The [measurements](evidence/port-shelves.json)
+cover both processor pairs and 17 supporting circuits. The generator sorts
+groups by their actual destinations, places the port groups across the
+upper front edge, and rebalances clocks after the move. It rejects an
+occluded pin, a missing load, a longer clock period or worse hold margin.
+These are isolated circuit measurements at each circuit's own origin.
+Global translation and surrounding wires can change the final chunk counts.
+
+| Circuit | Contact placement | X × Z chunks | Occupied | Empty | Wire and interface blocks | Local minimum in ticks |
+|---|---|---:|---:|---:|---:|---:|
+| CPU + SHA core | Ends of the original stacks | 1,911 × 270 | 392,356 | 123,614 | 135,364,563 | 21,209 |
+| CPU + SHA core | Elevated front ports | 1,685 × 210 | 307,063 | 46,787 | 106,769,409 | 21,209 |
+| GPU | Ends of the original stacks | 758 × 182 | 103,770 | 34,186 | 42,950,100 | 13,003 |
+| GPU | Elevated front ports | 733 × 181 | 101,780 | 30,893 | 41,266,660 | 13,003 |
+
+Both CPU rows use the same external 480-bit [register bank](REGISTER_BANK.md).
+Both GPU rows use the same four command banks. The comparison excludes those
+banks from both sides. The paired core checks cover 2,012 CPU and 1,607 GPU
+registers, each with a minimum hold margin of 22 ticks. The two front
+shelves remove 30,278,594 wiring and interface blocks. The comparison
+counts unchanged native cells on both sides.
+
+The motherboard keeps clock receipts and activity registers on a single
+face. The router reserves fixed device contacts and three-sided register
+leads before distributing the remaining stairs. It uses the whole contact
+inventory to size the search, including small groups below dense upper
+layers. It skips only stair rows that intersect a physical keepout. The
+[clearance test](../tests/test_shell_columns.py) compares the fast calculation
+against every step on 500 generated stairs.
+
 ## Experiments retained for comparison
 
 | Candidate | Result and current decision |
 |---|---|
-| [Four byte carry-cancel sections](evidence/byte-slices.json) | The 32-bit logic fell from 266 to 224 folded cells. Wiring the byte slice at the two measured cut sizes raised occupancy. The default retains shared arithmetic. |
-| [Central 34-output PLA](evidence/pla.json) | Gate depth fell from 56 to 37 ticks. The routed fetch example grew from 232 to 286 chunks. A second fetch decoder keeps overlapping stages independent. No separate torch ROM was added to the production critical path. |
-| [Complete vertical register banks](REGISTER_BANK.md) | A centered clock and shared Q taps passed simultaneous three-port reads and launch tests. The shared writer includes six physical shifts and a trap input. Duplicating writable state is unnecessary for that design. Large external harnesses still require CPU-level qualification. The deployed alternative uses register pairs. |
-| Paired instruction/data cache fills | Two-way instruction pairs and two associative data pairs use partial fills, unused lines and LRU replacement. They improve specific conflict and adjacent-word workloads at extra cost. They remain opt-in. |
-| [Exact dirty-word journal and control matrix](evidence/journal-trial.json) | Eight sparse entries improve isolated copy latency. The journal adds 420 folded GPU cells. Across both complete app sessions the combined experiment saved 2,308 and 120 cycles, with unchanged final pixels. It stays outside the default search. |
+| [Four byte carry-cancel sections](evidence/byte-slices.json) | The 32-bit expression fell from 266 to 224 folded cells and from 57 to 44 gate ticks. Balanced synthesis uses four eight-bit sections, with Boolean outputs and a shared adder. |
+| [Central 34-output PLA](evidence/pla.json) | The registered execute probe dropped from 481 to 375 chunks and from 624 to 329 ticks. The fetch probe grew from 211 to 231 chunks. The balanced design shares the execute terms and keeps a small independent fetch decoder. |
+| [Vertical register bank](REGISTER_BANK.md) | A centered clock and shared taps provide three simultaneous reads. The shared writer includes six local shifts and a trap input. All 17 captured application frames and CPU cycle counts at the frame checkpoints agree with the ordinary register file. The full comparison charges the surrounding wires. |
+| Automatic cache fills | The balanced CPU fills adjacent data when decode identifies a legal pair. The optional associative caches add partial fills, unused-line selection and LRU replacement. The instruction cache option reduces the conflict trace from 647 to 159 cycles but costs more gates. |
+| [Exact word journal and second control matrix](evidence/journal-trial.json) | The experiment saves 288 cycles on the Editor sequence and zero across the six-app run with selective copying enabled. Its extra address stack and separate fetch matrix remain optional. |
 | [Serial payloads and four-bit ROM](evidence/storage-options.json) | The serial miss requires 3,584 ticks plus external logic. A signal-strength constant table needed up to 282 ticks versus 85 for binary. Binary and parallel paths remain active. |
 | Serial GPU multiplication | Smaller, but adds up to nine clocks and slows some clipped circles. The packed engine keeps the parallel multiplier. |
 
