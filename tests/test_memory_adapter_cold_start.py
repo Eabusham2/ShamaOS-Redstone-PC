@@ -1,6 +1,7 @@
 """Power up the mapped commit and bank-select cones beside preloaded native cells."""
 import json
 from pathlib import Path
+import re
 import shutil
 
 import pytest
@@ -27,10 +28,11 @@ def _cold_cone(tmp_path, region, unguarded):
     if unguarded:
         # Fault control uses the former direct commit logic in the actual adapter.
         original = source.read_text()
-        old = f".CAPACITY_BYTES(`SHAMA_{region.upper()}_BYTES),.GUARDED_WRITE(1)"
-        assert original.count(old) == 1
+        pattern = rf"(\.CAPACITY_BYTES\(`SHAMA_{region.upper()}_BYTES\),\s*\.GUARDED_WRITE\()1\)"
+        modified, count = re.subn(pattern, r"\g<1>0)", original)
+        assert count == 1
         source = tmp_path / source.name
-        source.write_text(original.replace(old, old.replace("GUARDED_WRITE(1)", "GUARDED_WRITE(0)")))
+        source.write_text(modified)
         for name in ("shama_boot_params.svh", "shama_native_cells.svh"):
             shutil.copyfile(ROOT / "rtl" / name, tmp_path / name)
     mapped = synthesize_json([source], top=top, output_json=tmp_path / "mapped.json", repo_root=ROOT)

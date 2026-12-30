@@ -205,6 +205,10 @@ module shama_memory_adapter #(
 `endif
 endmodule
 
+// Icarus 12 evaluates $bits of a local wire too early in a parameter
+// override. Use the same constant for each byte bus and its child port.
+// Word links span the installed power-of-two device. Full byte links
+// must retain all 32 bits so the range check can reject high addresses.
 module shama_cache_adapter(
     input  logic clk,rst,
     input  logic req_valid,req_we,
@@ -224,16 +228,18 @@ module shama_cache_adapter(
     input  logic [31:0] selected_word
 );
 `ifdef SHAMA_WORD_LINKS
-    wire [12:0] byte_address = {req_addr,2'b00};
+    localparam integer BYTE_ADDRESS_BITS = $clog2(`SHAMA_CACHE_BYTES);
+    wire [BYTE_ADDRESS_BITS-1:0] byte_address = {req_addr,2'b00};
 `else
-    wire [31:0] byte_address = req_addr;
+    localparam integer BYTE_ADDRESS_BITS = 32;
+    wire [BYTE_ADDRESS_BITS-1:0] byte_address = req_addr;
 `endif
     // Bit 10 of the word address selects the second 4 KiB bank.
     shama_memory_adapter #(
         .BANK_BITS((`SHAMA_CACHE_BANKS > 1) ? $clog2(`SHAMA_CACHE_BANKS) : 1),
         .ROW_BITS(10), .BANK_COUNT(`SHAMA_CACHE_BANKS),
         .CAPACITY_BYTES(`SHAMA_CACHE_BYTES), .GUARDED_WRITE(1),
-        .ADDRESS_BITS($bits(byte_address))) u(
+        .ADDRESS_BITS(BYTE_ADDRESS_BITS)) u(
         .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,
         .write_commit,.write_data,.selected_word
@@ -260,15 +266,17 @@ module shama_ram_adapter(
     input  logic [31:0] selected_word
 );
 `ifdef SHAMA_WORD_LINKS
-    wire [16:0] byte_address = {req_addr,2'b00};
+    localparam integer BYTE_ADDRESS_BITS = $clog2(`SHAMA_RAM_BYTES);
+    wire [BYTE_ADDRESS_BITS-1:0] byte_address = {req_addr,2'b00};
 `else
-    wire [31:0] byte_address = req_addr;
+    localparam integer BYTE_ADDRESS_BITS = 32;
+    wire [BYTE_ADDRESS_BITS-1:0] byte_address = req_addr;
 `endif
     shama_memory_adapter #(
         .BANK_BITS((`SHAMA_RAM_BANKS > 1) ? $clog2(`SHAMA_RAM_BANKS) : 1),
         .ROW_BITS(10), .BANK_COUNT(`SHAMA_RAM_BANKS),
         .CAPACITY_BYTES(`SHAMA_RAM_BYTES), .GUARDED_WRITE(1),
-        .ADDRESS_BITS($bits(byte_address))) u(
+        .ADDRESS_BITS(BYTE_ADDRESS_BITS)) u(
         .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,
         .write_commit,.write_data,.selected_word
@@ -295,15 +303,17 @@ module shama_flash_adapter(
     input  logic [31:0] selected_word
 );
 `ifdef SHAMA_WORD_LINKS
-    wire [17:0] byte_address = {req_addr,2'b00};
+    localparam integer BYTE_ADDRESS_BITS = $clog2(`SHAMA_FLASH_BYTES);
+    wire [BYTE_ADDRESS_BITS-1:0] byte_address = {req_addr,2'b00};
 `else
-    wire [31:0] byte_address = req_addr;
+    localparam integer BYTE_ADDRESS_BITS = 32;
+    wire [BYTE_ADDRESS_BITS-1:0] byte_address = req_addr;
 `endif
     shama_memory_adapter #(
         .BANK_BITS((`SHAMA_FLASH_BANKS > 1) ? $clog2(`SHAMA_FLASH_BANKS) : 1),
         .ROW_BITS(10), .BANK_COUNT(`SHAMA_FLASH_BANKS),
         .CAPACITY_BYTES(`SHAMA_FLASH_BYTES), .GUARDED_WRITE(1),
-        .ADDRESS_BITS($bits(byte_address))) u(
+        .ADDRESS_BITS(BYTE_ADDRESS_BITS)) u(
         .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,
         .write_commit,.write_data,.selected_word
@@ -330,15 +340,17 @@ module shama_vram_adapter(
     input  logic [31:0] selected_word
 );
 `ifdef SHAMA_WORD_LINKS
-    wire [14:0] byte_address = {req_addr,2'b00};
+    localparam integer BYTE_ADDRESS_BITS = $clog2(`SHAMA_VRAM_BYTES);
+    wire [BYTE_ADDRESS_BITS-1:0] byte_address = {req_addr,2'b00};
 `else
-    wire [31:0] byte_address = req_addr;
+    localparam integer BYTE_ADDRESS_BITS = 32;
+    wire [BYTE_ADDRESS_BITS-1:0] byte_address = req_addr;
 `endif
     shama_memory_adapter #(
         .BANK_BITS((`SHAMA_VRAM_BANKS > 1) ? $clog2(`SHAMA_VRAM_BANKS) : 1),
         .ROW_BITS(10), .BANK_COUNT(`SHAMA_VRAM_BANKS),
         .CAPACITY_BYTES(`SHAMA_VRAM_BYTES), .GUARDED_WRITE(1),
-        .ADDRESS_BITS($bits(byte_address))) u(
+        .ADDRESS_BITS(BYTE_ADDRESS_BITS)) u(
         .clk,.rst,.req_valid,.req_we,.req_addr(byte_address),.req_wdata,.req_wstrb,
         .req_ready,.req_rdata,.bank_select,.row_address,.read_enable,
         .write_commit,.write_data,.selected_word

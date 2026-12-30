@@ -29,6 +29,28 @@ def test_compact_capacity_wrappers(tmp_path, kind):
     assert f"MEMORY ADAPTER LAYERED BOUNDARIES PASS kind={kind}" in output
 
 
+@pytest.mark.parametrize("word_links", (False, True), ids=("byte", "word"))
+def test_each_controller_receives_the_complete_byte_address(tmp_path, word_links):
+    # Check the inner ports at runtime. Testing only the outer wrappers misses
+    # the Icarus 12 elaboration bug that reduced the child ports to two bits.
+    bench = tmp_path / "address_widths.sv"
+    lines = ["module address_widths;", "reg [31:0] address;"]
+    checks = []
+    for device, word_bits in (("cache", 11), ("ram", 15), ("flash", 16), ("vram", 13)):
+        source = f"address[{word_bits-1}:0]" if word_links else "address"
+        expected = f"{{{source}, 2'b00}}" if word_links else "address"
+        width = word_bits + 2 if word_links else 32
+        lines.append(f"shama_{device}_adapter {device}(.req_addr({source}));")
+        checks.append(f"if ($bits({device}.u.req_addr) != {width} || {device}.u.req_addr !== {expected})"
+                      f' $fatal(1, "{device} truncated address %h", address);')
+    lines.extend(["initial begin", "for (integer i=0; i<32; i++) begin",
+                  "address = 32'd1 << i; #1;", *checks, "end",
+                  '$display("ALL ADDRESS BITS PASS");', "end", "endmodule"])
+    bench.write_text("\n".join(lines) + "\n")
+    options = ("-DSHAMA_WORD_LINKS",) if word_links else ()
+    assert "ALL ADDRESS BITS PASS" in run_adapter(tmp_path, bench, *options)
+
+
 @pytest.mark.parametrize("kind,banks", [(0,2), (1,32), (2,64), (3,8)],
                          ids=["cache", "ram", "flash", "vram"])
 def test_mixed_held_requests_on_word_links(tmp_path, kind, banks):
