@@ -87,11 +87,15 @@ class FabricRoutes:
     bus_timing: dict = field(default_factory=dict)
     delay_limits: Mapping[Vec3, int] = field(default_factory=dict)
     direct: frozenset[Vec3] = frozenset()
+    lowered: frozenset[str] = frozenset()
 
     def _legs(self, net, z, path):
         """Use exactly the same path and transition orientation for either inventory."""
         component = f"{self.component}:{net.name}"
         direct = net.source in self.direct
+        lower = net.name in self.lowered
+        if lower and (direct or net.wired_or or self.extra_ticks or self.bus_timing):
+            raise ValueError("a lower shell trunk requires unprogrammed directed data")
         if direct:
             if len(net.sinks) != 1 or net.wired_or:
                 raise ValueError("a direct device column needs a single forward sink")
@@ -101,8 +105,8 @@ class FabricRoutes:
                 raise ValueError("invalid direct device column")
         for i, point in enumerate((net.source, *net.sinks)):
             escape = self.escapes[point]
-            branch = Vec3(escape.branch_x, self.branch_y, z if direct else z - 4 * escape.branch_direction)
-            trunk = Vec3(escape.branch_x, self.trunk_y, z)
+            branch = Vec3(escape.branch_x, self.branch_y, z if direct else z - (5 if lower else 4)*escape.branch_direction)
+            trunk = Vec3(escape.branch_x, self.branch_y-4 if lower else self.trunk_y, z)
             prefix = path(point, escape.escape_z, branch.x, branch.y, branch.z,
                 source=(i == 0) != net.wired_or, component=component,
                 escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z,
@@ -115,8 +119,8 @@ class FabricRoutes:
             if direct:
                 yield branch, prefix
                 continue
-            start, end = (branch, trunk) if i == 0 else (trunk, branch)
-            stair = iter_stair(start, end, axis="z", signal_forward=not net.wired_or,
+            start, end = (branch, trunk) if i == 0 or lower else (trunk, branch)
+            stair = iter_stair(start, end, axis="z", signal_forward=i==0 if lower else not net.wired_or,
                                component=component)
             yield trunk, chain(prefix, stair) if i == 0 else chain(stair, prefix)
 
@@ -200,9 +204,11 @@ class FabricRoutes:
         self.add_footprint(footprint)
         projection = footprint.report()
         ticks = slowest.ticks if slowest else 0
-        rows = Counter(z for net,z in zip(self.nets,self.track_zs,strict=True) if net.source not in self.direct)
+        rows = Counter((z,net.name in self.lowered) for net,z in zip(self.nets,self.track_zs,strict=True)
+                       if net.source not in self.direct)
         # The two staircase joints are both excluded from each straight leg.
-        branches = sum(max(0, abs(z - self.escapes[p].escape_z) - (7 if net.source in self.direct else 11))
+        branches = sum(max(0, abs(z - self.escapes[p].escape_z) -
+                           (7 if net.source in self.direct else 12 if net.name in self.lowered else 11))
                        for net, z in zip(self.nets, self.track_zs, strict=True)
                        for p in (net.source, *net.sinks))
         return {
@@ -216,7 +222,8 @@ class FabricRoutes:
             "track_spacing": self.track_spacing, "tracks": len(rows),
             "direct_device_columns": len(self.direct),
             "reused_tracks": sum(n > 1 for n in rows.values()),
-            "track_z_bounds": [min(rows), max(rows)] if rows else None,
+            "track_z_bounds": [min(rows)[0], max(rows)[0]] if rows else None,
+            **(dict(lower_data_trunks=len(self.lowered), lower_trunk_y=self.branch_y-4) if self.lowered else {}),
             **{f"route_{axis}_bounds": [getattr(self.bounds.min, axis), getattr(self.bounds.max, axis)]
                if self.bounds else None for axis in "xyz"},
             "guaranteed_unique_branch_wires": branches,
@@ -277,6 +284,7 @@ def _check_upper(plan, obstacles, boxes):
 
     for net, z in zip(plan.nets, plan.track_zs, strict=True):
         columns = []
+        lower = net.name in plan.lowered
         if net.source in plan.direct:
             a,b = plan.escapes[net.source],plan.escapes[net.sinks[0]]
             check(a.branch_x,a.branch_x,plan.branch_y,a.escape_z+6,b.escape_z-6)
@@ -285,11 +293,12 @@ def _check_upper(plan, obstacles, boxes):
             e = plan.escapes[p]
             x, step = e.branch_x, e.branch_direction
             columns.append(x)
-            check(x, x, plan.branch_y, e.escape_z + 6 * step, z - 4 * step)
-            for n in range(4):
-                turn = z - (4 - n) * step
-                check(x, x, plan.branch_y + n, turn, turn, climbs=True)
-        check(min(columns), max(columns), plan.trunk_y, z, z)
+            width = 5 if lower else 4
+            check(x, x, plan.branch_y, e.escape_z + 6 * step, z - width * step)
+            for n in range(width):
+                turn = z - (width - n) * step
+                check(x, x, plan.branch_y + (-n if lower else n), turn, turn, climbs=True)
+        check(min(columns), max(columns), plan.branch_y-4 if lower else plan.trunk_y, z, z)
 
 
 def _west_pins(points, access, owners, obstacles):

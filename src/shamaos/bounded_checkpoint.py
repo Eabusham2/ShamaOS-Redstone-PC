@@ -229,6 +229,10 @@ def checked_dataclass(value, exact):
     if exact is LocalTile:
         if "row_offsets" not in vars(value):
             value.row_offsets = {}
+        if "lower_bits" not in vars(value):
+            value.lower_bits = frozenset()
+        if type(value.lower_bits) is not frozenset or value.lower_bits:
+            raise ValueError("retained components cannot import a lower system trunk")
         shifts = value.row_offsets
         if (type(shifts) is not dict or any(
                 type(bit) is not int or bit not in value.tracks or type(d) is not int or d <= 0

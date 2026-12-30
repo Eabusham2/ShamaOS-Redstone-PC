@@ -63,7 +63,7 @@ def translate_tile(tile: LocalTile, delta: Vec3) -> LocalTile:
         {move(point): state for point, state in tile.overrides.items()},
         {bit: dict(record) for bit, record in tile.clock_delays.items()},
         {bit: set(map(move, points)) for bit, points in tile._balanced_positions.items()},
-        dict(tile.row_offsets))
+        dict(tile.row_offsets),tile.lower_bits)
 
 
 @dataclass

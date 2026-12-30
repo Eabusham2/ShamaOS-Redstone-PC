@@ -361,6 +361,10 @@ class LocalTile:
     # indices and moving only data preserves all programmed clock sites.
     row_offsets: dict[int,int] = field(default_factory=dict)
 
+    # Only rebuilt system shells may use the lower plane. Retained local
+    # component geometry always has an empty set.
+    lower_bits: frozenset[int] = frozenset()
+
     @property
     def row_pitch(self):
         # The external shell can start on the finer grid. Local banks
@@ -369,6 +373,9 @@ class LocalTile:
 
     def track_z(self, bit):
         return self.track_base_z + self.row_pitch * self.tracks[bit] + self.row_offsets.get(bit,0)
+
+    def track_y(self, bit):
+        return self.branch_y - 4 if bit in self.lower_bits else self.trunk_y
 
     def direct_run(self, net: RoutedNet) -> Iterator[Placement]:
         """Trackless pairs point at each other in the ordinary escape table."""
@@ -390,15 +397,19 @@ class LocalTile:
         track_z=self.track_z(net.bit)
         escape=self.escapes[endpoint.pos]
         source=endpoint==net.source
-        branch=Vec3(escape.branch_x,self.branch_y,track_z-4*escape.branch_direction)
-        trunk=Vec3(escape.branch_x,self.trunk_y,track_z)
+        lowered = net.bit in self.lower_bits
+        branch=Vec3(escape.branch_x,self.branch_y,track_z-(5 if lowered else 4)*escape.branch_direction)
+        trunk=Vec3(escape.branch_x,self.track_y(net.bit),track_z)
         component = f"local-tile:net-{net.bit}"
         blocks = path(endpoint.pos, escape.escape_z, escape.branch_x,
             self.branch_y, branch.z, source=source, component=component,
             escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z, branch_direction=escape.branch_direction,
             early_rise=escape.early_rise)
-        start, end = (branch, trunk) if source else (trunk, branch)
-        return trunk, chain(blocks, iter_stair(start, end, axis="z", signal_forward=True, component=component))
+        # A downward turn needs one flat dust block at its bottom before
+        # joining the X trunk. Build both stairs from the high end.
+        start, end = (branch, trunk) if source or lowered else (trunk, branch)
+        return trunk, chain(blocks, iter_stair(start, end, axis="z", signal_forward=source or not lowered,
+                                              component=component))
 
     def _iter_endpoint_route(self, net: RoutedNet, endpoint: Endpoint) -> tuple[Vec3, Iterator[Placement]]:
         return self._endpoint_operations(net, endpoint, _endpoint_path)
@@ -516,24 +527,14 @@ class LocalTile:
             if net.bit not in self.tracks:
                 yield from self.direct_run(net)
                 continue
-            track_z=self.track_z(net.bit)
             comp=f"local-tile:net-{net.bit}"
-            source_trunk=Vec3(self.escapes[net.source.pos].branch_x,self.trunk_y,track_z)
+            source_trunk, blocks = self._iter_endpoint_route(net, net.source)
+            yield from blocks
             sink_trunks=[]
-            for endpoint in (net.source,*net.sinks):
-                source=endpoint==net.source
-                escape=self.escapes[endpoint.pos]
-                branch=Vec3(escape.branch_x,self.branch_y,track_z-4*escape.branch_direction)
-                trunk=Vec3(escape.branch_x,self.trunk_y,track_z)
-                yield from _endpoint_path(endpoint.pos,escape.escape_z,escape.branch_x,
-                    self.branch_y,branch.z,source=source,component=comp,
-                    escape_x=escape.escape_x,wall_lead_z=escape.wall_lead_z,branch_direction=escape.branch_direction,
-                    early_rise=escape.early_rise)
-                if source:
-                    yield from iter_stair(branch,trunk,axis="z",signal_forward=True,component=comp)
-                else:
-                    yield from iter_stair(trunk,branch,axis="z",signal_forward=True,component=comp)
-                    sink_trunks.append(trunk)
+            for endpoint in net.sinks:
+                trunk, blocks = self._iter_endpoint_route(net,endpoint)
+                yield from blocks
+                sink_trunks.append(trunk)
             yield from _trunk(source_trunk,tuple(sink_trunks),component=comp)
 
     def iter_placements(self) -> Iterator[Placement]:

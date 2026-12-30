@@ -267,13 +267,15 @@ def _tile_inventory(tile: LocalTile):
             continue
         track_z = tile.track_z(net.bit)
         component = f'local-tile:net-{net.bit}'
-        source_trunk = Vec3(tile.escapes[net.source.pos].branch_x, tile.trunk_y, track_z)
+        lowered = net.bit in tile.lower_bits
+        level = tile.track_y(net.bit)
+        source_trunk = Vec3(tile.escapes[net.source.pos].branch_x, level, track_z)
         sinks = []
         for endpoint in (net.source, *net.sinks):
             source = endpoint == net.source
             escape = tile.escapes[endpoint.pos]
-            branch = Vec3(escape.branch_x, tile.branch_y, track_z - 4*escape.branch_direction)
-            trunk = Vec3(escape.branch_x, tile.trunk_y, track_z)
+            branch = Vec3(escape.branch_x, tile.branch_y, track_z - (5 if lowered else 4)*escape.branch_direction)
+            trunk = Vec3(escape.branch_x, level, track_z)
             for operation in _endpoint_inventory(endpoint.pos, escape.escape_z, escape.branch_x,
                     tile.branch_y, branch.z, source=source, component=component,
                     escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z,
@@ -284,7 +286,9 @@ def _tile_inventory(tile: LocalTile):
                 else:
                     state = tile.overrides.get(operation.pos)
                     yield operation if state is None else replace(operation, block=state)
-            transitions = iter_stair(branch, trunk, axis='z', signal_forward=True, component=component) if source else iter_stair(trunk, branch, axis='z', signal_forward=True, component=component)
+            transitions = (iter_stair(branch, trunk, axis='z', signal_forward=source, component=component)
+                           if source or lowered else
+                           iter_stair(trunk, branch, axis='z', signal_forward=True, component=component))
             for operation in transitions:
                 state = tile.overrides.get(operation.pos)
                 yield operation if state is None else replace(operation, block=state)

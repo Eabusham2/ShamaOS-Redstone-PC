@@ -314,7 +314,7 @@ def layer_components(parts, *, shell_origin, native_width, minimum_y, roof, stag
 
 
 def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, cross_rows=False,
-                    refine_wiring=None, moved_layouts=()):
+                    refine_wiring=None, moved_layouts=(), layered=False):
     """Compare actual occupied XZ columns and routed operations after clock matching."""
     circuits = (baseline,*alternatives)
     if moved_layouts and (qualify is None or refine_wiring is None):
@@ -439,6 +439,7 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
         # Arm each alternative independently, including clock matching, then
         # compare the wire union as well as the union with all the bodies.
         reference = selected
+        winning_mask = projected[base_index]
         def cost(index):
             row = measures[index]
             return (row["wire_chunks"], row["wire_placements"], row["chunks"],
@@ -450,24 +451,28 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
             wires, steps, occupied, area = cost(index)
             return max(1,wires)*max(1,steps)*area, occupied, wires, steps, area
 
-        def consider(logic, bare):
-            nonlocal circuits, selected
+        def consider(logic, bare, *, incumbent=None):
+            nonlocal circuits, selected, winning_mask
             j = len(circuits)
             circuits = (*circuits, logic)
             scores.append(score(bare, logic))
-            for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks"):
+            for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks","lower_data_trunks"):
                 if key in logic.shell.wiring.resources:
                     measures[j][key] = logic.shell.wiring.resources[key]
+            if incumbent is not None and any(measures[j][k]>measures[incumbent][k]
+                    for k in ("chunks","width","depth","wire_chunks","wire_placements","maximum_wire_ticks")):
+                return
             if (rank(j) >= rank(selected) or
                     any(a > b for a,b in zip(cost(j), cost(reference), strict=True))):
                 return
-            trial, limits = periods(j), periods(reference)
+            trial, limits = periods(j), periods(reference if incumbent is None else incumbent)
             if trial is None or limits is None:
                 return
             if trial.keys() != limits.keys() or any(trial[b] > limits[b] for b in trial):
                 measures[j]["timing_rejection"] = "changed domain or longer critical register path"
                 return
             selected = j
+            winning_mask = bare
 
         def refinements():
             for trial in refine_wiring(circuits[base_index]):
@@ -505,6 +510,17 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
                     if wiring is not shell.wiring:
                         source = dict(shell.source, layout=shell.source["layout"]+"-clock")
                         consider(replace(moved, shell=replace(shell, source=source, wiring=wiring)), bare)
+        if layered and cross_rows:
+            from .hardware.layered_trunks import stack_data_trunks
+            # Hold the chosen placement and its programmed clocks fixed.
+            # Only a new wire projection on this exact body may replace it.
+            circuit = circuits[selected]
+            shell = circuit.shell
+            wiring = stack_data_trunks(shell.wiring, shell.routing)
+            if wiring is not shell.wiring:
+                source = dict(shell.source,layout=shell.source["layout"]+"-layered")
+                consider(replace(circuit,shell=replace(shell,source=source,wiring=wiring)),
+                         winning_mask,incumbent=selected)
     if previous_count is not None:
         circuits[selected].shell.source["layout_comparison"] = dict(
             prior=measures[original]["layout"], selected=measures[selected]["layout"], trials=measures,

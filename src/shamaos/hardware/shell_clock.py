@@ -341,7 +341,8 @@ class ShellWiring:
                 raise ValueError("panel transport changed after matching")
         actual = tuple(self.tile.track_z(n.bit) for n in self.tile.physical.nets)
         if (self.tile.row_pitch != self.routes.track_spacing or actual != self.routes.track_zs
-                or self.tile.escapes != self.routes.escapes):
+                or self.tile.escapes != self.routes.escapes
+                or {f"shell-bit-{bit}" for bit in self.tile.lower_bits} != self.routes.lowered):
             raise ValueError("shell routes changed after matching")
         pending = set(self.tile.overrides)
         for placement in replace(self.routes, component=component).iter_placements():
@@ -450,12 +451,8 @@ def _routed_resources(tile, routes):
     return report
 
 
-def shorten_data_trunks(wiring, routing, *, maximum_y, bundle=False):
-    """Leave the actual clock, STEP, reset, input transport and matched buses fixed."""
-    from .cross_row import interior_routes
-    from .panel_timing import check_panel
-    from .route_timing import delay_reader
-
+def fixed_wires(wiring):
+    """Identify the actual clock, STEP, reset, input transport and matched buses."""
     tile = wiring.tile
     fixed_bits = set(tile.clock_delays) | set(tile._balanced_positions)
     fixed_bits.update(row["bit"] for row in wiring.timing["domains"])
@@ -469,7 +466,19 @@ def shorten_data_trunks(wiring, routing, *, maximum_y, bundle=False):
                 or tile.physical.cell_types.get(end.name) == "DFF_CLOCK_RECEIPT"
                 for end in (net.source, *net.sinks)):
             fixed.add(i)
+    return fixed
 
+
+def shorten_data_trunks(wiring, routing, *, maximum_y, bundle=False):
+    """Leave the actual clock, STEP, reset, input transport and matched buses fixed."""
+    from .cross_row import interior_routes
+    from .panel_timing import check_panel
+    from .route_timing import delay_reader
+
+    if wiring.routes.lowered:
+        return wiring
+    fixed = fixed_wires(wiring)
+    tile = wiring.tile
     before = delay_reader(tile)
     # A shorter geometric path can still acquire a slower repeater
     # pattern. Freeze those nets and try the other corridors once more.

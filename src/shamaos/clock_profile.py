@@ -121,7 +121,7 @@ def connect_local_clock(bridge, fifo, parts, connect):
             break
 
 
-def restore_compact_routes(logic):
+def restore_compact_routes(logic, *, layered=False):
     """A tap change replaces the shell. Refit data and clock wires on it.
 
     The old tap's wire coordinates cannot be reused. The added timer
@@ -149,6 +149,13 @@ def restore_compact_routes(logic):
     def size(wiring):
         r = wiring.resources
         return (r["exact_chunk_count"],r["emitted_route_placements"],r["maximum_single_net_repeater_ticks"])
+
+    if layered:
+        from .hardware.layered_trunks import stack_data_trunks
+        label, candidate = min(suffixes, key=lambda item:size(item[1]))
+        stacked = stack_data_trunks(candidate,shell.routing)
+        if stacked is not candidate:
+            suffixes.append((label+"-layered",stacked))
 
     baseline = size(initial)
     rejected = []
