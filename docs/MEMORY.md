@@ -321,6 +321,58 @@ Analog multi-bit and serial storage additionally require proven encoding,
 read/write timing, refresh/persistence and binary interfaces before they can
 replace the current bank. Density claims alone are insufficient.
 
+### Fixed-table experiments
+
+[ConstantROM](../src/shamaos/hardware/constant_rom.py) emits two circuits
+with identical binary addresses and outputs. One selects fixed binary taps.
+The other encodes four bits by the length of a dust run. A subtract
+comparator chain preserves each selected strength. At the output, three
+compare-and-subtract stages recover bits 3, 2 and 1 using references of
+8, 4 and 2. The remaining unit gives bit 0. The comparators start at zero.
+The circuit reconstructs the strengths from fixed blocks, so it requires
+neither containers nor a preloaded intermediate comparator value.
+
+The table includes the decoder, vertical taps, supported wiring, all return
+stages and binary converters. The chunk counts use the same origin. The
+[interpreted MCHPRS test](../tests/test_constant_rom.py) observed every
+binary output each tick, exercising all 64 constants and 15 font addresses
+including invalid characters and row 7. The glyph circuit has all 11
+address wires and 5 output wires.
+
+| Fixed table | Encoding | Non-air blocks | Occupied chunks | Worst observed read, ticks |
+|---|---|---:|---:|---:|
+| Round constants | Binary | 75,432 | 175 | 85 |
+| Round constants | Strength | 64,590 | 203 | 282 |
+| Font | Binary | 870,192 | 2,695 | 453 |
+| Font | Strength | 845,946 | 2,966 | 2,427 |
+
+The comparator design reduced block count but increased footprint and
+delay. Neither experimental emitter replaces mapped logic or user storage.
+The comparison excludes external routes. Accelerated execution, saved
+strengths and cold reopen remain unverified. Use `constant_rom_report()`
+for counts or pass `runner=` with the native checker path to measure timing.
+
+### Cached serial experiment
+
+The [eight-byte line](../src/shamaos/hardware/serial_storage.py) has two
+sets of locked repeaters. One captures the previous bit, and one advances
+the stored bits. A feedback loop recirculates the outgoing bit unless a
+write forces a zero or one. The [in-memory test](../tests/test_serial_storage.py)
+tracks all 64 stored bits through a full rotation, an overwrite and another
+rotation. A pause after one shift leaves the word rotated. At the tested
+14 ticks per phase and four phases per shift, restoring the canonical
+position takes 3,584 ticks for each miss or write.
+
+One line occupies 1,404 blocks. For 4 KiB of backing, 512 such lines
+plus a physical 64-byte payload cache total **760,712 blocks** before
+selection wires, conversion, timing control and tag/replacement circuitry.
+The eight-way model also needs 104 bits for tags, valid flags and recency
+ranks. In 32 reads, touching eight lines twice in word order missed eight
+times, sequential reads missed 16 times and cycling nine lines missed all
+32 times. Those figures come from a traffic model. The line and the
+payload bank are separate circuits. A miss cannot supply an immediate
+parallel word, so this arrangement remains outside the machine.
+
 ## Runtime allocation and persistence
 
 The CPU resets into `os.sys`. A launch resolves the live BIN by its
