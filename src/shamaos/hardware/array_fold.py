@@ -37,6 +37,14 @@ PATTERNS = {
 }
 
 
+# These placements reuse the existing interface height. Their middle
+# connections and rematched clock tree require a separate route comparison.
+MIDDLE_PATTERNS = {
+    "u_cpu": replace(PATTERNS["u_cpu"], gap=96, landing=160),
+    "u_gpu": replace(PATTERNS["u_gpu"], landing=156),
+}
+
+
 def _order(ctx, cid, parts, ceiling, pattern):
     shapes = {key:c.bounds.size for key,c in parts.items()}
     links = _contacts(ctx,cid,parts)
@@ -62,7 +70,7 @@ def _order(ctx, cid, parts, ceiling, pattern):
     return tuple(moves),score
 
 
-def fold_array(ctx,root,ceiling,pattern):
+def fold_array(ctx,root,ceiling,pattern, *, middle=False, align_top=False):
     """Fold the logic body before repositioning the unchanged port groups."""
     children = [c for c in root.children if not c.exposed_ports]
     if len(children)!=1 or root.cluster_id!=ctx.plan["root_cluster"]:
@@ -70,9 +78,19 @@ def fold_array(ctx,root,ceiling,pattern):
     core, = children
     cid = core.cluster_id
     height = ceiling - ctx.route_height(root.cluster_id)
-    circuits = tuple(fold_wires(ctx,c) for c in core.children)
+    if middle:
+        from .middle_stacks import middle_stacks
+        bodies = middle_stacks(ctx,core,height)
+    else:
+        bodies = core.children
+    circuits = tuple(fold_wires(ctx,c) for c in bodies)
     group = {c.cluster_id:c for c in trial_children(ctx,cid,circuits)}
     packed,score = _order(ctx,cid,group,height,pattern)
+    if align_top:
+        # Keep the fitted X/Z order. Shorter circuits use the space above
+        # their own stack and reach the same ceiling as the tallest child.
+        high = max(c.bounds.max.y for c in packed)
+        packed = tuple(c.translated(Vec3(0,high-c.bounds.max.y,0)) for c in packed)
     info = dict(horizontal_layout="folded-array", row_gap=pattern.gap,
                 horizontal_columns=pattern.columns, estimated_trunk_span=score[1],
                 child_order=[c.cluster_id for c in packed], export_apron=pattern.landing)
