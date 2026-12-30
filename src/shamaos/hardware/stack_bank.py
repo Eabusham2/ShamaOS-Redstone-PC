@@ -16,9 +16,9 @@ from ..worldio import validate_position
 from .binary_row_decoder import binary_row_obstacle_bounds, iter_binary_row_terminal_keepouts
 from .interfaces import RoutingInterfaces
 from .logic import REDSTONE_BLOCK, emit_and
-from .memory import MemoryBankSpec
+from .memory import MemoryBankSpec, StaggeredMemoryBankSpec
 from .memory_backbone import (
-    StackedMemoryFabricSpec, fabric_tile_ports, iter_memory_backbone,
+    StackedMemoryFabricSpec, decoder_offset, fabric_tile_ports, iter_memory_backbone,
     iter_stacked_memory_tile, iter_stacked_tile_terminal_keepouts, stacked_tile_bounds,
 )
 from .memory_streaming import _one_row_placements, _trunk_placements
@@ -26,7 +26,8 @@ from .memory_streaming import _one_row_placements, _trunk_placements
 
 # Static budget at the bank pins, in redstone ticks. For <=256 rows, at
 # most two long Z paths (address/enable then return) cross <=156 repeaters
-# each. The decoder helix adds <=14. Allow 128 for the local gates, towers,
+# each. The decoder helices and optional branch chain are checked against
+# the same budget by stack_links. Allow 128 for local gates, towers,
 # horizontal buses, comparator, lock and return taps. External route skew
 # and CPU sampling margins are additional. Native qualification is pending.
 STACK_PHASE_TICKS = 512
@@ -40,18 +41,25 @@ class StackBank:
     words: int
     surface_y: int
     maximum_y: int
+    staggered: bool = False
+    decoder_branches: int = 1
     top = "shama_stack_bank"
 
     def __post_init__(self):
         if type(self.words) is not int or not 2 <= self.words <= 256 or self.words & (self.words - 1):
             raise ValueError("stack depth must be a power of two from 2 through 256 words")
+        if type(self.staggered) is not bool or type(self.decoder_branches) is not int:
+            raise ValueError("private stack geometry requires a boolean stagger and integer branch count")
+        if not self.staggered and self.decoder_branches != 1:
+            raise ValueError("hierarchical private stacks require staggered geometry")
         self.audit()
 
     @cached_property
     def fabric(self):
-        bank = MemoryBankSpec(words=self.words, word_bits=32)
+        bank = (StaggeredMemoryBankSpec(words=self.words, decoder_branches=self.decoder_branches)
+                if self.staggered else MemoryBankSpec(words=self.words))
         return StackedMemoryFabricSpec(total_bytes=bank.bytes, bank=bank, banks_per_row=1,
-                                       layers=1, binary_rows=True)
+                                       layers=1, binary_rows=True, decoder_x_offset=decoder_offset(bank))
 
     @cached_property
     def _pins(self):
@@ -98,7 +106,8 @@ class StackBank:
 
     def _feeds(self, component):
         yield Placement(self._pins.bank_select[0].offset(dz=-1), REDSTONE_BLOCK, component)
-        yield Placement(self._pins.read_enable.offset(dx=-1), REDSTONE_BLOCK, component)
+        read = self._pins.read_enable
+        yield Placement(read.offset(dz=-1) if self.staggered else read.offset(dx=-1), REDSTONE_BLOCK, component)
 
     def audit(self):
         box = self.bounds
@@ -134,7 +143,7 @@ class StackBank:
         access = dict.fromkeys((*pins.write_data, pins.write_enable), ("north",))
         access.update(dict.fromkeys(pins.selected_word, ("south",)))
         owners = dict.fromkeys(access, body)
-        for pin, bus in zip(pins.row_address, decoder[1:], strict=True):
+        for pin, bus in zip(pins.row_address, decoder[1:1 + len(pins.row_address)], strict=True):
             access[pin] = ("north",)
             owners[pin] = bus
         obstacles = (*iter_stacked_tile_terminal_keepouts(self.base, tile),
@@ -164,13 +173,14 @@ class StackBank:
     def cell_origins(self):
         # Actual native AND anchors, including the mirrored read gates.
         # Locked repeater bits are storage, not clocked DFF templates.
-        origins = {"bank_write": self.base.offset(-119, 2, -16),
-                   "bank_read": self.base.offset(-119, 6, -16)}
+        controls = self.base.offset(dx=self.fabric.tile_spec(0).control_shift)
+        origins = {"bank_write": controls.offset(-119, 2, -16),
+                   "bank_read": controls.offset(-119, 6, -16)}
         for row in range(self.words):
             x = -96 if row % 2 else -64
             z = 3 + row * self.fabric.bank.word_pitch
-            origins[f"write[{row}]"] = self.base.offset(x, 2, z - 2)
-            origins[f"read[{row}]"] = self.base.offset(x, 6, z + 2)
+            origins[f"write[{row}]"] = controls.offset(x, 2, z - 2)
+            origins[f"read[{row}]"] = controls.offset(x, 6, z + 2)
         return origins
 
     @property
@@ -192,7 +202,11 @@ class StackBank:
     def routing_tracks(self):
         # Z spines for address, write data, read return and qualified
         # read/write. Each row adds decode, write-mask and read-mask buses.
-        return len(self._pins.row_address) + 2 * self.fabric.bank.word_bits + 2 + 3 * self.words
+        address_bits = len(self._pins.row_address)
+        # Each branch adds isolated low-address rails and an inhibit rail.
+        local = (self.decoder_branches * (address_bits - (self.decoder_branches.bit_length() - 1) + 1)
+                 if self.decoder_branches > 1 else 0)
+        return address_bits + local + 2 * self.fabric.bank.word_bits + 2 + 3 * self.words
 
     @property
     def net_count(self):
@@ -238,6 +252,8 @@ class StackBank:
     def manifest(self):
         return {"top": self.top, "strategy": "private-binary-row-locked-repeater-stack",
                 "bounds": asdict(self.bounds), "words": self.words, "word_bits": self.fabric.bank.word_bits,
+                "staggered": self.staggered, "decoder_branches": self.decoder_branches,
+                "bit_pitch": self.fabric.bank.bit_pitch,
                 "storage_bytes": self.fabric.total_bytes, "cell_count": len(self.cell_origins),
                 "net_count": self.net_count, "routing_tracks": self.routing_tracks,
                 "emitted_placements": self.emitted_placements, "literal_blocks": self.literal_blocks,
@@ -264,8 +280,10 @@ class StackBank:
             "chunk_bound_method": "binary decoder only"}}
 
 
-def place_stack_bank(*, surface_y=-61, maximum_y=287, words=256) -> StackBank:
+def place_stack_bank(*, surface_y=-61, maximum_y=287, words=256,
+                     staggered=False, decoder_branches=1) -> StackBank:
     # The write-data tower support is four blocks below the storage origin.
     # Align the enclosing box, including the decoder, to the X/Z origin.
-    part = StackBank(Vec3(0, surface_y + 5, 0), words, surface_y, maximum_y)
+    part = StackBank(Vec3(0, surface_y + 5, 0), words, surface_y, maximum_y,
+                     staggered=staggered, decoder_branches=decoder_branches)
     return part.translated(Vec3(-part.bounds.min.x, 0, -part.bounds.min.z))

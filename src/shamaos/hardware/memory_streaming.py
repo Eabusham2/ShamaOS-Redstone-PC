@@ -10,7 +10,7 @@ from itertools import chain, islice
 from typing import Iterator
 
 from ..model import Placement, Vec3
-from .memory import DUST, SUPPORT, MemoryBankSpec, _bus_z, bank_ports, iter_memory_bank
+from .memory import DUST, SUPPORT, MemoryBankSpec, _bank_trunk, bank_ports, iter_memory_bank
 
 
 def _trunk_placements(spec: MemoryBankSpec) -> int:
@@ -45,8 +45,7 @@ def iter_memory_bank_ordered(
     columns = []
     for data, read in zip(ports.data_in, ports.data_out):
         for point in (data, read):
-            columns.append(_bus_z(point.x, point.y, origin.z - 2, origin.z + spec.words * spec.word_pitch + 4,
-                                  facing="south", component=component))
+            columns.append(_bank_trunk(origin, spec, point, component))
     next_z = origin.z - 2
     for word in range(spec.words):
         last_z = origin.z + word * spec.word_pitch + 5

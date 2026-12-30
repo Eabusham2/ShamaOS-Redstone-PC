@@ -1,7 +1,7 @@
 """Experimental layered tile: actual blocks, local decode and bank isolation."""
 import pytest
 
-from shamaos.hardware.memory import MemoryBankSpec
+from shamaos.hardware.memory import MemoryBankSpec, StaggeredMemoryBankSpec
 from shamaos.hardware.memory_backbone import (
     StackedMemoryTileSpec, iter_stacked_memory_tile, stacked_tile_ports,
 )
@@ -71,8 +71,16 @@ def test_actual_two_layer_local_decoder_preload_read_write_and_isolation():
 
 @pytest.mark.parametrize("banks,pitch,base_y,word_bits", [(3, 12, 32, 32), (16, 16, 64, 8), (24, 16, -60, 8), (32, 12, -60, 8), (32, 12, -60, 32), (30, 12, -56, 32)])
 def test_actual_shared_return_first_middle_last_bank_and_maximum_height(banks, pitch, base_y, word_bits):
+    _verify_shared_return(banks, pitch, base_y, MemoryBankSpec(words=2, word_bits=word_bits))
+
+
+def test_actual_staggered_full_width_tall_column():
+    _verify_shared_return(30, 12, -56, StaggeredMemoryBankSpec(words=2))
+
+
+def _verify_shared_return(banks, pitch, base_y, spec):
     origin = Vec3(256, base_y, 128)
-    spec = MemoryBankSpec(words=2, word_bits=word_bits)
+    word_bits = spec.word_bits
     tile = StackedMemoryTileSpec(bank=spec, banks=banks, layer_pitch=pitch)
     pins = stacked_tile_ports(origin, tile)
     # TestWorld uses positive coordinates; translating the entire valid Java
@@ -84,7 +92,7 @@ def test_actual_shared_return_first_middle_last_bank_and_maximum_height(banks, p
     inputs |= {f"BANK{i}": west_driver(shift(p)) for i, p in enumerate(pins.bank_select)}
     inputs |= {"READ": west_driver(shift(pins.read_enable)), "WRITE": west_driver(shift(pins.write_enable))}
     outputs = {f"OUT{i}": shift(p) for i, p in enumerate(pins.selected_word)}
-    outputs |= {f"S{bank}:{word}:{bit}": shift(origin.offset(bit * spec.bit_pitch + 2, spec.cell_y + bank * pitch, 3 + word * spec.word_pitch))
+    outputs |= {f"S{bank}:{word}:{bit}": shift(origin.offset(bit * spec.bit_pitch + 2, spec.cell_y + bank * pitch, 3 + word * spec.word_pitch + spec.bit_z_offset(bit)))
                 for bank in range(banks) for word in range(2) for bit in range(word_bits)}
     mask = (1 << word_bits) - 1
     current = [[((bank + 1) * 0x9E3779B9 ^ (word + 1) * 0xA55AC33C) & mask for word in range(2)] for bank in range(banks)]

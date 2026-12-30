@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from functools import lru_cache
 
 from .hardware.bus_timing import _family, shell_offsets
 from .hardware.logic import template_for
@@ -38,6 +39,81 @@ def verify_memory_links(module):
                 raise ValueError(f"wrong direction, order, width or alias on {pin}")
             seen.update(bits)
     return len(seen)
+
+
+@lru_cache(maxsize=64)
+def _local_paths(fabric):
+    """Count serial repeaters from the actual pitches, in redstone ticks.
+
+    A conservative phase covers an entire outgoing and return traversal,
+    even when they cannot both be longest on the same row. The constant
+    allowance includes local input towers, qualification, row-mask buses,
+    read/lock devices and output taps. It is a reserve, not a clock claim.
+    """
+    from .hardware.memory import StaggeredMemoryBankSpec
+
+    bank = fabric.bank
+    staggered = isinstance(bank, StaggeredMemoryBankSpec)
+    branches = bank.decoder_branches if staggered else 1
+    bits = max(1, (bank.words - 1).bit_length())
+    low = bits - (branches.bit_length() - 1)
+    last = (bank.words - 1) * bank.word_pitch + 3
+    end = bank.words * bank.word_pitch + 4
+    address = len(range(2, last, 15)) if staggered else len(range(0, last, 12))
+    trunk = len(range(8, end + 1, 15)) if staggered else len(range(10, end + 1, 12))
+    enable = (bank.depth + 16) // (14 if staggered else 10)
+    # Two diodes per full turn. Charge both complete spirals and all
+    # branch input stages even though a low bit bypasses the high spiral.
+    turns = 2 * (bits - 1)
+    branch_rail = branch_gates = 0
+    if branches > 1:
+        turns += 2 * low
+        branch_rail = len(range(10, (2**low - 1) * bank.word_pitch + 1, 15))
+        branch_gates = 6
+    climb = fabric.layer_pitch * (min(fabric.layers, fabric.bank_count) - 1) // 2
+    row = address + turns + branch_rail + branch_gates
+    allowance = 128
+    reserve = max(row, trunk, enable) + climb + trunk + climb + allowance
+    return dict(address_repeaters=address, branch_rail_repeaters=branch_rail,
+                branch_gate_reserve=branch_gates, decoder_helix_repeaters=turns,
+                enable_repeaters=enable, data_repeaters=trunk, return_repeaters=trunk,
+                max_tower_torches_each_way=climb, local_gate_reserve=allowance,
+                combined_reserve_ticks=reserve)
+
+
+def memory_candidate_report(*, words=1024, banks=1):
+    """Compare equal-capacity local tiles with no world, RTL or external wires."""
+    from .generator import _bank_chunk_footprint
+    from .hardware.memory import MemoryBankSpec, StaggeredMemoryBankSpec
+    from .hardware.memory_backbone import StackedMemoryFabricSpec, decoder_offset
+    from .hardware.memory_streaming import _one_row_placements, _trunk_placements
+    from .model import Vec3
+    from .physical_resources import _control_placement_count, binary_row_resources, tile_control_chunks
+
+    if type(words) is not int or words not in (64, 128, 256, 512, 1024):
+        raise ValueError("comparison requires 64 through 1024 power-of-two rows")
+    if type(banks) is not int or not 1 <= banks <= 30:
+        raise ValueError("comparison requires 1 through 30 banks")
+    origin = Vec3(0, -56, 0)
+    candidates = {}
+    for label, bank in [("reference", MemoryBankSpec(words=words)),
+                        *((f"staggered-{n}", StaggeredMemoryBankSpec(words=words, decoder_branches=n))
+                          for n in (1, 16, 32))]:
+        fabric = StackedMemoryFabricSpec(bank.bytes * banks, bank, layers=banks, binary_rows=True,
+                                         banks_per_row=1, decoder_x_offset=decoder_offset(bank))
+        tile = fabric.tile_spec(0)
+        bounds = fabric.bounds(origin)
+        storage = banks * (_trunk_placements(bank) + words * (_one_row_placements(bank) + 4))
+        control = _control_placement_count(tile)
+        decoder, chunks = binary_row_resources(origin, tile, decoder_x=fabric.decoder_x_offset)
+        occupied = _bank_chunk_footprint(bank, 0, 0) | tile_control_chunks(origin, tile) | chunks
+        candidates[label] = dict(storage_placements=storage, selector_return_placements=control,
+                                 decoder_placements=decoder, total_placements=storage + control + decoder,
+                                 occupied_horizontal_chunks=len(occupied), width_blocks=bounds.size.x,
+                                 depth_blocks=bounds.size.z, height_blocks=bounds.size.y,
+                                 paths=dict(_local_paths(fabric)))
+    return dict(words=words, banks=banks, physical_bytes=banks * words * 4, candidates=candidates,
+                runtime_verified=False, scope="local tile at aligned X/Z with selectors, returns and decoder")
 
 
 def _bank_budget(fabric):
@@ -152,11 +228,15 @@ def _memory_paths(routes, geometry, ports, offsets, reports, period):
         group = _bound_paths(name, fabric, getattr(origins,name), ports, reports[f"u_{name}"],
                             paths[name], offsets)
         budget = _bank_budget(fabric)
+        paths_local = _local_paths(fabric)
+        if paths_local["combined_reserve_ticks"] > budget:
+            raise ValueError(f"{name} memory paths exceed the local timing reserve")
         margins = _phase_margins(group, period, budget)
         results[name] = dict(banks=fabric.bank_count, tile_groups=fabric.group_count,
                              device_contacts=len(paths[name]), paths=group, margins_ticks=margins,
                              ready_edge=dict(read=3, full_write=4, masked_write=6),
                              commit_edges=dict(full_write=[2, 3], masked_write=[4, 5]),
-                             local_reserve_ticks=budget, period_ticks=period, runtime_verified=False,
+                             local_reserve_ticks=budget, local_paths=dict(paths_local),
+                             period_ticks=period, runtime_verified=False,
                              phase_ok=min(margins.values()) >= 0)
     return results

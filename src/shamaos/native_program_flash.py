@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 
 from .flashfs import FileType, JOURNAL_OFFSET, ShamaFS
-from .hardware.memory import MemoryBankSpec, repeater
+from .hardware.memory import MemoryBankSpec, StaggeredMemoryBankSpec, repeater
 from .hardware.memory_backbone import StackedMemoryTileSpec, stacked_bank_origin
 from .hardware.memory_frame import cell_position
 from .machine_spec import BANK_BYTES, FLASH_BYTES
@@ -81,13 +81,38 @@ def storage_turned(manifest, name):
     return bool(turns and turns[0])
 
 
+def storage_bank_spec(manifest, name):
+    """Require one consistent repeater layout before sampling any bit.
+
+    Old files did not record cell geometry and used the four-block bank.
+    A new staggered save must name its pitch in every participating tile.
+    """
+    sections = [s for s in manifest["physical_sections"] if s["name"].startswith(name + "-tile-")]
+    if "memory_packing" in manifest:
+        sections.append(manifest["memory_packing"])
+    shapes = set()
+    for section in sections:
+        stagger = section.get("staggered", False)
+        pitch, step = section.get("bit_pitch", 4), section.get("word_pitch", 6)
+        branches = section.get("decoder_branches", 1)
+        if (type(stagger) is not bool or type(pitch) is not int or type(step) is not int
+                or type(branches) is not int or pitch != (3 if stagger else 4) or step != 6
+                or branches not in ((1, 16, 32) if stagger else (1,))):
+            raise WorldWriteError(f"Invalid {name} storage cell geometry.")
+        shapes.add((stagger, branches))
+    if len(shapes) > 1:
+        raise WorldWriteError(f"Inconsistent {name} storage cell geometry.")
+    stagger, branches = next(iter(shapes), (False, 1))
+    return StaggeredMemoryBankSpec(decoder_branches=branches) if stagger else MemoryBankSpec()
+
+
 def _flash_banks(manifest):
     return _storage_banks(manifest, "flash", FLASH_BYTES)
 
 
 def _storage_banks(manifest, name, capacity):
     """Recover each physical bank once, even if a column has several owners."""
-    bank = MemoryBankSpec()
+    bank = storage_bank_spec(manifest, name)
     turned = storage_turned(manifest, name)
     banks = {}
     for section in manifest["physical_sections"]:
@@ -112,12 +137,18 @@ def _storage_banks(manifest, name, capacity):
     ordered = [banks[index] for index in range(count)]
     for i, left in enumerate(ordered):
         for right in ordered[i + 1:]:
-            dx, dz = abs(left.x - right.x), abs(left.z - right.z)
+            dx, dz = right.x - left.x, right.z - left.z
             if turned:
-                dx, dz = dz, dx
-            if (left.y == right.y and dx % bank.bit_pitch == 0 and dz % bank.word_pitch == 0
-                    and dx <= (bank.word_bits - 1) * bank.bit_pitch and dz <= (bank.words - 1) * bank.word_pitch):
-                raise WorldWriteError(f"{name.title()} bank mappings alias saved storage repeaters.")
+                dx, dz = dz, -dx
+            if left.y != right.y or dx % bank.bit_pitch:
+                continue
+            # The left bank's bit (j + shift) shares X with the right
+            # bank's bit j. Stagger changes their signed row displacement.
+            shift = dx // bank.bit_pitch
+            for j in range(max(0, -shift), min(bank.word_bits, bank.word_bits - shift)):
+                separation = dz + bank.bit_z_offset(j) - bank.bit_z_offset(j + shift)
+                if separation % bank.word_pitch == 0 and abs(separation) < bank.words * bank.word_pitch:
+                    raise WorldWriteError(f"{name.title()} bank mappings alias saved storage repeaters.")
     return ordered
 
 
@@ -144,7 +175,7 @@ def _program_flash(world, manifest, power):
     switch = reader.get_block(power)
     if switch.name != "minecraft:lever" or dict(switch.properties).get("powered") != "false":
         raise WorldWriteError("Read the program files from an unpowered saved machine.")
-    bank = MemoryBankSpec()
+    bank = storage_bank_spec(manifest, "flash")
     turned = storage_turned(manifest, "flash")
     image = b"".join(_read_flash_bank(reader, origin, bank, turned=turned) for origin in _flash_banks(manifest))
     if int.from_bytes(image[JOURNAL_OFFSET:JOURNAL_OFFSET + 4], "little"):

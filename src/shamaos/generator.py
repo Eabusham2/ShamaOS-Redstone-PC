@@ -15,7 +15,7 @@ from typing import Callable, Iterable, Iterator
 from .hardware.appearance import AppearancePlan, appearance_for_system
 from .hardware.controls import iter_controls
 from .hardware.display import LampPanelSpec, iter_lamp_panel
-from .hardware.memory import MemoryBankSpec, MemoryFabricSpec, bank_ports, iter_memory_bank
+from .hardware.memory import MemoryBankSpec, MemoryFabricSpec, StaggeredMemoryBankSpec, bank_ports, iter_memory_bank
 from .hardware.memory_backbone import StackedMemoryFabricSpec, iter_stacked_memory_tile
 from .hardware.memory_streaming import iter_memory_bank_ordered
 from .layout import (
@@ -117,6 +117,12 @@ def validate_manifest_capacity(data: dict) -> dict[str, object]:
     }
 
 
+def _storage_metadata(bank: MemoryBankSpec) -> dict[str, int | bool]:
+    return {"staggered": isinstance(bank, StaggeredMemoryBankSpec),
+            "bit_pitch": bank.bit_pitch, "word_pitch": bank.word_pitch,
+            "decoder_branches": getattr(bank, "decoder_branches", 1)}
+
+
 def _memory_bank_claims(g: MachineGeometry) -> dict[str, object]:
     bank_bytes = g.bank_words * g.bank_word_bits // 8
     sizes = {"cache": g.cache_bytes, "ram": g.ram_bytes, "flash": g.flash_bytes, "vram": g.vram_bytes}
@@ -166,7 +172,8 @@ def memory_bank_profile(spec: MemoryBankSpec = MemoryBankSpec()) -> dict[str, ob
 @lru_cache(maxsize=64)
 def _bank_chunk_footprint(spec: MemoryBankSpec, x_mod: int, z_mod: int) -> frozenset[tuple[int, int]]:
     """Exact horizontal occupancy of the regular bank geometry, in chunks."""
-    if spec.bit_pitch < 4 or spec.word_pitch < 6:
+    staggered = isinstance(spec, StaggeredMemoryBankSpec)
+    if not staggered and (spec.bit_pitch < 4 or spec.word_pitch < 6):
         raise WorldWriteError("native resource estimate requires nonoverlapping memory-cell pitches")
     chunks: set[tuple[int, int]] = set()
     z_first = (z_mod - 2) // 16
@@ -180,6 +187,10 @@ def _bank_chunk_footprint(spec: MemoryBankSpec, x_mod: int, z_mod: int) -> froze
         z0 = (z_mod + word * spec.word_pitch + 1) // 16
         z1 = (z_mod + word * spec.word_pitch + 5) // 16
         chunks.update((cx, cz) for cx in range(x_first, x_last + 1) for cz in range(z0, z1 + 1))
+        if staggered:
+            # Only the raised rear rail reaches Z+6, after the contact.
+            rear = (z_mod + word * spec.word_pitch + 6) // 16
+            chunks.update((cx, rear) for cx in range((x_mod - 3) // 16, x_last + 1))
     return frozenset(chunks)
 
 
@@ -281,6 +292,7 @@ def generation_preflight(config: dict, *, world_path: str | Path | None = None, 
                                "minimum_build_y": g.minimum_build_y, "storage_base_y": g.storage_origin_y,
                                "control_ceiling_y": g.memory_control_ceiling,
                                "raised_debug_panel": raised_wall(g),
+                               **_storage_metadata(g.storage_bank),
                                "shared_fabrics": {name: {"y_offset": dy, "decoder_x_offset": dx}
                                                   for name, (dy, dx) in shared_memory_tile(g).items()},
                                "scope": "complete literal banks with above-ground local decode and shared isolated read return"},
@@ -303,7 +315,9 @@ def generation_preflight(config: dict, *, world_path: str | Path | None = None, 
             **alternate,
             "production_enabled": layers == g.resolved_memory_layers and pitch == g.memory_layer_pitch,
             "scope": "storage chunks only; bounds include local control and shared return geometry; global routes are additional",
-            "validation": "representative local decode, shared return and first/middle/last bank read/write/retention proven through 32 layers; complete-machine timing remains unverified",
+            "validation": ("staggered candidate geometry only; full-bank persistence and timing unverified"
+                           if g.memory_staggered else
+                           "representative local decode, shared return and first/middle/last bank read/write/retention proven through 32 layers; complete-machine timing remains unverified"),
         })
     result["stacking_scenarios"] = density_scenarios
     if benchmark_path is not None:
@@ -428,6 +442,7 @@ def _memory_sections(
                 "bytes": tile.bytes, "layer_pitch": tile.layer_pitch,
                 "origin": vars(tile_origin), "preloaded": tile_data is not None,
                 "quarter_turns": int(fabric.across),
+                **_storage_metadata(tile.bank),
                 "emission_order": ("descending-x-slabs-interleaved-layers" if fabric.across
                                    else "ascending-z-slabs-interleaved-layers"),
             })
@@ -599,6 +614,7 @@ def manifest(config: dict, plan: BuildPlan) -> dict:
             "storage_base_y": g.storage_origin_y, "control_ceiling_y": g.memory_control_ceiling,
             "bank_address_order": "group,layer=divmod(bank_index,layers)",
             "raised_debug_panel": raised_wall(g),
+            **_storage_metadata(g.storage_bank),
             "row_interface": "binary-address-to-local-decoder" if g.memory_binary_rows else "one-hot-row-selection",
             "shared_fabrics": {name: {"y_offset": dy, "decoder_x_offset": dx}
                                for name, (dy, dx) in shared_memory_tile(g).items()},

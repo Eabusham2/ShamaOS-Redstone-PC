@@ -43,5 +43,5 @@ def across_ports(ports):
 
 
 def cell_position(origin, bank, row, bit, *, turned):
-    x, z = 2 + bit*bank.bit_pitch, 3 + row*bank.word_pitch
+    x, z = 2 + bit*bank.bit_pitch, 3 + row*bank.word_pitch + bank.bit_z_offset(bit)
     return origin.offset(-z, bank.cell_y, x) if turned else origin.offset(x, bank.cell_y, z)

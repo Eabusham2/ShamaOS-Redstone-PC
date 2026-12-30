@@ -111,20 +111,40 @@ def tile_control_chunks(origin: Vec3, tile: StackedMemoryTileSpec) -> frozenset[
                                   bank_ports(origin, tile.common_bank).data_out):
             if actual.z < source.z:
                 _line_chunks(chunks, actual.x, actual.x, actual.z + 1, source.z)
+    delta = tile.return_step
     for source in bank_ports(origin, tile.common_bank).data_out:
-        _line_chunks(chunks, source.x + 1, source.x + 2, source.z, source.z)
-        _line_chunks(chunks, source.x + 2, source.x + 2, source.z, source.z + 2)
+        top = source.offset(dx=2 * delta.x, dz=2 * delta.z)
+        _line_chunks(chunks, source.x + delta.x, top.x, source.z + delta.z, top.z)
+        _line_chunks(chunks, top.x, top.x, top.z, top.z + 2)
     return frozenset(chunks)
 
 
 def binary_row_resources(origin: Vec3, tile: StackedMemoryTileSpec, *, decoder_x: int) -> tuple[int, frozenset[tuple[int, int]]]:
     """Exact repeated-row count and X/Z footprint of the literal decoder."""
+    from .hardware.binary_row_decoder import _branch_bits, binary_row_address_ports
     from .hardware.memory_backbone import stacked_tile_ports
     rows = stacked_tile_ports(origin, tile).row_select
-    bits = max(1, (tile.bank.words - 1).bit_length())
+    address = binary_row_address_ports(origin, tile, decoder_x=decoder_x)
+    bits = len(address)
     count = 2 * bits * (rows[-1].z - origin.z + 9)
     chunks: set[tuple[int, int]] = set()
-    _line_chunks(chunks, decoder_x + 8, decoder_x + 8, origin.z - 8, rows[-1].z)
+    _line_chunks(chunks, address[0].x, address[0].x, origin.z - 8, rows[-1].z)
+    high = _branch_bits(tile)
+    if high:
+        low = bits - high
+        span = 1 << low
+        for first in range(0, len(rows), span):
+            z = rows[first].z
+            last_z = rows[min(first + span, len(rows)) - 1].z
+            # One full-height helix, high mismatch taps, subtract gates,
+            # a straight inhibit tap and the isolated local rails.
+            count += 32 * (bits - 1) + 2 + 14 * high + 34 * low + 20 + 2 * (low + 1) * (last_z - z + 1)
+            _line_chunks(chunks, decoder_x + 12, decoder_x + 16, z - 7, z - 3)
+            _line_chunks(chunks, decoder_x + 16, decoder_x + 24, z - 3, z - 3)
+            _line_chunks(chunks, decoder_x + 16, decoder_x + 16, z - 3, z)
+            _line_chunks(chunks, decoder_x + 8, decoder_x + 24, z, z)
+            _line_chunks(chunks, decoder_x + 8, decoder_x + 8, z, last_z)
+        bits = low + 1
     for pin in rows:
         count += 46 * bits - 14 + 2 * (pin.x - decoder_x)
         if bits > 1:

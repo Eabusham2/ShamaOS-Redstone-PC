@@ -90,6 +90,10 @@ class MemoryBankSpec:
     cell_y: int = 3
     read_y: int = 6
 
+    def bit_z_offset(self, bit: int) -> int:
+        """Longitudinal offset of a storage repeater within its row."""
+        return 0
+
     @property
     def bytes(self) -> int:
         return self.words * self.word_bits // 8
@@ -105,6 +109,27 @@ class MemoryBankSpec:
     @property
     def height(self) -> int:
         return self.read_y + 1
+
+
+@dataclass(frozen=True)
+class StaggeredMemoryBankSpec(MemoryBankSpec):
+    """Opt-in, fixed-pitch storage with alternate bits one block further south.
+
+    Plain MemoryBankSpec still rejects a pitch below four. Reducing only
+    the pitch would put a read riser inside the next input torch.
+    """
+
+    bit_pitch: int = 3
+    decoder_branches: int = 1
+
+    def __post_init__(self) -> None:
+        if (self.bit_pitch, self.word_pitch, self.data_y, self.cell_y, self.read_y) != (3, 6, 0, 3, 6):
+            raise ValueError("staggered memory requires its isolated 3 by 6 geometry and 0/3/6 planes")
+        if type(self.decoder_branches) is not int or self.decoder_branches not in (1, 16, 32):
+            raise ValueError("staggered decoder needs 1, 16 or 32 branches")
+
+    def bit_z_offset(self, bit: int) -> int:
+        return bit & 1
 
 
 @dataclass(frozen=True)
@@ -151,6 +176,60 @@ def _bus_z(
             yield Placement(Vec3(x, y, z), repeater(facing), component)
         else:
             yield Placement(Vec3(x, y, z), DUST, component)
+
+
+def _bank_trunk(origin: Vec3, spec: MemoryBankSpec, point: Vec3, component: str) -> Iterator[Placement]:
+    start, end = origin.z - 2, origin.z + spec.words * spec.word_pitch + 4
+    if not isinstance(spec, StaggeredMemoryBankSpec):
+        yield from _bus_z(point.x, point.y, start, end, facing="south", component=component)
+        return
+    # Offset 8 then every 15 blocks visits only phases 2 and 5 mod 6.
+    # Both cell faces (phases 3 and 4) must see dust, never a diode.
+    refresh = repeater("south")
+    for z in range(start, end + 1):
+        pos = Vec3(point.x, point.y, z)
+        yield Placement(pos.offset(dy=-1), SUPPORT, component)
+        yield Placement(pos, refresh if (z - origin.z - 8) % 15 == 0 else DUST, component)
+
+
+def _staggered_masks(origin: Vec3, spec: StaggeredMemoryBankSpec, cz: int,
+                     component: str) -> Iterator[Placement]:
+    """Route independent normally high lock and read-mask lines.
+
+    Both external contacts stay at the standard Z. The read bus climbs
+    one step behind its inverter. Its powered supports feed the read-mask
+    repeaters. Cover the adjacent lower lock dust so the preceding row's
+    raised read dust cannot climb down into it. At a diode on either
+    line no such diagonal dust connection exists.
+    """
+    high = redstone_wire(power=15)
+    diode = repeater("east", powered=True)
+    y = origin.y + spec.cell_y
+    last = (spec.word_bits - 1) * spec.bit_pitch
+    start = Vec3(origin.x - 3, y, cz + 2)
+    yield Placement(start.offset(dy=-1), SUPPORT, component)
+    yield Placement(start, redstone_wire(south="up", power=15), component)
+    for dx in range(-3, last + 4):
+        # Neither refresh can be opposite a tap (2 and 0 mod 3 respectively).
+        write_refresh = (dx - 10) % 15 == 0
+        read_refresh = (dx - 8) % 15 == 0
+        if dx <= last + 2:
+            lock = Vec3(origin.x + dx, y, cz - 2)
+            yield Placement(lock.offset(dy=-1), SUPPORT, component)
+            yield Placement(lock, diode if write_refresh else high, component)
+            if not write_refresh and not read_refresh:
+                yield Placement(lock.offset(dy=1), SUPPORT, component)
+        mask = Vec3(origin.x + dx, y + 1, cz + 3)
+        yield Placement(mask.offset(dy=-1), SUPPORT, component)
+        yield Placement(mask, diode if read_refresh else high, component)
+
+    for bit in range(spec.word_bits):
+        x = origin.x + bit * spec.bit_pitch
+        # The stagger puts alternate locks or masks one step farther
+        # from the shared rail. Dust, not an extra diode, spans that gap.
+        tap = Vec3(x + 2, y, cz - 1) if bit & 1 else Vec3(x + 3, y + 1, cz + 2)
+        yield Placement(tap.offset(dy=-1), SUPPORT, component)
+        yield Placement(tap, high, component)
 
 
 def _bus_x(
@@ -240,7 +319,8 @@ def iter_memory_bank(
     """
     if spec.words <= 0 or spec.word_bits <= 0 or spec.word_bits % 8:
         raise ValueError("memory bank geometry must be positive and byte aligned")
-    if spec.bit_pitch < 4 or spec.word_pitch < 6:
+    staggered = isinstance(spec, StaggeredMemoryBankSpec)
+    if not staggered and (spec.bit_pitch < 4 or spec.word_pitch < 6):
         raise ValueError("memory bank pitch must isolate neighboring bits and words")
     if spec.cell_y != spec.data_y + 3 or spec.read_y != spec.cell_y + 3:
         raise ValueError("memory bank risers require three blocks between bus planes")
@@ -248,29 +328,13 @@ def iter_memory_bank(
         raise ValueError("initial image is larger than memory bank")
 
     oy = origin.y
-    z_bus_start = origin.z
-    z_bus_end = origin.z + spec.words * spec.word_pitch + 4
     x_end = origin.x + (spec.word_bits - 1) * spec.bit_pitch + 5
 
-    # Long data input and read output trunks.
-    for bit in range(spec.word_bits):
-        bx = origin.x + bit * spec.bit_pitch
-        yield from _bus_z(
-            bx,
-            oy + spec.data_y,
-            z_bus_start - 2,
-            z_bus_end,
-            facing="south",
-            component=component,
-        )
-        yield from _bus_z(
-            bx + 5,
-            oy + spec.read_y,
-            z_bus_start - 2,
-            z_bus_end,
-            facing="south",
-            component=component,
-        )
+    # The ordered and column-first streams use identical trunk phases.
+    ports = bank_ports(origin, spec)
+    for data, read in zip(ports.data_in, ports.data_out, strict=True):
+        yield from _bank_trunk(origin, spec, data, component)
+        yield from _bank_trunk(origin, spec, read, component)
 
     for word in range(spec.words):
         cz = origin.z + 3 + word * spec.word_pitch
@@ -282,6 +346,8 @@ def iter_memory_bank(
         for select_z in (write_z, read_z):
             yield Placement(Vec3(origin.x - 5, oy + spec.cell_y, select_z), SUPPORT, component)
             yield Placement(Vec3(origin.x - 4, oy + spec.cell_y, select_z), WALL_TORCH_E, component)
+            if staggered:
+                continue
             yield from _bus_x(
                 origin.x - 3,
                 x_end,
@@ -294,46 +360,50 @@ def iter_memory_bank(
                                for bit in range(spec.word_bits) for tap in (2, 3)),
             )
 
+        if staggered:
+            yield from _staggered_masks(origin, spec, cz, component)
+
         for bit in range(spec.word_bits):
             bx = origin.x + bit * spec.bit_pitch
+            cell_z = cz + spec.bit_z_offset(bit)
             bit_value = bool(_initial_bit(initial, word, bit, spec.word_bits))
 
             # A target makes the N/S data column connect east into this
             # riser without a separate dust branch. The input remains weak
             # power, so the torch pair cannot feed back into the data column.
-            yield Placement(Vec3(bx+1,oy+spec.data_y,cz),BlockState.of("minecraft:target",power="0"),component)
-            yield Placement(Vec3(bx+1,oy+spec.data_y+1,cz),TORCH,component)
-            yield Placement(Vec3(bx+1,oy+spec.data_y+2,cz),SUPPORT,component)
-            yield Placement(Vec3(bx+1,oy+spec.data_y+3,cz),TORCH_OFF,component)
+            yield Placement(Vec3(bx+1,oy+spec.data_y,cell_z),BlockState.of("minecraft:target",power="0"),component)
+            yield Placement(Vec3(bx+1,oy+spec.data_y+1,cell_z),TORCH,component)
+            yield Placement(Vec3(bx+1,oy+spec.data_y+2,cell_z),SUPPORT,component)
+            yield Placement(Vec3(bx+1,oy+spec.data_y+3,cell_z),TORCH_OFF,component)
 
             # Storage repeater.  It is initialized locked and with the requested
             # powered state so flash/RAM images can be preloaded directly.
-            yield Placement(Vec3(bx + 2, oy + spec.cell_y - 1, cz), SUPPORT, component)
+            yield Placement(Vec3(bx + 2, oy + spec.cell_y - 1, cell_z), SUPPORT, component)
             yield Placement(
-                Vec3(bx + 2, oy + spec.cell_y, cz),
+                Vec3(bx + 2, oy + spec.cell_y, cell_z),
                 repeater("east", powered=bit_value, locked=True),
                 component,
             )
 
             # Side lock repeater: write mask line -> south into storage.
-            yield Placement(Vec3(bx + 2, oy + spec.cell_y - 1, cz - 1), SUPPORT, component)
+            yield Placement(Vec3(bx + 2, oy + spec.cell_y - 1, cell_z - 1), SUPPORT, component)
             yield Placement(
-                Vec3(bx + 2, oy + spec.cell_y, cz - 1),
+                Vec3(bx + 2, oy + spec.cell_y, cell_z - 1),
                 repeater("south", powered=True),
                 component,
             )
 
             # Subtract comparator gates read value.  Side input is normally 15
             # (masked); selected row drops it to zero.
-            yield Placement(Vec3(bx + 3, oy + spec.cell_y - 1, cz), SUPPORT, component)
+            yield Placement(Vec3(bx + 3, oy + spec.cell_y - 1, cell_z), SUPPORT, component)
             yield Placement(
-                Vec3(bx + 3, oy + spec.cell_y, cz),
+                Vec3(bx + 3, oy + spec.cell_y, cell_z),
                 comparator("east"),
                 component,
             )
-            yield Placement(Vec3(bx + 3, oy + spec.cell_y - 1, cz + 1), SUPPORT, component)
+            yield Placement(Vec3(bx + 3, oy + spec.cell_y - 1, cell_z + 1), SUPPORT, component)
             yield Placement(
-                Vec3(bx + 3, oy + spec.cell_y, cz + 1),
+                Vec3(bx + 3, oy + spec.cell_y, cell_z + 1),
                 repeater("north", powered=True),
                 component,
             )
@@ -343,11 +413,10 @@ def iter_memory_bank(
             # bit; the read trunk overlaps the next bit only in X, on a
             # separate Y plane. The next input column runs below the read riser.
             yield from _same_polarity_riser(
-                bx + 4, oy + spec.cell_y, cz, component=component
+                bx + 4, oy + spec.cell_y, cell_z, component=component
             )
 
     # Port marker supports (actual redstone terminal dust is supplied by buses).
-    ports = bank_ports(origin, spec)
     for p in (*ports.write_select, *ports.read_select):
         yield Placement(Vec3(p.x, p.y - 1, p.z), SUPPORT, component)
         yield Placement(p, DUST, component)

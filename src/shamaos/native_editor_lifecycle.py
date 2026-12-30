@@ -16,7 +16,7 @@ from .memory_map import EDIT_BUF, EDIT_CTX, EDIT_NAME
 from .model import BlockState, Vec3
 from .native_console_scenario import _console_origin, _debug_origin, _word_expect, build_program_scenario
 from .native_program_flash import (PROGRAM_BINARY, PROGRAM_SOURCE, _FlashReader, _flash_banks, _storage_banks,
-                                   _read_flash_bank, storage_turned)
+                                   _read_flash_bank, storage_bank_spec, storage_turned)
 from .native_title_crop import add_boot_title_observations
 from .os_image import APP_IDS, build_default_os_image
 from .worldio import NativeWorldReader, WorldWriteError
@@ -44,11 +44,12 @@ def bank_at(manifest, fabric, index):
 
 def observe_word(reader, manifest, outputs, name, address):
     origin = bank_at(manifest, "ram", address // BANK_BYTES)
+    bank = storage_bank_spec(manifest, "ram")
     turned = storage_turned(manifest, "ram")
     initial = repeater("south" if turned else "east", locked=True)
     row = (address % BANK_BYTES) // 4
     for bit in range(32):
-        point = cell_position(origin, BANK, row, bit, turned=turned)
+        point = cell_position(origin, bank, row, bit, turned=turned)
         if reader.get_block(point) != initial:
             raise WorldWriteError(f"Expected initially clear RAM at {name}[{bit}]")
         outputs[f"{name}[{bit}]"] = _coords(point)
@@ -148,13 +149,15 @@ def inspect_closed_storage(saved, manifest, power, initial_flash_sha):
     sw = reader.get_block(power)
     if sw.name != "minecraft:lever" or dict(sw.properties).get("powered") != "false":
         raise WorldWriteError("Snapshot power lever remains on")
+    bank = storage_bank_spec(manifest, "cache")
     turned = storage_turned(manifest, "cache")
-    cache = b"".join(_read_flash_bank(reader, p, BANK, turned=turned)
+    cache = b"".join(_read_flash_bank(reader, p, bank, turned=turned)
                      for p in _storage_banks(manifest, "cache", CACHE_BYTES))
     if cache != bytes(CACHE_BYTES):
         raise WorldWriteError("Restored physical cache did not clear at shutdown")
+    bank = storage_bank_spec(manifest, "flash")
     turned = storage_turned(manifest, "flash")
-    flash = b"".join(_read_flash_bank(reader, p, BANK, turned=turned) for p in _flash_banks(manifest))
+    flash = b"".join(_read_flash_bank(reader, p, bank, turned=turned) for p in _flash_banks(manifest))
     reader.check_files()
     return check_saved_files(flash, initial_flash_sha) | {"erased_cache_bytes": len(cache)}
 

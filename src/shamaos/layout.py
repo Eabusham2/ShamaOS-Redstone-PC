@@ -8,8 +8,8 @@ from .hardware.display import LampPanelSpec, panel_bounds, panel_route_access
 from .hardware.clock import CLOCK_BOUNDS, system_clock_origin
 from .hardware.debug import DEBUG_BOUNDS
 from .hardware.controls import control_bounds, control_collision_bounds, control_interaction_descriptor
-from .hardware.memory import MemoryBankSpec, MemoryFabricSpec, bank_ports
-from .hardware.memory_backbone import BINARY_ROW_X_OFFSET, StackedMemoryFabricSpec
+from .hardware.memory import MemoryBankSpec, MemoryFabricSpec, StaggeredMemoryBankSpec, bank_ports
+from .hardware.memory_backbone import BINARY_ROW_X_OFFSET, StackedMemoryFabricSpec, decoder_offset
 from .machine_spec import VRAM_BYTES
 from .model import Box, BuildPlan, ComponentPlan, Vec3
 
@@ -38,10 +38,21 @@ class MachineGeometry:
     display_orientation: str = "horizontal"
     compact_regular_layout: bool = False
     memory_across: bool = False
+    memory_staggered: bool = False
+    memory_decoder_branches: int = 1
 
     def __post_init__(self) -> None:
         if type(self.compact_regular_layout) is not bool:
             raise ValueError("generator.compact_regular_layout must be a boolean")
+        if type(self.memory_staggered) is not bool:
+            raise ValueError("memory.staggered must be a boolean")
+        if type(self.memory_decoder_branches) is not int or self.memory_decoder_branches not in (1, 16, 32):
+            raise ValueError("memory.decoder_branches must be 1, 16 or 32")
+        if not self.memory_staggered and self.memory_decoder_branches != 1:
+            raise ValueError("hierarchical memory.decoder_branches requires memory.staggered")
+        if self.memory_staggered and (not self.memory_binary_rows or
+                (self.bank_words, self.bank_word_bits, self.memory_layer_pitch) != (1024, 32, 12)):
+            raise ValueError("staggered production memory needs binary 1024 by 32 banks on 12-block layers")
         if type(self.memory_across) is not bool:
             raise ValueError("generator.memory_across must be a boolean")
         if not -64 <= self.surface_y <= 314:
@@ -78,6 +89,19 @@ class MachineGeometry:
             raise ValueError(f"requested memory layers exceed the above-ground routing limit of {self.maximum_memory_layers}")
 
     @property
+    def storage_bank(self) -> MemoryBankSpec:
+        if self.memory_staggered:
+            return StaggeredMemoryBankSpec(words=self.bank_words, word_bits=self.bank_word_bits,
+                                           decoder_branches=self.memory_decoder_branches)
+        return MemoryBankSpec(words=self.bank_words, word_bits=self.bank_word_bits)
+
+    @property
+    def decoder_lane(self) -> int:
+        # The high-bit helix and the extra address rails occupy sixteen
+        # more blocks than the ordinary thirteen-block decoder column.
+        return 32 if self.memory_decoder_branches > 1 else 16
+
+    @property
     def minimum_build_y(self) -> int:
         return self.surface_y + 1
 
@@ -100,6 +124,13 @@ def memory_placement_options(config: dict) -> dict[str, int | None]:
     if memory.get("row_decoder", "binary") != "binary":
         raise ValueError("production memory requires the binary row-address decoder")
 
+    staggered = memory.get("staggered", False)
+    for key, pitch in (("bit_pitch", 3 if staggered else 4), ("word_pitch", 6)):
+        for option in (key, "bank_" + key):
+            value = memory.get(option, pitch)
+            if type(value) is not int or value != pitch:
+                raise ValueError(f"memory.{option} must be {pitch} for the selected storage layout")
+
     def optional_int(key: str) -> int | None:
         value = memory.get(key, "auto")
         if value == "auto" or value is None:
@@ -110,6 +141,8 @@ def memory_placement_options(config: dict) -> dict[str, int | None]:
 
     return {"surface_y": config["world"].get("surface_y", -61),
             "memory_layers": optional_int("stack_layers"),
+            "memory_staggered": staggered,
+            "memory_decoder_branches": memory.get("decoder_branches", 1),
             "memory_layer_pitch": memory.get("stack_layer_pitch", 12),
             "memory_base_y": optional_int("storage_base_y"),
             "memory_control_ceiling": memory.get("control_ceiling_y", 307),
@@ -191,10 +224,10 @@ def debug_origin(g: MachineGeometry, console: Vec3) -> Vec3:
 
 def _end_origins(g, flash_origin, fabrics):
     # Give the flash address column, RAM address column and upper RAM
-    # storage a separate approach. The 32-block inset puts the two
-    # decoders sixteen blocks apart. No read or write path is shared.
+    # storage a separate approach. Two lanes inset the RAM column and
+    # keep one lane clear between the independent decoder spines.
     shared = shared_memory_tile(g)
-    ram_origin = fabrics["flash"].group_origin(flash_origin, 2).offset(dx=32, dy=shared["ram"][0])
+    ram_origin = fabrics["flash"].group_origin(flash_origin, 2).offset(dx=2 * g.decoder_lane, dy=shared["ram"][0])
     end = fabrics["ram"].group_origin(ram_origin, 1)
     return dict(flash=flash_origin, ram=ram_origin,
                 cache=replace(end, y=g.storage_origin_y),
@@ -413,13 +446,15 @@ def shared_memory_tile(g: MachineGeometry) -> dict[str, tuple[int, int]]:
     Higher grass presets or explicit lower layer limits fall back to separate
     tiles. Each fabric keeps its own bank/address/data/enable/return circuits.
     """
+    base = decoder_offset(g.storage_bank)
     if shared_end_stacks(g):
         # Offsets relative to the storage floor. The RAM tail sits between
         # cache and VRAM. The first RAM group also covers the flash tail.
-        return {"cache": (0, -170), "ram": (52, -154), "vram": (128, -138)}
+        return {"cache": (0, base - 2 * g.decoder_lane), "ram": (52, base - g.decoder_lane),
+                "vram": (128, base)}
     if not g.memory_share_small_tile or not g.memory_binary_rows:
         return {}
-    bank = MemoryBankSpec(words=g.bank_words, word_bits=g.bank_word_bits)
+    bank = g.storage_bank
     sizes = {"cache": g.cache_bytes, "vram": g.vram_bytes, "ram": g.ram_bytes}
     if any(size % bank.bytes for size in sizes.values()):
         return {}
@@ -436,13 +471,13 @@ def shared_memory_tile(g: MachineGeometry) -> dict[str, tuple[int, int]]:
         highest = g.storage_origin_y + dy + max((banks - 1) * g.memory_layer_pitch + 7, decoder_height)
         if highest > g.memory_control_ceiling:
             return {}
-        offsets[name] = (dy, BINARY_ROW_X_OFFSET - 16 * (len(counts) - index - 1))
+        offsets[name] = (dy, base - g.decoder_lane * (len(counts) - index - 1))
         layers += banks
     return offsets
 
 
 def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: int = BINARY_ROW_X_OFFSET) -> StackedMemoryFabricSpec:
-    bank = MemoryBankSpec(words=g.bank_words, word_bits=g.bank_word_bits)
+    bank = g.storage_bank
     banks = (total_bytes + bank.bytes - 1) // bank.bytes
     layers = min(g.resolved_memory_layers, banks)
     if shared_end_stacks(g) and total_bytes == g.ram_bytes:
@@ -454,11 +489,16 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
     if shared_end_stacks(g) and fabric.group_count > 1:
         # Each column gets a distinct approach for the read-enable stair.
         # The front stack includes two extra interleaved decoder lanes.
-        pitch = 280 if total_bytes == g.flash_bytes else 312
+        if g.memory_staggered:
+            pitch = 208 + g.decoder_lane
+            if total_bytes != g.flash_bytes:
+                pitch += 2 * g.decoder_lane
+        else:
+            pitch = 280 if total_bytes == g.flash_bytes else 312
         return replace(fabric, bank_gap_x=pitch-bank.width, column_stagger_z=16)
     if g.compact_regular_layout and fabric.banks_per_row > 1:
         if (fabric.group_count == fabric.banks_per_row == 2 and fabric.binary_rows
-                and fabric.tile_spec(1).words == bank.words and decoder_x_offset == BINARY_ROW_X_OFFSET):
+                and fabric.tile_spec(1).words == bank.words and decoder_x_offset == decoder_offset(bank)):
             # A one-chunk Z offset separates the two same-height read
             # enable turns. Each tile retains identical local geometry.
             pitch = _first_aligned(0, bank.width+160)
@@ -475,12 +515,12 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
 
 def memory_specs(g: MachineGeometry) -> tuple[StackedMemoryFabricSpec, StackedMemoryFabricSpec, StackedMemoryFabricSpec]:
     shared = shared_memory_tile(g)
-    return tuple(_stacked_fabric(g, size, decoder_x_offset=shared.get(name, (0, BINARY_ROW_X_OFFSET))[1])
+    return tuple(_stacked_fabric(g, size, decoder_x_offset=shared.get(name, (0, decoder_offset(g.storage_bank)))[1])
                  for name, size in (("cache", g.cache_bytes), ("ram", g.ram_bytes), ("flash", g.flash_bytes)))
 
 
 def vram_spec(g: MachineGeometry) -> StackedMemoryFabricSpec:
-    return _stacked_fabric(g, g.vram_bytes, decoder_x_offset=shared_memory_tile(g).get("vram", (0, BINARY_ROW_X_OFFSET))[1])
+    return _stacked_fabric(g, g.vram_bytes, decoder_x_offset=shared_memory_tile(g).get("vram", (0, decoder_offset(g.storage_bank)))[1])
 
 
 def memory_approach(g: MachineGeometry) -> int:

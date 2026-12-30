@@ -11,6 +11,7 @@ from .memory import (
     SUPPORT,
     MemoryFabricSpec,
     MemoryBankSpec,
+    StaggeredMemoryBankSpec,
     bank_ports,
     iter_memory_bank,
     repeater,
@@ -20,6 +21,13 @@ from .memory_frame import across_blocks, across_box, across_ports, longitudinal
 
 
 BINARY_ROW_X_OFFSET = -138
+
+
+def decoder_offset(bank: MemoryBankSpec) -> int:
+    """Western clearance for the actual actuator and address rails."""
+    if isinstance(bank, StaggeredMemoryBankSpec):
+        return -122 if bank.decoder_branches > 1 else -106
+    return BINARY_ROW_X_OFFSET
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,23 @@ class StackedMemoryTileSpec:
             raise ValueError("stacked layers need at least 12 blocks and four-block torch polarity alignment")
         if self.tail_words is not None and not 1 <= self.tail_words <= self.bank.words:
             raise ValueError("a partial last bank must contain 1..nominal rows")
+
+    @property
+    def control_shift(self) -> int:
+        # The near AND only needs a five-block descent. Translate both
+        # alternating gate columns and their qualifier spines together.
+        return 32 if isinstance(self.bank, StaggeredMemoryBankSpec) else 0
+
+    @property
+    def read_lead(self) -> int:
+        # The outermost two clear columns pass the qualifier and bank
+        # select. This lets every read-enable approach from the front.
+        return 12 if isinstance(self.bank, StaggeredMemoryBankSpec) else 0
+
+    @property
+    def return_step(self) -> Vec3:
+        # A transverse tower at +2 X would touch the next lane at +3 X.
+        return Vec3(0, 0, 1) if isinstance(self.bank, StaggeredMemoryBankSpec) else Vec3(1, 0, 0)
 
     @property
     def bytes(self) -> int:
@@ -77,12 +102,14 @@ def stacked_bank_origin(origin: Vec3, tile: StackedMemoryTileSpec, index: int) -
 
 def stacked_tile_ports(origin: Vec3, tile: StackedMemoryTileSpec) -> StackedMemoryTilePorts:
     lower_read = bank_ports(origin, tile.common_bank).data_out
+    controls = origin.offset(dx=tile.control_shift)
     return StackedMemoryTilePorts(
-        tuple(stacked_bank_origin(origin, tile, bank).offset(-125, 0, -16) for bank in range(tile.banks)),
-        tuple(origin.offset((-56 if row % 2 == 0 else -88) - 1, 0, 3 + row * tile.bank.word_pitch) for row in range(tile.words)),
-        origin.offset(-115, 4, -4), origin.offset(-115, 0, -10),
+        tuple(stacked_bank_origin(controls, tile, bank).offset(-125, 0, -16) for bank in range(tile.banks)),
+        tuple(controls.offset((-56 if row % 2 == 0 else -88) - 1, 0, 3 + row * tile.bank.word_pitch) for row in range(tile.words)),
+        controls.offset(-115 - tile.read_lead, 4, -4), controls.offset(-115, 0, -10),
         tuple(origin.offset(bit * tile.bank.bit_pitch - 1, tile.bank.data_y - 3, -7) for bit in range(tile.bank.word_bits)),
-        tuple(point.offset(2, (tile.banks - 1) * tile.layer_pitch, 2) for point in lower_read),
+        tuple(point.offset(2 * tile.return_step.x, (tile.banks - 1) * tile.layer_pitch,
+                           2 + 2 * tile.return_step.z) for point in lower_read),
         tuple(bank_ports(stacked_bank_origin(origin, tile, bank), tile.bank_spec(bank)).data_out for bank in range(tile.banks)),
     )
 
@@ -109,9 +136,20 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
             raise ValueError("memory orientation must be a boolean")
         if self.total_bytes <= 0 or self.banks_per_row <= 0:
             raise ValueError("a memory fabric needs positive capacity and columns")
-        if self.bank_gap_x < 128 or self.bank_gap_z < 32:
+        compact = isinstance(self.bank, StaggeredMemoryBankSpec)
+        if self.bank_gap_x < (120 if compact else 128) or self.bank_gap_z < 32:
             raise ValueError("stacked tile gaps must reserve local decoder and return routing")
-        if self.binary_rows and self.bank_gap_x < 160:
+        if compact and self.bank.decoder_branches > 1 and not self.binary_rows:
+            raise ValueError("hierarchical memory requires a binary row interface")
+        if compact and self.binary_rows:
+            if self.decoder_x_offset > decoder_offset(self.bank):
+                raise ValueError("staggered address rails must clear the bank selector towers")
+            # Left edge X = decoder - 4, last output X = (bits - 1)*3 + 5.
+            # Leave at least six free blocks between independent columns.
+            last_x = (self.bank.word_bits - 1) * self.bank.bit_pitch + 5
+            if self.group_stride_x + self.decoder_x_offset - 4 <= last_x + 6:
+                raise ValueError("insufficient clearance between staggered binary decoder columns")
+        elif self.binary_rows and self.bank_gap_x < 160:
             # Aligned 32-bit banks occupy [-142,131] including their
             # ten-bit decoder. Six clear blocks suffice with staggered
             # full-depth approaches. Keep the guard for other geometries.
@@ -198,11 +236,13 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
 def stacked_tile_bounds(origin: Vec3, tile: StackedMemoryTileSpec, *, local_controls: bool = True) -> Box:
     """Inclusive bounds of literal storage, local controls and read return."""
     outputs = bank_ports(origin, tile.common_bank).data_out
-    minimum = origin.offset(-125 if local_controls else -6, -4 if local_controls else -1, -20 if local_controls else -2)
-    maximum = Vec3(max(point.x for point in outputs) + (2 if local_controls else 0),
+    west = min(-125, -115 - tile.read_lead) + tile.control_shift
+    minimum = origin.offset(west if local_controls else -6, -4 if local_controls else -1,
+                            -20 if local_controls else -2)
+    maximum = Vec3(max(point.x for point in outputs) + (2 * tile.return_step.x if local_controls else 0),
                    origin.y + (tile.banks - 1) * tile.layer_pitch + (7 if local_controls else tile.bank.read_y),
                    max(origin.z + tile.common_bank.depth,
-                       max(point.z for point in outputs) + 2)
+                       max(point.z for point in outputs) + 2 + 2 * tile.return_step.z)
                    if local_controls else max(point.z for point in outputs))
     if minimum.y < -64 or maximum.y > 319:
         raise ValueError("stacked memory tile exceeds Java 1.20.4 build height")
@@ -228,12 +268,21 @@ def iter_stacked_tile_terminal_keepouts(origin: Vec3, tile: StackedMemoryTileSpe
         yield Placement(point, repeater("north"), component)
     for pin in pins.write_data:
         yield from _tower(pin.offset(dx=1), 3, (3,), component, south_taps=True)
-    for pin in (pins.write_enable, pins.read_enable):
+    yield from _read_lead(pins.read_enable, tile.read_lead, component)
+    for pin in (pins.write_enable, pins.read_enable.offset(dx=tile.read_lead)):
         yield from _tower(pin.offset(dx=1), 3, (3,), component)
     # The router approaches the top output from the south. These are the
     # exact buffered terminal cells, including their supports, at that Y.
     for pin in pins.selected_word:
         yield from _read_return_terminal(pin.offset(dz=-2), component)
+
+
+def _read_lead(pin: Vec3, length: int, component: str) -> Iterator[Placement]:
+    """Refresh the near corner before the shared read tower."""
+    for dx in range(length):
+        point = pin.offset(dx=dx)
+        yield Placement(point.offset(dy=-1), SUPPORT, component)
+        yield Placement(point, repeater("east") if dx == 1 else DUST, component)
 
 
 def _read_return_terminal(top: Vec3, component: str) -> Iterator[Placement]:
@@ -254,8 +303,9 @@ def _stacked_read_return(origin: Vec3, tile: StackedMemoryTileSpec, component: s
     differ from a downward cascade and retain a separate settling contract.
     """
     top_height = (tile.banks - 1) * tile.layer_pitch
+    delta = tile.return_step
     for source in bank_ports(origin, tile.common_bank).data_out:
-        base = source.offset(dx=2)
+        base = source.offset(dx=2 * delta.x, dz=2 * delta.z)
         for dy in range(top_height + 1):
             if dy % 2:
                 state = BlockState.of("minecraft:redstone_torch",
@@ -277,9 +327,9 @@ def _stacked_read_return(origin: Vec3, tile: StackedMemoryTileSpec, component: s
                 refresh = z != source.z and (step == 1 or step % 10 == 0 or z == source.z - 1)
                 yield Placement(point.offset(dy=-1), SUPPORT, component)
                 yield Placement(point, repeater("south") if refresh else DUST, component)
-            point = source.offset(dx=1)
+            point = source.offset(dx=delta.x, dz=delta.z)
             yield Placement(point.offset(dy=-1), SUPPORT, component)
-            yield Placement(point, repeater("east"), component)
+            yield Placement(point, repeater("south" if delta.z else "east"), component)
 
 
 def _tower(base: Vec3, top: int, buffered_taps: tuple[int, ...], component: str,
@@ -399,28 +449,32 @@ def iter_stacked_memory_tile(
             bo = stacked_bank_origin(origin, tile, bank)
             yield from _wire_z(bo.x + bit * spec.bit_pitch, bo.y + spec.data_y, bo.z - 4, bo.z - 1, facing="south", component=component)
 
+    controls = origin.offset(dx=tile.control_shift)
     # Common row towers directly drive isolated repeaters into the two gate
     # planes. Alternating gate columns leave room for adjacent row towers.
     for row in range(tile.words):
         center = origin.z + 3 + row * spec.word_pitch
-        gate_x = origin.x - (64 if row % 2 == 0 else 96)
+        gate_x = controls.x - (64 if row % 2 == 0 else 96)
         base = Vec3(gate_x + 8, origin.y, center)
         last_bank = max(bank for bank in range(tile.banks) if row < tile.bank_spec(bank).words)
         yield from _tower(base, 7 + last_bank * tile.layer_pitch, (), component)
 
     # Shared commit/read-enable spines, tapped once for each complete bank.
-    yield from _tower(origin.offset(-114, 0, -10), taps[-1], taps, component)
-    yield from _tower(origin.offset(-114, 4, -4), taps[-1], taps, component)
+    yield from _tower(controls.offset(-114, 0, -10), taps[-1], taps, component)
+    yield from _read_lead(controls.offset(-115 - tile.read_lead, 4, -4), tile.read_lead, component)
+    yield from _tower(controls.offset(-114, 4, -4), taps[-1], taps, component)
     for bank in range(tile.banks):
-        bo = stacked_bank_origin(origin, tile, bank)
+        bo = stacked_bank_origin(controls, tile, bank)
+        storage = stacked_bank_origin(origin, tile, bank)
         bank_spec = tile.bank_spec(bank)
-        bp = bank_ports(bo, bank_spec)
+        bp = bank_ports(storage, bank_spec)
         yield from _tower(bo.offset(-124, 0, -16), 7, (3, 7), component)
         for gate_y, global_z in ((3, -10), (7, -4)):
             yield from _inactive_and(bo.offset(-119, gate_y - 1, -16), component)
             yield from _local_x(bo.offset(-121, gate_y, -16), bo.x - 119, component)
             yield from _wire_z(bo.x - 111, bo.y + gate_y, bo.z + global_z, bo.z - 16, facing="north", component=component)
-            yield from _wire_z(bo.x - 98, bo.y + gate_y, bo.z - 16, bo.z + bank_spec.depth, facing="south", component=component)
+            yield from _wire_z(bo.x - 98, bo.y + gate_y, bo.z - 16, bo.z + bank_spec.depth,
+                               facing="south", component=component, stride=14 if tile.control_shift else 10)
 
         for row in range(bank_spec.words):
             center = bo.z + 3 + row * spec.word_pitch
@@ -444,7 +498,8 @@ def iter_stacked_memory_tile(
                 yield Placement(Vec3(gate_x + 8, y, row_driver_z), repeater("south" if read else "north"), component)
                 gate_out = Vec3(gate_x + 21, y, z)
                 if read:
-                    stair_start = Vec3(bo.x - 39, y, z)
+                    # Keep a flat plateau at the west end of the descent.
+                    stair_start = Vec3(min(bo.x - 39, terminal.x - 5), y, z)
                     yield from _local_x(gate_out, stair_start.x, component)
                     yield from iter_stair(stair_start, terminal, axis="x", signal_forward=True, component=component)
                 else:

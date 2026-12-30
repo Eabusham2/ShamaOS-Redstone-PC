@@ -66,6 +66,85 @@ old benchmark after a cell/layout change. The native write benchmark and chunk
 packing can change generation time and file size without changing physical
 capacity or the placed-block count.
 
+## Staggered storage and selective decoding
+
+The reference bank keeps its four-block pitch. To evaluate the denser bank,
+add these keys to the existing `[memory]` section.
+
+```toml
+staggered = true
+decoder_branches = 1
+```
+
+The production shape uses 1,024 rows of 32 bits, six blocks per row and
+12 blocks per layer. The optional branch count can be 1, 16 or 32. The
+same geometry is available to private banks through
+`place_stack_bank(staggered=True, decoder_branches=1)`. These are candidates.
+Complete routing, setup and hold, cold-start and saved-world qualification
+still apply. The clock and the controller's registered commit protocol remain
+unchanged.
+
+At three-block pitch, bit 1 would ordinarily occupy bit 0's read riser.
+Moving odd bits one block south separates those devices. One raised mask
+line and covers above adjacent lock dust keep the two neighboring rows
+isolated. The read towers now accept data along Z. Sideways injection at
+this pitch can power the next bit. A buffered front read-enable contact
+clears the bank-select tower. Moving the two row gate columns 32 blocks
+east shortens the read and write paths. The extra insulators increase the
+storage-only count, so compare the whole local tile.
+
+A two-block version of this tap failed a native isolation test. With the
+intended data line low, raising only the next line powered the intervening
+target and its output torch. The same test passes at three blocks. A
+different two-block design would need separate input and return paths.
+
+The 16-branch decoder tests four high bits for each 64-row group. The
+32-branch decoder tests five high bits for each 32-row group. In each
+case a descending mismatch signal drives the side inputs of subtract
+comparators on the local address lines. An extra mismatch line suppresses
+row zero in every inactive group. All ten external address wires and all
+32 data wires remain parallel. Global address wires still switch. Only
+the selected group's low address lines follow low-bit changes after the
+group selection settles.
+
+### Equal-capacity comparison
+
+`shamaos.memory_timing.memory_candidate_report()` counts a single 4 KiB
+bank at an aligned X/Z origin using the periodic emitter, its selectors,
+vertical taps, return paths and complete decoder. Tests compare the counts
+and chunk sets with literal blocks. The figures exclude external routes.
+
+| Layout | Storage | Selectors and return | Decoder | Total placements | Occupied chunks |
+|---|---:|---:|---:|---:|---:|
+| Reference | 1,864,576 | 461,986 | 712,824 | 3,039,386 | 6,943 |
+| Staggered, single decoder | 1,884,032 | 330,938 | 712,824 | 2,927,794 | 5,403 |
+| Staggered, 16 × 64 | 1,884,032 | 330,938 | 698,296 | 2,913,266 | 5,789 |
+| Staggered, 32 × 32 | 1,884,032 | 330,938 | 646,584 | 2,861,554 | 5,789 |
+
+Across the complete 1,024-row length, each data and return trunk has
+410 refresh repeaters instead of 512. Each enable spine has 440 instead
+of 616. Branch gating adds local delay. The local reserve charges every
+refresh, both decoder helices, both tower climbs and a 128-tick allowance
+for local gates. At 256 rows all four designs fit the existing 512-tick
+private-bank reserve. These are static allowances.
+
+[Native probes](../tests/test_memory_branch_runtime.py) measure the first
+tick after the last mismatching output across all 32 bits. With three banks
+of eight rows and nine identical requests, the reference read took at most
+66 ticks (mean 58.22), and clear took at most 57 (mean 51). The staggered
+single decoder took 57 (mean 49.67) and 48 (mean 42) respectively.
+Each full-depth hierarchical decoder separately passed 71 address steps
+across all branch boundaries, checking all 1,024 outputs per step. The
+short-bank tests cover inactive low rails and out-of-range addressing.
+A 30-layer, two-row, 32-bit fixture checks data retention at the first,
+middle and last banks. Full-depth staggered storage, real saves and the
+complete connected machine still need independent validation.
+
+Manifests record each tile's pitch, staggering, branch count and rotation.
+The flash and Editor readers use those values to locate every bit and
+reject inconsistent cell maps. Older manifests default to the reference
+geometry.
+
 ## Stacking, wiring and generation are separate optimizations
 
 Stacking the same banks over one another reduces horizontal footprint and the

@@ -3,7 +3,7 @@ from collections import defaultdict
 
 from .hardware.logic import template_for
 from .hardware.route_timing import delay_reader
-from .hardware.stack_bank import STACK_PHASE_TICKS
+from .hardware.stack_bank import STACK_PHASE_TICKS, StackBank
 
 
 def _links(owner, lane):
@@ -114,6 +114,12 @@ def stack_timing(logic, timing_report, *, period, owner="u_cpu"):
         first = min(rows[name]["earliest"] for name in ("row_address", "write_data"))
         last = max(rows[name]["latest"] for name in ("row_address", "write_data"))
         reserve = STACK_PHASE_TICKS
+        local_paths = {}
+        if isinstance(bank, StackBank):
+            from .memory_timing import _local_paths
+            local_paths = dict(_local_paths(bank.fabric))
+            if local_paths["combined_reserve_ticks"] > reserve:
+                raise ValueError(f"{kind} stack internal paths exceed their local timing reserve")
         read = rows["selected_word"]["latest"] + template_for("DFF").setup_ticks
         margins = dict(setup=period + commit["earliest"] - last - reserve,
                        hold=period + first - commit["latest"] - reserve,
@@ -122,5 +128,6 @@ def stack_timing(logic, timing_report, *, period, owner="u_cpu"):
         if min(margins.values()) < 0:
             raise ValueError(f"{kind} stack paths exceed the programmed core cycle: {margins}")
         result[kind] = dict(pins=rows, margins_ticks=margins, local_reserve_ticks=reserve,
+                            local_paths=local_paths,
                             nominal_period_ticks=period, runtime_verified=False)
     return result

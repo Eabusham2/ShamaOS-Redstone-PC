@@ -53,7 +53,8 @@ def memory_interfaces(origin, fabric, minimum_y):
         obstacle_bounds.append(bounds)
         obstacles.extend(iter_stacked_tile_terminal_keepouts(tile_origin,tile))
         if fabric.binary_rows:
-            groups=(((*pins.bank_select,pins.write_enable),"north"),((pins.read_enable,),"west"),
+            read_face = "north" if tile.read_lead else "west"
+            groups=(((*pins.bank_select,pins.write_enable),"north"),((pins.read_enable,),read_face),
                     (pins.write_data,"north"),(pins.selected_word,"south"))
             decoder_x=tile_origin.x+fabric.decoder_x_offset
             decoder_boxes=binary_row_obstacle_bounds(tile_origin,tile,decoder_x=decoder_x)
