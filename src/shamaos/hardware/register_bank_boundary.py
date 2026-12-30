@@ -112,7 +112,46 @@ class RegisterLaunchFixture:
         return result
 
 
-def plan_register_prefixes(bank: RegisterBank, *, branch_y: int, pool=None, boxes=None, split=True):
+def _parallel_outputs(bank, points, columns, branch_y, pool, boxes, center):
+    """Fan Q out at its 32 native bit heights before climbing to the roof.
+
+    Eight registers leave each side at every height. The outer register
+    turns first. Lower bits pass underneath and rise beyond the earlier
+    turns. Keep the same signal for the debug wall and the SHA reader.
+    """
+    from collections import Counter
+    from .external_router import _VolumeIndex
+    from .height_buses import _try_level
+    from .shell_columns import _reach
+
+    routes = {}
+    volumes = _VolumeIndex(boxes)
+    for sign in (-1, 1):
+        side = [p for p in points if (p.x < center) == (sign < 0)]
+        edge = bank.bounds.min.x if sign < 0 else bank.bounds.max.x
+        x = sign * (max(sign * edge, max(sign * a for a in columns.values())) + 3)
+        counts = Counter()
+        for p in sorted(side, key=lambda p: (-p.y, -sign*p.x)):
+            while any(x+i in pool.branch_x for i in (-1, 0, 1)):
+                x += 2 * sign
+            pool.blocked_wires.discard(p)
+            try:
+                # These stairs can return north alongside the registers.
+                # Check all positions, including other banks' approaches.
+                route = _try_level(p, x, branch_y, bank.bounds, p.z-_reach(p,branch_y),
+                                   counts[p.y], pool, volumes)
+            finally:
+                pool.blocked_wires.add(p)
+            if route is None:
+                raise ValueError(f"no isolated parallel register output for {p}")
+            counts[p.y] += 1
+            routes[p] = route
+            x += 2 * sign
+    return routes
+
+
+def plan_register_prefixes(bank: RegisterBank, *, branch_y: int, pool=None, boxes=None, split=True,
+                           parallel=False):
     """Reserve every endpoint's complete escape, ahead of any external trunks.
 
     Reserve the east-facing outputs first. On each face the outermost
@@ -123,6 +162,8 @@ def plan_register_prefixes(bank: RegisterBank, *, branch_y: int, pool=None, boxe
 
     if type(branch_y) is not int or not bank.bounds.max.y + 6 <= branch_y <= 315:
         raise ValueError("insufficient headroom above register bank")
+    if parallel and not (split and bank.local_writes and bank.centered_clock):
+        raise ValueError("parallel outputs require a centered shared-write register file")
     access = bank.access_faces()
     points = set(access)
     if pool is None:
@@ -134,12 +175,13 @@ def plan_register_prefixes(bank: RegisterBank, *, branch_y: int, pool=None, boxe
                    north_lane_limit=len(points), reservations=pool)
     routes = _plan_escapes(east, access=dict.fromkeys(east, ("edge-east",)), **options)
     runs = {}
-    remaining = points-east
+    outputs = set(bank.output_ports["debug_registers"]) if parallel else set()
+    remaining = points-east-outputs
     if split:
         # Pay the east reader fanout only once. The other buses can
         # climb toward either side and share depth when heading apart.
         ordered = sorted(remaining, key=lambda p:(p.x,p.z,p.y))
-        center = ordered[(len(points)-1)//2].x
+        center = bank.origin.x+15*bank.pitch//2-1 if parallel else ordered[(len(points)-1)//2].x
         taken, columns = set(pool.branch_x), {}
         for sign in (-1,1):
             side = [p for p in remaining if (p.x<=center)==(sign<0)]
@@ -155,14 +197,16 @@ def plan_register_prefixes(bank: RegisterBank, *, branch_y: int, pool=None, boxe
                 taken.add(x)
         options.update(branch_columns=columns, half_pitch=True, compact_faces=True, outward_first=True)
     for face, border in (("north", min(e.escape_z for e in routes.values()) - 12),
-                         ("south", bank.bounds.max.z + 12)):
+                         ("south", bank.bounds.max.z + (45 if parallel else 12))):
         row = [p for p in remaining if access[p] == (face,)]
         for sign in ((-1,1) if split else (1,)):
             side = [p for p in row if not split or (p.x<=center)==(sign<0)]
-            start = bank.bounds.min.z-12 if sign<0 and face=="north" else border
+            start = bank.bounds.min.z-(10 if parallel else 12) if sign<0 and face=="north" else border
             for i,p in enumerate(sorted(side,key=lambda p:(-p.y,-sign*p.x,p.z))):
                 runs[p] = abs(p.z-start) + (3 if split else 6)*i
     routes.update(_plan_escapes(remaining, access=access, delivery_runs=runs, **options))
+    if parallel:
+        routes.update(_parallel_outputs(bank,outputs,columns,branch_y,pool,options["obstacle_bounds"],center))
     if routes.keys() != points or len({e.branch_x for e in routes.values()}) != len(points):
         raise ValueError("incomplete or aliased register escape routes")
     return routes
