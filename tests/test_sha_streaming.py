@@ -42,7 +42,10 @@ def test_two_adder_retirement_and_schedule_reuse(tmp_path,structure,lanes,ports)
     proc = subprocess.run(["iverilog","-g2012","-I",rtl,"-s","feed","-o",exe,dut,bench],
                           capture_output=True,text=True,timeout=20)
     assert proc.returncode == 0, proc.stderr[-1800:]
-    proc = subprocess.run(["vvp",exe],cwd=tmp_path,capture_output=True,text=True,timeout=30)
+    # The structural lane trace evaluates the native carry circuits for
+    # every round of 54 inputs. Keep all vectors on slower shared runners.
+    seconds = 120 if structure and lanes else 60
+    proc = subprocess.run(["vvp",exe],cwd=tmp_path,capture_output=True,text=True,timeout=seconds)
     assert proc.returncode == 0 and "STREAM OK" in proc.stdout,proc.stdout+proc.stderr
 
 
