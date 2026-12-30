@@ -37,6 +37,11 @@ module tb_services;
     logic os_loaded,cpu_hold,cpu_force_jump;
     logic [3:0] foreground_app;
     logic [31:0] cpu_force_pc;
+    // Exercise both a shorter cache prefix and the current full 8 KiB window.
+    localparam integer TEST_PREFIX=TEST_CACHE<TEST_EXEC ? TEST_CACHE : TEST_EXEC;
+    localparam integer STAGE_LAST=STAGE+TEST_SLOT-4;
+    localparam integer EDIT_TAIL=(`SHAMA_RAM_BYTES-`SHAMA_RUN_STAGING)/4096;
+    localparam integer AUX_TAIL=(`SHAMA_RAM_BYTES-'h5000)/4096;
     logic [31:0] ram [0:`SHAMA_RAM_BYTES/4-1];
     logic [31:0] cache_mem [0:TEST_CACHE/4-1];
     logic [31:0] saved_editor [0:3];
@@ -80,7 +85,7 @@ module tb_services;
     end
     always @(posedge clk) begin
         time_counter<=time_counter+1;
-        if(time_counter>1200000) $fatal(1,"services suite watchdog: app=%d state=%d",foreground_app,dut.state);
+        if(time_counter>1500000) $fatal(1,"services suite watchdog: app=%d state=%d",foreground_app,dut.state);
         if(!rst && dma_valid && dma_we && dma_ready) begin
             if(dma_flash) $fatal(1,"services must persist through filesystem");
             for(integer k=0;k<4;k=k+1) if(dma_wstrb[k]) begin
@@ -359,25 +364,27 @@ module tb_services;
         ram[`SHAMA_EDIT_NAME>>2]=32'h6d616e65;
         ram[(EDIT_CTX+64)>>2]=32'h13572468;
         call2(12'h061,STAGE,TEST_EXEC);
-        if(foreground_app!=15 || ram_used_bytes!=TEST_EXEC+4 || cache_used_bytes!=TEST_CACHE ||
-           cache_mem[0]!=32'hc0de0000 || cache_mem[TEST_CACHE/4-1]!=32'hc0de0000+TEST_CACHE/4-1 ||
+        if(foreground_app!=15 || ram_used_bytes!=TEST_EXEC+4 || cache_used_bytes!=TEST_PREFIX ||
+           cache_mem[0]!=32'hc0de0000 || cache_mem[TEST_PREFIX/4-1]!=32'hc0de0000+TEST_PREFIX/4-1 ||
            ram[`SHAMA_APP_RAM_BASE>>2]!=32'hc0de0000 || ram[(`SHAMA_APP_RAM_BASE+TEST_EXEC-4)>>2]!=32'hc0de0000+TEST_EXEC/4-1 ||
-           ram[(`SHAMA_APP_RAM_BASE+TEST_CACHE)>>2]!=32'hc0de0000+TEST_CACHE/4 ||
+           (TEST_PREFIX<TEST_EXEC && ram[(`SHAMA_APP_RAM_BASE+TEST_PREFIX)>>2]!=32'hc0de0000+TEST_PREFIX/4) ||
+           ram[`SHAMA_KERNEL_RAM_BASE>>2]!=32'h11111111 ||
            ram[STAGE>>2]!=0 || ram[(STAGE+TEST_EXEC-4)>>2]!=0 || ram[(`SHAMA_RAM_BYTES-4)>>2]!=0)
             $fatal(1,"heap cleanup lost full executable or retained its staging after copy");
         // RAM-tail writes are already authoritative; flushing the prefix
         // must never overrun the smaller cache or replace the tail with it.
         ram[(`SHAMA_APP_RAM_BASE+TEST_EXEC-4)>>2]=32'hf00dbeef;
-        cache_mem[0]=32'h01234567;cache_mem[TEST_CACHE/4-1]=32'h89abcdef;
+        cache_mem[0]=32'h01234567;cache_mem[TEST_PREFIX/4-1]=32'h89abcdef;
         call2(12'h014,0,0);
-        if(sys_ret!=TEST_CACHE || ram[`SHAMA_APP_RAM_BASE>>2]!=32'h01234567 ||
-           ram[(`SHAMA_APP_RAM_BASE+TEST_CACHE-4)>>2]!=32'h89abcdef ||
-           ram[(`SHAMA_APP_RAM_BASE+TEST_EXEC-4)>>2]!=32'hf00dbeef)
+        if(sys_ret!=TEST_PREFIX || ram[`SHAMA_APP_RAM_BASE>>2]!=32'h01234567 ||
+           ram[(`SHAMA_APP_RAM_BASE+TEST_PREFIX-4)>>2]!=32'h89abcdef ||
+           ram[(`SHAMA_APP_RAM_BASE+TEST_EXEC-4)>>2]!=(TEST_PREFIX==TEST_EXEC ? 32'h89abcdef : 32'hf00dbeef) ||
+           ram[`SHAMA_KERNEL_RAM_BASE>>2]!=32'h11111111)
             $fatal(1,"full-cache flush missed backing endpoints");
         call2(12'h006,0,0);
         if(ram[`SHAMA_APP_RAM_BASE>>2]!=32'h22222222 || ram[(`SHAMA_APP_RAM_BASE+TEST_EXEC-4)>>2]!=0 ||
-           ram[(`SHAMA_APP_RAM_BASE+TEST_CACHE)>>2]!=0 ||
-           cache_mem[TEST_CACHE/4-1]!=0 || ram[`SHAMA_KERNEL_RAM_BASE>>2]!=32'h11111111 ||
+           (TEST_PREFIX<TEST_EXEC && ram[(`SHAMA_APP_RAM_BASE+TEST_PREFIX)>>2]!=0) ||
+           cache_mem[TEST_PREFIX/4-1]!=0 || ram[`SHAMA_KERNEL_RAM_BASE>>2]!=32'h11111111 ||
            ram[`SHAMA_EDIT_NAME>>2]!=32'h6d616e65 || ram[(EDIT_CTX+64)>>2]!=32'h13572468)
             $fatal(1,"app clear did not stop at 8 KiB or erased resident metadata");
         call2(12'h010,`SHAMA_HEAP_PAGES*4096,0);
@@ -386,26 +393,35 @@ module tb_services;
         if(dut.heap_used_bytes!=0 || ram[STAGE>>2]!=0 || ram[(`SHAMA_RAM_BYTES-4)>>2]!=0 ||
            ram[`SHAMA_KERNEL_RAM_BASE>>2]!=32'h11111111 || ram[`SHAMA_EDIT_NAME>>2]!=32'h6d616e65)
             $fatal(1,"oversized staged-run recovery retained heap data or erased resident state");
-        ram[(`SHAMA_RAM_BYTES-4)>>2]=32'hcafe1234;
-        call2(12'h061,`SHAMA_RAM_BYTES-4,4);
-        if(cache_mem[0]!=32'hcafe1234 || ram[`SHAMA_APP_RAM_BASE>>2]!=32'hcafe1234 || ram[(`SHAMA_RAM_BYTES-4)>>2]!=0)
-            $fatal(1,"last physical RAM word cannot stage an executable");
+        // Only the original staging slot is executable. Extra heap pages
+        // after that slot belong to the caller and must remain untouched.
+        if(STAGE_LAST<`SHAMA_RAM_BYTES-4) begin
+            ram[(`SHAMA_RAM_BYTES-4)>>2]=32'h24681357;
+            call2(12'h061,`SHAMA_RAM_BYTES-4,4);
+            if(sys_ret!==64'hfffffffffffffffa || last_jump || ram[(`SHAMA_RAM_BYTES-4)>>2]!==32'h24681357)
+                $fatal(1,"accepted a heap word outside executable staging");
+        end
+        ram[STAGE_LAST>>2]=32'hcafe1234;
+        call2(12'h061,STAGE_LAST,4);
+        if(cache_mem[0]!==32'hcafe1234 || ram[`SHAMA_APP_RAM_BASE>>2]!==32'hcafe1234 ||
+           ram[STAGE_LAST>>2]!==0 || (STAGE_LAST<`SHAMA_RAM_BYTES-4 && ram[(`SHAMA_RAM_BYTES-4)>>2]!==32'h24681357))
+            $fatal(1,"last staging word cannot launch or cleared unrelated heap");
         call2(12'h006,0,0);
 
         // Foreground ownership, including partial pages, protects all present
         // and future workspaces. Each complete available heap is cleared when
         // replacing its owner, even where the next app uses the same addresses.
-        check_foreground_heap(1,1,STAGE,4,EDIT_BUF,65536,0,0);
-        check_foreground_heap(2,21,0,0,`SHAMA_EDIT_NAME,`SHAMA_EDIT_NAME_BYTES,EDIT_CTX,68);
-        check_foreground_heap(3,1,32'h5000,19,`SHAMA_MINER_BASE,`SHAMA_MINER_WORKSPACE_BYTES,0,0);
-        check_foreground_heap(4,21,0,0,0,0,0,0);
-        check_foreground_heap(5,2,32'h6000,18,`SHAMA_TERMINAL_BUF,`SHAMA_TERMINAL_WORKSPACE_BYTES,0,0);
-        check_foreground_heap(6,21,0,0,0,0,0,0);
-        check_foreground_heap(7,1,32'h5000,19,`SHAMA_PAINT_BASE,272,0,0);
-        check_foreground_heap(8,1,32'h5000,19,`SHAMA_SETTINGS_BASE,272,0,0);
+        check_foreground_heap(1,1,STAGE,EDIT_TAIL,EDIT_BUF,65536,0,0);
+        check_foreground_heap(2,`SHAMA_HEAP_PAGES,0,0,`SHAMA_EDIT_NAME,`SHAMA_EDIT_NAME_BYTES,EDIT_CTX,68);
+        check_foreground_heap(3,1,32'h5000,AUX_TAIL,`SHAMA_MINER_BASE,`SHAMA_MINER_WORKSPACE_BYTES,0,0);
+        check_foreground_heap(4,`SHAMA_HEAP_PAGES,0,0,0,0,0,0);
+        check_foreground_heap(5,2,32'h6000,AUX_TAIL-1,`SHAMA_TERMINAL_BUF,`SHAMA_TERMINAL_WORKSPACE_BYTES,0,0);
+        check_foreground_heap(6,`SHAMA_HEAP_PAGES,0,0,0,0,0,0);
+        check_foreground_heap(7,1,32'h5000,AUX_TAIL,`SHAMA_PAINT_BASE,272,0,0);
+        check_foreground_heap(8,1,32'h5000,AUX_TAIL,`SHAMA_SETTINGS_BASE,272,0,0);
         call2(12'h006,1,0);editor_context(0,0,0,2);
         call2(12'h010,4096,0);
-        call2(12'h010,4*4096,0);
+        call2(12'h010,EDIT_TAIL*4096,0);
         recovering_call(12'h010,1,0,2);
         if(ram[EDIT_BUF>>2]!=0 || ram_used_bytes!=8 || foreground_app!=0)
             $fatal(1,"Editor heap exhaustion failed to recover without aliasing its workspace");
@@ -413,11 +429,11 @@ module tb_services;
         // Cancelling a failed staged launch keeps its allocation and data.
         // A later explicit free must clear the once-staged words normally.
         call2(12'h006,3,0);ram[(RECORD+252)>>2]=2;
-        call2(12'h010,19*4096,0);
+        call2(12'h010,AUX_TAIL*4096,0);
         if(sys_ret!=32'h5000) $fatal(1,"Miner large heap allocation misplaced");
         ram[STAGE>>2]=32'h76543210;ram[(`SHAMA_RAM_BYTES-4)>>2]=32'habcdef01;
         fail_save=1;call_keep2(12'h061,STAGE,4);
-        if(foreground_app!=3 || dut.heap_used_bytes!=19*4096 || ram[STAGE>>2]!=32'h76543210 ||
+        if(foreground_app!=3 || dut.heap_used_bytes!=AUX_TAIL*4096 || ram[STAGE>>2]!=32'h76543210 ||
            ram[(`SHAMA_RAM_BYTES-4)>>2]!=32'habcdef01 || cache_mem[0]!=32'h55555555)
             $fatal(1,"cancelled staged launch discarded its owned heap or cache");
         call2(12'h011,32'h5000,0);
@@ -437,7 +453,7 @@ module tb_services;
         call2(12'h006,2,0);
         recovering_call(12'h061,32'h01000000+`SHAMA_FLASH_BYTES-4,8,2);
 
-        // The full execution window crosses cache into RAM. Flash and heap
+        // The full execution window covers the cached prefix. Flash and heap
         // share these numerical offsets. Only the tagged flash extent supplies
         // executable words, and cleanup must zero the entire heap allocation.
         call2(12'h006,2,0);
@@ -445,7 +461,7 @@ module tb_services;
         for(i=0;i<TEST_EXEC/4;i=i+1) ram[(STAGE>>2)+i]=32'h12345678;
         call2(12'h061,32'h01000000+STAGE,TEST_EXEC);
         if(!last_jump || foreground_app!=15 || ram_used_bytes!=TEST_EXEC+4 ||
-           cache_used_bytes!=TEST_CACHE) $fatal(1,"flash program accounting");
+           cache_used_bytes!=TEST_PREFIX) $fatal(1,"flash program accounting");
         for(i=0;i<TEST_EXEC/4;i=i+1) begin
             if(ram[i]!==flash_word(STAGE+i*4) || ram[(STAGE>>2)+i]!==0)
                 $fatal(1,"wrong flash word or heap leak at %d",i);
@@ -606,6 +622,6 @@ module tb_services;
         wait(shutdown_ready);
         if(os_loaded || cache_used_bytes!=0 || ram[RECORD>>2]!=0 || saved_miner[12]!=32'hfeedcafe)
             $fatal(1,"explicit shutdown discard lost saved state or left live resources");
-        $display("SERVICES SAVE CLOSE OWNERSHIP CLEAR FLUSH SNAPSHOT SHUTDOWN PASS");$finish;
+        $display("SERVICES SAVE CLOSE OWNERSHIP CLEAR FLUSH SNAPSHOT SHUTDOWN PASS clocks=%0d",time_counter);$finish;
     end
 endmodule
