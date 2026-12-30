@@ -29,6 +29,21 @@ CORE_STATE_WIDTHS = {
 }
 
 
+def uses_core_ack(registers):
+    """Resolve the FIFO contract before tracing a sealed input placement.
+
+    The core-clock queue also compresses each of its sixteen entries from
+    26 levels to a 7-bit symbol and 10 levels. Removing the 27 ACK sample
+    bits alone does not describe the hardware. Reject unknown inventories.
+    """
+    if type(registers) is int:
+        if registers == sum(CORE_STATE_WIDTHS.values()):
+            return True
+        if registers == sum(STATE_WIDTHS.values()):
+            return False
+    raise PlacementError("missing or extra input DFFs")
+
+
 def _input_graph(plan, placed, *, core_ack=False):
     kinds = bytearray()
     intrinsic = []

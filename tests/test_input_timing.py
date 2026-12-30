@@ -78,6 +78,14 @@ def _fixture(monkeypatch, *, button=3, feedback=49, hold=5, chain=0, skew=0, fau
             dict(cells=cells, netnames=netnames))
 
 
+def test_seal_selects_exact_mapped_queue_inventory():
+    assert timing.uses_core_ack(344)
+    assert not timing.uses_core_ack(515)
+    for count in (343, 345, 515 - 27, 516, 344.0):
+        with pytest.raises(PlacementError, match="extra input DFFs"):
+            timing.uses_core_ack(count)
+
+
 def test_core_queue_keeps_26_sample_bits_and_measures_the_actual_period(monkeypatch):
     plan, module = _fixture(monkeypatch, core_ack=True, feedback=180)
     report = timing.analyze_input_timing(plan, None, module=module, core_ack=True, period_ticks=1000)
