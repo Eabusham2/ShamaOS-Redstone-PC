@@ -163,6 +163,46 @@ sample. Only the first input sampler needs the
 tests. Increasing the server tick rate leaves the number of redstone ticks
 per operation unchanged.
 
+### Sample retention and queue timing
+
+The [latch bank](../src/shamaos/hardware/input_latch_bank.py) holds 26
+controls and reset in 27 independent planes. Each has a support layer,
+a live circuit and an air gap before the next plane. A press reaches its
+held output in two ticks. The three-tick loop sustains the sample after
+release. Once the source has released, an acknowledgment clears the
+output in five ticks. An asserted source takes priority over a simultaneous
+acknowledgment.
+
+The bank occupies an 8×80×8-block envelope and uses 1,566 blocks. The
+previous 13×106×10 bank used 2,322 blocks and took six ticks to clear.
+Both can fit one horizontal chunk with suitable alignment. The
+[MCHPRS fixture](../tests/test_input_latch_bank.py) checks all 27 outputs
+on every one of 2,826 stimulus ticks, including neighboring lanes,
+simultaneous controls, reset and a held key.
+
+The capture reader joins pairs of slots locally, then combines the
+results in two groups of sixteen. It still waits for each synchronized
+toggle before presenting that sample. The FIFO now determines the
+positions of all incoming events at the same time as it searches for the
+acknowledged record. Two extra **combinational** positions cover the one
+possible acknowledgment and the one possible eviction. Storage stays
+at sixteen events.
+
+| Isolated compact circuit | Mapped cells | Registers | Longest gate path in ticks | Peak data fanout |
+|---|---:|---:|---:|---:|
+| 32-slot capture | 3,887 → 3,524 | 1,156 | 39 → 30 | 94 → 71 |
+| 16-event FIFO | 3,520 → 3,336 | 344 | 138 → 100 | 89 → 63 |
+
+These Yosys 0.33 comparisons use `e8b133f` as the baseline and count
+gate delays before routing. FIFO data input connections increased from
+8,358 to 8,481. The combined capture and FIFO count fell from 16,803 to
+16,564. [Mapped replay](../tests/test_input_native_paths.py) checks
+the registered payloads and public outputs against independent traces.
+Actual machine periods also depend on wire delays, clock skew and the
+feedback paths.
+
+### Physical control pulses
+
 A real stone-button press lasts 10 redstone ticks. Physical delay lines stretch
 controller/reset/step signals to **94 ticks** and keyboard row/column signals to
 **119 ticks**. Wait for the stretched release before another key. The longer

@@ -1,4 +1,5 @@
 `include "shama_native_cells.svh"
+`include "shama_input_cells.svh"
 // Cross complete input levels, including releases, into the slower shama_input.
 // A token represents one changed 26-bit sample. Holding a key generates no new
 // token. Replaying the original levels keeps Shift, chord validation, simultaneous
@@ -49,6 +50,18 @@ module shama_input_capture(
     WRITE_GUARD fall [25:0](.A(prior),.B(sampled),.Y(falling));
     wire [25:0] difference = rising | falling;
     reg [3:0] delta;
+    wire [3:0] groups_changed;
+    for(genvar bank=0;bank<2;bank++) begin : matrix_change
+        wire [7:0] lanes=difference[bank*8+:8];
+        OR8 any_line(.A(lanes[0]),.B(lanes[1]),.C(lanes[2]),.D(lanes[3]),
+                     .E(lanes[4]),.F(lanes[5]),.G(lanes[6]),.H(lanes[7]),.Y(groups_changed[bank]));
+    end
+    for(genvar bank=0;bank<2;bank++) begin : button_change
+        wire [4:0] lanes=difference[16+bank*5+:5];
+        wire first_four;
+        OR4 any_button(.A(lanes[0]),.B(lanes[1]),.C(lanes[2]),.D(lanes[3]),.Y(first_four));
+        assign groups_changed[2+bank]=first_four || lanes[4];
+    end
     // The physical input latches are released only after two acquisition
     // edges. A reset clears their data before releasing its own latch.
     (* keep *) reg [2:0] reset_history = 0;
@@ -60,8 +73,7 @@ module shama_input_capture(
         valid <= !rst;
         reset_history <= {reset_history[1:0],rst};
         prior <= rst ? {26{1'b1}} : valid ? sampled : 26'b0;
-        delta <= (!rst && valid) ? {|difference[25:21], |difference[20:16],
-                                    |difference[15:8], |difference[7:0]} : 4'b0;
+        delta <= (!rst && valid) ? groups_changed : 4'b0;
         write_data <= prior;
         changed <= !rst && (|delta);
     end
@@ -152,6 +164,16 @@ module shama_input_capture(
         AO22 authorize(.A(unread[2*p]), .B(selected[2*p]),
                        .C(unread[2*p+1]), .D(selected[2*p+1]), .Y(take[p]));
     end
+    wire [1:0] take_half;
+    for (genvar half=0; half<2; half++) begin : authorize_bank
+        wire [7:0] lanes=take[half*8+:8];
+        OR8 requested(.A(lanes[0]),.B(lanes[1]),.C(lanes[2]),.D(lanes[3]),
+                      .E(lanes[4]),.F(lanes[5]),.G(lanes[6]),.H(lanes[7]),.Y(take_half[half]));
+    end
+    wire consume, keep_sample, load_sample;
+    CLOCK_OR join_halves(.A(take_half[0]),.B(take_half[1]),.Y(consume));
+    WRITE_GUARD hold(.A(!queue_reset),.B(consume),.Y(keep_sample));
+    WRITE_GUARD load(.A(consume),.B(queue_reset),.Y(load_sample));
     wire [25:0] next_sample;
     for (genvar lane=0; lane<26; lane=lane+1) begin : sample_bit
         // Each pair contributes one wire per bit to the shared read bus.
@@ -160,22 +182,34 @@ module shama_input_capture(
             AO22 mask(.A(payload[2*p][lane]), .B(selected[2*p]),
                       .C(payload[2*p+1][lane]), .D(selected[2*p+1]), .Y(terms[p]));
         end
-        assign next_sample[lane] = |terms;
+        // Two groups of sixteen slots each drive one wire to the
+        // final data bit. Hold and load both low clears the output.
+        wire [1:0] value;
+        for(genvar half=0; half<2; half++) begin : data_bank
+            wire [7:0] lanes=terms[half*8+:8];
+            OR8 combine(.A(lanes[0]),.B(lanes[1]),.C(lanes[2]),.D(lanes[3]),
+                        .E(lanes[4]),.F(lanes[5]),.G(lanes[6]),.H(lanes[7]),.Y(value[half]));
+        end
+        AO22 store(.A(presented[lane]),.B(keep_sample),
+                   .C(|value),.D(load_sample),.Y(next_sample[lane]));
     end
 
+    // Prepare the increment in parallel with authorization. The same
+    // two controls update the observed sample and its read position.
+    wire [4:0] incremented = read_index+1'b1;
+    wire [4:0] next_index;
+    for (genvar b=0;b<5;b++)
+        AO22 index_bit(.A(read_index[b]),.B(keep_sample),
+                       .C(incremented[b]),.D(load_sample),.Y(next_index[b]));
     always @(posedge queue_clk) begin
+        presented <= next_sample;
+        read_index <= next_index;
         if (queue_reset) begin
             token_meta <= 0;
             token_sync <= 0;
-            read_index <= 0;
-            presented <= 0;
         end else begin
             token_meta <= issued;
             token_sync <= token_meta;
-            if (|take) begin
-                presented <= next_sample;
-                read_index <= read_index + 1'b1;
-            end
         end
     end
 endmodule

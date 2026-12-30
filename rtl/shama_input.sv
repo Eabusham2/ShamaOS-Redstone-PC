@@ -206,7 +206,12 @@ module shama_input #(
     // Check the original 16-bit event and key fields as a pair before
     // comparing the shorter symbol. This rejects e.g. key 0 vs Up, a
     // controller ACK carrying nonzero key bits, or an invalid key code.
-    wire [6:0] ack_symbol=sampled_ack_data[4] ? sampled_ack_data[6:0] : sampled_ack_data[14:8];
+    // A valid key carries only event bit zero. A valid controller
+    // carries zero key bits. Merge the disjoint fields, then require
+    // the expanded symbol to match all sixteen original bits.
+    wire [6:0] ack_symbol={sampled_ack_data[14:13],
+                           sampled_ack_data[12:9] | sampled_ack_data[4:1],
+                           sampled_ack_data[8] || (sampled_ack_data[4] && sampled_ack_data[0])};
     wire ack_valid=expand_symbol(ack_symbol)==sampled_ack_data[15:0];
     wire [16:0] ack_record={sampled_ack_data[25:16],ack_symbol};
     for(genvar slot=0;slot<FIFO_DEPTH;slot=slot+1) begin : priority_slot
@@ -227,7 +232,11 @@ module shama_input #(
                                .C(compact_fifo[slot+1][b]), .D(present[slot+1]), .Y(candidates[slot/2]));
             else assign candidates[slot/2]=present[slot] && compact_fifo[slot][b];
         end
-        assign selected_record[b]=|candidates;
+        if (FIFO_DEPTH==16)
+            OR8 combine(.A(candidates[0]),.B(candidates[1]),.C(candidates[2]),.D(candidates[3]),
+                        .E(candidates[4]),.F(candidates[5]),.G(candidates[6]),.H(candidates[7]),
+                        .Y(selected_record[b]));
+        else assign selected_record[b]=|candidates;
     end
 `endif
 
@@ -300,27 +309,56 @@ module shama_input #(
 
     wire [RECORD_BITS-1:0] reset_record [0:FIFO_DEPTH-1];
 `ifdef SHAMA_CORE_ACK
-    // On the slower core clock, pass a single one-hot tail through all
-    // eleven arrivals in priority order. The extra bit is the full position.
-    // Writing it identifies the first rejected arrival and clears the tail,
-    // so no later arrival can overtake it or overwrite an earlier record.
-    wire [FIFO_DEPTH:0] tail [0:11];
-    wire [FIFO_DEPTH:0] append [0:10];
+    // Rank arrivals in the original queue's position space, concurrently
+    // with the full-payload ACK search. Retain the first two overflow
+    // positions for an ACK credit and a possible urgent eviction.
+    wire [FIFO_DEPTH+1:0] tail [0:11];
+    wire [FIFO_DEPTH+1:0] append [0:10];
     wire [10:0] spill;
-    // Flush the common tail once instead of distributing a reset gate to
-    // every (arrival, destination) pair. An empty tail cannot write or spill.
-    assign tail[0]=rst ? '0 : pop ? count_state>>1 : count_state;
+    assign tail[0]=rst ? '0 : {1'b0,count_state};
     for(genvar a=0;a<11;a=a+1) begin : admission
-        assign append[a]=tail[a] & {(FIFO_DEPTH+1){arrivals[a]}};
-        assign tail[a+1]=(tail[a] & {(FIFO_DEPTH+1){!arrivals[a]}}) | (append[a]<<1);
-        assign spill[a]=append[a][FIFO_DEPTH];
+        for(genvar pos=0;pos<FIFO_DEPTH+2;pos++)
+            WRITE_GUARD accepted(.A(tail[a][pos]),.B(!arrivals[a]),.Y(append[a][pos]));
+        // Shift an arrival by feeding each qualified append directly
+        // into its neighbor. A quiet control retains the current tail.
+        assign tail[a+1][0]=tail[a][0] && !arrivals[a];
+        for(genvar pos=1;pos<FIFO_DEPTH+2;pos++)
+            CARRY_JOIN step(.A(tail[a][pos]),.B(arrivals[a]),.C(append[a][pos-1]),.Y(tail[a+1][pos]));
+        assign spill[a]=pop ? append[a][FIFO_DEPTH+1] : append[a][FIFO_DEPTH];
     end
-    wire [FIFO_DEPTH:0] next_count={tail[11][FIFO_DEPTH] || (|spill),tail[11][FIFO_DEPTH-1:0]};
+    wire [FIFO_DEPTH:0] credited=pop ? tail[11][FIFO_DEPTH+1:1] : tail[11][FIFO_DEPTH:0];
+    wire [FIFO_DEPTH:0] next_count={credited[FIFO_DEPTH] || (|spill),credited[FIFO_DEPTH-1:0]};
     wire next_overflow=!rst && (input_overflow || (|spill));
     // If the first spill is universal, all accepted arrivals up to it
     // are universal too. Move that entire prefix one slot earlier after
     // evicting exactly the newest surviving ordinary record.
     wire evict_for_urgent=(|spill[3:0]) && ordinary_suffix[0];
+    wire [(FIFO_DEPTH+3)/4-1:0] ack_credit;
+    for(genvar group=0;group<(FIFO_DEPTH+3)/4;group++)
+        BUF shift_group(.A(pop),.Y(ack_credit[group]));
+    // All arrivals share the controller snapshot and key. Only the
+    // control code and key-present flag need to move when credit arrives.
+    wire [5:0] arrival_code [0:FIFO_DEPTH+1];
+    for(genvar pos=0;pos<FIFO_DEPTH+2;pos++) begin : ranked_arrival
+        wire [9:0] selected_control;
+        for(genvar a=0;a<10;a++)
+            assign selected_control[a]=append[a][pos];
+        // Priority order is 8,9,7,6,0,1,2,3,4,5. The four encoded
+        // bits also identify every controller except zero (slot 4).
+        wire odd;
+        OR4 low(.A(selected_control[1]),.B(selected_control[2]),
+                .C(selected_control[5]),.D(selected_control[7]),.Y(odd));
+        assign arrival_code[pos][0]=odd || selected_control[9];
+        OR4 second(.A(selected_control[2]),.B(selected_control[3]),
+                   .C(selected_control[6]),.D(selected_control[7]),.Y(arrival_code[pos][1]));
+        OR4 third(.A(selected_control[2]),.B(selected_control[3]),
+                  .C(selected_control[8]),.D(selected_control[9]),.Y(arrival_code[pos][2]));
+        assign arrival_code[pos][3]=|selected_control[1:0];
+        // Control bits 3:1 cover every button except codes 0 and 1.
+        OR4 any_control(.A(arrival_code[pos][3]),.B(arrival_code[pos][2]),
+                        .C(arrival_code[pos][1]),.D(|selected_control[5:4]),.Y(arrival_code[pos][4]));
+        assign arrival_code[pos][5]=append[10][pos];
+    end
 `else
     // Work out the two possible ACK credits in parallel. An urgent eviction
     // can only happen after admission already overflows, so it never changes
@@ -465,7 +503,14 @@ module shama_input #(
 `ifdef SHAMA_CORE_ACK
         // All 26 bits participate. The prefix consumes only the first
         // match, even if identical events straddle the chosen read slot.
-        assign ack_matches[slot]=occupied[slot] && compact_fifo[slot]==ack_record;
+        wire [16:0] difference = compact_fifo[slot]^ack_record;
+        wire [1:0] mismatch;
+        for (genvar half=0; half<2; half++) begin : ack_half
+            wire [7:0] lanes=difference[half*8+:8];
+            OR8 compare(.A(lanes[0]),.B(lanes[1]),.C(lanes[2]),.D(lanes[3]),
+                        .E(lanes[4]),.F(lanes[5]),.G(lanes[6]),.H(lanes[7]),.Y(mismatch[half]));
+        end
+        assign ack_matches[slot]=occupied[slot] && !(|mismatch) && !difference[16];
         assign ack_prefix[slot+1]=ack_rise && ack_valid && (|ack_matches[slot:0]);
         wire consumed_here=ack_prefix[slot+1] && !ack_prefix[slot];
         assign ordinary_survivor[slot]=occupied[slot] && !consumed_here && !universal[slot];
@@ -511,15 +556,13 @@ module shama_input #(
         end else if(slot+1<FIFO_DEPTH) assign moved=compact_fifo[slot+1] & {17{move_one}};
         else assign moved=0;
 
-        wire [10:0] write_arrival;
-        for(genvar a=0;a<11;a=a+1) begin : append_choice
-            // Eviction requires at least one more urgent arrival than
-            // free slots. From arrival a onward at most 4-a can arrive,
-            // so only the last 4-a positions can ever shift that arrival.
-            if(a<4 && slot+4>=FIFO_DEPTH+a) assign write_arrival[a]=
-                (evict_for_urgent ? append[a][slot+1] : append[a][slot]);
-            else assign write_arrival[a]=append[a][slot];
-        end
+        // An urgent eviction can shift only the final four arrivals.
+        wire [5:0] incoming_code;
+        wire use_credit=ack_credit[slot/4];
+        if(slot+4>=FIFO_DEPTH) assign incoming_code =
+            use_credit && evict_for_urgent ? arrival_code[slot+2] :
+            use_credit || evict_for_urgent ? arrival_code[slot+1] : arrival_code[slot];
+        else assign incoming_code = use_credit ? arrival_code[slot+1] : arrival_code[slot];
 `else
         assign shift_stored[slot]=ack_prefix[slot+1] || evict_prefix[slot+1];
         if(slot+1==FIFO_DEPTH) begin
@@ -565,14 +608,10 @@ module shama_input #(
 `ifdef SHAMA_CORE_ACK
         // All new records share the same ten snapshot bits. The last
         // seven bits carry either a key symbol or a controller code.
-        wire [4:0] appended_control;
-        for(genvar b=0;b<5;b=b+1) begin : control_bit
-            localparam [10:0] MASK=code_selection(b);
-            assign appended_control[b]=|(write_arrival[9:0] & MASK[9:0]);
-        end
-        wire any_write=appended_control[4] || write_arrival[10];
+        wire [4:0] appended_control = incoming_code[4:0];
+        wire any_write = |incoming_code[5:4];
         wire [16:0] incoming={sampled_controller,pending_key[6:0]};
-        wire [16:0] load={{10{any_write}},{7{write_arrival[10]}}};
+        wire [16:0] load={{10{any_write}},{7{incoming_code[5]}}};
         wire [16:0] local_record;
         for(genvar b=0; b<RECORD_BITS; b=b+1) begin : store_lane
             AO22 keep_or_write(.A(compact_fifo[slot][b]), .B(keep_slot),
@@ -610,9 +649,13 @@ module shama_input #(
 `endif
     end
 
+`ifdef SHAMA_CORE_ACK
+    wire clear_epoch;
+    BUF epoch_reset(.A(rst),.Y(clear_epoch));
+`endif
     always_ff @(posedge clk) begin : queue_update
 `ifdef SHAMA_CORE_ACK
-        capture_epoch<=rst ? 26'b0 : {controller,kb_cols,kb_rows};
+        capture_epoch<=clear_epoch ? 26'b0 : {controller,kb_cols,kb_rows};
         for(integer k=0;k<FIFO_DEPTH;k=k+1) compact_fifo[k]<=reset_record[k];
 `else
         capture_epoch<=rst ? 53'b0 : {event_ack_data,event_ack,controller,kb_cols,kb_rows};
@@ -737,3 +780,6 @@ module shama_input_at_least #(parameter integer WIDTH=1,THRESHOLD=1)(
 endmodule
 
 `include "shama_native_cells.svh"
+`ifdef SHAMA_CORE_ACK
+`include "shama_input_cells.svh"
+`endif

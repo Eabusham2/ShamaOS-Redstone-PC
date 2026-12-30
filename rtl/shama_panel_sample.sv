@@ -32,7 +32,7 @@ module shama_input_latch_bank(
             else if (received[i]) value[i] <= 0;
         end
     end
-    assign #(2,6) held_reset=value[26];
-    for (genvar j=0; j<26; j=j+1) assign #(2,6) held[j]=value[j];
+    assign #(2,5) held_reset=value[26];
+    for (genvar j=0; j<26; j=j+1) assign #(2,5) held[j]=value[j];
 `endif
 endmodule

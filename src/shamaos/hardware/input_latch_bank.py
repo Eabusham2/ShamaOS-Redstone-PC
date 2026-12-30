@@ -14,30 +14,31 @@ from ..worldio import validate_position
 from .interfaces import RoutingInterfaces
 from .memory import DUST, SUPPORT, comparator, repeater
 
-PITCH = 4
+PITCH = 3  # Support, live circuit, air gap.
 CHANNELS = 27
+FRONT = 7
+ACK_X = 7
+OUT_X = 1
 SET_TICKS = 2
 LOOP_TICKS = 3
-CLEAR_TICKS = 6
+CLEAR_TICKS = 5
 
 
 def _lane():
-    # Front terminals S and ACK face south. The held signal exits north.
-    # The common node is (2,-2). The return diode points west into it.
-    cells = {(0,0): DUST, (0,-1):repeater("north"), (0,-2):DUST, (1,-2):DUST}
-    cells.update({(2,z):DUST for z in range(-9,-1)})
-    cells[2,-8] = repeater("north")
-    cells.update({(3,-5):DUST, (4,-5):DUST, (5,-5):repeater("east"),
-                  (6,-5):comparator("east"), (7,-5):DUST, (8,-5):DUST,
-                  (8,-4):DUST, (8,-3):DUST, (3,-2):repeater("west")})
-    cells.update({(x,-2):DUST for x in range(4,9)})
-    # Three input buffers give the side of the comparator full strength.
-    cells.update({(12,z):DUST for z in range(-8,1)})
-    cells[12,-1] = repeater("north")
-    cells.update({(x,-8):DUST for x in range(6,12)})
-    cells[9,-8] = repeater("west")
-    cells[6,-7] = DUST
-    cells[6,-6] = repeater("south")
+    # The sample and feedback enter from the south. The return diode
+    # drives the common node (1,-2) without backfeeding the sample.
+    cells = {(0,0): DUST, (0,-1): repeater("north"), (0,-2): DUST}
+    cells.update({(OUT_X,z): DUST for z in range(-FRONT,-1)})
+    cells[OUT_X,-6] = repeater("north")
+    cells.update({(2,-4): DUST, (3,-4): repeater("east"), (4,-4): comparator("east"),
+                  (5,-4): DUST, (5,-3): DUST, (5,-2): DUST, (4,-2): DUST,
+                  (3,-2): DUST, (2,-2): repeater("west")})
+    # Isolate the return path with one empty column. Even a weak ACK
+    # reaches the subtract input at full strength via these two diodes.
+    cells.update({(ACK_X,z): DUST for z in range(-6,1)})
+    cells[ACK_X,-1] = repeater("north")
+    cells.update({(x,-6): DUST for x in range(4,ACK_X)})
+    cells[4,-5] = repeater("south")
     return tuple((x,z,block) for (x,z),block in cells.items())
 
 
@@ -54,25 +55,25 @@ class InputLatchBank:
 
     @property
     def bounds(self):
-        return Box(self.origin,self.origin.offset(12,PITCH*(CHANNELS-1)+1,9))
+        return Box(self.origin,self.origin.offset(ACK_X,PITCH*(CHANNELS-1)+1,FRONT))
 
     def _pins(self, x, z):
         return tuple(self.origin.offset(x,PITCH*i+1,z) for i in range(CHANNELS))
 
     @property
     def input_ports(self):
-        samples, receipts = self._pins(0,9),self._pins(12,9)
+        samples, receipts = self._pins(0,FRONT),self._pins(ACK_X,FRONT)
         return dict(sample=samples[:-1],rst=samples[-1:],
                     feedback=receipts[:-1],feedback_reset=receipts[-1:])
 
     @property
     def output_ports(self):
-        pins = self._pins(2,0)
+        pins = self._pins(OUT_X,0)
         return dict(held=pins[:-1],held_reset=pins[-1:])
 
     @property
     def cell_origins(self):
-        return {f"latch[{i}]":p.offset(dy=-1) for i,p in enumerate(self._pins(0,9))}
+        return {f"latch[{i}]":p.offset(dy=-1) for i,p in enumerate(self._pins(0,FRONT))}
 
     @property
     def cell_types(self):
@@ -105,7 +106,7 @@ class InputLatchBank:
 
     def iter_placements(self, *, component=None):
         self.audit()
-        for i,p in enumerate(self._pins(0,9)):
+        for i,p in enumerate(self._pins(0,FRONT)):
             name = f"{component or self.top}:{i}"
             for x,z,state in CELLS:
                 q = p.offset(x,0,z)
@@ -114,7 +115,7 @@ class InputLatchBank:
 
     def add_footprint(self, footprint):
         for x,z,_ in CELLS:
-            footprint.point(self.origin.x+x,self.origin.z+9+z)
+            footprint.point(self.origin.x+x,self.origin.z+FRONT+z)
 
     def native_cell_counts(self):
         return dict(cells=CHANNELS, cell_types={"PANEL_LATCH":CHANNELS}, physical_native_cells=CHANNELS,

@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from shamaos.hardware.external_router import _plan_escapes
-from shamaos.hardware.input_latch_bank import place_input_latch_bank
+from shamaos.hardware.input_latch_bank import CLEAR_TICKS, LOOP_TICKS, SET_TICKS, place_input_latch_bank
 from shamaos.hardware.memory import SUPPORT
 from shamaos.hardware.partition_placement import _literal_states
 from shamaos.model import Vec3
@@ -85,7 +85,9 @@ def test_all_lanes_hold_to_the_registered_return_on_real_blocks():
     states = _literal_states(bank.iter_placements())
     assert len(states)==bank.circuit_blocks
     assert all(states[p.offset(dy=-1)]==SUPPORT for p,s in states.items() if s!=SUPPORT)
-    assert bank.bounds.size==Vec3(13,106,10)
+    assert bank.bounds.size==Vec3(8,80,8)
+    assert bank.circuit_blocks == 2 * 27 * 29
+    assert (SET_TICKS, LOOP_TICKS, CLEAR_TICKS) == (2, 3, 5)
     controls, outputs = bank.input_ports,bank.output_ports
     for pins in zip(controls["sample"]+controls["rst"],controls["feedback"]+controls["feedback_reset"],
                     outputs["held"]+outputs["held_reset"],strict=True):
@@ -94,7 +96,7 @@ def test_all_lanes_hold_to_the_registered_return_on_real_blocks():
         assert trace[0]==[False]*6
         assert trace[1]==[False]*2+[True]*8
         assert all(trace[2])
-        assert trace[3]==[True]*6+[False]*4
+        assert trace[3]==[True]*5+[False]*5
         assert not any(trace[4])
         assert all(trace[6]) and not any(trace[7][2:]+trace[8])
 
@@ -115,6 +117,45 @@ def test_period_independent_size_pin_access_and_footprint():
         assert len(paths)==81
     with pytest.raises(ValueError,match="feedback"):
         replace(a,period_ticks=2).audit()
+
+
+def test_native_latch_edges_hold_and_bank_isolation():
+    """Drive the literal stack, including reset, through the pinned simulator."""
+    from test_mchprs_runtime import run_case
+
+    bank = place_input_latch_bank(period_ticks=140).translated(Vec3(32,92,32))
+    controls, outputs = bank.input_ports, bank.output_ports
+    sample = controls["sample"] + controls["rst"]
+    ack = controls["feedback"] + controls["feedback_reset"]
+    held = outputs["held"] + outputs["held_reset"]
+    assert len(sample) == len(ack) == len(held) == 27
+    pins = {f"{kind}{i}": p for kind, axis in (("s", sample), ("a", ack)) for i,p in enumerate(axis)}
+    probes = {f"q{i}": p for i,p in enumerate(held)}
+    steps, expected = [], []
+
+    def drive(levels, feedback, ticks, old, new, delay=1):
+        values = {key: bool((levels if key[0]=="s" else feedback) & (1<<int(key[1:])))
+                  for key in pins}
+        steps.append(dict(drive=values, ticks=ticks))
+        # The runner samples immediately after each tick.
+        expected.extend([old]*(delay-1)+[new]*(ticks-delay+1))
+
+    for mask in [*(1<<i for i in range(27)), 0x5555555, 0x2aaaaaa, (1<<27)-1]:
+        drive(mask, 0, 7, 0, mask, SET_TICKS)
+        drive(0, 0, 70, mask, mask)
+        drive(0, mask, 8, mask, 0, CLEAR_TICKS)
+        drive(0, 0, 8, 0, 0)
+    # A held key dominates a simultaneous ACK. Once that ACK has cut
+    # the loop, releasing the source takes the two forward diodes.
+    all_on = (1<<27)-1
+    drive(all_on, 0, 8, 0, all_on, SET_TICKS)
+    drive(all_on, all_on, 12, all_on, all_on)
+    drive(0, all_on, 8, all_on, 0, SET_TICKS)
+    drive(0, 0, 8, 0, 0)
+    result = run_case(bank.iter_placements(), pins, probes, steps, capture_trace=True)
+    assert not result["has_pending_ticks_after_scenario"]
+    for i, name in enumerate(probes):
+        assert result["traces"][name] == [bool(mask & (1<<i)) for mask in expected], name
 
 
 def test_raw_sample_latch_and_actual_queue_rearm(tmp_path):

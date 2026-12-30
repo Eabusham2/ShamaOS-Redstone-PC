@@ -86,7 +86,8 @@ def test_whole_capture_reader_with_all_26_lanes(tmp_path):
     for name,body in (("indexed",REFERENCE),("decoded",current)):
         unit = tmp_path / (name+".sv")
         output = unit.with_suffix(".json")
-        unit.write_text((RTL/"shama_native_cells.svh").read_text()+HEADER+body)
+        unit.write_text((RTL/"shama_native_cells.svh").read_text()+
+                        (RTL/"shama_input_cells.svh").read_text()+HEADER+body)
         synthesize_json([unit], top="readout", output_json=output, repo_root=ROOT, yosys=yosys)
         results.append(_measure(json.loads(output.read_bytes())["modules"]["readout"]))
     (before,old_delay),(after,new_delay) = results
