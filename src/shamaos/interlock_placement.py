@@ -290,5 +290,65 @@ def interlock_trials(groups, *, provisional, shell_origin, minimum_y, roof, devi
             key = tuple(move_box(p.bounds, shifts[n]).min for n,p in parts.items())
             if key not in ranked or ranked[key][0] > delta:
                 ranked[key] = delta, label+("-3d" if joint else ""), reverse, parts, shifts
-    for delta,label,reverse,parts,shifts in sorted(ranked.values(), key=lambda x:x[:3])[:2]:
-        yield "tight-contour-" + label.removeprefix("tight-") + ("-reverse" if reverse else ""), _translate(parts, shifts)
+    for trial,(_,label,reverse,parts,shifts) in enumerate(sorted(ranked.values(),key=lambda x:x[:3])[:2]):
+        prefix = "tight-contour-" + label.removeprefix("tight-") + ("-reverse" if reverse else "")
+        pose = _translate(parts,shifts)
+        yield prefix, pose
+        if trial==0:
+            order = {name:i for i,name in enumerate(pose)}
+            spans = tuple(_spans(provisional,pose,order,shell_origin,port_pitch=3,device_slots=device_slots))
+            fitted = _fit_chunks(pose,keepout,spans)
+            if fitted is not None:
+                yield prefix+"-grid",fitted
+
+
+def _fit_chunks(parts, keepout, nets):
+    """Try small shifts on the most promising pose with every bus reconnected.
+
+    Test each translation in its true sub-chunk phase. Large poses use
+    the enclosing dimensions as a search hint. The final clock and the
+    measured size of the entire connection decide every adoption.
+    """
+    from .hardware.contours import isolated
+
+    names = tuple(parts)
+    shifted = [_ZERO]*(len(parts)+1)
+    shapes = [getattr(p,"collision_boxes",(p.bounds,)) for p in parts.values()]
+    placed = list(shapes)
+    incident = [[] for _ in names]
+    for net in nets:
+        for i,*_ in net:
+            if i!=-1:
+                incident[i].append(net)
+    for i,key in enumerate(names):
+        part = parts[key]
+        if not isinstance(part, FileBackedPartition) or not incident[i]:
+            continue
+        phases = part._proof.metadata["phases"]
+        x0,z0 = part.offset.x,part.offset.z
+        used,w,d = phases[(z0%16)*16+(x0%16)]
+        anchors,_ = _anchors(i,incident[i],shifted)
+        xcost,_ = _sum_distance(anchors)
+        zcost,_ = _depth_cost(i,incident[i],shifted,0)
+        wire = xcost(0)+2*zcost(0)[0]
+        choices = []
+        for k,(n,width,depth) in enumerate(phases):
+            if n>used or width>w or depth>d:
+                continue
+            dx,dz = (k%16-x0+8)%16-8, (k//16-z0+8)%16-8
+            distance = xcost(dx)+2*zcost(dz)[0]
+            if (n,width*depth,distance) >= (used,w*d,wire) or distance>wire:
+                continue
+            choices.append((n,width*depth,distance,abs(dx)+abs(dz),dx,dz))
+        if not choices:
+            continue
+        fixed = tuple(chain((keepout,),*(s for j,s in enumerate(placed) if j!=i)))
+        for *_,dx,dz in sorted(choices):
+            offset = Vec3(dx,0,dz)
+            moved = tuple(move_box(box,offset) for box in shapes[i])
+            if isolated(moved,fixed):
+                placed[i] = moved
+                shifted[i] = offset
+                break
+    if any(shifted[i]!=_ZERO for i in range(len(names))):
+        return _translate(parts,dict(zip(names,shifted[:-1],strict=True)))

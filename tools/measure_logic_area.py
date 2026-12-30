@@ -109,7 +109,7 @@ class _CellFootprint(density.ChunkFootprint):
                 for z in range(area["chunk_z_min"],area["chunk_z_max"]+1)]
 
 
-def measure_datapath(path, name, workspace, *, settings=None, probe=None):
+def measure_datapath(path, name, workspace, *, settings=None, probe=None, align_with=None):
     """Report leftover columns without counting overlapping wiring twice."""
     period = density.period_for("u_cpu")
     options = dict(density._variants("u_cpu"))["dense"] if settings is None else dict(settings)
@@ -119,6 +119,16 @@ def measure_datapath(path, name, workspace, *, settings=None, probe=None):
         timing = part.register_timing()
         if not all(timing.get(k) for k in ("complete","setup_ok","hold_ok","clock_period_ok")):
             raise ValueError(f"incomplete routed timing for {name}")
+        phase = {}
+        if align_with is not None:
+            from shamaos.chunk_phases import Phases, best_offset
+            shifts = Phases()
+            part.add_footprint(shifts)
+            summary = shifts.summary(part.bounds)
+            offset = best_offset(summary,max_size=align_with)
+            phase = dict(initial=list(summary[0]),translation=[offset.x,offset.z],tried=len(summary),
+                         literal_dimensions=[part.bounds.size.x,part.bounds.size.z])
+            part = part.translated(offset)
         mask = _CellFootprint()
         part.add_footprint(mask)
         area = mask.report()
@@ -134,6 +144,10 @@ def measure_datapath(path, name, workspace, *, settings=None, probe=None):
         # minimum high/low time of the underlying master/slave registers.
         minimum = timing["minimum_period_ticks"]
         details = {}
+        if phase:
+            if (occupied,x,z)!=summary[(offset.x%16)+16*(offset.z%16)]:
+                raise ValueError("translated register circuit did not reproduce its phase measurement")
+            details["alignment"] = phase
         if settings is not None:
             details["data_path_ticks"] = minimum
             minimum = max(minimum,timing["minimum_clock_period_ticks"])

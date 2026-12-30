@@ -696,8 +696,10 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
             if count != part.graph.cell_count:
                 raise ValueError("complete mapped/native cell inventory differs")
             from .hardware.contours import profile_boxes
+            from .chunk_phases import profile_component
             metadata = deepcopy({"manifest": part.manifest(), "bounds": part.bounds,
                 "contours": profile_boxes(part.placed, pockets=True),
+                "phases": profile_component(part.placed),
                 "circuit_blocks": part.placed.unique_blocks,
                 "clock_loads": part.input_clock_loads(),
                 "surface_y": part.surface_y, "maximum_y": part.maximum_y,

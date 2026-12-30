@@ -46,7 +46,8 @@ def compare_one(name, directory, tool, *, probe=None):
     samples = {}
     for mode, settings in profiles.items():
         try:
-            row = measure_datapath(mapped, name, directory/name/mode, settings=settings, probe=probe)
+            row = measure_datapath(mapped, name, directory/name/mode, settings=settings, probe=probe,
+                align_with=None if mode=="dense" else (ref.width,ref.depth))
         except (PlacementError, ClockCapacityError) as error:
             if mode == "dense":
                 raise
