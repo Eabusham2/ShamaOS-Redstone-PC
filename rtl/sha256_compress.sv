@@ -1,5 +1,5 @@
 `ifdef SYNTHESIS
-`include "shama_native_cells.svh"
+`include "shama_alu_slices.svh"
 `endif
 
 module sha256_compress (
@@ -28,6 +28,25 @@ module sha256_compress (
         .compare_word(), .busy(busy), .done(done), .state_out(state_out),
         .debug_round(debug_round), .debug_state(debug_state)
     );
+endmodule
+
+// The compressor discards the 33rd bit of every sum. Each local adder
+// uses four carry-cancel bytes and leaves its Boolean ports unconnected.
+// The independent parallel loader remains the arithmetic reference.
+module sha256_lane_sum #(parameter LOCAL_LANES = 0) (
+    input wire [31:0] x, y,
+    output wire [31:0] result
+);
+`ifdef SYNTHESIS
+    if (LOCAL_LANES) begin : slices
+        wire [32:0] z;
+        shama_alu_slices #(.SUM_ONLY(1)) add(
+            .left(x), .right(y), .cin(1'b0), .sum(z),
+            .bit_and(), .bit_or(), .bit_xor());
+        assign result = z[31:0];
+    end else
+`endif
+        assign result = x + y;
 endmodule
 
 // The CPU can load sixteen words directly into this same shift register.
@@ -131,7 +150,7 @@ module sha256_datapath #(
     assign {ra,rb,rc,rd,re,rf,rg,rh} = debug_state;
 
     wire [31:0] wt = schedule[511:480];
-    wire [31:0] new_w, lookahead;
+    wire [31:0] new_w, lookahead, upper_seed;
 
     function automatic logic [31:0] ch(input logic [31:0] x,y,z);
         ch = (x & y) | ((~x) & z);
@@ -244,7 +263,14 @@ module sha256_datapath #(
         wire [31:0] w_sum, w_carry, w_last, w_shift;
         assign {w_carry,w_sum} = carry_pair(wt,schedule[223:192],ssig1(schedule[63:32]));
         assign {w_shift,w_last} = carry_pair(w_sum,w_carry,ssig0(lookahead));
-        assign new_w = w_shift + w_last;
+        // W[63] enters the window on round 47. Rounds 48..63 append
+        // padding instead, so the last four rounds can reuse this adder
+        // for the upper feed-forward words while the lower half runs
+        // in parallel. No message word or active round is serialized.
+        wire retiring = LOCAL_LANES && (&round[5:2]);
+        sha256_lane_sum #(.LOCAL_LANES(LOCAL_LANES)) schedule_sum(
+            .x(retiring ? upper_seed : w_shift), .y(retiring ? next_a : w_last),
+            .result(new_w));
 
         // The manual instruction and streaming rounds use the same tree.
         // Keep the common T1 in two words until it branches. Both final
@@ -264,7 +290,9 @@ module sha256_datapath #(
         wire [31:0] k_word = use_k ? operands[63:32] : round_k;
         wire [31:0] w_word = use_w ? operands[31:0] : wt;
         wire [31:0] choose = ch(re,rf,rg);
-        wire [31:0] upper_sum = bsig0(ra) + maj(ra,rb,rc);
+        wire [31:0] upper_sum;
+        sha256_lane_sum #(.LOCAL_LANES(LOCAL_LANES)) majority_sum(
+            .x(bsig0(ra)), .y(maj(ra,rb,rc)), .result(upper_sum));
         wire [31:0] sigma_e = bsig1(re);
         wire [31:0] s0,c0,s1,c1,s2,c2;
         if (LOCAL_LANES) begin : late_constant
@@ -283,8 +311,10 @@ module sha256_datapath #(
         wire [31:0] sum_a, carry_a, sum_e, carry_e;
         assign {carry_a,sum_a} = carry_pair(s2,c2,upper_sum);
         assign {carry_e,sum_e} = carry_pair(s2,c2,rd);
-        assign next_a = sum_a + carry_a;
-        assign next_e = sum_e + carry_e;
+        sha256_lane_sum #(.LOCAL_LANES(LOCAL_LANES)) add_a(
+            .x(sum_a), .y(carry_a), .result(next_a));
+        sha256_lane_sum #(.LOCAL_LANES(LOCAL_LANES)) add_e(
+            .x(sum_e), .y(carry_e), .result(next_e));
     end else begin : parallel_round
         // Preserve the parallel loader's independent specification.
         wire [31:0] t1 = rh + bsig1(re) + ch(re,rf,rg)
@@ -384,8 +414,11 @@ module sha256_datapath #(
 `ifdef SYNTHESIS
         end
 `endif
-        wire [31:0] upper = (use_upper ? state_out[159:128] : upper_iv) + next_a;
-        wire [31:0] lower = (use_lower ? state_out[31:0] : lower_iv) + next_e;
+        assign upper_seed = use_upper ? state_out[159:128] : upper_iv;
+        wire [31:0] upper = LOCAL_LANES ? new_w : upper_seed + next_a;
+        wire [31:0] lower;
+        sha256_lane_sum #(.LOCAL_LANES(LOCAL_LANES)) lower_sum(
+            .x(use_lower ? state_out[31:0] : lower_iv), .y(next_e), .result(lower));
         wire finish_pair = busy && (&round[5:2]);
         wire advance_upper = finish_pair || (busy && first_tail) || (take_tail && !busy && !start);
         wire [255:0] advance_value = {finish_pair ? upper : word_in, state_out[255:160],

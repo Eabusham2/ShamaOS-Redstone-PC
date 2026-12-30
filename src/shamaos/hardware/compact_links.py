@@ -146,7 +146,7 @@ def _approach_runs(columns, access):
     return runs
 
 
-def shorter_links(plan, routing, *, maximum_y=319):
+def shorter_links(plan, routing, *, maximum_y=319, fixed_prefixes=False):
     """Choose a physically isolated alternative with fewer routed steps.
 
     Only unprogrammed four-pitch automatic routes using short landings
@@ -180,6 +180,8 @@ def shorter_links(plan, routing, *, maximum_y=319):
         offer(plan.escapes)
     except (ValueError, WorldWriteError):
         pass
+    if fixed_prefixes:
+        return best
     columns = _columns(plan, routing.access)
     if columns is None and any(e.wall_lead_z is None and e.escape_x is None and
                                abs(e.escape_z-p.z) > 6 for p,e in plan.escapes.items()):

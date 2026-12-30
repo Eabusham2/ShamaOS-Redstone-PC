@@ -112,6 +112,8 @@ def _owner_order(names, widths, nets, gap):
     from .system_build import PRIVATE_BANKS
     groups = {name: owner for owner, blocks in PRIVATE_BANKS.items()
               if owner in names for name in blocks}
+    if "u_cpu" in names:
+        groups["u_registers"] = "u_cpu"
     for helper in ("u_panel_sample", "u_panel_pulse", "u_input_capture"):
         if "u_input" in names:
             groups[helper] = "u_input"

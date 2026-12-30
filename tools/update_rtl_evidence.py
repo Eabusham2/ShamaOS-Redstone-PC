@@ -132,6 +132,22 @@ def publish(args):
                     where.mkdir(exist_ok=True)
                     shutil.copyfile(raw,where/raw.name)
         _write(dest/"processor-reference.json",dict(stages["reference"], differing_pixels=changes))
+        bank_dirs = (getattr(args,"register_editor",None),getattr(args,"register_apps",None))
+        if any(bank_dirs):
+            if not all(bank_dirs):
+                raise ValueError("both stacked register sessions are required")
+            evidence = {}
+            for key, folder in zip(("editor","apps"), bank_dirs, strict=True):
+                verify_session(folder)
+                measured = _read(folder/"session.json")
+                normal = stages["balanced"]
+                if (measured["architecture"] != "registers"
+                        or normal[key] != dict(measured, architecture="balanced")
+                        or normal["traces"][key] != _trace(folder)
+                        or any(verify_pair(getattr(args,"balanced_"+key),folder).values())):
+                    raise ValueError(f"stacked register execution differs from balanced {key}")
+                evidence[key] = measured
+            _write(dest/"register-file.json",evidence)
         extra = (args.journal_editor,args.journal_apps,args.journal_cycles)
         if any(extra):
             if not all(extra):
@@ -170,6 +186,8 @@ if __name__=="__main__":
             parser.add_argument("--"+schedule+"-"+part, type=Path,required=True)
     for part in ("editor","apps","cycles"):
         parser.add_argument("--journal-"+part,type=Path)
+    parser.add_argument("--register-editor",type=Path)
+    parser.add_argument("--register-apps",type=Path)
     parser.add_argument("--sprites",type=Path,required=True)
     parser.add_argument("--live",type=Path,required=True)
     parser.add_argument("--output",type=Path,default=ROOT/"docs/evidence")

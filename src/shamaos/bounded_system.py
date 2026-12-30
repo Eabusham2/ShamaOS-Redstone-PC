@@ -203,6 +203,9 @@ def _strict_shell(path, top, partitions):
     if top == "shama_soc" and "u_clock_control" in partitions and "u_cpu" in partitions:
         from .system_build import verify_flash_bus
         verify_flash_bus(module)
+        if "u_registers" in partitions:
+            from .register_links import verify_register_links
+            verify_register_links(module)
     if top == "shama_soc" and any(k in partitions for k in ("u_call_stack", "u_data_stack")):
         from .stack_links import verify_stack_links
         verify_stack_links(module, full="u_gpu" in partitions)
@@ -458,6 +461,12 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     unbound = physical
     wiring = None
     gap = front_clearance
+    if "u_registers" in partitions:
+        # The staggered bottom taps and 512 debug outputs have known
+        # minimum column spans. Start beyond the nearest landing. Other
+        # obstacles can still force a longer route and an audited retry.
+        file = partitions["u_registers"]
+        gap = max(gap, file.south_landing + 12 - edge)
     columns = None
     if compact_links:
         from .compact_placement import packed_front

@@ -1,44 +1,44 @@
 {
-  "source_sha256": "641ece89d9eb2b30d8b5ee20b3496be7be16aec6d7bd094a1082581a62a36103",
+  "source_sha256": "1706c47c19a2eb3a4b54640e3bd5c49517b5b02833f718194423d364110f6b7d",
   "streaming_engine": {
     "reference": {
-      "mapped_cells": 6432,
-      "folded_cells": 6345,
+      "mapped_cells": 6441,
+      "folded_cells": 6354,
       "registers": 1032,
-      "packed_template_blocks": 398743,
+      "packed_template_blocks": 399739,
       "max_gate_ticks": 220,
       "max_data_fanout": 67
     },
     "grouped": {
-      "mapped_cells": 6415,
-      "folded_cells": 6327,
+      "mapped_cells": 6160,
+      "folded_cells": 6092,
       "registers": 1032,
-      "packed_template_blocks": 399470,
-      "max_gate_ticks": 200,
-      "max_data_fanout": 67
+      "packed_template_blocks": 389582,
+      "max_gate_ticks": 201,
+      "max_data_fanout": 65
     },
     "both": {
-      "mapped_cells": 6282,
-      "folded_cells": 6194,
+      "mapped_cells": 6016,
+      "folded_cells": 5948,
       "registers": 1032,
-      "packed_template_blocks": 397755,
-      "max_gate_ticks": 202,
-      "max_data_fanout": 36
+      "packed_template_blocks": 389204,
+      "max_gate_ticks": 198,
+      "max_data_fanout": 51
     }
   },
   "scope": "Gate-only engine estimates and optional registered subcircuits. No CPU placement, whole-machine timing or world generation.",
   "carry_group": {
     "reference": {
       "registers": 28,
-      "occupied_chunks": 156,
+      "occupied_chunks": 169,
       "bounds_xyz": [
-        462,
+        524,
         39,
-        78
+        74
       ],
-      "unique_blocks": 35476,
-      "minimum_period_ticks": 179,
-      "minimum_hold_margin_ticks": 27
+      "unique_blocks": 33087,
+      "minimum_period_ticks": 167,
+      "minimum_hold_margin_ticks": 21
     },
     "alternative": {
       "registers": 28,
@@ -48,35 +48,35 @@
         39,
         67
       ],
-      "unique_blocks": 30948,
-      "minimum_period_ticks": 157,
+      "unique_blocks": 30292,
+      "minimum_period_ticks": 155,
       "minimum_hold_margin_ticks": 24
     }
   },
   "selector": {
     "reference": {
       "registers": 41,
-      "occupied_chunks": 137,
+      "occupied_chunks": 125,
       "bounds_xyz": [
-        412,
+        410,
         39,
-        86
+        84
       ],
-      "unique_blocks": 37692,
-      "minimum_period_ticks": 123,
-      "minimum_hold_margin_ticks": 25
+      "unique_blocks": 32478,
+      "minimum_period_ticks": 105,
+      "minimum_hold_margin_ticks": 17
     },
     "alternative": {
       "registers": 41,
-      "occupied_chunks": 148,
+      "occupied_chunks": 133,
       "bounds_xyz": [
         444,
         39,
-        88
+        87
       ],
-      "unique_blocks": 40898,
-      "minimum_period_ticks": 140,
-      "minimum_hold_margin_ticks": 24
+      "unique_blocks": 35186,
+      "minimum_period_ticks": 115,
+      "minimum_hold_margin_ticks": 16
     }
   }
 }

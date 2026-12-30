@@ -145,6 +145,22 @@ module shama_soc #(
         .write_commit(data_write_commit), .selected_word(data_selected_word));
 `endif
 
+`ifdef SHAMA_CPU_REGISTER_LINKS
+    wire [31:0] rf_read_a, rf_read_b, rf_read_d, rf_bypass_data;
+    wire [31:0] rf_write_data, rf_round_a, rf_round_e, rf_trap_data;
+    wire [15:1] rf_select_a, rf_select_b, rf_select_d, rf_keep, rf_from_bus;
+    wire rf_bypass_a, rf_bypass_b, rf_bypass_d, rf_round_write, rf_trap_write;
+    shama_register_bank u_registers(
+        .clk(core_clk), .debug_registers,
+        .read_a(rf_read_a), .read_b(rf_read_b), .read_d(rf_read_d),
+        .select_a(rf_select_a), .select_b(rf_select_b), .select_d(rf_select_d),
+        .bypass_a(rf_bypass_a), .bypass_b(rf_bypass_b), .bypass_d(rf_bypass_d),
+        .bypass_data(rf_bypass_data), .keep(rf_keep), .from_bus(rf_from_bus),
+        .round_write(rf_round_write), .trap_write(rf_trap_write),
+        .write_data(rf_write_data), .round_a(rf_round_a), .round_e(rf_round_e),
+        .trap_data(rf_trap_data));
+`endif
+
     shama_cpu u_cpu(
         .clk(core_clk),.rst,
         .mem_valid(cpu_mem_valid),.mem_we(cpu_mem_we),.mem_addr(cpu_mem_addr),
@@ -164,7 +180,16 @@ module shama_soc #(
 `endif
         .halted,.sha_busy,.fault_code(debug_fault),
         .debug_pc,.debug_instruction,.debug_flags,.debug_sha_round,.debug_sha_state
-        ,.debug_registers,.debug_state,.debug_stall
+        ,.debug_state,.debug_stall
+`ifdef SHAMA_CPU_REGISTER_LINKS
+        ,.rf_operands(debug_registers[351:32]), .rf_r15(debug_registers[511:480])
+        ,.rf_read_a, .rf_read_b, .rf_read_d, .rf_bypass_data
+        ,.rf_write_data, .rf_round_a, .rf_round_e, .rf_trap_data
+        ,.rf_select_a, .rf_select_b, .rf_select_d, .rf_keep, .rf_from_bus
+        ,.rf_bypass_a, .rf_bypass_b, .rf_bypass_d, .rf_round_write, .rf_trap_write
+`else
+        ,.debug_registers
+`endif
 `ifdef SHAMA_PRIVATE_STACKS
         ,.call_row_address,.data_row_address,.stack_write_data
         ,.call_write_commit,.data_write_commit,.call_selected_word,.data_selected_word

@@ -28,6 +28,7 @@ CONTROLS = FETCH + (
     "use_shift", "use_pop", "choose_op", "majority_op", "big0_op", "big1_op",
     "small0_op", "small1_op", "read_pmc_word", "write_flags", "scalar",
 )
+EXECUTE = ("extended", "memory", *CONTROLS[len(FETCH):])
 
 
 def distributed():
@@ -72,11 +73,14 @@ def matrix():
             ",".join("."+name for name in CONTROLS)+");\n")
 
 
-def probe(name, *, pla, registered=False):
-    signals = FETCH if registered else CONTROLS
+def probe(name, *, pla, registered=False, execute=False):
+    if execute and not registered:
+        raise ValueError("execution probes require registered endpoints")
+    signals = EXECUTE if execute else FETCH if registered else CONTROLS
     outputs = "    wire ["+str(len(signals)-1)+":0] active={"+",".join(signals)+"};\n"
     if registered:
-        head = f"module {name}(input clk,input [7:0] op,output reg [4:0] selected);\n    reg [7:0] opcode;\n"
+        head = (f"module {name}(input clk,input [7:0] op,output reg [{len(signals)-1}:0] selected);\n"
+                "    reg [7:0] opcode;\n")
         tail = "    always @(posedge clk) begin opcode<=op; selected<=active; end\n"
     else:
         head = f"module {name}(input [7:0] opcode,output [{len(signals)-1}:0] selected);\n"
@@ -88,9 +92,13 @@ def measure(work, *, yosys="yosys", route=False):
     result = {}
     for label, pla in (("distributed", False), ("grouped", True)):
         data = result[label] = {}
-        for registered in ((False, True) if route else (False,)):
+        paths = ("all_controls", "registered_fetch", "registered_execute") if route else ("all_controls",)
+        for key in paths:
+            registered = key != "all_controls"
+            execute = key == "registered_execute"
             source = work/"controls.sv"
-            source.write_text('`include "shama_control_pla.svh"\n'+probe("decoder", pla=pla, registered=registered))
+            source.write_text('`include "shama_control_pla.svh"\n'+
+                              probe("decoder", pla=pla, registered=registered, execute=execute))
             path = synthesize_json([source], top="decoder", output_json=work/"map.json",
                                    mapping_mode="abc-data", yosys=yosys)
             net = json.loads(path.read_bytes())
@@ -102,16 +110,17 @@ def measure(work, *, yosys="yosys", route=False):
             part, chunks = _routed(Graph.read(path, "decoder"), low=True, budget=96, dense=True,
                                    domain_budget=128, port_budget=120, native=True)
             timing = analyze_register_timing(part.plan, part.placed, period_ticks=8192)
-            if timing["registers"] != 13 or not all(timing[key] for key in
+            expected = 8 + len(EXECUTE if execute else FETCH)
+            if timing["registers"] != expected or not all(timing[check] for check in
                     ("complete", "setup_ok", "hold_ok", "clock_period_ok")):
-                raise ValueError("fetch controls lost a register or failed timing")
+                raise ValueError(f"{key} controls lost a register or failed timing")
             size = part.bounds.size
-            data["registered_fetch"] = dict(registers=timing["registers"], occupied_chunks=chunks,
+            data[key] = dict(registers=timing["registers"], occupied_chunks=chunks,
                 bounds_xyz=[size.x, size.y, size.z], unique_blocks=part.placed.unique_blocks,
                 minimum_period_ticks=timing["minimum_period_ticks"],
                 minimum_hold_margin_ticks=timing["minimum_hold_margin_ticks"])
     return dict(architecture=result, outputs=len(CONTROLS),
-                scope="34 combinational controls and optional small registered fetch circuits. "
+                scope="34 combinational controls and optional registered fetch and execute circuits. "
                       "No full CPU placement or Minecraft world.")
 
 

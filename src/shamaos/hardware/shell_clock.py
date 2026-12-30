@@ -367,7 +367,8 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
     routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
         trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,
-        endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds)
+        endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds,
+        register_bank=partitions.get("u_registers"))
     def program(plan):
         if physical.track_pitch == 3:
             from .compact_links import close_shell_tracks
@@ -376,7 +377,8 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
 
     if compact_links:
         from .compact_links import shorter_links
-        candidate = shorter_links(routes, routing, maximum_y=maximum_y)
+        candidate = shorter_links(routes, routing, maximum_y=maximum_y,
+                                  fixed_prefixes="u_registers" in partitions)
         if candidate is not routes:
             try:
                 return program(candidate)

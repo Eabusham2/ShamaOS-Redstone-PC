@@ -12,14 +12,14 @@ module shama_carry_join(
     CARRY_JOIN merge(.A(incoming),.B(cancel),.C(generated),.Y(outgoing));
 endmodule
 
-module shama_alu_byte(
+module shama_alu_byte #(parameter SUM_ONLY = 0) (
     input  wire [7:0] a, b,
     input  wire cin,
     output wire [7:0] sum, bit_and, bit_or, bit_xor,
     output wire generated, cancel
 );
-    // The Boolean outputs are also the adder's generate, non-cancel
-    // and parity terms. Derive parity by suppressing the 11 case.
+    // The integer ALU already needs the Boolean products. A dedicated
+    // sum lane needs only a parity tap and its even lane's generate bit.
     assign bit_and = a & b;
     assign bit_or = a | b;
     wire [7:0] carry;
@@ -27,18 +27,28 @@ module shama_alu_byte(
     wire [1:0] quad_g, quad_k;
     assign carry[0] = cin;
 
-    // Start from the even lanes. Odd carries use one positive gate.
-    // Pair, quartet and byte summaries do not depend on cin.
+    // If both inputs agree, that bit replaces the incoming carry.
+    // A differing pair of inputs passes the carry unchanged.
     for (genvar n=0;n<8;n++) begin : bits
-        WRITE_GUARD exclusive(.A(bit_or[n]),.B(bit_and[n]),.Y(bit_xor[n]));
+        if (SUM_ONLY) begin : parity
+            assign bit_xor[n] = a[n] ^ b[n];
+            if ((n&1)==0)
+                assign carry[n+1] = bit_xor[n] ? carry[n] : a[n];
+        end else begin : boolean
+            WRITE_GUARD exclusive(.A(bit_or[n]),.B(bit_and[n]),.Y(bit_xor[n]));
+            if ((n&1)==0)
+                AO21 odd(.A(carry[n]),.B(bit_or[n]),.C(bit_and[n]),.Y(carry[n+1]));
+        end
         assign sum[n] = bit_xor[n] ^ carry[n];
-        if ((n&1)==0)
-            AO21 odd(.A(carry[n]),.B(bit_or[n]),.C(bit_and[n]),.Y(carry[n+1]));
     end
     for (genvar p=0;p<4;p++) begin : pairs
-        AO21 make_pair(.A(bit_and[2*p]),.B(bit_or[2*p+1]),
-                       .C(bit_and[2*p+1]),.Y(pair_g[p]));
-        assign pair_k[p] = !(&bit_or[2*p+:2]);
+        if (SUM_ONLY)
+            assign pair_g[p] = bit_xor[2*p+1] ? bit_and[2*p] : a[2*p+1];
+        else
+            AO21 make_pair(.A(bit_and[2*p]),.B(bit_or[2*p+1]),
+                           .C(bit_and[2*p+1]),.Y(pair_g[p]));
+        // A generated carry wins even when this group cancels its input.
+        assign pair_k[p] = !(&bit_xor[2*p+:2]);
         if ((p&1)==0)
             shama_carry_join even(pair_g[p],pair_k[p],carry[2*p],carry[2*p+2]);
     end
@@ -51,7 +61,7 @@ module shama_alu_byte(
     assign cancel = |quad_k;
 endmodule
 
-module shama_alu_slices(
+module shama_alu_slices #(parameter SUM_ONLY = 0) (
     input  wire [31:0] left, right,
     input  wire cin,
     output wire [32:0] sum,
@@ -63,7 +73,7 @@ module shama_alu_slices(
     wire [4:0] carry;
     assign carry[0] = cin;
     for (genvar n=0;n<4;n++) begin : bytes
-        shama_alu_byte section(left[8*n+:8],right[8*n+:8],carry[n],sum[8*n+:8],
+        shama_alu_byte #(.SUM_ONLY(SUM_ONLY)) section(left[8*n+:8],right[8*n+:8],carry[n],sum[8*n+:8],
             bit_and[8*n+:8],bit_or[8*n+:8],bit_xor[8*n+:8],generated[n],cancelled[n]);
         shama_carry_join link(generated[n],cancelled[n],carry[n],carry[n+1]);
     end

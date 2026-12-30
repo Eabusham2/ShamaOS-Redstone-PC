@@ -151,11 +151,15 @@ def _private_store_sources(sources, root):
     return _compact_sources(sources, root, root / "rtl/shama_compact_machine.svh")
 
 
-def _flash_os_sources(sources, root, *, compact=True, balanced=False):
+def _flash_os_sources(sources, root, *, compact=True, balanced=False, register_bank=False):
     """Select the flash OS before parsing either CPU or shell in all production paths."""
     sources = [source for source in sources if source.stem not in RETIRED_OS_MODULES]
+    if register_bank and not (balanced and compact):
+        raise ValueError("the physical register bank requires balanced scalar forwarding")
     if compact:
         unit = "shama_balanced_machine.svh" if balanced else "shama_flash_machine.svh"
+        if register_bank:
+            unit = "shama_register_machine.svh"
         return _compact_sources(sources, root, root / "rtl" / unit,
                                 memory="shama_flash_memory.svh")
     if balanced:
@@ -165,7 +169,9 @@ def _flash_os_sources(sources, root, *, compact=True, balanced=False):
 
 
 def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys",
-                         private_stacks=False, private_stores=False, balanced=False):
+                         private_stacks=False, private_stores=False, balanced=False, register_bank=False):
+    if register_bank and not (private_stores and module_type == 'shama_cpu'):
+        raise ValueError('only the private-store CPU has a register bank boundary')
     blackboxes = ()
     if private_stores and module_type == "shama_display_bridge":
         return synthesize_json([root / "rtl/shama_compact_display.svh"], top=module_type,
@@ -191,7 +197,7 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
     if private_stores:
         if module_type not in ("shama_gpu", "shama_cpu"):
             raise ValueError("no private memory binding for this partition")
-        sources = _flash_os_sources(sources, root, balanced=balanced)
+        sources = _flash_os_sources(sources, root, balanced=balanced, register_bank=register_bank)
     elif private_stacks:
         if module_type != "shama_cpu":
             raise ValueError("the private stack interface belongs only to the CPU")
@@ -209,7 +215,7 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
 
 
 def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mapped=None,
-                         private_stacks=False, private_stores=False, balanced=False):
+                         private_stacks=False, private_stores=False, balanced=False, register_bank=False):
     """Bind the exact mapped control interface before parameter derivation.
 
     Reading its original parameterized RTL here would allow hierarchy to
@@ -240,13 +246,17 @@ def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mappe
                for name in SOC_RTL_FILES]
     if private_stacks and not private_stores:
         raise ValueError("the complete flash machine requires matching CPU and GPU private stores")
-    sources = _flash_os_sources(sources, root, compact=private_stores, balanced=balanced)
+    sources = _flash_os_sources(sources, root, compact=private_stores, balanced=balanced,
+                                 register_bank=register_bank)
     macros = (*PARTITION_SPECS, *INPUT_HELPERS) if private_stores else PARTITION_SPECS
     result = synthesize_json(sources, top="shama_soc", output_json=output,
         yosys=yosys, repo_root=root,
         blackbox_modules=tuple(module for _, module in macros))
     module = json.loads(output.read_text())["modules"]["shama_soc"]
     verify_flash_bus(module)
+    if register_bank:
+        from .register_links import verify_register_links
+        verify_register_links(module)
     cell = module["cells"]["u_clock_control"]
     if cell["type"] != "shama_clock_control" or cell.get("parameters", {}) != parameters:
         raise ValueError("SoC shell changed the mapped clock control identity or parameters")

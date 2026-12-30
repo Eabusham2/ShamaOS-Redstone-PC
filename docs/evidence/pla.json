@@ -11,15 +11,27 @@
       },
       "registered_fetch": {
         "registers": 13,
-        "occupied_chunks": 232,
+        "occupied_chunks": 211,
         "bounds_xyz": [
           652,
           39,
-          95
+          87
         ],
-        "unique_blocks": 44440,
-        "minimum_period_ticks": 283,
-        "minimum_hold_margin_ticks": 47
+        "unique_blocks": 38610,
+        "minimum_period_ticks": 209,
+        "minimum_hold_margin_ticks": 45
+      },
+      "registered_execute": {
+        "registers": 39,
+        "occupied_chunks": 481,
+        "bounds_xyz": [
+          747,
+          50,
+          190
+        ],
+        "unique_blocks": 167710,
+        "minimum_period_ticks": 624,
+        "minimum_hold_margin_ticks": 69
       }
     },
     "grouped": {
@@ -33,18 +45,30 @@
       },
       "registered_fetch": {
         "registers": 13,
-        "occupied_chunks": 286,
+        "occupied_chunks": 231,
         "bounds_xyz": [
-          610,
+          582,
           36,
-          128
+          96
         ],
-        "unique_blocks": 52746,
-        "minimum_period_ticks": 272,
-        "minimum_hold_margin_ticks": 52
+        "unique_blocks": 46646,
+        "minimum_period_ticks": 232,
+        "minimum_hold_margin_ticks": 50
+      },
+      "registered_execute": {
+        "registers": 39,
+        "occupied_chunks": 375,
+        "bounds_xyz": [
+          762,
+          50,
+          136
+        ],
+        "unique_blocks": 127152,
+        "minimum_period_ticks": 329,
+        "minimum_hold_margin_ticks": 30
       }
     }
   },
   "outputs": 34,
-  "scope": "34 combinational controls and optional small registered fetch circuits. No full CPU placement or Minecraft world."
+  "scope": "34 combinational controls and optional registered fetch and execute circuits. No full CPU placement or Minecraft world."
 }

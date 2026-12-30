@@ -33,6 +33,8 @@ def local_clock_limits(parts):
     required = {name for name, _ in PARTITION_SPECS} - {"u_clock_control", "u_input"}
     if not required.issubset(parts):
         raise ValueError("incomplete local clock inventory")
+    if "u_registers" in parts:
+        required.add("u_registers")
     if SHELL_LOGIC_INSTANCE in parts:
         required.add(SHELL_LOGIC_INSTANCE)
     bounds = {}

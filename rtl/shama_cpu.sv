@@ -1,12 +1,13 @@
 `include "shama_boot_params.svh"
 `include "shama_native_cells.svh"
 `ifdef SHAMA_CPU_PLA
+`define SHAMA_CPU_EXEC_MATRIX
+`elsif SHAMA_CPU_BALANCED
+`define SHAMA_CPU_EXEC_MATRIX
+`endif
+`ifdef SHAMA_CPU_EXEC_MATRIX
 `include "shama_control_pla.svh"
 `endif
-`ifdef SHAMA_CPU_SLICED
-`include "shama_alu_slices.svh"
-`endif
-
 `ifdef SHAMA_FLASH_OS
 `ifdef SHAMA_CPU_BALANCED
 `define SHAMA_CPU_BYPASS
@@ -15,6 +16,33 @@
 `define SHAMA_CPU_SHA_LANES
 `define SHAMA_CPU_RETURN
 `endif
+`endif
+
+// Simulate the addition directly for long application runs. The explicit
+// SLICED option selects the generated gates even in RTL comparison tests.
+`ifdef SHAMA_CPU_SLICED
+`define SHAMA_CPU_NATIVE_ALU
+`elsif SHAMA_CPU_BALANCED
+`ifdef SYNTHESIS
+`define SHAMA_CPU_NATIVE_ALU
+`endif
+`endif
+`ifdef SHAMA_CPU_NATIVE_ALU
+`include "shama_alu_slices.svh"
+`endif
+
+`ifdef SHAMA_COMPACT_ARITHMETIC
+`ifdef SHAMA_CPU_BALANCED
+`define SHAMA_CPU_ARITHMETIC_FETCH
+`elsif SHAMA_CPU_INSTRUCTION_PAIRS
+`define SHAMA_CPU_ARITHMETIC_FETCH
+`endif
+`endif
+
+`ifdef SHAMA_CPU_BALANCED
+`define SHAMA_CPU_PAIR_READ
+`elsif SHAMA_CPU_DATA_PAIRS
+`define SHAMA_CPU_PAIR_READ
 `endif
 
 module shama_cpu (
@@ -62,7 +90,17 @@ module shama_cpu (
     output logic [4:0]   debug_flags,
     output logic [5:0]   debug_sha_round,
     output logic [255:0] debug_sha_state,
+`ifdef SHAMA_CPU_REGISTER_LINKS
+    // Only the compressor and trap frame need a direct copy of Q.
+    // The bank supplies the full unforwarded debug bus at the SoC boundary.
+    input  wire [319:0] rf_operands,
+    input  wire [31:0]  rf_r15, rf_read_a, rf_read_b, rf_read_d,
+    output wire [15:1]  rf_select_a, rf_select_b, rf_select_d, rf_keep, rf_from_bus,
+    output wire         rf_bypass_a, rf_bypass_b, rf_bypass_d, rf_round_write, rf_trap_write,
+    output wire [31:0]  rf_bypass_data, rf_write_data, rf_round_a, rf_round_e, rf_trap_data,
+`else
     output logic [511:0] debug_registers,
+`endif
     output logic [5:0]   debug_state,
     output logic         debug_stall
 `ifdef SHAMA_PRIVATE_STACKS
@@ -125,7 +163,7 @@ module shama_cpu (
     logic [31:0] ir;
     logic [31:0] immediate_value, branch_target;
     wire [7:0] opcode = ir[31:24];
-`ifdef SHAMA_CPU_PLA
+`ifdef SHAMA_CPU_EXEC_MATRIX
     wire select_third, is_store, read_unary, test_pair, bump, offset_alu, register_pair;
     wire subtract, with_carry, shift_left, rotation, shift_one, shift_signed;
     wire use_or, use_and, use_xor, invert_result, use_sum, use_shift, use_pop;
@@ -214,16 +252,24 @@ module shama_cpu (
     wire data_hit;
     wire load_done = !fetch_pending && (data_hit || mem_ready);
     wire store_done = !fetch_pending && mem_ready;
-    wire store_ack = mem_valid && mem_we && mem_ready;
+    // Every write state asserts valid whenever it drives WE. Invalidate
+    // directly from the owner's address latch. An unrelated instruction
+    // preview then stays off the data and instruction cache write paths.
+    wire store_ack = mem_we && mem_ready;
+    wire write_storage = store_ack && !(state==S_STORE && effective_addr[25]);
+    wire [9:0] stored_word;
+    wire rewrites_program;
     wire invalidate_caches = rst || external_jump_valid ||
         (!external_hold && state==S_EXEC && (opcode==OP_CFLUSH || opcode==OP_FENCE));
     wire data_fill = state==S_LOAD && load_done && !data_hit && cacheable && !external_hold;
     // Invalidation may conservatively discard a conflict in another
     // 4 KiB bank. Loads always require a full tag match.
+`ifdef SHAMA_CPU_PAIR_READ
+    wire next_data_beat;
+`endif
 `ifdef SHAMA_CPU_DATA_PAIRS
     // Two fully associative pairs. Each half has its own valid bit so
     // neither an unfilled neighbor nor a partial store can give a hit.
-    wire next_data_beat;
     logic data_oldest;
     wire [1:0] present, matching, companion;
     wire [3:0] read_slot;
@@ -241,7 +287,7 @@ module shama_cpu (
         logic [16:0] tag;
         logic [1:0] valid;
         wire replace_pair = fill_data && use_way==way;
-        wire written = store_ack && !mem_addr[25] && mem_addr[11:3]==tag[8:0];
+        wire written = write_storage && stored_word[9:1]==tag[8:0];
         assign present[way] = |valid;
         assign matching[way] = present[way] && tag==load_tag[17:1];
         assign companion[way] = matching[way] && valid[1];
@@ -256,7 +302,7 @@ module shama_cpu (
                 if (write_slot) word <= mem_rdata;
                 if (invalidate_caches) valid[half] <= 0;
                 else if (write_slot) valid[half] <= 1;
-                else if ((replace_pair && !matching[way]) || (written && mem_addr[2]==half))
+                else if ((replace_pair && !matching[way]) || (written && stored_word[0]==half))
                     valid[half] <= 0;
             end
         end
@@ -269,15 +315,42 @@ module shama_cpu (
         end
         assign data_word[b] = |selected;
     end
+`elsif SHAMA_CPU_BALANCED
+    // An aligned eight-byte line shares a single full address comparison.
+    // Either word can arrive first. A partial write invalidates its own
+    // word, leaving the other half usable while the tag still matches.
+    logic [1:0] data_valid;
+    logic [16:0] data_tag;
+    wire [31:0] data_words [0:1];
+    wire [31:0] data_word = load_tag[0] ? data_words[1] : data_words[0];
+    wire tag_equal = data_tag==load_tag[17:1];
+    wire companion = tag_equal && data_valid[1];
+    wire same_offset = stored_word[9:1]==data_tag[8:0];
+    assign data_hit = state==S_LOAD && !fetch_pending && cacheable && tag_equal &&
+                      data_valid[load_tag[0]];
+    always_ff @(posedge clk) if (data_fill) data_tag <= load_tag[17:1];
+    for (genvar side=0; side<2; side++) begin : data_pair
+        logic [31:0] word;
+        wire writing = (data_fill && load_tag[0]==side) ||
+                       (side==1 && next_data_beat && mem_ready);
+        wire written = write_storage && same_offset && stored_word[0]==side;
+        always_ff @(posedge clk) begin
+            if (writing) word <= mem_rdata;
+            if (invalidate_caches) data_valid[side] <= 0;
+            else if (writing) data_valid[side] <= 1;
+            else if (written || (data_fill && !tag_equal)) data_valid[side] <= 0;
+        end
+        assign data_words[side]=word;
+    end
 `else
     logic data_valid;
     logic [17:0] data_tag;
     logic [31:0] data_word;
     assign data_hit = state==S_LOAD && !fetch_pending && cacheable && data_valid && data_tag==load_tag;
-    wire same_offset = mem_addr[11:2]==data_tag[9:0];
+    wire same_offset = stored_word==data_tag[9:0];
     always_ff @(posedge clk) begin
         if (invalidate_caches) data_valid <= 0;
-        else if (store_ack && !mem_addr[25]) begin
+        else if (write_storage) begin
             // Invalidate on partial writes, direct SHA/nonce results and
             // raw flash stores, including writes the flash guard rejected.
             if (same_offset) data_valid <= 0;
@@ -415,6 +488,11 @@ module shama_cpu (
     wire [4:0] hash_index = (state == S_NONCE_READ || state == S_NONCE_WRITE) ? 5'd19 : sha_word_index;
     wire [RAM_W-1:2] hash_row = hash_base + hash_index;
     wire [31:0] hash_addr = {hash_row, 2'b00};
+`ifdef SHAMA_FLASH_OS
+    assign stored_word = state==S_STORE ? effective_addr[11:2] : hash_addr[11:2];
+    assign rewrites_program = state==S_STORE ? effective_addr<`SHAMA_APP_BACKING_BYTES :
+                                             hash_addr<`SHAMA_APP_BACKING_BYTES;
+`endif
     wire [31:0] ra_value, rb_value, rd_value;
     wire [31:0] stack_payload = opcode==OP_PUSH ? rd_value : pc;
     logic [5:0] round_counter;
@@ -548,10 +626,16 @@ module shama_cpu (
     assign debug_stall = external_hold || stack_stall || arithmetic_stall ||
                          (state!=S_EXEC && mem_valid && !mem_ready) ||
                          (sys_valid && !sys_ready) || sha_busy;
+`ifdef SHAMA_CPU_REGISTER_LINKS
+    for (genvar r=1; r<=10; r++)
+        assign regs[r] = rf_operands[32*(r-1)+:32];
+    assign regs[15] = rf_r15;
+`else
     genvar register_index;
     generate for(register_index=0;register_index<16;register_index=register_index+1) begin: debug_regs
         assign debug_registers[register_index*32 +:32] = register_index==0 ? 32'd0 : regs[register_index];
     end endgenerate
+`endif
 
     // Three concurrent reads suffice. CH/MAJ use the low nibble as
     // their third operand, and RDPMC reads a selected register through
@@ -559,7 +643,7 @@ module shama_cpu (
     // CH and MAJ differ only in bit 0. Select their shared four-bit
     // source before decoding it in parallel with the other two ports.
     wire [3:0] third_read = ir[3:0];
-`ifndef SHAMA_CPU_PLA
+`ifndef SHAMA_CPU_EXEC_MATRIX
     wire select_third = opcode[7:1]==OP_CH[7:1] || opcode==OP_RDPMC;
 `endif
     wire [3:0] d_index = select_third ? third_read : rd;
@@ -583,6 +667,18 @@ module shama_cpu (
         assign select_b[r] = live && rb == r;
         assign select_d[r] = live && d_index == r;
     end
+`ifdef SHAMA_CPU_REGISTER_LINKS
+    assign rf_select_a = select_a;
+    assign rf_select_b = select_b;
+    assign rf_select_d = select_d;
+    assign rf_bypass_a = bypass_a;
+    assign rf_bypass_b = bypass_b;
+    assign rf_bypass_d = bypass_d;
+    assign rf_bypass_data = effective_addr;
+    assign ra_value = rf_read_a;
+    assign rb_value = rf_read_b;
+    assign rd_value = rf_read_d;
+`else
     // Seven pairs and the unpaired r15 drive eight positive terms per
     // bit. The subtract comparator passes r15 only when its inhibit is low.
     for (genvar lane = 0; lane < 32; lane++) begin : register_reads
@@ -618,6 +714,7 @@ module shama_cpu (
 `endif
     end
 
+`endif
     function automatic logic [31:0] bswap32(input logic [31:0] x);
         bswap32 = {x[7:0],x[15:8],x[23:16],x[31:24]};
     endfunction
@@ -738,7 +835,7 @@ module shama_cpu (
 
     // IR is held through every wait state. Supervisor stack transfers use
     // the default full-word size, just like LDW and STW.
-`ifndef SHAMA_CPU_PLA
+`ifndef SHAMA_CPU_EXEC_MATRIX
     wire is_store = opcode==OP_STB || opcode==OP_STH || opcode==OP_STW;
 `endif
     wire [1:0] mem_size = (opcode==OP_LDB || opcode==OP_STB) ? 2'd0 :
@@ -749,22 +846,29 @@ module shama_cpu (
     // if execution has already reached LOAD or STORE. Fetches need only
     // 17 address bits, and bulk transfers only the installed RAM width.
     wire transfer = state==S_LOAD || state==S_STORE;
-`ifdef SHAMA_CPU_DATA_PAIRS
+`ifdef SHAMA_CPU_PAIR_READ
     wire early_data = next_data_beat;
 `else
     wire early_data = 0;
 `endif
-    wire req_fetch = !early_data && (state==S_FETCH || state==S_FETCH_EXT || state==S_EXEC ||
+`ifdef SHAMA_CPU_BALANCED
+    // The hit word reaches WB locally. IF can take the otherwise unused
+    // bus on that very edge. Pending transfers keep their original owner.
+    wire local_load = data_hit;
+`else
+    wire local_load = 0;
+`endif
+    wire req_fetch = !early_data && (local_load || state==S_FETCH || state==S_FETCH_EXT || state==S_EXEC ||
 `ifdef SHAMA_CPU_RETURN
 `ifdef SHAMA_PRIVATE_STACKS
                      state==S_STACK_SETUP ||
 `endif
 `endif
-`ifdef SHAMA_CPU_INSTRUCTION_PAIRS
+`ifdef SHAMA_CPU_ARITHMETIC_FETCH
                      (arithmetic_stall && fetch_pending) ||
 `endif
                      state==S_HALTED || (transfer && fetch_pending));
-    wire req_data = (transfer && !fetch_pending) || early_data;
+    wire req_data = (transfer && !fetch_pending && !local_load) || early_data;
     wire req_hash = state==S_SHA64_LOAD || state==S_DSHA_LOAD || state==S_HASH_LOAD_HASH ||
                     state==S_HASH_LOAD_TARGET || state==S_NONCE_READ || state==S_SHA64_WRITE ||
                     state==S_DSHA_WRITE || state==S_NONCE_WRITE;
@@ -792,7 +896,7 @@ module shama_cpu (
         if (opcode==OP_JMPS || opcode==OP_CALLS) immediate_value[31:20] = {8'd0,ir[23:20]};
         if (opcode==OP_BRS) immediate_value[31:20] = 0;
         // INCNONCE uses the same bus after its acknowledged read.
-`ifdef SHAMA_CPU_PLA
+`ifdef SHAMA_CPU_EXEC_MATRIX
         if (ex_extended || opcode==OP_INCNONCE) immediate_value = ext_word;
 `else
         if (needs_ext(opcode) || opcode==OP_INCNONCE) immediate_value = ext_word;
@@ -824,10 +928,8 @@ module shama_cpu (
             S_STACK_SETUP: mem_valid = fetch_active;
 `endif
 `endif
-`ifdef SHAMA_CPU_INSTRUCTION_PAIRS
-`ifdef SHAMA_COMPACT_ARITHMETIC
+`ifdef SHAMA_CPU_ARITHMETIC_FETCH
             S_ARITHMETIC: mem_valid = fetch_pending;
-`endif
 `endif
             S_FETCH, S_FETCH_EXT, S_EXEC, S_HALTED: begin
                 mem_valid = fetch_active || early_data;
@@ -842,7 +944,7 @@ module shama_cpu (
 `ifdef SHAMA_FLASH_OS
                 // A predicted instruction read must finish before
                 // handing the sole memory master to the data operation.
-                mem_valid = !data_hit;
+                mem_valid = !data_hit || (local_load && fetch_active);
                 mem_we = state==S_STORE && !fetch_pending;
 `else
                 mem_valid = 1;
@@ -882,7 +984,7 @@ module shama_cpu (
     // Select independent short groups beside each adder lane. Only
     // instructions consuming the ALU or Boolean outputs need a defined
     // pair. Address, immediate and arithmetic consumers are disjoint.
-`ifndef SHAMA_CPU_PLA
+`ifndef SHAMA_CPU_EXEC_MATRIX
     wire read_unary = opcode==OP_NEG || opcode==OP_MOV || opcode==OP_NOT;
     wire test_pair = opcode==OP_CMP || opcode==OP_TEST;
     wire bump = opcode==OP_INC || opcode==OP_DEC;
@@ -909,7 +1011,7 @@ module shama_cpu (
     wire pair_op = 0, compare_op = 0, mask_bit = 0;
     wire [31:0] compare_target = 0, compare_source = 0, pair_lhs = 0;
 `endif
-`ifndef SHAMA_CPU_PLA
+`ifndef SHAMA_CPU_EXEC_MATRIX
     wire register_pair = opcode[7:2]==OP_ADD[7:2] ||
                          opcode[7:2]==OP_AND[7:2] || opcode[7:1]==OP_NAND[7:1] || opcode==OP_MAJ;
 `endif
@@ -935,7 +1037,7 @@ module shama_cpu (
         assign alu_left[lane] = d_or_a || h_or_pair || (lane==0 && opcode==OP_INCNONCE);
         assign alu_right[lane] = b_or_imm || combined || (bump && lane==0);
     end
-`ifdef SHAMA_CPU_PLA
+`ifdef SHAMA_CPU_EXEC_MATRIX
     wire alu_subtract = compare_op || subtract;
     wire alu_carry_in = with_carry ? flag_c : alu_subtract;
 `else
@@ -947,7 +1049,7 @@ module shama_cpu (
     wire alu_carry_in=(opcode[7:2]==OP_ADD[7:2] && opcode[0]) ? flag_c : alu_subtract;
 `endif
     wire [31:0] alu_b=alu_right ^ {32{alu_subtract}};
-`ifdef SHAMA_CPU_SLICED
+`ifdef SHAMA_CPU_NATIVE_ALU
     wire [32:0] alu_wide;
     wire [31:0] slice_and, slice_or, slice_xor;
     shama_alu_slices alu(.left(alu_left),.right(alu_b),.cin(alu_carry_in),
@@ -962,7 +1064,21 @@ module shama_cpu (
 `ifdef SHAMA_COMPACT_ARITHMETIC
     wire [31:0] first_partial = (opcode==OP_MUL || alu_wide[32]) ? alu_value : alu_left;
     wire [63:0] first_step = {first_partial,store_value[30:0],opcode!=OP_MUL && alu_wide[32]};
+`ifdef SHAMA_CPU_NATIVE_ALU
+    // The second half of the pair needs sum and carry only. The carry
+    // chooses the restored remainder and supplies one quotient bit.
+    wire divide = opcode!=OP_MUL;
+    wire [31:0] next_lhs = {first_step[62:32],divide && first_step[31]};
+    wire [31:0] next_rhs = (rb_value ^ {32{divide}}) & {32{first_step[31] || divide}};
+    wire [32:0] next_sum;
+    shama_alu_slices #(.SUM_ONLY(1)) pair_alu(
+        .left(next_lhs), .right(next_rhs), .cin(divide), .sum(next_sum),
+        .bit_and(), .bit_or(), .bit_xor());
+    wire [31:0] next_partial = !divide || next_sum[32] ? next_sum[31:0] : next_lhs;
+    wire [63:0] next_pair = {next_partial,first_step[30:0],divide && next_sum[32]};
+`else
     wire [63:0] next_pair = arithmetic_step(first_step,rb_value,opcode==OP_MUL);
+`endif
 `endif
 
     // A left shift is a right shift with reversed input/output bit order.
@@ -970,7 +1086,7 @@ module shama_cpu (
     function automatic [31:0] reverse_bits(input logic [31:0] value);
         for(integer k=0;k<32;k=k+1) reverse_bits[k]=value[31-k];
     endfunction
-`ifdef SHAMA_CPU_PLA
+`ifdef SHAMA_CPU_EXEC_MATRIX
     wire [4:0] shift_count=shift_one ? 5'd1 : rb_value[4:0];
 `else
     wire shift_left=opcode==OP_SHL || opcode==OP_ROL;
@@ -978,7 +1094,7 @@ module shama_cpu (
     wire [4:0] shift_count=opcode==OP_RSH1 ? 5'd1 : rb_value[4:0];
 `endif
     wire [31:0] shift_word=shift_left ? reverse_bits(ra_value) : ra_value;
-`ifdef SHAMA_CPU_PLA
+`ifdef SHAMA_CPU_EXEC_MATRIX
     wire sign_fill=shift_signed && ra_value[31];
 `else
     wire sign_fill=opcode==OP_SAR && ra_value[31];
@@ -1007,7 +1123,7 @@ module shama_cpu (
                           mem_size!=0 ? load_half[15:8] : 8'd0, load_byte};
     // Every Boolean instruction leaves the adder's B input uninverted.
     wire [31:0] bit_and, bit_or, bit_xor;
-`ifdef SHAMA_CPU_SLICED
+`ifdef SHAMA_CPU_NATIVE_ALU
     assign bit_and = slice_and;
     assign bit_or = slice_or;
     assign bit_xor = slice_xor;
@@ -1022,7 +1138,7 @@ module shama_cpu (
     wire [31:0] bit_majority = bit_and | (bit_xor & rd_value);
     logic scalar_op, write_zn;
 
-`ifndef SHAMA_CPU_PLA
+`ifndef SHAMA_CPU_EXEC_MATRIX
     // Decode adjacent encodings together. MOV/LDI and LUI/LDIS pass
     // through OR with a zero operand, leaving the flags untouched.
     wire move_op = opcode[7:1]==OP_MOV[7:1] || opcode[7:1]==OP_LUI[7:1];
@@ -1053,7 +1169,7 @@ module shama_cpu (
 
     // RDTIME and counter four share the same low word. The bank selects
     // include all upper bits so unassigned counter numbers still read zero.
-`ifndef SHAMA_CPU_PLA
+`ifndef SHAMA_CPU_EXEC_MATRIX
     wire read_pmc_word = opcode==OP_RDPMC;
 `endif
     wire read_counts = read_pmc_word && ir[11:3]==0;
@@ -1079,7 +1195,7 @@ module shama_cpu (
     wire [31:0] big0 = rotr(spread,2) ^ rotr(ra_value,22), big1 = f_bsig1(ra_value);
     wire [31:0] small0 = rotr(spread,7) ^ (ra_value>>3), small1 = f_ssig1(ra_value);
     wire [31:0] selected;
-`ifndef SHAMA_CPU_PLA
+`ifndef SHAMA_CPU_EXEC_MATRIX
     wire choose_op = opcode==OP_CH, majority_op = opcode==OP_MAJ;
     wire big0_op = opcode==OP_BSIG0, big1_op = opcode==OP_BSIG1;
     wire small0_op = opcode==OP_SSIG0, small1_op = opcode==OP_SSIG1;
@@ -1106,7 +1222,7 @@ module shama_cpu (
     end
     always @* begin
         result = selected ^ {32{invert_result}};
-`ifdef SHAMA_CPU_PLA
+`ifdef SHAMA_CPU_EXEC_MATRIX
         write_zn = ex_zn;
         scalar_op = ex_scalar || (use_pop && pop_ready);
 `else
@@ -1252,25 +1368,27 @@ module shama_cpu (
     function automatic logic memory_op(input logic [7:0] op);
         memory_op = op[7:3]==OP_LDB[7:3] && op[2:1]!=2'b11;
     endfunction
-`ifdef SHAMA_CPU_INSTRUCTION_PAIRS
+`ifdef SHAMA_CPU_ARITHMETIC_FETCH
     // On the single-word bus, a pair uses two separately acknowledged
     // beats. Streamed instructions already request the sequential word
-    // in ID. Also refill beside a blocking arithmetic operation while
-    // its 16 execution cycles own no memory port. Never interrupt EX.
-    wire group_arithmetic = !front_pc[0] && state!=S_FETCH_EXT &&
+    // in ID. The 16 arithmetic cycles leave the port free even when
+    // the successor starts the next aligned instruction line.
+    wire group_arithmetic = state!=S_FETCH_EXT &&
         (decode_op==OP_MUL || decode_op==OP_DIV || decode_op==OP_MOD);
     wire wait_arithmetic = opcode==OP_MUL || opcode==OP_DIV || opcode==OP_MOD;
 `else
     wire group_arithmetic = 0, wait_arithmetic = 0;
 `endif
-`ifdef SHAMA_CPU_PLA
+`ifdef SHAMA_CPU_EXEC_MATRIX
     wire executing_memory = ex_memory;
 `else
     wire executing_memory = memory_op(opcode);
 `endif
     wire chain = state==S_EXEC && front_valid && !executing_memory && !wait_arithmetic && prediction_ok &&
                  !dependency && !irq_wait && !invalid_vector;
-    wire dispatch = chain ||
+    wire stream_load = local_load && executing_memory && word_matches && valid_fetch &&
+                       !invalid_vector && !irq_wait;
+    wire dispatch = stream_load || chain ||
         (need_word && valid_fetch && word_matches &&
          (state==S_FETCH_EXT || (!invalid_vector && !irq_wait)));
     wire extension = state==S_FETCH_EXT;
@@ -1304,12 +1422,18 @@ module shama_cpu (
     wire direction_hint = backward;
 `endif
 `ifdef SHAMA_CPU_LOOP_EXIT
-    // DEC followed by BRS.NE exits on an input of one, even for r0.
-    // No renamed counter or elided retirement. If DEC already finished,
-    // use its saved Z. Never interpret extension data as another opcode.
-    wire count_branch = predict_op==OP_BRS && predict_condition==1 &&
-                        backward && opcode==OP_DEC && !extension;
-    wire hint_taken = count_branch ? (state==S_EXEC ? rd_value!=1 : !flag_z) : direction_hint;
+    // The counter lives in its architectural register. For any subtract
+    // without incoming borrow, all 32 propagate bits are one exactly
+    // when the operands match. INC wraps to zero on an all-ones input.
+    // Resolve either loop polarity without waiting for the sum. A held
+    // or interrupted producer still retires separately from its branch.
+    wire subtract_count = opcode==OP_DEC || opcode==OP_SUB || opcode==OP_SUBI ||
+                          opcode==OP_SUBIS || opcode==OP_CMP;
+    wire count_branch = predict_op==OP_BRS && predict_condition[3:1]==0 &&
+                        !extension && (subtract_count || opcode==OP_INC);
+    wire last_count = opcode==OP_INC ? &rd_value : &bit_xor;
+    wire count_zero = state==S_EXEC ? last_count : flag_z;
+    wire hint_taken = count_branch ? count_zero ^ predict_condition[0] : direction_hint;
 `else
     wire hint_taken = direction_hint;
 `endif
@@ -1398,14 +1522,21 @@ module shama_cpu (
 `endif
     wire instruction_hit = same_line && |hit;
     assign fetch_active = fetch_pending || (lookup && !instruction_hit);
-`ifdef SHAMA_CPU_DATA_PAIRS
+`ifdef SHAMA_CPU_PAIR_READ
     // A second beat is useful only when the very next instruction
     // needs the high word. Require the same unmodified base, signed
     // displacement +4 without wrap, and an aligned cacheable pair.
     // Every permitted RAM/flash page has an 8-byte aligned boundary.
     // Exclude the shorter firmware constant window and all MMIO.
     wire same_base = ir[19:16]==decode_word[19:16] && (rd==0 || rd!=ra);
+`ifdef SHAMA_CPU_DATA_PAIRS
     wire consecutive = decode_word[11:0]==ir[11:0]+12'd4 && ir[11:2]!=10'h1ff;
+`else
+    // The compact path admits pairs within one signed displacement
+    // group. Bit 2 can advance without another displacement adder.
+    wire consecutive = decode_word[11:3]==ir[11:3] && !ir[2] && decode_word[2] &&
+                       decode_word[1:0]==ir[1:0];
+`endif
     wire adjacent_load = data_fill && opcode==OP_LDW && decode_op==OP_LDW &&
                          word_matches && same_base && consecutive && !(|companion) &&
                          effective_addr[2:0]==0 && !effective_addr[18];
@@ -1431,7 +1562,7 @@ module shama_cpu (
     wire fill_word = fetch_active && mem_ready;
     // A write to the visible program window invalidates user words
     // without evicting the loader loop running in protected flash.
-    wire rewrite_code = store_ack && mem_addr<`SHAMA_APP_BACKING_BYTES;
+    wire rewrite_code = store_ack && rewrites_program;
     for (genvar pair=0; pair<4; pair++) begin : instruction_pairs
         logic [TAG_BITS-1:0] tag;
         wire select_pair = slot[2:1]==pair;
@@ -1657,6 +1788,20 @@ module shama_cpu (
     wire clear_regs = rst || external_jump_valid;
     wire write_enable = !external_hold && scalar_write;
     wire round_write = !clear_regs && !external_hold && state==S_EXEC && opcode==OP_SHAROUND;
+`ifdef SHAMA_CPU_REGISTER_LINKS
+    assign rf_trap_write = !clear_regs && !external_hold && (take_irq || take_sys || return_irq);
+    assign rf_trap_data = return_irq ? saved_r15 : {19'd0,trap_cause};
+    assign rf_round_a = round_a;
+    assign rf_round_e = round_e;
+    assign rf_round_write = round_write;
+    assign rf_write_data = retiring_value;
+    for (genvar r = 1; r < 16; r++) begin : bank_enables
+        wire addressed = write_enable && write_index==r;
+        wire ordinary = !clear_regs && !(r<=8 && round_write) && !(r==15 && rf_trap_write);
+        assign rf_keep[r] = ordinary && !addressed;
+        assign rf_from_bus[r] = ordinary && addressed;
+    end
+`else
     for (genvar r = 1; r < 16; r++) begin : register_bank
         wire [31:0] round_value;
         if (r==1) assign round_value = round_a;
@@ -1692,6 +1837,7 @@ module shama_cpu (
 `endif
         end
     end
+`endif
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -2006,3 +2152,7 @@ endmodule
 `undef SHAMA_CPU_SHA_LANES
 `undef SHAMA_CPU_RETURN
 `endif
+`undef SHAMA_CPU_NATIVE_ALU
+`undef SHAMA_CPU_ARITHMETIC_FETCH
+`undef SHAMA_CPU_PAIR_READ
+`undef SHAMA_CPU_EXEC_MATRIX

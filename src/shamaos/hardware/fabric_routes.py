@@ -415,6 +415,7 @@ def plan_fabric_routes(
     compact_walls: bool = False,
     short_landings: bool = False,
     folded=frozenset(),
+    register_bank=None,
 ) -> FabricRoutes:
     """Plan all escapes jointly before choosing any automatic track.
 
@@ -480,6 +481,31 @@ def plan_fabric_routes(
                               _bounds(escapes, rows, branch_y, trunk_y))
         _check_upper(result, upper, [box for box in boxes if box.max.y >= branch_y - 2])
         return result
+
+    if register_bank is not None:
+        # Bottom selects and Q taps use the same face. Reserve their
+        # interleaved stair corridors before the movable CPU landings.
+        # All other pins and bodies already participate in this pool.
+        from .register_bank_boundary import plan_register_prefixes
+        if targets is not None or folded or compact_walls:
+            raise ValueError("CPU register bank requires automatic shell tracks")
+        pool = _PrefixReservations(points, capture())
+        # The short raised strip already has one column per external
+        # pin. Give it those columns before allocating the longer
+        # register fan-out. Otherwise every lead can drift together.
+        front = [p for p in points if p.y==branch_y-6 and p not in (endpoint_bounds or {})
+                 and (access or {}).get(p)==("north",)]
+        exits = _plan_escapes(front, branch_y, reservations=pool, access=access,
+            minimum_y=minimum_y, maximum_y=maximum_y, endpoint_bounds=endpoint_bounds,
+            obstacle_bounds=boxes, north_lane_limit=max(128,len(points)))
+        first = plan_register_prefixes(register_bank, branch_y=branch_y, pool=pool, boxes=boxes)
+        if not first.keys() <= set(points) or not first.keys().isdisjoint(exits):
+            raise ValueError("CPU register bank has unconnected or repeated pins")
+        exits.update(first)
+        exits.update(_plan_escapes((p for p in points if p not in exits), branch_y, reservations=pool,
+            access=access, minimum_y=minimum_y, maximum_y=maximum_y, endpoint_bounds=endpoint_bounds,
+            obstacle_bounds=boxes, north_lane_limit=max(128, len(points))))
+        return finish(exits)
 
     # Preserve the original lane order, extending only the search horizon.
     try:

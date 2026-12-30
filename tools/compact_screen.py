@@ -30,7 +30,7 @@ def write_png(rows, destination, *, scale=1):
         +chunk(b"IDAT",zlib.compress(data,9))+chunk(b"IEND",b""))
 
 
-def build_compact_testbench(folder, stimulus, image, *, balanced=False, journal=False):
+def build_compact_testbench(folder, stimulus, image, *, balanced=False, journal=False, register_bank=False):
     """Compile a test stimulus on the production SoC and passive storage pins."""
     import subprocess
     from shamaos import system_build as system
@@ -48,7 +48,10 @@ def build_compact_testbench(folder, stimulus, image, *, balanced=False, journal=
         raise ValueError("unexpected controller harness or test clock")
     source = folder/"screen.sv"
     source.write_text(harness.replace("#5 clk=~clk","#35 clk=~clk")+stimulus)
-    units = system._flash_os_sources([root / f for f in system.SOC_RTL_FILES],root,balanced=balanced or journal)
+    if journal and register_bank:
+        raise ValueError("measure the sparse journal and register file independently")
+    units = system._flash_os_sources([root / f for f in system.SOC_RTL_FILES], root,
+        balanced=balanced or journal or register_bank, register_bank=register_bank)
     flags = ["-DSHAMA_GPU_WORD_JOURNAL","-DSHAMA_CPU_PLA"] if journal else []
     binary = folder/"screen.vvp"
     result = subprocess.run(["iverilog","-g2012","-I",rtl,"-DSHAMA_REAL_ADAPTERS",*flags,
@@ -62,7 +65,8 @@ def build_compact_testbench(folder, stimulus, image, *, balanced=False, journal=
     return binary, flash
 
 
-def run_session(output, *, full=False, program=False, apps=False, timeout=1800, balanced=False, journal=False):
+def run_session(output, *, full=False, program=False, apps=False, timeout=1800, balanced=False, journal=False,
+                register_bank=False):
     """Use the real compact RTL with a short simulation divider and passive cells."""
     from hashlib import sha256
     import json
@@ -80,7 +84,8 @@ def run_session(output, *, full=False, program=False, apps=False, timeout=1800, 
     stimulus = (root/"tests/rtl/compact_session.sv").read_text()
     with tempfile.TemporaryDirectory(prefix="shamaos-screen-") as work:
         folder = Path(work)
-        binary, flash = build_compact_testbench(folder, stimulus, image, balanced=balanced, journal=journal)
+        binary, flash = build_compact_testbench(folder, stimulus, image, balanced=balanced, journal=journal,
+                                                register_bank=register_bank)
         if inputs != machine_build._sources(root):
             raise ValueError("RTL changed while compiling the testbench")
         # Collect the simulated rows in the new working directory. Publish
@@ -120,7 +125,7 @@ def run_session(output, *, full=False, program=False, apps=False, timeout=1800, 
                 pc=int(pc),lit_pixels=sum(row.bit_count() for row in rows),rows_sha256=sha256(raw.read_bytes()).hexdigest()))
         summary = dict(scope="Source RTL with passive storage models and divider bit 0. No physical layout or game engine.",
             physical_runtime_verified=False,display=[320,180],firmware_sha256=sha256(image.image).hexdigest(),
-            architecture="journal" if journal else "balanced" if balanced else "reference",
+            architecture="registers" if register_bank else "journal" if journal else "balanced" if balanced else "reference",
             rtl_source_digest=machine_build._digest(inputs),supervisor=supervisor_manifest(image),
             save_reopen_checked=full,program_checked=program,apps_checked=apps,frames=frames)
         (output/"session.json").write_text(json.dumps(summary,indent=2)+"\n")
@@ -138,6 +143,8 @@ if __name__=="__main__":
     parser.add_argument("--timeout",type=int,default=1800)
     parser.add_argument("--balanced",action="store_true",help="use the optimized processor and packed raster")
     parser.add_argument("--journal",action="store_true",help="also test the shared control PLA and sparse GPU journal")
+    parser.add_argument("--register-bank",action="store_true",help="use balanced CPU with the shared-write register bank")
     args = parser.parse_args()
     print(json.dumps(run_session(args.output,full=args.session,program=args.program,apps=args.apps,
-                                 timeout=args.timeout,balanced=args.balanced,journal=args.journal),indent=2))
+                                 timeout=args.timeout,balanced=args.balanced,journal=args.journal,
+                                 register_bank=args.register_bank),indent=2))

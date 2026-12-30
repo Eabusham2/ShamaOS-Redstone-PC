@@ -121,7 +121,7 @@
             press_control(4);
             wait(debug_app==15 && halted);
             repeat(4) @(negedge dut.core_clk);
-            if(dut.u_cpu.regs[1]!==32'd42) $fatal(1,"program failed to load R1");
+            if(dut.debug_registers[1*32+:32]!==32'd42) $fatal(1,"program failed to load R1");
             source=-1;binary=-1;
             for(i=0;i<64;i=i+1) begin
                 base=(`SHAMA_FS_TABLE_FLASH_OFFSET+i*64)>>2;
@@ -141,7 +141,7 @@
                flash_store.memory[sa+2]!==32'h4c480a32 || flash_store.memory[sa+3][15:0]!==16'h0a54 ||
                flash_store.memory[ba]!==32'h03100000 || flash_store.memory[ba+1]!==32'd42 ||
                flash_store.memory[ba+2]!==32'h01000000) $fatal(1,"saved code differs");
-            $display("PROGRAM PASS Z.ASM=14 Z.BIN=12 R1=%0d HLT",dut.u_cpu.regs[1]);
+            $display("PROGRAM PASS Z.ASM=14 Z.BIN=12 R1=%0d HLT",dut.debug_registers[1*32+:32]);
             control(6,0);
             if(ram_store.memory[`SHAMA_RUN_STAGING>>2]!==0 || debug_lifecycle!==0)
                 $fatal(1,"running program retained staging");
@@ -152,7 +152,7 @@
         begin
             // Home reloads Desktop at selection one.
             repeat(app-1) control(1,0);
-            if (dut.u_cpu.regs[8]!==app) $fatal(1,"desktop selection %0d",app);
+            if (dut.debug_registers[8*32+:32]!==app) $fatal(1,"desktop selection %0d",app);
             control(4,app);
         end
     endtask
@@ -195,7 +195,7 @@
                 $fatal(1,"expected a short nonzero SHA interval");
             capture("monitor");
             control(2,4);
-            if (dut.u_cpu.regs[13]!==6 ||
+            if (dut.debug_registers[13*32+:32]!==6 ||
                     ram_store.memory['h20c0>>2]!==1920 ||
                     ram_store.memory['h20c4>>2]!==`SHAMA_MONITOR_BINARY_BYTES ||
                     ram_store.memory['h20c8>>2]!==64 ||
@@ -211,22 +211,22 @@
             capture("terminal");
             key(4,5,8'h0d,6);
             key(4,0,"6",6); key(6,6,"*",6); key(4,1,"7",6); key(4,5,8'h0d,6);
-            if (dut.u_cpu.regs[8]!==42 || dut.u_cpu.regs[11]!==2)
+            if (dut.debug_registers[8*32+:32]!==42 || dut.debug_registers[11*32+:32]!==2)
                 $fatal(1,"calculator result");
             capture("calculator");
             control(6,0);
 
             open_menu(8);
             control(1,8); control(4,8);
-            if (dut.u_cpu.regs[11]!==3 || dut.u_cpu.regs[9]!==0)
+            if (dut.debug_registers[11*32+:32]!==3 || dut.debug_registers[9*32+:32]!==0)
                 $fatal(1,"settings save");
             capture("settings");
             control(6,0);
             open_menu(7);
-            if (dut.u_cpu.regs[11]!==3 || !dut.u_gpu.cursor_single)
+            if (dut.debug_registers[11*32+:32]!==3 || !dut.u_gpu.cursor_single)
                 $fatal(1,"paint did not restore the saved cursor");
             control(4,7); control(3,7);
-            if (dut.u_cpu.regs[8]!==161 || frame[90][160]!==1 ||
+            if (dut.debug_registers[8*32+:32]!==161 || frame[90][160]!==1 ||
                 vram_store.memory[(dut.u_gpu.front_sel ? 1800 : 0)+905][0]!==1)
                 $fatal(1,"moving the cursor lost the painted pixel");
             capture("paint");
@@ -256,7 +256,7 @@
             control(4,1);
             key(2,7,"X",1);
             key(4,5,8'h0d,1);
-            if(!dut.u_cpu.regs[10]) $fatal(1,"document handle missing");
+            if(!dut.debug_registers[10*32+:32]) $fatal(1,"document handle missing");
             key(0,0,"A",1); key(0,1,"B",1); key(0,2,"C",1);
             if(ram_store.memory[`SHAMA_EDIT_BUF>>2][23:0]!==24'h434241 ||
                ram_store.memory[(`SHAMA_EDIT_CTX+20)>>2]!==1) $fatal(1,"typed content or dirty flag missing");

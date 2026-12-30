@@ -818,6 +818,36 @@ def _connect_devices(config, build_dir, logic_factory):
 
 
 def _connect_schedule(config, build_dir, logic_factory):
+    """Compare the two physical register implementations at identical instruction timing."""
+    if not hasattr(logic_factory, "register_layout"):
+        return _connect_assignments(config, build_dir, logic_factory)
+    from .optimization import compare_routes
+    from .register_links import register_qualification
+    from .system_build import _repo_root
+
+    qualification = register_qualification(_repo_root())
+    if not qualification["eligible"]:
+        result = _connect_assignments(config, build_dir, logic_factory)
+        detail = dict(selected="ordinary", qualification=qualification)
+    else:
+        baseline = dict(registers="ordinary")
+        trials = ((baseline, lambda: _connect_assignments(config, build_dir, logic_factory)),
+                  (dict(registers="shared_write"),
+                   lambda: _connect_assignments(config, build_dir, logic_factory.register_layout)))
+        result = compare_routes(baseline, trials, profile=logic_factory.profile, choices={})
+        choice = result[2]["optimization"]
+        detail = dict(qualification=qualification, comparison=choice,
+                      selected=choice["trials"][choice["selected"]]["choices"]["registers"])
+    settings, prepared, footprint, timing = result
+    # compare_routes replaces its own report. Recover the winning processor
+    # assignments and storage selection recorded on the selected factory.
+    owner = logic_factory if detail["selected"] == "ordinary" else logic_factory.register_layout
+    policy = dict(owner.assignment_report, register_file=detail)
+    return (settings, replace(prepared, metadata=dict(prepared.metadata, optimization=policy)),
+            dict(footprint, optimization=policy), timing)
+
+
+def _connect_assignments(config, build_dir, logic_factory):
     """Rewire the shell and all external contacts for each retained assignment."""
     from .optimization import compare_routes
     profile = getattr(logic_factory, "profile", "reference")
@@ -835,6 +865,7 @@ def _connect_schedule(config, build_dir, logic_factory):
     logic_factory.save_hint(result[2]["optimization"])
     if hasattr(logic_factory, "with_storage"):
         result = _compare_storage(config, build_dir, logic_factory, result)
+    logic_factory.assignment_report = result[2]["optimization"]
     write_manifest(build_dir / "layout-comparison.json", result[2]["optimization"])
     return result
 

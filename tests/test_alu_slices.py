@@ -16,7 +16,8 @@ from test_mchprs_runtime import ORIGIN, run_case
 from tools.measure_cpu_variants import RTL, VARIANTS, build, trace
 
 
-def test_every_operand_carry_and_boolean_output(tmp_path):
+@pytest.mark.parametrize("sum_only", [0, 1])
+def test_every_operand_carry_and_boolean_output(tmp_path, sum_only):
     yosys = shutil.which("yosys", path=str(Path(sys.executable).parent)) or shutil.which("yosys")
     if not yosys:
         pytest.skip("Yosys SAT required")
@@ -27,14 +28,14 @@ def test_every_operand_carry_and_boolean_output(tmp_path):
 module proof(input [31:0] a,b,input cin,output mismatch);
     wire [32:0] sum;
     wire [31:0] conjunction,disjunction,parity;
-    shama_alu_slices check(a,b,cin,sum,conjunction,disjunction,parity);
+    shama_alu_slices #(.SUM_ONLY(MODE)) check(a,b,cin,sum,conjunction,disjunction,parity);
     wire [32:0] expected={1'b0,a}+{1'b0,b}+cin;
     assign mismatch = sum!=expected || conjunction!=(a&b) ||
                       disjunction!=(a|b) || parity!=(a^b);
 endmodule
-""")
+""".replace("MODE", str(sum_only)))
     script = ("read_verilog -sv -nosynthesis proof.sv; hierarchy -check -top proof; "
-              "select -assert-count 4 shama_alu_slices/t:shama_alu_byte; "
+              "select -assert-count 4 t:*shama_alu_byte*; "
               "select -assert-any shama_carry_join/t:CARRY_JOIN; "
               "prep -top proof -flatten; opt; sat -verify -prove mismatch 0 -show-inputs")
     result = subprocess.run([str(Path(yosys).resolve()), "-p", script], cwd=tmp_path,

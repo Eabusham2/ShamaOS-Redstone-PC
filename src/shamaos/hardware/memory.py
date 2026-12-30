@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Iterable, Iterator
 
 from ..model import BlockState, Placement, Vec3
@@ -9,6 +10,7 @@ from ..model import BlockState, Placement, Vec3
 SUPPORT = BlockState.of("minecraft:stone")
 
 
+@lru_cache(maxsize=256, typed=True)
 def redstone_wire(
     *,
     north: str = "side",
@@ -42,6 +44,7 @@ WALL_TORCH_E = BlockState.of("minecraft:redstone_wall_torch", facing="east", lit
 _DIODE_INPUT_FACING = {"east": "west", "west": "east", "north": "south", "south": "north"}
 
 
+@lru_cache(maxsize=128, typed=True)
 def repeater(
     facing: str,
     *,
@@ -68,6 +71,7 @@ def repeater(
     )
 
 
+@lru_cache(maxsize=16, typed=True)
 def comparator(facing: str, *, powered: bool = False) -> BlockState:
     """Build a subtract comparator with the requested signal output direction."""
     if facing not in _DIODE_INPUT_FACING:

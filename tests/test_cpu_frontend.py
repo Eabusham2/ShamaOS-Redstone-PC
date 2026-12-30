@@ -174,12 +174,13 @@ def test_irq_during_counted_loop_pair_or_return_resumes_precisely(core, inject):
     assert regs[3:6] == [11, 0, 3]
 
 
+@pytest.mark.parametrize("variant", ["balanced", "both"])
 @pytest.mark.parametrize("stall", [0, 1, 4, 20])
-def test_instruction_and_data_refills_use_real_ordered_beats(core, stall):
-    _, _, after = _paired(core, PROGRAMS["adjacent"], stall=stall, hold=stall > 1)
+def test_instruction_and_data_refills_use_real_ordered_beats(core, stall, variant):
+    _, _, after = _paired(core, PROGRAMS["adjacent"], variant=variant, stall=stall, hold=stall > 1)
     # Each new pair must reach the port. A hit on IF frees ID/EX for
     # beat two, with an unacknowledged request handed to LOAD unchanged.
-    rows = [(t, s, a) for t, s, priv, fetch, we, a in _bus(core) if not (priv or fetch or we)]
+    rows = [(t, s, a) for t, s, priv, fetch, we, a in _bus(core, variant) if not (priv or fetch or we)]
     assert [a for _, _, a in rows] == list(range(0x3000, 0x3100, 4))
     assert after["reads"] == 64
     if stall <= 1:
@@ -188,8 +189,8 @@ def test_instruction_and_data_refills_use_real_ordered_beats(core, stall):
         assert all(s == 3 for _, s, _ in rows)
     # The MUL at PC 2 blocks EX for 16 clocks. The second word must be
     # fetched contiguously, including when the bus outlasts those clocks.
-    _paired(core, PROGRAMS["multiply"], stall=stall)
-    fetches = [(t, a) for t, _, priv, fetch, _, a in _bus(core) if fetch and not priv]
+    _paired(core, PROGRAMS["multiply"], variant=variant, stall=stall)
+    fetches = [(t, a) for t, _, priv, fetch, _, a in _bus(core, variant) if fetch and not priv]
     at = next(i for i, (_, address) in enumerate(fetches) if address == 8)
     assert fetches[at+1] == (fetches[at][0]+1+stall, 12)
 
@@ -201,7 +202,8 @@ def test_lru_prefers_the_unused_pair_and_keeps_both_live_halves(core):
     assert [a-0x3000 for _, _, _, fetch, we, a in _bus(core) if not (fetch or we)] == [0, 8, 16, 8, 4]
 
 
-def test_signed_offset_wrap_and_changed_base_do_not_issue_a_neighbor(core):
+@pytest.mark.parametrize("variant", ["balanced", "both"])
+def test_signed_offset_wrap_and_changed_base_do_not_issue_a_neighbor(core, variant):
     source = """
         LDIS R15 0x3000
         LDI R3 0x02000000
@@ -217,13 +219,14 @@ def test_signed_offset_wrap_and_changed_base_do_not_issue_a_neighbor(core):
         BRS.NE .loop
         HLT
     """
-    (regs, _, fault, _), _, after = _paired(core, source, stall=1, hold=True)
+    (regs, _, fault, _), _, after = _paired(core, source, variant=variant, stall=1, hold=True)
     assert not fault and regs[1] == 67 and after["io_reads"] == 3
     allowed = {0x3000, 0x02000004, 0x4000, 0x3004}
-    assert all(a in allowed for _, _, _, fetch, _, a in _bus(core) if not fetch)
+    assert all(a in allowed for _, _, _, fetch, _, a in _bus(core, variant) if not fetch)
 
 
-def test_subword_invalidations_fences_and_no_wrong_path_io(core):
+@pytest.mark.parametrize("variant", ["balanced", "both"])
+def test_subword_invalidations_fences_and_no_wrong_path_io(core, variant):
     source = """
         LDIS R1 0x3000
         LDI R2 0xaabbccdd
@@ -248,13 +251,15 @@ def test_subword_invalidations_fences_and_no_wrong_path_io(core):
         LDW R13 R10 4
         HLT
     """
-    (regs, _, fault, _), _, after = _paired(core, source, kernel=RESET+"IRET", stall=3, hold=True)
+    (regs, _, fault, _), _, after = _paired(
+        core, source, variant=variant, kernel=RESET+"IRET", stall=3, hold=True)
     assert not fault and after["io_reads"] == 2 and regs[11:14] == [0, 65, 66]
     assert regs[3:10] == [0, 0xaabbccdd, 0, 0xaabbdddd, *([0xccdddddd]*3)]
     assert after["reads"] == 6
 
 
-def test_replacement_invalidates_instruction_and_mirrored_backing_views(core):
+@pytest.mark.parametrize("variant", ["balanced", "both"])
+def test_replacement_invalidates_instruction_and_mirrored_backing_views(core, variant):
     word = assemble("LDIS R2 92").words[0]
     kernel = RESET + f"""
         LDI R5 0x20000
@@ -277,7 +282,7 @@ def test_replacement_invalidates_instruction_and_mirrored_backing_views(core):
       .ready
         HLT
     """
-    (regs, _, fault, _), _, after = _paired(core, source, kernel=kernel, stall=4, hold=True)
+    (regs, _, fault, _), _, after = _paired(core, source, variant=variant, kernel=kernel, stall=4, hold=True)
     assert not fault and regs[2] == 92 and after["writes"] == 1
 
 
@@ -291,11 +296,13 @@ def test_exact_fault_and_return_boundaries_under_waits(core, source, code):
     assert fault == code
 
 
-def test_every_admitted_companion_is_legal_and_exactly_the_next_load(tmp_path):
+@pytest.mark.parametrize("associative", [False, True])
+def test_every_admitted_companion_is_legal_and_exactly_the_next_load(tmp_path, associative):
     from test_cpu_compaction import _prove
     guard = _extract("    function automatic logic data_address_ok", "    task automatic fault")
     pair = _extract("    wire same_base =", "    logic pair_ready, pair_pending;")
-    _prove(tmp_path, """
+    mode = "`define SHAMA_CPU_DATA_PAIRS\n" if associative else ""
+    _prove(tmp_path, mode + """
 `define SHAMA_FLASH_OS
 `include "shama_boot_params.svh"
 `include "shama_flash_params.svh"
@@ -346,3 +353,90 @@ def test_invalid_condition_still_faults_before_the_replacement_path(core):
     kernel = "LDI R4 0x47c00000\nSTW R0 R4 0\nSYS 4095\n"
     (regs, _, fault, pc), _, _ = _paired(core, "NOP\nINC R1\nHLT", kernel=kernel, stall=5)
     assert fault == 2 and pc == 1 and regs[1] == 0
+
+
+@pytest.mark.parametrize("seed,step", [
+    (-32, "INC R4"), (32, "DEC R4"), (64, "SUB R4 R4 R5"),
+    (64, "SUBI R4 2"), (64, "SUBIS R4 2"), (32, "CMP R1 R4"),
+])
+@pytest.mark.parametrize("branch", ["BRS.NE .again", "BRS.EQ .done\nJMPS .again"])
+def test_counted_branch_predicts_both_polarities_without_fusing_retirements(core, seed, step, branch):
+    # All loop words fit the instruction cache. The first pass sees
+    # actual wait states. Later counter values can arrive through WB.
+    program = f"""
+        LDIS R4 {seed}
+        LDIS R5 2
+      .again
+        INC R1
+        {step}
+        {branch}
+      .done
+        RDPMC R6 1
+        HLT
+    """
+    (regs, _, fault, _), before, after = _paired(core, program, variant="balanced", stall=2)
+    assert not fault and regs[1]==32 and regs[4]==(32 if step.startswith("CMP") else 0)
+    assert regs[6]==2+32*3+(31 if branch.startswith("BRS.EQ") else 0)
+    assert before["mispredictions"] >= 1 and after["mispredictions"] == 0
+    assert after["cycles"] < before["cycles"]
+
+
+@pytest.mark.parametrize("stall", [0, 3, 20])
+def test_balanced_load_hit_can_launch_if_with_no_second_data_read(core, stall):
+    program = """
+        LDIS R1 0x3000
+        LDI R2 0x10203040
+        STW R1 R2 0
+        LDW R3 R1 0
+        LDB R4 R1 3
+        LDI R5 0x12345678
+        LDH R6 R1 0
+        ADD R7 R6 R4
+        HLT
+    """
+    (regs, _, fault, _), before, after = _paired(
+        core, program, variant="balanced", stall=stall, hold=stall>0)
+    assert not fault and regs[3:8]==[0x10203040, 0x10, 0x12345678, 0x3040, 0x3050]
+    assert after["data_hits"]==2 and after["reads"]==1
+    assert after["cycles"] <= before["cycles"]
+    # A zero wait IF transfer can complete on the same edge as a
+    # byte load hit. A stalled transfer may span the next execution.
+    if not stall:
+        assert any(s==3 and fetch and not priv for _,s,priv,fetch,_,_ in _bus(core,"balanced"))
+
+
+@pytest.mark.parametrize("op", ["MUL","DIV","MOD"])
+def test_odd_pc_arithmetic_prefetch_respects_an_unfinished_bus(core, op):
+    source = f"""
+        LDIS R1 97
+        LDIS R2 5
+        NOP
+        {op} R3 R1 R2
+        ADD R4 R3 R2
+        HLT
+    """
+    (regs, _, fault, _), before, after = _paired(core, source, variant="balanced", stall=22)
+    assert not fault and regs==reference(source).regs and after["cycles"]<before["cycles"]
+    # Fetching from the next pair outlasts the 16 arithmetic clocks.
+    bus = [(t,a) for t,_,priv,fetch,_,a in _bus(core,"balanced") if fetch and not priv]
+    start = next(index for index,(_,address) in enumerate(bus) if address==12)
+    assert bus[start+1]==(bus[start][0]+23,16)
+
+
+def test_balanced_line_fills_high_half_first_and_forgets_evicted_sibling(core):
+    source = """
+        LDIS R1 0x3000
+        LDIS R2 99
+        STW R1 R2 4
+        LDW R3 R1 4
+        LDW R4 R1 0
+        LDW R5 R1 4
+        LDW R6 R1 8
+        LDW R7 R1 12
+        LDW R8 R1 4
+        HLT
+    """
+    (regs, _, fault, _), _, _ = _paired(core, source, variant="balanced", stall=3, hold=True)
+    assert not fault and regs[3:9]==[99,0,99,0,0,99]
+    assert [a-0x3000 for _,_,_,fetch,we,a in _bus(core,"balanced") if not (fetch or we)] == [
+        4,0,8,12,4]

@@ -566,6 +566,7 @@ def _plan_escapes(
         checked_z = p.z
         blocked_head = False
         blocked_step = None
+        blocked_halo = None
         failure = (f"cannot isolate physical endpoint {p}; dense endpoint placement "
                    "needs a wider access corridor or a different placement")
         for escape_z,escape_x,wall_lead_z in alternatives:
@@ -588,6 +589,13 @@ def _plan_escapes(
                         or (not head and q in reserved_heads)):
                     continue
                 blocked_step = None
+            # Every later fixed-face choice translates the same X stair.
+            # A long parallel wire can reject many pitches along its length.
+            if blocked_halo is not None:
+                x, y = blocked_halo
+                if blocked_wires.nearby(Vec3(x, y, escape_z)):
+                    continue
+                blocked_halo = None
             # The final turn can reach six blocks back along Z. Keep that
             # whole region literal so no stair, head or U-turn can overlap
             # the strictly flat, disjoint interval omitted from geometry.
@@ -673,6 +681,9 @@ def _plan_escapes(
                     if (fixed_face and q.x == p.x and q.y == p.y
                             and min(p.z, escape_z) <= q.z <= max(p.z, escape_z)):
                         raise ValueError(failure)
+                    if (fixed_face and q.z == escape_z and not early and
+                            blocked_wires.nearby(q)):
+                        blocked_halo = (q.x, q.y)
                     conflict=True
                     break
                 # Headroom depends on where this candidate starts climbing;

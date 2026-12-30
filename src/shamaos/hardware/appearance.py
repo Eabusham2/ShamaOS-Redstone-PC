@@ -48,7 +48,7 @@ PARTITION_PALETTE = MappingProxyType({
     "u_cpu": "cpu", "u_gpu": "gpu", "u_cache": "cache", "u_ram": "ram",
     "u_flash": "flash", "u_vram": "vram", "u_input": "input", "u_display_bridge": "display",
     "u_panel_sample": "input", "u_input_capture": "input", "u_panel_pulse": "input",
-    "u_clock_control": "clock", "u_data_stack": "cpu", "u_call_stack": "cpu",
+    "u_clock_control": "clock", "u_data_stack": "cpu", "u_call_stack": "cpu", "u_registers": "cpu",
     **{f"u_gpu_queue_{i}": "gpu" for i in range(4)},
 })
 CONTROL_COLORS = MappingProxyType({

@@ -112,32 +112,57 @@ class RegisterLaunchFixture:
         return result
 
 
-def plan_register_prefixes(bank: RegisterBank, *, branch_y: int):
+def plan_register_prefixes(bank: RegisterBank, *, branch_y: int, pool=None, boxes=None, split=True):
     """Reserve every endpoint's complete escape, ahead of any external trunks.
 
-    Reserve the east-facing outputs first. Bottom control leads share a
-    narrow X pitch. Within each height, the westernmost leads climb farther
-    from the face so the next lead does not cross a preceding stair head.
+    Reserve the east-facing outputs first. On each face the outermost
+    control and Q leads turn first. Work from the highest layer down so
+    later taps can pass safely below the previous layer's stair heads.
     """
     from .external_router import _PrefixReservations, _plan_escapes
 
     if type(branch_y) is not int or not bank.bounds.max.y + 6 <= branch_y <= 315:
         raise ValueError("insufficient headroom above register bank")
-    interface = bank.routing_interfaces()
-    points = set(interface.access)
-    pool = _PrefixReservations(points, interface.obstacles)
-    east = {p for p, face in interface.access.items() if face == ("east",)}
-    options = dict(branch_y=branch_y, minimum_y=interface.minimum_y, maximum_y=319,
-                   endpoint_bounds=interface.endpoint_bounds, obstacle_bounds=interface.obstacle_bounds,
+    access = bank.access_faces()
+    points = set(access)
+    if pool is None:
+        pool = _PrefixReservations(points, bank.iter_placements())
+    east = {p for p, face in access.items() if face == ("east",)}
+    options = dict(branch_y=branch_y, minimum_y=bank.bounds.min.y, maximum_y=319,
+                   endpoint_bounds=dict.fromkeys(points, bank.bounds),
+                   obstacle_bounds=(bank.bounds,) if boxes is None else boxes,
                    north_lane_limit=len(points), reservations=pool)
     routes = _plan_escapes(east, access=dict.fromkeys(east, ("edge-east",)), **options)
     runs = {}
+    remaining = points-east
+    if split:
+        # Pay the east reader fanout only once. The other buses can
+        # climb toward either side and share depth when heading apart.
+        ordered = sorted(remaining, key=lambda p:(p.x,p.z,p.y))
+        center = ordered[(len(points)-1)//2].x
+        taken, columns = set(pool.branch_x), {}
+        for sign in (-1,1):
+            side = [p for p in remaining if (p.x<=center)==(sign<0)]
+            last = None
+            for p in sorted(side,key=lambda p:(-p.y,-sign*p.x,p.z)):
+                rise = abs(branch_y-4-p.y)
+                x = p.x + sign*(rise + 2*max(0,(rise-1)//10))
+                if last is not None:
+                    x = sign*max(sign*x,sign*last+3)
+                while any(x+i in taken for i in (-2,-1,0,1,2)):
+                    x += sign * 3
+                columns[p] = last = x
+                taken.add(x)
+        options.update(branch_columns=columns, half_pitch=True, compact_faces=True, outward_first=True)
     for face, border in (("north", min(e.escape_z for e in routes.values()) - 12),
                          ("south", bank.bounds.max.z + 12)):
-        row = sorted((p for p in points if interface.access[p] == (face,)), key=lambda p: (-p.y, -p.x))
-        for i, p in enumerate(row):
-            runs[p] = abs(p.z - border) + 6*i
-    routes.update(_plan_escapes(points-east, access=interface.access, delivery_runs=runs, **options))
+        row = [p for p in remaining if access[p] == (face,)]
+        for sign in ((-1,1) if split else (1,)):
+            side = [p for p in row if not split or (p.x<=center)==(sign<0)]
+            start = bank.bounds.min.z-12 if sign<0 and face=="north" else border
+            for i,p in enumerate(sorted(side,key=lambda p:(-p.y,-sign*p.x,p.z))):
+                runs[p] = abs(p.z-start) + (3 if split else 6)*i
+    routes.update(_plan_escapes(remaining, access=access, delivery_runs=runs, **options))
     if routes.keys() != points or len({e.branch_x for e in routes.values()}) != len(points):
         raise ValueError("incomplete or aliased register escape routes")
     return routes

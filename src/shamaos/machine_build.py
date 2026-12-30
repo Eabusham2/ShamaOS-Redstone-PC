@@ -246,13 +246,23 @@ def _compact_gates(top, mapped, *, data=False, compounds=False):
     return counts
 
 
-def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=False):
+def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=False, register_bank=False):
     """Save each complete synthesis output, including every clock child and its shell."""
     tool = _tool(yosys)
     sources = _sources(root)
     stores = system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys()
     specs = (*system.PARTITION_SPECS, *system.INPUT_HELPERS) if stores else system.PARTITION_SPECS
-    identity = dict(schema=8, tool=tool, sources=sources, specs=specs, private_stores=stores,
+    # The register-file change has exactly two RTL boundaries. Reuse the
+    # other source-pinned artifacts, including the calibrated clock island.
+    shared = {}
+    if register_bank:
+        if not (balanced and stores):
+            raise ValueError("vertical register file needs the balanced flash CPU")
+        original, _ = map_machine(root, directory, yosys, reserve_bytes=reserve_bytes,
+                                  progress=progress, balanced=True)
+        shared = {name: path for name, _, path in original if name != "u_cpu" and path is not None}
+    identity = dict(schema=9, tool=tool, sources=sources, specs=specs, private_stores=stores,
+                    register_bank=register_bank,
                     balanced=balanced and stores,
                     mapping=cp.sha(cp.PACKAGE / "synthesis.py"),
                     compactor=cp.sha(cp.PACKAGE / "compact_aig.py"),
@@ -283,7 +293,9 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=Fal
             outputs.extend((path.with_suffix(".compounds.json"),path.with_suffix(".compounds.folds.json")))
         if top == "shama_clock_control":
             outputs.extend(system.clock_control_artifacts(path).values())
-        if name in records:
+        if name in shared:
+            path = shared[name]
+        elif name in records:
             pins = records[name]
             if set(pins) != {p.name for p in outputs}:
                 raise ValueError(f"mapped {name} is missing an output")
@@ -297,12 +309,14 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=Fal
                 temp = Path(scratch) / path.name
                 if shell:
                     system.synthesize_soc_shell(root, temp, yosys=tool["path"],
-                        clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json",
+                        clock_mapped=shared.get("u_clock_control",directory / "partition-u_clock_control-shama_clock_control.json"),
+                        **({"register_bank": True} if register_bank else {}),
                         **({"private_stores": True, "balanced": balanced} if stores else {}))
                 elif stores and (name in system.PRIVATE_BANKS or name in system.MEMORY_ADAPTERS
                                  or name in ("u_input", "u_input_capture", "u_display_bridge")):
                     system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True,
-                                                balanced=balanced and name in system.PRIVATE_BANKS)
+                                                balanced=balanced and name in system.PRIVATE_BANKS,
+                                                **({"register_bank":True} if register_bank else {}))
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
                 if reduce_data and balanced:
@@ -325,6 +339,9 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=Fal
             restart._save_json(manifest, dict(identity=identity, maps=records), reserve_bytes)
         if not shell:
             artifacts.append((name, top, path))
+            if register_bank and name == "u_cpu":
+                from .register_links import INSTANCE, TOP
+                artifacts.append((INSTANCE, TOP, None))
             if stores:
                 artifacts.extend((key, "shama_stack_bank", None) for key in system.PRIVATE_BANKS.get(name, ()))
     if sources != _sources(root):
@@ -339,6 +356,9 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=Fal
         verify_panel_links(module)
         verify_memory_links(module)
         verify_display_links(module)
+        if register_bank:
+            from .register_links import verify_register_links
+            verify_register_links(module)
     return artifacts, path
 
 
@@ -368,6 +388,9 @@ def _variants(name):
 def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserve, progress,
                alternatives=None, shortlist=None, compound_map=None):
     settings = dict(surface_y=surface, maximum_y=roof)
+    if name == "u_registers" and top == "shama_register_bank":
+        from .hardware.register_partition import place_register_bank
+        return place_register_bank(**settings)
     if top == "shama_stack_bank" and any(name in group for group in system.PRIVATE_BANKS.values()):
         from .hardware.stack_bank import place_stack_bank
         return place_stack_bank(**settings)
@@ -676,17 +699,19 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
     profile_for({"profile": profile})
     directory = Path(directory).resolve()
     with restart._writer_lock(directory), ExitStack() as stack:
-        def open_policy(mode):
+        def open_policy(mode, *, register_source=None):
             return stack.enter_context(_factory(directory, reserve_bytes, progress, device_geometry,
-                                                mode, storage_geometry))
+                                                mode, storage_geometry, register_source=register_source))
         active = open_policy(profile)
         if profile != "reference" and system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys():
             active.original_schedule = open_policy("reference")
+            active.register_layout = open_policy(profile, register_source=active)
         yield active
 
 
 @contextmanager
-def _factory(directory, reserve_bytes, progress, device_geometry, profile, storage_geometry):
+def _factory(directory, reserve_bytes, progress, device_geometry, profile, storage_geometry, *,
+             register_source=None):
     """All mappings of a specific CPU/GPU schedule share its context."""
     from .optimization import beam
 
@@ -701,7 +726,8 @@ def _factory(directory, reserve_bytes, progress, device_geometry, profile, stora
             if settings:
                 raise ValueError("the compact machine has its own measured layout policy")
             artifacts, shell = map_machine(root, directory, yosys, reserve_bytes=reserve_bytes,
-                                           progress=progress, balanced=profile != "reference")
+                                           progress=progress, balanced=profile != "reference",
+                                           **({"register_bank": True} if register_source is not None else {}))
             surface = minimum_build_y - 1
             source_pins = {Path(path).relative_to(cp.PACKAGE).as_posix(): value
                            for path, value in cp.BOOT_SOURCES.items()}
@@ -748,7 +774,19 @@ def _factory(directory, reserve_bytes, progress, device_geometry, profile, stora
             parts = {}
             for name, top, mapped in artifacts:
                 progress("placing", name=name)
-                component_work = base / "circuits" / cp.sha(mapped) if mapped is not None else work
+                digest = cp.sha(mapped) if mapped is not None else None
+                component_work = base / "circuits" / digest if mapped is not None else work
+                # Only identical immutable maps may share indexes. The new
+                # register harness always gets independent shell wiring,
+                # capture/clock qualification and assignment hints.
+                key = name, top, digest, policy
+                if register_source is not None and key in register_source.shared_parts:
+                    part, labels = register_source.shared_parts[key]
+                    if hint is None or all(row.get(name) in labels for row in hint):
+                        parts[name] = part
+                        alternatives[name] = dict(labels)
+                        progress("placed-reuse", name=name, source=digest)
+                        continue
                 part = _place_one(name, top, mapped, component_work, scratch, stack, surface=surface,
                                   roof=PARTITION_ROOF, reserve=reserve_bytes, progress=progress,
                                   compound_map=(mapped.with_suffix(".compounds.json")
@@ -759,6 +797,8 @@ def _factory(directory, reserve_bytes, progress, device_geometry, profile, stora
                 size = part.bounds.size
                 progress("placed", name=name, width=size.x, height=size.y, depth=size.z)
                 parts[name] = part
+                if alternatives and name in alternatives:
+                    prepare.shared_parts[key] = (part, alternatives[name])
             prepare.candidates.clear()
             prepare.reference.clear()
             prepare.alternates.clear()
@@ -876,6 +916,7 @@ def _factory(directory, reserve_bytes, progress, device_geometry, profile, stora
                 prepare.alternates.append((labels, make_factory(labels)))
             return finish(prepare.reference, prepare)
 
+        prepare.shared_parts = {}
         prepare.candidates = {}
         prepare.reference = {}
         prepare.alternates = []
