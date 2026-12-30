@@ -71,7 +71,7 @@ def map_for(maps,name,mode):
 
 
 def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve,
-              fold=False, middle=False, narrow_clock=False):
+              fold=False, middle=False, narrow_clock=False, pin_array=False):
     settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
     if top=="shama_register_bank":
         return place_register_bank(**settings)
@@ -86,7 +86,7 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
     if center or fold:
         from .port_shelf import recenter
         record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve,
-                          fold=fold,middle=middle)
+                          fold=fold,middle=middle,pin_array=pin_array)
     part = cp.seal_placement(**record,cache=Path(scratch)/name,
                              reuse_geometry=True,period_ticks=period_for(name))
     stack.callback(part.close)
@@ -205,7 +205,8 @@ def load_choice(config,root):
             InputSchedule(**row["seed"])
         if (geometry.surface_y!=-61 or machine._digest(asdict(geometry))!=machine._digest(bounds)
                 or not row["layout_filter"] or set(row["center"])-{"u_cpu","u_gpu"}
-                or not valid_folds(folded,inner) or folded.intersection(row["center"]+row["dense"])
+                or not valid_folds(folded,inner,row.get("pin_arrays",()))
+                or folded.intersection(row["center"]+row["dense"])
                 or type(narrow) is not bool or narrow and mode=="reference"
                 or set(row["dense"]).intersection(row["center"])):
             return None
@@ -243,14 +244,14 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                 part = open_part(name,top,path,geometry,mode,pins,temp,audit,
                                  center=name in row["center"],fold=name in row.get("fold",()),
                                  middle=name in row.get("middle",()),narrow_clock=row.get("narrow_clock",False),
-                                 reserve=reserve)
+                                 pin_array=name in row.get("pin_arrays",()),reserve=reserve)
                 size = part.bounds.size
                 parts[name] = part
                 progress("placed",name=name,width=size.x,height=size.y,depth=size.z)
                 gc.collect()
             output = directory/"assembly"/machine._digest([key,mode,row["layout_filter"],row["center"],
                                        row.get("fold",[]),row.get("middle",[]),row.get("narrow_clock",False),
-                                       row.get("seed")])
+                                       row.get("pin_arrays",[]),row.get("seed")])
             output.mkdir(exist_ok=True,parents=True)
             # Retiming can shorten data trunks on the already placed board.
             # Seed the original search and rerun it with its frozen geometry.

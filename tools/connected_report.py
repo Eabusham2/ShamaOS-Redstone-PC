@@ -205,6 +205,7 @@ def summarize(record, *, root=ROOT):
                 links=links,publication=timing["selector_paths"].get("publication"),
                 fold=record.get("fold",[]),
                 middle=record.get("middle",[]),narrow_clock=record.get("narrow_clock",False),
+                pin_arrays=record.get("pin_arrays",[]),
                 stacks=storage_columns(record["hardware"]),
                 seed=record.get("seed") or {k:timing["local_clock_plan"]["initial"][k]
                                             for k in ("capture_bit","core_bit")},

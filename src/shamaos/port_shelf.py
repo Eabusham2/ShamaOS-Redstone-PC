@@ -109,7 +109,31 @@ def _preserves_timing(before,after):
     return True
 
 
-def _compact(pins, name, *, fold=False, middle=False):
+def pin_array_root(ctx, graph, middle, ceiling, name):
+    """Fit an independently routed pin array to an already matched processor."""
+    from .hardware.pin_array import connect
+    before = BoundedPartition(graph, ctx.plan, middle, ctx.minimum_y-1, ceiling)
+    before.audit()
+    prior = io._measure(middle)
+    timing = _timing(ctx.plan, middle, name)
+    clocks = before.input_clock_loads()
+    candidate = connect(ctx, middle, ceiling, name)
+    after = BoundedPartition(graph, ctx.plan, candidate, ctx.minimum_y-1, ceiling)
+    after.audit()
+    cost = io._measure(candidate)
+    if (cost[0] > prior[0] or cost[1] >= prior[1] or cost[2] > prior[2] or
+            any(getattr(candidate.bounds.size, a) > getattr(middle.bounds.size, a) for a in "xyz")):
+        raise PlacementError("pin array increased the processor footprint")
+    updated = _timing(ctx.plan, candidate, name)
+    arrivals = after.input_clock_loads()
+    if (not _preserves_timing(timing, updated) or clocks.keys() != arrivals.keys() or
+            any(arrivals[k][1] != counts or arrivals[k][0] > delay for k, (delay, counts) in clocks.items())):
+        raise PlacementError("pin array changed clock loads or worsened timing")
+    candidate.packing.update(middle_occupied_chunks=prior[0], middle_blocks=prior[1])
+    return candidate, cost, updated
+
+
+def _compact(pins, name, *, fold=False, middle=False, pin_array=False):
     graph, plan = restart.load_plan(pins["mapped"],pins["mapped_sha256"],pins["top"],
                                     pins["graph_plan"],pins["graph_plan_sha256"])
     artifact = Path(pins["artifact"])
@@ -156,7 +180,10 @@ def _compact(pins, name, *, fold=False, middle=False):
         if not display:
             del packed
         trial = shorten_groups(ctx,fold_frame(ctx,trial))
-    after = io._measure(trial)
+    if pin_array:
+        trial, after, verified = pin_array_root(ctx, graph, trial, roof, name)
+    else:
+        after = io._measure(trial)
     if after[1]>=prior[1] or after[0]>prior[0] or after[2]>prior[2] or (
             not fold and any(getattr(trial.bounds.size,k)>getattr(prior_size,k) for k in ("x","z"))):
         raise PlacementError("the connector or array layout increased circuit cost")
@@ -166,7 +193,7 @@ def _compact(pins, name, *, fold=False, middle=False):
         BoundedPartition(graph,plan,result,floor,roof).audit()
         if result.bounds.size.y>300 or result.bounds.max.y>239:
             raise PlacementError("display bridge leaves the low routing shelf")
-    timing = _timing(plan,result,name)
+    timing = verified if pin_array else _timing(plan,result,name)
     if not _preserves_timing(old,timing):
         raise PlacementError("elevating the port groups worsened register timing")
     if display:
@@ -175,9 +202,12 @@ def _compact(pins, name, *, fold=False, middle=False):
     return result
 
 
-def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle=False):
+def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle=False,
+             pin_array=False):
     """Return new inputs for seal_placement. Never change the producer's files."""
     from .hardware.array_fold import valid_folds
+    if type(pin_array) is not bool or (pin_array and (middle is not True or name not in ("u_cpu", "u_gpu"))):
+        raise ValueError("pin arrays require a complete middle-stack placement")
     if (type(fold) is not bool or type(middle) is not bool or
             not valid_folds([name] if fold else [], [name] if middle else [])):
         raise ValueError("middle stacks require a folded processor, input controller or display bridge")
@@ -193,7 +223,7 @@ def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle
                    str(pins["graph_plan"]):pins["graph_plan_sha256"],str(pins["artifact"]):pins["expected_sha256"]}
         cp.verify_files(sources)
         try:
-            result = _compact(pins,name,fold=fold,middle=middle)
+            result = _compact(pins,name,fold=fold,middle=middle,pin_array=pin_array)
         except ClockCapacityError as error:
             raise PlacementError("new clock contact has no safe matched path") from error
         restart._publish(target,lambda stream:ChunkedWriter(stream,protocol=5).dump(result),reserve_bytes)
