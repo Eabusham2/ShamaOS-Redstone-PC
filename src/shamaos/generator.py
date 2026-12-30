@@ -386,10 +386,12 @@ def bind_component_bounds(plan, logic):
     """Use real placed logic bounds in the manifest, preserving the physical fabric checks."""
     from .hardware.stack_bank import StackBank
     from .hardware.clock_control import ClockControlPartition
+    from .bounded_checkpoint import FileBackedPartition
     resolved = BuildPlan([c for c in plan.components if c.kind != "synthesized-logic"])
     for name, part in logic.partitions:
         resolved.add(ComponentPlan(name, part.bounds, "synthesized-logic",
-            collision_boxes=part.collision_boxes if type(part) in (StackBank,ClockControlPartition) else (),
+            collision_boxes=part.collision_boxes if (type(part) in (StackBank,ClockControlPartition)
+                or type(part) is FileBackedPartition and part.use_contours) else (),
             metadata={"mapped_top": part.top, "geometry_source": "routed-component",
                       "native_cells": len(part.cell_types)}))
     plan.components[:] = resolved.components

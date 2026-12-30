@@ -215,7 +215,7 @@ def appearance_for_system(
         for index, box in enumerate(component.collision_boxes or (component.box,)):
             regions.append(AppearanceRegion(f"{component.name}:{index}", box, component.name))
     for name,physical in partitions:
-        if hasattr(physical,"collision_boxes"):
+        if hasattr(physical, "collision_boxes") and getattr(physical, "use_contours", True):
             regions.extend(AppearanceRegion(f"{name}:{i}",box,PARTITION_PALETTE.get(name,"routing"))
                            for i,box in enumerate(physical.collision_boxes))
         else:

@@ -427,10 +427,16 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     boxes = [part.bounds for part in partitions.values()]
     from .hardware.stack_bank import StackBank
     from .hardware.clock_control import ClockControlPartition
+    from .bounded_checkpoint import FileBackedPartition
+    from .hardware.contours import isolated
     members = tuple(partitions.values())
     for i,first in enumerate(members):
         for second in members[i+1:]:
-            if type(first) is StackBank and type(second) is StackBank:
+            if any(type(p) is FileBackedPartition and p.use_contours for p in (first, second)):
+                if not isolated(getattr(first, "collision_boxes", (first.bounds,)),
+                                getattr(second, "collision_boxes", (second.bounds,))):
+                    raise ValueError("interlocked partition clearance lost")
+            elif type(first) is StackBank and type(second) is StackBank:
                 if not first.isolated_from(second):
                     raise ValueError("private bank decoder or storage isolation lost")
             elif type(first) is ClockControlPartition or type(second) is ClockControlPartition:

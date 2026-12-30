@@ -378,6 +378,7 @@ def _file_state(pins):
 class FileBackedPartition:
     _proof: _Proof
     offset: Vec3 = Vec3(0, 0, 0)
+    use_contours: bool = False
 
     def audit(self):
         self._check_identity()
@@ -418,6 +419,11 @@ class FileBackedPartition:
     def maximum_y(self): return self._proof.metadata["maximum_y"]
     @property
     def bounds(self): return move_box(self._proof.metadata["bounds"], self.offset)
+    @property
+    def collision_boxes(self):
+        if not self.use_contours:
+            return (self.bounds,)
+        return tuple(move_box(box, self.offset) for box in self._proof.metadata["contours"])
     @property
     def origin(self): return self.bounds.min
     @property
@@ -464,6 +470,8 @@ class FileBackedPartition:
     def manifest(self):
         self._metadata_guard()
         result = deepcopy(self._proof.metadata["manifest"])
+        if self.use_contours:
+            result["collision_bands"] = [asdict(b) for b in self.collision_boxes]
         result.update(bounds=asdict(self.bounds),
             input_ports={name: [asdict(p) for p in pins] for name, pins in self.input_ports.items()},
             output_ports={name: [asdict(p) for p in pins] for name, pins in self.output_ports.items()})
@@ -471,8 +479,18 @@ class FileBackedPartition:
 
     def routing_interfaces(self):
         self._metadata_guard()
-        return replace(move_contract(self._proof.metadata["routing"], self.offset),
-                       minimum_y=self.surface_y + 1)
+        ports = replace(move_contract(self._proof.metadata["routing"], self.offset),
+                        minimum_y=self.surface_y + 1)
+        if not self.use_contours:
+            return ports
+        bands = self.collision_boxes
+        owners = {}
+        for pin in ports.access:
+            matching = [box for box in bands if _contains(box, pin) and pin.z == box.max.z]
+            if len(matching) != 1:
+                raise ValueError("interlocked placement buried an original south-facing pin")
+            owners[pin] = matching[0]
+        return replace(ports, obstacle_bounds=bands, endpoint_bounds=owners)
 
     def add_footprint(self, footprint):
         with serial_lease():
@@ -493,6 +511,8 @@ class FileBackedPartition:
     def iter_placements(self, *, component=None):
         with serial_lease():
             self.audit()
+            envelope = self.bounds
+            bands = self.collision_boxes if self.use_contours else ()
             component = component or f"bounded-{self.top}"
             tree = emitter = reader = None
             try:
@@ -513,8 +533,10 @@ class FileBackedPartition:
                         except StopIteration:
                             break
                         point = move(block.pos, self.offset)
-                        if not _contains(self.bounds, point) or not self.surface_y < point.y <= self.maximum_y:
+                        if not _contains(envelope, point) or not self.surface_y < point.y <= self.maximum_y:
                             raise ValueError("bounded emitted block leaves the declared above-grass envelope")
+                        if bands and not any(_contains(box, point) for box in bands):
+                            raise ValueError("bounded block outside the verified collision bands")
                         validate_position(point)
                         yield replace(block, pos=point, component=f"{component}:{block.component}")
                 self.audit()
@@ -652,7 +674,9 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
             database.close()
             if count != part.graph.cell_count:
                 raise ValueError("complete mapped/native cell inventory differs")
+            from .hardware.contours import profile_boxes
             metadata = deepcopy({"manifest": part.manifest(), "bounds": part.bounds,
+                "contours": profile_boxes(part.placed),
                 "circuit_blocks": part.placed.unique_blocks,
                 "clock_loads": part.input_clock_loads(),
                 "surface_y": part.surface_y, "maximum_y": part.maximum_y,

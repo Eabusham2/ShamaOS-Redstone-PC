@@ -437,7 +437,8 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
 
 
 def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, minimum_y,
-                       gap=GAP, branch_y=SHELL_BRANCH, trunk_y=SHELL_TRUNK, device_geometry=None):
+                       gap=GAP, branch_y=SHELL_BRANCH, trunk_y=SHELL_TRUNK, device_geometry=None,
+                       native_search=False):
     """Bring each completed partition to the common face and shorten the mapped buses."""
     _strict_shell(shell_mapped, shell_top, parts)
     row = {}
@@ -526,9 +527,20 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     if device_geometry is not None:
         from .hardware.device_columns import device_columns
         slots = device_columns(device_geometry,provisional.input_ports,provisional.output_ports)
-    for label, group in compact_rows(positioned, provisional=provisional, shell_origin=shell_origin,
-                                     minimum_y=minimum_y, roof=limits["roof"],device_slots=slots):
-        if label.startswith("tight-counter-"):
+    def trials():
+        settings = dict(provisional=provisional, shell_origin=shell_origin, minimum_y=minimum_y,
+                        roof=limits["roof"], device_slots=slots)
+        seeds = []
+        for label, group in compact_rows(positioned, **settings):
+            if native_search and (not seeds or label.startswith(("tight-counter-", "tight-pin-", "tight-folded"))):
+                seeds.append((label, group))
+            yield label, group
+        if seeds:
+            from .interlock_placement import interlock_trials
+            yield from interlock_trials(seeds, **settings)
+
+    for label, group in trials():
+        if label.startswith(("tight-counter-", "tight-contour-")):
             # Measure this pose against the previous winner after that
             # winner has had its own data paths and clocks shortened.
             level = max(p.bounds.max.y for p in group.values()) + SHELL_BRANCH_CLEARANCE
@@ -714,7 +726,7 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                         path = assembly / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
                         bind_panel_clocks(shell, path, candidate)
                         result = connect_components(parts,path,origin=base_origin,minimum_y=minimum_build_y,
-                                                    device_geometry=paired)
+                                                    device_geometry=paired, native_search=profile != "reference")
                         if result.shell.wiring.panel_schedule != candidate:
                             raise ValueError("initial routing did not retain the selected local clocks")
                         return (result, delivery_period(result),
@@ -760,7 +772,7 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                     owner.retap = retap
                 else:
                     connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y,
-                                                   device_geometry=paired)
+                                                   device_geometry=paired, native_search=profile != "reference")
                 if extracted is not None:
                     cp.verify_files({str(original_shell): extracted["source_sha256"],
                                      str(shell): extracted["shell_sha256"],
