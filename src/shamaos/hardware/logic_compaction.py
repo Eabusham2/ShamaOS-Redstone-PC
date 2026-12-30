@@ -155,6 +155,21 @@ def _shortlist(context, cid, children, baseline, maximum_y, nets):
         # Preserve the earlier layouts and bound the large-parent search.
         for score, rows, origins in sorted(best.values())[:1 if large else 3]:
             yield score, rows, origins, None
+        if getattr(context, "native_layout", False) and not banked:
+            from .tier_packing import interleave
+            options = {}
+            rise = 4 if context.low_profile else 10
+            for _, rows, initial in best.values():
+                if not any(len(stack)>1 for row in rows for stack in row):
+                    continue
+                for label, shifted in interleave(initial, sizes, nets, side_gap=_HORIZONTAL_GAP,
+                                                 tier_gap=_VERTICAL_GAP, rise_offset=rise):
+                    key = tuple(shifted[k] for k in ids)
+                    if all(shifted[k].offset(dy=context.minimum_y)==previous[k] for k in ids):
+                        continue
+                    score = _score(shifted, sizes, nets, rise_offset=rise)
+                    options.setdefault(key, (score, rows, shifted, label))
+            yield from sorted(options.values(), key=lambda x:x[0])[:1 if large else 2]
         if not large and n <= 4 and getattr(context, "dense_logic", False) and (1, 1) in best:
             # Narrow tiers can slide only inside their common stack. Try at
             # most two offsets after the normal row and clock trials.
@@ -248,6 +263,13 @@ def try_compact_logic(context, cid, children, maximum_y, *, fallback):
             continue
         if "tier_alignment" in packing and candidate.unique_blocks > winner.unique_blocks:
             continue
+        if packing.get("tier_alignment","").startswith("nested"):
+            # The same clock tree may now take a different path. Compare
+            # every handoff on this parent before replacing a routed row.
+            if (candidate.bounds.size.x > winner.bounds.size.x or
+                    candidate.bounds.size.z > winner.bounds.size.z or
+                    any(a>b for a,b in zip(_handoff_cost(candidate), _handoff_cost(winner), strict=True))):
+                continue
         if (candidate.terminals.keys() != baseline.terminals.keys()
                 or candidate.shared_contacts.keys() != baseline.shared_contacts.keys()):
             raise PlacementError("compacted logic changed its boundary contact inventory")
