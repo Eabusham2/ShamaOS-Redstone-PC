@@ -93,6 +93,7 @@ def test_step_replay_rejects_side_branch_or_missing_support():
 
 
 def test_real_controller_retains_dffs_step_and_all_original_contacts(tmp_path):
+    from shamaos.hardware.counter_publication import publication
     if not shutil.which("yosys"):
         pytest.skip("Yosys required for mapped clock pins")
     path = tmp_path/"controller.json"
@@ -136,6 +137,62 @@ def test_real_controller_retains_dffs_step_and_all_original_contacts(tmp_path):
     assert moved.bounds.min == control.bounds.min.offset(41,0,-143)
     assert moved.output_ports["time_counter"] == tuple(
         p.offset(41,0,-143) for p in control.output_ports["time_counter"])
+    for gate in (control,moved,clock.place_clock_control(path,maps,folded=True)):
+        paths = publication(gate)
+        assert paths["registers"]==64 and paths["source_to_clock_ticks"]==14302
+        assert paths["register_ticks"]==7 and paths["output_ticks"]==4
+        assert paths["latency_ticks"]==14313 and paths["skew_ticks"]==0
+        assert paths["longest_dust_run"]==13
+        assert paths["traced_positions"]==(193507 if gate.compact_clock else 193646)
+        assert not paths["runtime_verified"]
+        paths["skew_ticks"]=999
+        assert publication(gate)["skew_ticks"]==0
+    assert publication(SimpleNamespace()) is None
+
+
+def test_publication_tracer_stops_at_contacts_and_rejects_a_missing_refresh_or_support():
+    from shamaos.hardware.counter_publication import _walk,_Y
+    wire,stone,diode = range(3)
+    cells = {i:wire for i in range(30)}
+    cells.update({i-_Y:stone for i in range(30)})
+    cells[14] = diode
+    network = (cells, [(0,0),None,(-1,4)],stone)
+    assert _walk(network,0,{28})[0]=={28:4}
+    del cells[20-_Y]
+    with pytest.raises(ValueError,match="unsupported"):
+        _walk(network,0,{28})
+    cells[20-_Y]=stone
+    cells[14]=wire
+    with pytest.raises(ValueError,match="lost power"):
+        _walk(network,0,{28})
+
+
+def test_all_counters_publish_the_same_four_words_and_waveforms():
+    from tools.check_counter_publication import MASKS, REVISION, verify
+    result = json.loads((ROOT/"docs/evidence/counter-publication.json").read_bytes())
+    assert result["engine"]==REVISION and result["backend"]=="interpreted"
+    assert not result["world_generated"] and not result["complete_machine_runtime_verified"]
+    records = result["layouts"]
+    for key, digest in (("compact",raw.COMPACT_SHA),("folded",raw.FOLDED_SHA)):
+        item = records[key]
+        assert item["static"]["layout"]==item["template_sha256"]==digest
+        assert item["assertions"]==256 and item["clock_pulses"]==len(MASKS)
+        assert item["samples"]==14562 and item["signals"]==128 and item["settled"]
+        assert item["static"]["latency_ticks"]==14313
+        assert item["static"]["skew_ticks"]==0
+    assert records["compact"]["trace_sha256"]==records["folded"]["trace_sha256"]
+    # A single extra tick at any output is a failure, even if the final
+    # values of all words still match.
+    proof = dict(source_to_clock_ticks=30,latency_ticks=41)
+    n = 300
+    traces = {}
+    for i in range(64):
+        traces[f"C{i}"] = [29<=t<29+70*4 and (t-29)%70<35 for t in range(n)]
+        traces[f"Q{i}"] = [t>=40 and bool(MASKS[(t-40)//70]&(1<<i)) for t in range(n)]
+    verify(traces,proof,n)
+    traces["Q63"][40] = False
+    with pytest.raises(ValueError,match="bit 63"):
+        verify(traces,proof,n)
 
 
 def _probe(line):

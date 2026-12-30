@@ -212,6 +212,7 @@ def restore_compact_routes(logic, *, layered=False):
 
 def selector_paths(logic, reports):
     """Follow both tap wires and every variable timestamp bit to its receiver."""
+    from .hardware.counter_publication import publication
     parts = dict(logic.partitions)
     gate = parts["u_clock_control"]
     wires = logic.shell.wiring
@@ -243,7 +244,12 @@ def selector_paths(logic, reports):
     control, pulse = lead_delays()
     # The phase and upper timestamp bits change on a falling fast edge.
     # Both must settle with margin before the next possible rising edge.
-    guard = PUBLICATION_RESERVE + abs(phase-fast) + control + 12
+    # A matched publication delays both the data launch and its clock
+    # launch by the same amount. Do not subtract that common delay from
+    # the actual STEP path, reset acknowledgment or selector lead.
+    word = publication(gate)
+    publication_skew = PUBLICATION_RESERVE if word is None else word["skew_ticks"]
+    guard = publication_skew + abs(phase-fast) + control + 12
     core, = (d for d in wires.timing["domains"] if d["pin"]=="core_clk")
     clock = core["arrivals"]["u_cpu.clk[0]"]
     arrivals = {r["index"]:r for r in reports["u_cpu"]["input_to_register"]
@@ -262,7 +268,8 @@ def selector_paths(logic, reports):
     if ticket["source_to_tag_c_ticks"] != ticket["source_to_tag_d_ticks"]:
         raise ValueError("STEP ticket not phase matched")
     return dict(fast_wire_ticks=fast, phase_wire_ticks=phase, timer_bits=63-bit,
-                phase_half_ticks=guard, timer_half_ticks=PUBLICATION_RESERVE+skew+12,
+                publication=word, publication_skew_bound_ticks=publication_skew,
+                phase_half_ticks=guard, timer_half_ticks=publication_skew+skew+12,
                 step_half_ticks=STEP_HIGH+ticket["source_to_tag_c_ticks"]+ticket["tag_q_return_wire_ticks"],
                 native_runtime_verified=False)
 
