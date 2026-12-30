@@ -364,7 +364,7 @@ def geometry_from_config(config: dict) -> MachineGeometry:
     w = config["world"]
     m = config["memory"]
     d = config["display"]
-    return MachineGeometry(
+    geometry = MachineGeometry(
         origin=Vec3(w["origin_x"], w["origin_y"], w["origin_z"]),
         ram_bytes=m["logical_ram_bytes"],
         cache_bytes=m["cache_bytes"],
@@ -380,6 +380,10 @@ def geometry_from_config(config: dict) -> MachineGeometry:
         pixel_pitch_y=d.get("pixel_pitch_y", 4),
         display_orientation=d.get("orientation", "horizontal"),
     )
+    if "outlets" in m:
+        from .layout import geometry_from_hardware
+        return geometry_from_hardware(dict(vars(geometry), memory_outlets=m["outlets"]))
+    return geometry
 
 
 def build_plan(config: dict) -> BuildPlan:

@@ -1,0 +1,97 @@
+"""Place the two fast storage devices on independent low columns.
+
+Each bank remains a complete 1,024-row by 32-bit unit. The rear row uses
+four X/Z columns for the 96 RAM and flash banks. The first RAM tile sits
+above the ten-bank flash tail. Both RAM tiles share the same base Y,
+so all seven tiles retain the original bank-major addressing convention.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from functools import lru_cache
+
+from .model import Box, Vec3
+
+
+# With three flash tiles and two RAM tiles, at least one RAM tile needs
+# 16 layers. For F layers per flash tile, 64 - 2*F remain in the last one.
+# F=27 minimizes max(F, 64 - 2*F + 16) with a common RAM base.
+_FLASH_LAYERS = 27
+_RAM_LAYERS = 16
+
+
+def validate_outlets(g):
+    from .layout import shared_end_stacks
+
+    pairs = g.memory_outlets
+    if (type(pairs) is not tuple or len(pairs)!=2
+            or any(type(p) is not tuple or len(p)!=2 or any(type(v) is not int for v in p)
+                   for p in pairs)):
+        raise ValueError("memory outlets require cache and VRAM (x,z) integer offsets")
+    if not (g.memory_across and g.memory_staggered and g.compact_regular_layout
+            and g.display_orientation=="upright" and shared_end_stacks(g)):
+        raise ValueError("separate memory outlets require the transverse staggered 106-bank layout")
+
+
+def split_layers(g, size):
+    return {g.flash_bytes:_FLASH_LAYERS, g.ram_bytes:_RAM_LAYERS,
+            g.cache_bytes:2, g.vram_bytes:8}[size]
+
+
+def ram_rise(g):
+    # The lower decoder reaches Y+108. Ten layers end at Y+115,
+    # then four air blocks separate them from the upper supports.
+    tail = g.flash_bytes // g.storage_bank.bytes - 2*_FLASH_LAYERS
+    return tail*g.memory_layer_pitch + 4
+
+
+def _near(a: Box, b: Box):
+    # Allow the empty bay below the second RAM stack. Two horizontal
+    # neighbors need one free block, vertical neighbors four empty layers.
+    return (a.min.x<=b.max.x+1 and b.min.x<=a.max.x+1
+            and a.min.z<=b.max.z+1 and b.min.z<=a.max.z+1
+            and a.min.y<=b.max.y+4 and b.min.y<=a.max.y+4)
+
+
+@lru_cache(maxsize=16)
+def _rear(normal, ram, flash):
+    """Keep the static banks fixed while comparing low stack positions."""
+    from .layout import _turn_stacks, default_origins
+
+    old = default_origins(normal)
+    rear = (replace(ram, across=False), replace(flash, across=False))
+    tail = rear[1].group_origin(old.flash, 2)
+    base = replace(old, ram=tail.offset(dy=ram_rise(normal)))
+    turned = _turn_stacks(normal, base, ("ram", "flash"), rear)
+    occupied = tuple(box for name, spec in (("ram", ram), ("flash", flash))
+                     for box in spec.collision_bounds(getattr(turned, name)))
+    return turned, occupied
+
+
+@lru_cache(maxsize=16)
+def _extent(spec, y):
+    return spec.bounds(Vec3(0, y, 0))
+
+
+@lru_cache(maxsize=16)
+def separate_origins(g):
+    """Rotate the rear stacks as a unit, then set each low column's corner."""
+    from .layout import MachineGeometry, _geometry_fields, memory_specs, vram_spec
+    from .worldio import validate_position
+
+    normal = MachineGeometry(**dict(_geometry_fields(g), memory_across=False))
+    cache, ram, flash = memory_specs(g)
+    turned, occupied = _rear(normal, ram, flash)
+    moved = {}
+    for (name, spec), (dx, dz) in zip((("cache", cache), ("vram", vram_spec(g))),
+                                      g.memory_outlets, strict=True):
+        native = _extent(spec, g.storage_origin_y)
+        anchor = g.origin.offset(dx - native.min.x, 0, dz - native.min.z)
+        box = Box(native.min.offset(anchor.x, 0, anchor.z), native.max.offset(anchor.x, 0, anchor.z))
+        validate_position(box.min)
+        validate_position(box.max)
+        if any(_near(box, other) for other in occupied):
+            raise ValueError(f"{name} needs its own clear storage column")
+        occupied += (box,)
+        moved[name] = anchor
+    return replace(turned, **moved)

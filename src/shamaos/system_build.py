@@ -14,7 +14,7 @@ from .hardware.external_router import ExternalNet, iter_external_router
 from .hardware.interfaces import RoutingInterfaces, system_routing_interfaces
 from .hardware.memory import MemoryFabricSpec
 from .hardware.memory_backbone import fabric_tile_ports, iter_memory_backbone
-from .layout import MachineGeometry, debug_origin, default_origins, memory_placement_options, memory_specs, vram_spec
+from .layout import MachineGeometry, debug_origin, default_origins, memory_specs, vram_spec
 from .model import BlockState, Placement, Vec3
 from .synthesis import (
     MacroInstance,
@@ -387,25 +387,8 @@ class PreparedSystem:
 
 
 def _geometry_from_config(config: dict) -> MachineGeometry:
-    w = config["world"]
-    m = config["memory"]
-    d = config["display"]
-    return MachineGeometry(
-        origin=Vec3(w["origin_x"], w["origin_y"], w["origin_z"]),
-        ram_bytes=m["logical_ram_bytes"],
-        cache_bytes=m["cache_bytes"],
-        flash_bytes=m["flash_bytes"],
-        display_width=d["width"],
-        display_height=d["height"],
-        vram_bytes=m["vram_bytes"],
-        bank_words=m.get("bank_words", 1024),
-        bank_word_bits=m.get("bank_word_bits", 32),
-        banks_per_row=m.get("banks_per_row", 16),
-        **memory_placement_options(config),
-        pixel_pitch_x=d.get("pixel_pitch_x", 5),
-        pixel_pitch_y=d.get("pixel_pitch_y", 4),
-        display_orientation=d.get("orientation", "horizontal"),
-    )
+    from .generator import geometry_from_config
+    return geometry_from_config(config)
 
 
 def _repo_root() -> Path:

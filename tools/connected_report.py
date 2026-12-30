@@ -25,8 +25,7 @@ from shamaos.board_recipe import choose_record
 from shamaos.clock_profile import _require_profile
 from shamaos.machine_build import _digest
 from shamaos.input_schedule import InputSchedule
-from shamaos.layout import MachineGeometry, default_origins, memory_specs, vram_spec
-from shamaos.model import Vec3
+from shamaos.layout import OutletGeometry, default_origins, geometry_from_hardware, memory_specs, vram_spec
 from shamaos.optimization import Cost
 from shamaos.placement_footprint import ChunkFootprint
 from shamaos.workloads import read_workloads
@@ -54,7 +53,7 @@ GROUP = {name:group for group,items in GROUPS.items() for name in items}
 
 def storage_columns(hardware):
     """Show the actual bank coordinates separately from decoder and bus heights."""
-    g = MachineGeometry(**dict(hardware,origin=Vec3(**hardware["origin"])))
+    g = geometry_from_hardware(hardware)
     origins = default_origins(g)
     columns = defaultdict(list)
     total = 0
@@ -68,7 +67,8 @@ def storage_columns(hardware):
             last = fabric.bank_origin(origin,end)
             # The end stacks share their longitudinal start and have a
             # small lateral offset for the independent decoder risers.
-            row = first.x if fabric.across else first.z
+            row = ((first.x, first.z) if isinstance(g, OutletGeometry) else
+                   first.x if fabric.across else first.z)
             count = sum(fabric.bank_spec(j).bytes for j in range(start,end+1))
             total += count
             columns[row].append(dict(key=key, first_bank=start, banks=tile.banks,

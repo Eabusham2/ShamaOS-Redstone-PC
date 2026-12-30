@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from functools import lru_cache
 import math
 
@@ -118,6 +118,40 @@ class MachineGeometry:
         return self.maximum_memory_layers if self.memory_layers is None else self.memory_layers
 
 
+@dataclass(frozen=True, kw_only=True)
+class OutletGeometry(MachineGeometry):
+    """Separate cache and VRAM with explicit corners in the transverse layout."""
+    memory_outlets: tuple[tuple[int, int], tuple[int, int]]
+
+    def __post_init__(self):
+        super().__post_init__()
+        from .storage_stacks import validate_outlets
+        validate_outlets(self)
+
+
+def _geometry_fields(g):
+    return {field.name: getattr(g, field.name) for field in fields(MachineGeometry)}
+
+
+def with_memory_outlets(g: MachineGeometry, *, cache, vram) -> OutletGeometry:
+    """Use (minimum X, minimum Z) offsets from g.origin for the two low stacks."""
+    return OutletGeometry(**_geometry_fields(g), memory_outlets=(cache, vram))
+
+
+def geometry_from_hardware(hardware: dict) -> MachineGeometry:
+    """Restore a saved geometry while retaining the base layout's exact schema."""
+    data = dict(hardware)
+    if not isinstance(data["origin"], Vec3):
+        data["origin"] = Vec3(**data["origin"])
+    if "memory_outlets" not in data:
+        return MachineGeometry(**data)
+    offsets = data.pop("memory_outlets")
+    if (type(offsets) not in (tuple, list) or len(offsets) != 2
+            or any(type(p) not in (tuple, list) for p in offsets)):
+        raise ValueError("expected two memory outlet coordinates")
+    return OutletGeometry(**data, memory_outlets=(tuple(offsets[0]), tuple(offsets[1])))
+
+
 def memory_placement_options(config: dict) -> dict[str, int | None]:
     """Use the detected/declared grass surface as the placement authority."""
     memory = config["memory"]
@@ -198,6 +232,8 @@ def shared_end_stacks(g: MachineGeometry) -> bool:
     Two full flash columns leave four banks in a third. RAM fills its
     upper 26 layers. Cache and VRAM flank the six-bank RAM tail in the
     fourth column. Each vertical boundary keeps four empty blocks.
+    OutletGeometry uses the same full profile with a shorter shared
+    RAM/flash column and separate cache and VRAM stacks.
     """
     return (g.memory_share_small_tile and g.memory_binary_rows
             and (g.bank_words, g.bank_word_bits, g.memory_layer_pitch) == (1024, 32, 12)
@@ -235,6 +271,9 @@ def _end_origins(g, flash_origin, fabrics):
 
 
 def default_origins(g: MachineGeometry) -> PhysicalOrigins:
+    if isinstance(g, OutletGeometry):
+        from .storage_stacks import separate_origins
+        return separate_origins(g)
     if g.memory_across:
         return _across_origins(replace(g, memory_across=False))
     ox, oy, oz = g.origin.x, g.origin.y, g.origin.z
@@ -287,10 +326,15 @@ def default_origins(g: MachineGeometry) -> PhysicalOrigins:
 @lru_cache(maxsize=16)
 def _across_origins(longitudinal):
     """Turn storage behind the controls and leave the viewing side open."""
-    from .hardware.memory_frame import across
     origins = default_origins(longitudinal)
     names = ("cache", "ram", "flash", "vram")
     fabrics = (*memory_specs(longitudinal), vram_spec(longitudinal))
+    return _turn_stacks(longitudinal, origins, names, fabrics)
+
+
+def _turn_stacks(longitudinal, origins, names, fabrics):
+    """Retain the same control and wall clearance for the specified stacks."""
+    from .hardware.memory_frame import across
     boxes = [f.bounds(getattr(origins, key)) for key, f in zip(names, fabrics, strict=True)]
     # Preserve the exact chunk phase of every bank. The west and east
     # terminals flank the screen. Use each tile's actual top so that
@@ -467,6 +511,9 @@ def shared_memory_tile(g: MachineGeometry) -> dict[str, tuple[int, int]]:
     tiles. Each fabric keeps its own bank/address/data/enable/return circuits.
     """
     base = decoder_offset(g.storage_bank)
+    if isinstance(g, OutletGeometry):
+        from .storage_stacks import ram_rise
+        return {"flash": (0, base), "ram": (ram_rise(g), base)}
     if shared_end_stacks(g):
         # Offsets relative to the storage floor. The RAM tail sits between
         # cache and VRAM. The first RAM group also covers the flash tail.
@@ -500,7 +547,10 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
     bank = g.storage_bank
     banks = (total_bytes + bank.bytes - 1) // bank.bytes
     layers = min(g.resolved_memory_layers, banks)
-    if shared_end_stacks(g) and total_bytes == g.ram_bytes:
+    if isinstance(g, OutletGeometry):
+        from .storage_stacks import split_layers
+        layers = split_layers(g, total_bytes)
+    elif shared_end_stacks(g) and total_bytes == g.ram_bytes:
         layers = 26
     fabric = StackedMemoryFabricSpec(total_bytes=total_bytes, bank=bank,
                                   banks_per_row=min(g.banks_per_row, max(1, math.ceil(banks / max(1, layers)))),
@@ -508,10 +558,10 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
                                   decoder_x_offset=decoder_x_offset, across=g.memory_across)
     if shared_end_stacks(g) and fabric.group_count > 1:
         # Each column gets a distinct approach for the read-enable stair.
-        # The front stack includes two extra interleaved decoder lanes.
+        # The ordinary front stack has two extra interleaved decoder lanes.
         if g.memory_staggered:
             pitch = 208 + g.decoder_lane
-            if total_bytes != g.flash_bytes:
+            if not isinstance(g, OutletGeometry) and total_bytes != g.flash_bytes:
                 pitch += 2 * g.decoder_lane
         else:
             pitch = 280 if total_bytes == g.flash_bytes else 312

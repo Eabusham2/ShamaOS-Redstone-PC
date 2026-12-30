@@ -267,6 +267,8 @@ def main():
     parser.add_argument("--reuse",type=Path,action="append",default=[],help="recheck inputs from an earlier --export")
     parser.add_argument("--export",type=Path,help="record local paths and pins for future full re-audits")
     parser.add_argument("--branches",type=int,choices=(0,1,16,32),help="0 selects the original aligned storage")
+    parser.add_argument("--outlets",nargs=4,type=int,metavar=("CACHE_X","CACHE_Z","VRAM_X","VRAM_Z"),
+                        help="place the two low stacks at separate minimum X/Z offsets from the machine origin")
     parser.add_argument("--dense",nargs="+",default=(),help="use ordinary dense routing for named logic")
     parser.add_argument("--center",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="reconnect selected processors with elevated front contacts")
@@ -291,6 +293,9 @@ def main():
     if args.narrow_clock and args.schedule=="reference":
         parser.error("the reference layout keeps its original counter")
     study=Study.setup(args.work,args.schedule,yosys=args.yosys,branches=args.branches)
+    if args.outlets is not None:
+        study.config["memory"]["outlets"] = (tuple(args.outlets[:2]),tuple(args.outlets[2:]))
+        generator.geometry_from_config(study.config)
     study.load_receipts(args.reuse)
     if set(args.center).intersection(args.dense) or set(args.fold).intersection((*args.center,*args.dense)):
         parser.error("choose a single routing recipe per component")
