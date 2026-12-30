@@ -174,3 +174,79 @@ def test_optional_interlock_survives_real_route_comparison(tmp_path):
         for key in ("chunks", "wire_placements", "wire_chunks"):
             assert new[key] <= old[key]
         assert new["width"]*new["depth"] <= old["width"]*old["depth"]
+
+
+def test_cavity_cover_preserves_long_runs_and_exposes_clear_gate_space():
+    from shamaos.hardware.contours import _Pockets, volume
+    from itertools import combinations
+    bounds = Box(Vec3(-164,-60,-95), Vec3(187,225,105))
+    shape = _Pockets(bounds)
+    boxes = [
+        Box(Vec3(-164,-60,-95),Vec3(-14,178,-23)),
+        Box(Vec3(127,15,-95),Vec3(180,210,5)),
+        Box(Vec3(-164,180,0),Vec3(187,181,0)),
+        Box(Vec3(-13,-60,-65),Vec3(-13,-59,105)),
+        Box(Vec3(110,-54,103),Vec3(111,32,105)),
+    ]
+    for b in boxes:
+        shape.include(b.min.x,b.min.y,b.min.z,b.max.x,b.max.y,b.max.z)
+    cover = shape.finish()
+    assert volume(cover) < volume([bounds])//2
+    assert not any(a.intersects(b) for a,b in combinations(cover,2))
+    for b in boxes:
+        # The sum of disjoint intersections must recover each whole cuboid,
+        # including both supports in the crossing wires.
+        overlap = 0
+        for p in cover:
+            if p.intersects(b):
+                size = [min(getattr(p.max,i),getattr(b.max,i))-max(getattr(p.min,i),getattr(b.min,i))+1
+                        for i in "xyz"]
+                overlap += size[0]*size[1]*size[2]
+        assert overlap == volume((b,))
+    cavity = Box(Vec3(8,0,-65),Vec3(98,155,-6))
+    assert bounds.intersects(cavity) and isolated(cover,(cavity,))
+
+
+def test_real_routed_subtree_can_use_a_3d_cover_without_losing_a_single_support(tmp_path):
+    from shamaos.hardware.contours import volume
+    graph, *_ = _registers(tmp_path, 16, 8)
+    part, _ = _routed(graph, low=True, budget=6, dense=True, native=True)
+    cover = profile_boxes(part.placed,pockets=True)
+    assert volume(cover) <= volume(profile_boxes(part.placed))
+    assert len(cover) <= 4*16*3+1
+    for block in part.iter_placements():
+        assert sum(_contains(box,block.pos) for box in cover)==1
+
+
+def test_joint_cavity_search_matches_every_xyz_translation_with_real_fanout_weights():
+    from shamaos.interlock_placement import _cavity
+    from shamaos.fold_placement import _distance
+    rng = Random(3319)
+    shapes = [Box(Vec3(0,0,0),Vec3(1,1,2)), Box(Vec3(0,2,0),Vec3(3,2,1))]
+    still = Vec3(0,0,0)
+    def legal(x,y,z):
+        return all(b.min.x-a.max.x-x>4 or a.min.x+x-b.max.x>4 or
+                   b.min.y-a.max.y-y>2 or a.min.y+y-b.max.y>2 or
+                   b.min.z-a.max.z-z>4 or a.min.z+z-b.max.z>4
+                   for b in fixed for a in shapes)
+    for _ in range(18):
+        fixed = []
+        for i in range(7):
+            p = Vec3(rng.randrange(-10,11),rng.randrange(-6,11),rng.randrange(-12,13))
+            fixed.append(Box(p,p.offset(2,3,1)))
+            if not legal(0,0,0):
+                fixed.pop()
+        nets = []
+        for i in range(3):
+            contacts = []
+            for key in (0,1,-1):
+                xs = [rng.randrange(-11,12) for j in range(rng.randrange(1,4))]
+                zs = [rng.randrange(-11,12) for j in xs]
+                contacts.append((key,min(xs),max(xs),min(zs),sum(zs),len(xs)))
+            nets.append(contacts)
+        n = sum(net[0][-1] for net in nets)
+        expected = min((_distance(nets,[(x,z),(0,0),(0,0)])-n*y,abs(x)+abs(y)+abs(z),x,y,z)
+                       for x in range(-7,8) for y in range(-4,6) for z in range(-6,7) if legal(x,y,z))
+        optimum = _cavity(shapes,fixed,bounds=((-7,-4,-6),(7,5,6)),prev=still,index=0,nets=nets,
+                          shifts=[still]*3,budget=4096)
+        assert optimum == Vec3(*expected[2:])

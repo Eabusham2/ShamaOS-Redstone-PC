@@ -237,3 +237,42 @@ def lower_group(context,node):
     if parent_count:
         trial.packing["lower_parent_trunks"] = parent_count
     return trial
+
+
+def close_leaf_buses(context, node):
+    """Use free space after the last clock match, even if an early refit lost.
+
+    Existing upper and lower data wires keep their exact positions unless
+    replaced by a complete shorter bus. Clock contacts and repeater delays
+    remain fixed. Compare the union with all surrounding wires attached.
+    """
+    from .leaf_bridges import rewire
+    from .logic_compaction import _better_group, _refresh_envelope
+    from .partition_placement import PlacementError
+
+    if not getattr(context, "native_layout", False) or node.unique_blocks >= 1_000_000:
+        return node
+    changes = 0
+
+    def visit(child):
+        nonlocal changes
+        modules, packing = child.modules, dict(child.packing)
+        if not child.children:
+            key = ("leaf", child.cluster_id)
+            if key in modules:
+                result = rewire(modules[key], context.clock_signals, fixed=True)
+                if result:
+                    tile, count = result
+                    changes += count
+                    packing["raised_buses"] = packing.get("raised_buses", 0) + count
+                    modules = {**modules, key:tile}
+        return replace(child, modules=modules, packing=packing, children=tuple(visit(c) for c in child.children))
+
+    try:
+        trial = visit(node)
+        if not changes:
+            return node
+        _refresh_envelope(context,trial)
+    except PlacementError:
+        return node
+    return trial if _better_group(context, node, trial) else node

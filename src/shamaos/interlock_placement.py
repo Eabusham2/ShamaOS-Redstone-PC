@@ -98,11 +98,7 @@ def _adjacent(boxes, fixed, *, bounds, prev, ends, rises):
     return Vec3(best[2], best[3], 0)
 
 
-def _depth(boxes, fixed, *, bounds, current, index, nets, shifts):
-    """Slide along Z using the exact northernmost landing of each fanout."""
-    low, high = bounds
-    if low == high or not nets:
-        return current
+def _depth_cost(index, nets, shifts, current):
     # For a net with n of N contacts on this component, moving it by
     # dz costs n*dz - N*min(dz, other_north-own_north), up to a constant.
     # The slope changes only where the northernmost terminal changes owner.
@@ -127,6 +123,15 @@ def _depth(boxes, fixed, *, bounds, current, index, nets, shifts):
         i = bisect_left(keys,z)
         return slopes[i]*z+constants[i], abs(z-current), z
 
+    return score, aim
+
+
+def _depth(boxes, fixed, *, bounds, current, index, nets, shifts):
+    """Slide along Z using the exact northernmost landing of each fanout."""
+    low, high = bounds
+    if low == high or not nets:
+        return current
+    score, aim = _depth_cost(index,nets,shifts,current)
     excluded = [(b.min.z-a.max.z-SIDE_GAP, b.max.z-a.min.z+SIDE_GAP)
                 for a in boxes for b in fixed
                 if b.min.x-a.max.x <= SIDE_GAP and a.min.x-b.max.x <= SIDE_GAP
@@ -137,7 +142,78 @@ def _depth(boxes, fixed, *, bounds, current, index, nets, shifts):
     return best[-1]
 
 
-def _pose(parts, shell, nets, floor, roof, *, reverse=False):
+def _cavity(boxes, fixed, *, bounds, prev, index, nets, shifts, budget=96):
+    """Search three coordinates jointly over integer exclusion boxes.
+
+    In each remaining region the best point is the clamped median X,
+    highest legal Y and the closest Z slope change. If it collides, all
+    translations with that overlap are impossible. Split around the
+    obstruction and process the lowest-cost remaining region first. A
+    bounded search can always keep the original pose.
+    """
+    from heapq import heappop, heappush
+
+    if not nets:
+        return prev
+    ends,rises = _anchors(index,nets,shifts)
+    horizontal,aim_x = _sum_distance(ends,prev.x)
+    depth,aim_z = _depth_cost(index,nets,shifts,prev.z)
+    def cost(x,y,z):
+        return (horizontal(x)+2*(depth(z)[0]-rises*y),
+                abs(x-prev.x)+abs(y-prev.y)+abs(z-prev.z),x,y,z)
+
+    original = cost(prev.x,prev.y,prev.z)
+    queue = []
+    def offer(lo,hi):
+        x = max(lo[0],min(hi[0],aim_x))
+        z = max(lo[2],min(hi[2],aim_z))
+        rank = cost(x,hi[1],z)
+        if rank < original:
+            heappush(queue,(rank,lo,hi))
+
+    def obstacle(x,y,z):
+        # Work from large spans inward to prune a large blocked volume
+        # before considering small corners and wire clearances.
+        for a in moving:
+            left,right = a.min.x+x-SIDE_GAP, a.max.x+x+SIDE_GAP
+            floor,roof = a.min.y+y-TIER_GAP, a.max.y+y+TIER_GAP
+            north,south = a.min.z+z-SIDE_GAP, a.max.z+z+SIDE_GAP
+            for b in barriers:
+                if (left<=b.max.x and right>=b.min.x and floor<=b.max.y
+                        and roof>=b.min.y and north<=b.max.z and south>=b.min.z):
+                    return ((b.min.x-a.max.x-SIDE_GAP, b.min.y-a.max.y-TIER_GAP, b.min.z-a.max.z-SIDE_GAP),
+                            (b.max.x-a.min.x+SIDE_GAP, b.max.y-a.min.y+TIER_GAP, b.max.z-a.min.z+SIDE_GAP))
+        return None
+
+    def size(b):
+        return (b.max.x-b.min.x+1)*(b.max.y-b.min.y+1)*(b.max.z-b.min.z+1)
+    moving = sorted(boxes,key=size,reverse=True)
+    barriers = sorted(fixed,key=size,reverse=True)
+    lo, hi = bounds
+    if any(a>b for a,b in zip(lo,hi,strict=True)):
+        return prev
+    offer(lo,hi)
+    for _ in range(budget):
+        if not queue:
+            break
+        (_,_,x,y,z),lo,hi = heappop(queue)
+        hit = obstacle(x,y,z)
+        if hit is None:
+            return Vec3(x,y,z)
+        # Each surviving integer translation belongs to exactly one
+        # child. Cut on the two horizontal axes before considering height.
+        for i in (0,2,1):
+            a,b = hit[0][i],hit[1][i]
+            if lo[i]<a:
+                offer(lo,hi[:i]+(a-1,)+hi[i+1:])
+                lo = lo[:i]+(a,)+lo[i+1:]
+            if hi[i]>b:
+                offer(lo[:i]+(b+1,)+lo[i+1:],hi)
+                hi = hi[:i]+(b,)+hi[i+1:]
+    return prev
+
+
+def _pose(parts, shell, nets, floor, roof, *, reverse=False, joint=False):
     names = tuple(parts)
     shapes = [getattr(p, "collision_boxes", (p.bounds,)) for p in parts.values()]
     boxes = [p.bounds for p in parts.values()]
@@ -153,7 +229,10 @@ def _pose(parts, shell, nets, floor, roof, *, reverse=False):
                 incident[i].append(net)
     # Preserve the counter reset strip and the physical input latch bank.
     # They are obstacles, even when entirely inside somebody else's XZ box.
-    movable = [i for i,name in enumerate(names) if type(parts[name]) is FileBackedPartition]
+    from .hardware.stack_bank import StackBank
+    from .hardware.register_partition import RegisterPartition
+    mobile = (FileBackedPartition,StackBank,RegisterPartition) if joint else (FileBackedPartition,)
+    movable = [i for i,name in enumerate(names) if type(parts[name]) in mobile]
     movable.sort(key=lambda i: (-len(incident[i]), boxes[i].size.y, names[i]), reverse=reverse)
     shifts = [_ZERO]*(len(names)+1)
     placed = list(shapes)
@@ -163,6 +242,13 @@ def _pose(parts, shell, nets, floor, roof, *, reverse=False):
             part = parts[names[i]]
             ends, rises = _anchors(i, incident[i], shifts)
             fixed = tuple(chain((shell,), *(s for j,s in enumerate(placed) if j != i)))
+            if joint:
+                lo = (west-b.min.x, max(floor,part.surface_y+1)-b.min.y,north-b.min.z)
+                hi = (east-b.max.x,min(ceiling,part.maximum_y)-b.max.y,south-b.max.z)
+                shifts[i] = _cavity(shapes[i],fixed,bounds=(lo,hi),prev=shifts[i],
+                                    index=i,nets=incident[i],shifts=shifts)
+                placed[i] = tuple(move_box(box,shifts[i]) for box in shapes[i])
+                continue
             dz = shifts[i].z
             faces = tuple(move_box(box, Vec3(0,0,dz)) for box in shapes[i])
             xy = _adjacent(faces, fixed, prev=replace(shifts[i], z=0), ends=ends, rises=rises,
@@ -196,13 +282,13 @@ def interlock_trials(groups, *, provisional, shell_origin, minimum_y, roof, devi
             continue
         nets = tuple(_spans(provisional, parts, indexed, shell_origin, port_pitch=3,
                             device_slots=device_slots))
-        for reverse in (False, True):
-            proposal = _pose(parts, keepout, nets, minimum_y, roof, reverse=reverse)
+        for reverse,joint in ((False,False),(True,False),(False,True),(True,True)):
+            proposal = _pose(parts, keepout, nets, minimum_y, roof, reverse=reverse,joint=joint)
             if proposal is None:
                 continue
             delta, shifts = proposal
             key = tuple(move_box(p.bounds, shifts[n]).min for n,p in parts.items())
             if key not in ranked or ranked[key][0] > delta:
-                ranked[key] = delta, label, reverse, parts, shifts
+                ranked[key] = delta, label+("-3d" if joint else ""), reverse, parts, shifts
     for delta,label,reverse,parts,shifts in sorted(ranked.values(), key=lambda x:x[:3])[:2]:
         yield "tight-contour-" + label.removeprefix("tight-") + ("-reverse" if reverse else ""), _translate(parts, shifts)

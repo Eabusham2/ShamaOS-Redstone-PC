@@ -345,7 +345,64 @@ def _face_leaf(context, cluster_id, finalize_tracks, baseline, *, data=False, st
                 best = trial
                 if mode == "feedback":
                     break
-    return best
+    best = _bridge_leaf(context, cluster_id, finalize_tracks, best)
+    return _face_registers(context, cluster_id, finalize_tracks, best) if storage else best
+
+
+def _face_registers(context, cluster_id, finalize_tracks, baseline):
+    """Connect a repeated operation above its scalar registers, including the clock."""
+    from .register_rows import facing_row
+
+    key = "leaf", cluster_id
+    prior = baseline.modules[key].physical
+    try:
+        tile = facing_row(prior, context.clock_signals)
+        if tile is None:
+            return baseline
+        tile, padding, bounds, blocks = _finish_leaf(context, cluster_id, finalize_tracks, tile, True)
+    except ValueError:
+        return baseline
+    if bounds.max.y > context.maximum_y:
+        return baseline
+    contacts = tile.physical.input_ports | tile.physical.output_ports
+    terminals = {name:contacts[name][0] for name in baseline.terminals}
+    ports = {entity:contacts[f"entity{entity}"][0] for entity in baseline.ports}
+    packing = dict(north_gates=len(tile.physical.cell_poses))
+    if padding:
+        packing["clock_padding_blocks"] = padding
+    trial = PlacedCluster(cluster_id, bounds, (), {key:tile}, terminals, ports, blocks, packing=packing)
+    return _accept_leaf(baseline, trial, key, packed=True, single_gap=False, vertical=True)
+
+
+def _bridge_leaf(context, cluster_id, finalize_tracks, baseline):
+    """Reroute a full row around nearby shared buses before the parent comparison."""
+    from .leaf_bridges import rewire
+    key = "leaf", cluster_id
+    for keep in (False, True):
+        try:
+            result = rewire(baseline.modules[key], context.clock_signals, keep_prefixes=keep)
+            if result is None:
+                return baseline
+            tile, count = result
+            tile, padding, bounds, blocks = _finish_leaf(context, cluster_id, finalize_tracks, tile, True)
+        except ValueError:
+            continue
+        if bounds.size == baseline.bounds.size:
+            # No smaller envelope for the enclosing layout. Shorten these
+            # wires after clock matching, leaving neighboring branches fixed.
+            return baseline
+        packing = dict(baseline.packing, raised_buses=count)
+        packing.pop("clock_padding_blocks", None)
+        if padding:
+            packing["clock_padding_blocks"] = padding
+        # _refit supplies a fresh egress wrapper after the local trial.
+        trial = PlacedCluster(cluster_id, bounds, (), {key:tile}, baseline.terminals.copy(),
+                              baseline.ports.copy(), blocks, packing=packing)
+        if _accept_leaf(baseline, trial, key, packed=True, single_gap=True) is trial:
+            if not baseline.packing.get("gate_gap"):
+                trial.packing.pop("gate_gap", None)
+            return trial
+    return baseline
 
 
 def _pack_gate_row(context, cluster_id, finalize_tracks, normal):
@@ -422,9 +479,6 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                 single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False,
                 orient=False, register_pairs=False) -> PlacedCluster:
     """Bound both longest and total directed delay on a smaller gate row."""
-    from ..placement_footprint import ChunkFootprint
-    from .route_timing import delay_reader
-
     key = ("leaf", cluster_id)
     old = baseline.modules[key]
     if not old.physical.nets:
@@ -438,12 +492,19 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                            register_pairs=register_pairs)
     except ValueError:
         return baseline
+    return _accept_leaf(baseline, trial, key, packed=packed, single_gap=single_gap, cell_order=cell_order)
+
+
+def _accept_leaf(baseline, trial, key, *, packed, single_gap, cell_order=None, vertical=False):
+    from ..placement_footprint import ChunkFootprint
+    from .route_timing import delay_reader
+    old = baseline.modules[key]
     a, b = baseline.bounds.size, trial.bounds.size
     if any(p.z != trial.bounds.max.z for pins in (trial.terminals, trial.ports) for p in pins.values()):
         return baseline
     # A tighter X pitch can afford a deeper stair corridor if both
     # projected area and actual occupied chunks stay within the old cost.
-    if (b.x > a.x or b.y > a.y or b.x*b.z > a.x*a.z or ((not packed or single_gap) and b.z > a.z)
+    if (b.x > a.x or (b.y > a.y and not vertical) or b.x*b.z > a.x*a.z or ((not packed or single_gap) and b.z > a.z)
             or trial.unique_blocks >= baseline.unique_blocks):
         return baseline
     new = trial.modules[key]
@@ -452,7 +513,9 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
         fp = ChunkFootprint()
         fp.add_tile(tile)
         footprints.append(fp.report()["occupied_horizontal_chunks"])
-    if footprints[1] > footprints[0]:
+    # A stacked child is translated before its actual chunk phase is
+    # known. Its fully wired enclosing group still has to beat the old one.
+    if footprints[1] > footprints[0] and not (vertical and baseline.terminals):
         return baseline
     before, after = delay_reader(old), delay_reader(new)
     old_max = new_max = added_ticks = 0
@@ -614,6 +677,17 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
             constant_high=tuple(moved.get(point, point) for point in physical.constant_high),
             north_constant_high=tuple(moved[point] for point in physical.north_constant_high))
         tile = LocalTile(physical, {}, {}, 0, origin.y + 15, origin.y + 19)
+    tile, padding, bounds, unique_blocks = _finish_leaf(context, cluster_id, finalize_tracks, tile, dense_leaf)
+    terminals = {name: pins[0] for ports in (tile.physical.input_ports, tile.physical.output_ports)
+                 for name, pins in ports.items() if name in boundary_names}
+    ports = {entity: (tile.physical.input_ports | tile.physical.output_ports)[name][0]
+             for entity, name in original_ports.items()}
+    return PlacedCluster(cluster_id, bounds, (), {("leaf", cluster_id): tile},
+                         terminals, ports, unique_blocks,
+                         packing={"clock_padding_blocks": padding} if padding else {})
+
+
+def _finish_leaf(context, cluster_id, finalize_tracks, tile, dense_leaf):
     if finalize_tracks is not None:
         finalize_tracks((tile,))
     padding = 0
@@ -651,13 +725,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
         from .internal_routes import pack_bank
         tile, = pack_bank((tile,),context.clock_signals)
     bounds, unique_blocks = _leaf_literal_summary(tile)
-    terminals = {name: pins[0] for ports in (tile.physical.input_ports, tile.physical.output_ports)
-                 for name, pins in ports.items() if name in boundary_names}
-    ports = {entity: (tile.physical.input_ports | tile.physical.output_ports)[name][0]
-             for entity, name in original_ports.items()}
-    return PlacedCluster(cluster_id, bounds, (), {("leaf", cluster_id): tile},
-                         terminals, ports, unique_blocks,
-                         packing={"clock_padding_blocks": padding} if padding else {})
+    return tile, padding, bounds, unique_blocks
 
 
 def _pack_children(children: tuple[PlacedCluster, ...], *, minimum_y: int,

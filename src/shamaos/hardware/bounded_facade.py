@@ -271,6 +271,14 @@ class _NoLevelRun(base.PlacementError):
     """This parent has no lower single-destination handoffs."""
 
 
+class _BuriedContacts(base.PlacementError):
+    """A measured stair passes the parent face before any trunk is emitted."""
+
+    def __init__(self, front, south):
+        super().__init__(f"wires reach Z {south} beyond contacts at {front}")
+        self.front, self.south = front, south
+
+
 def _route_apron(context, cluster_id, children, maximum_y, packing, clock_padding, *, dense=False):
     child_ids = {child.cluster_id for child in children}
     external = [link for link in context.links_by_cluster[cluster_id]
@@ -302,6 +310,12 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
                 # plus isolation. The normal escape audit widens the row
                 # if a real stair does not fit this first attempt.
                 required = (12 if common_row else 14) if dense == "levels" else (18 if common_row else 24)
+        if dense and len(external) >= 128 and not common_row:
+            # A large stack with a front port on every lane needs several
+            # stair rows. Start near its measured depth per tier rather
+            # than repeatedly burying the entire facade. Keep enough room
+            # for direct data extensions, which end at 512 blocks.
+            required = max(required, min(288, (len(external)+port_count)*3//4))
         apron = min(apron, required)
     attempts = []
     remaining = 8
@@ -316,6 +330,11 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
             attempt = packing if alternate is None else dict(packing)
             placed = _connect_attempt(context, cluster_id, children, maximum_y, attempt, apron,
                                       clock_padding, dense=dense)
+        except _BuriedContacts as error:
+            # Keep the same recovery contract as a failed full envelope
+            # check. No invalid attempt can provide a placement receipt.
+            front, south = error.front, error.south
+            placed = None
         except _NoLevelRun:
             raise
         except base.PlacementError as error:
@@ -328,23 +347,30 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
             apron = min(conservative_apron, 2 * apron)
             continue
         remaining -= 1
-        own = [point for tile in (*placed.modules.values(), *placed.facade_modules.values())
-               for ports in (tile.physical.input_ports, tile.physical.output_ports)
-               for points in ports.values() for point in points]
-        if not own or all(point.z == placed.bounds.max.z for point in own):
-            placed.packing.update(export_apron=apron, export_apron_attempts=attempts,
-                                  original_io_egress_ports=port_count)
-            return placed
+        if placed is not None:
+            own = [point for tile in (*placed.modules.values(), *placed.facade_modules.values())
+                   for ports in (tile.physical.input_ports, tile.physical.output_ports)
+                   for points in ports.values() for point in points]
+            south = placed.bounds.max.z
+            if not own or all(point.z == south for point in own):
+                placed.packing.update(export_apron=apron, export_apron_attempts=attempts,
+                                      original_io_egress_ports=port_count)
+                return placed
+            front = min(point.z for point in own)
+            if any(point.z != front for point in own):
+                raise base.PlacementError("original-I/O and graph exports lost their common South face")
         if alternate is not None:
             apron, alternate = alternate, None
             continue
-        front = min(point.z for point in own)
-        if any(point.z != front for point in own):
-            raise base.PlacementError("original-I/O and graph exports lost their common South face")
-        attempts.append({"apron": apron, "export_z": front, "actual_maximum_z": placed.bounds.max.z})
+        attempts.append({"apron": apron, "export_z": front, "actual_maximum_z": south})
         if getattr(context, "low_profile", False) and apron < conservative_apron:
             margin = 12 if dense == "levels" else 8
-            reach = placed.bounds.max.z - max(child.bounds.max.z for child in children)
+            reach = south - max(child.bounds.max.z for child in children)
+            if dense == "levels" and len(external) >= 128 and reach > apron:
+                # Include clearance on both faces after a measured overrun.
+                # Overlapping north and south stairs can otherwise creep
+                # forward by a single lane on every retry.
+                margin = max(margin, min(64, (reach-apron)//2+16))
             standard = min(conservative_apron, max(apron, reach) + margin)
             # On a shallow overrun (up to two approach pairs), try
             # just one extra landing. Deeper stair banks or a rejected
@@ -359,7 +385,7 @@ def _route_apron(context, cluster_id, children, maximum_y, packing, clock_paddin
         elif apron < conservative_apron:
             apron, remaining = conservative_apron, 8
         else:
-            apron += placed.bounds.max.z - front + 4
+            apron += south - front + 4
     raise base.PlacementError(f"original-I/O facade remained buried after eight measured attempts: {attempts}")
 
 
@@ -438,9 +464,12 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             from .parent_density import export_columns
             if dense == "levels":
                 from .parent_density import level_exports
+                inward = None
+                if packing.get("inward_stairs"):
+                    inward = min(b.min.x for b in boxes), max(b.max.x for b in boxes)
                 levels, stair_sides = level_exports(connected, external, child_ports,
                     front_z-apron, branch_y, context.clock_signals, context.clock_port_entities,
-                    inset=bool(packing.get("clock_port_inset")))
+                    inset=bool(packing.get("clock_port_inset")), inward=inward)
                 if not levels or all(p.y == terminal_y for p in levels.values()):
                     raise _NoLevelRun("no lower data lanes to extend")
                 packing["level_exports"] = len(levels)
@@ -541,6 +570,14 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             **context.prefix_options(cluster_id))
     except ValueError as error:
         raise base.PlacementError(f"cluster {cluster_id}, shared graph/facade escape prefixes: {error}") from error
+    if context.compact_routes and (external_points or exposed):
+        # Trunk packing can change which way a landing turns. It cannot
+        # remove the escape itself. All successful candidates still run
+        # timing, terminal and full literal-union validation below.
+        south = max((e.escape_z for t in tiles for e in t.escapes.values()
+                     if e.branch_direction), default=front_z)
+        if south > front_z:
+            raise _BuriedContacts(front_z, south)
     if dense:
         packing.update(dense_prefixes=True, direct_data_runs=sum(
             len(tile.physical.nets) - len(tile.tracks) for tile in tiles))

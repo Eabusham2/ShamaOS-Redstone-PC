@@ -385,9 +385,22 @@ class LocalTile:
     def turn_length(self, bit):
         return 1+self.branch_y-self.track_y(bit) if bit in self.lower_bits else 4
 
+    def direct_arms(self, net):
+        """Only the repeater run between this driver and the named sink."""
+        from .leaf_bridges import bridge_arms, is_bridge
+        from .register_pair import paired_arms
+        if is_bridge(self, net):
+            return bridge_arms(self, net)
+        return paired_arms(self, net)
+
     def direct_run(self, net: RoutedNet) -> Iterator[Placement]:
-        """Trackless pairs point at each other in the ordinary escape table."""
+        """Replay the trackless run or fanout from the ordinary escape table."""
         source = self.escapes.get(net.source.pos)
+        if (source is not None and source.branch_x == net.source.pos.x and net.sinks
+                and source.escape_z != net.sinks[0].pos.z):
+            from .leaf_bridges import bridge_blocks, is_bridge
+            if is_bridge(self, net):
+                return bridge_blocks(self, net)
         if (source is not None and source.escape_z == net.source.pos.z and not source.branch_direction):
             from .register_pair import paired_arms
             return chain.from_iterable(paired_arms(self, net).values())
@@ -813,7 +826,8 @@ def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: i
                          endpoint_bounds: Mapping[Vec3,Box] | None = None,
                          obstacle_bounds: Iterable[Box] = (),
                          reserved_branch_x: Iterable[int] = (),
-                         maximum_track_z: int | None = None, dense_columns: bool = False) -> LocalTile:
+                         maximum_track_z: int | None = None, dense_columns: bool = False,
+                         reservations=None) -> LocalTile:
     """Route a bounded native or macro layout without global endpoint lanes."""
     if trunk_y-branch_y!=4 or not physical.minimum_build_y+4<=branch_y<trunk_y<=319:
         raise ValueError("local routing needs four separated planes within build height")
@@ -841,7 +855,7 @@ def plan_existing_layout(physical: PhysicalNetlist, *, branch_y: int, trunk_y: i
     escapes=_plan_escapes(points,branch_y,obstacles,access=access,minimum_y=physical.minimum_build_y,
         endpoint_bounds=endpoint_bounds,obstacle_bounds=obstacle_bounds,
         reserved_branch_x=reserved_branch_x, branch_columns=columns, half_pitch=dense_columns,
-        close_columns=close_columns)
+        close_columns=close_columns, reservations=reservations)
     return _tile_from_escapes(physical,escapes,branch_y=branch_y,trunk_y=trunk_y,
                               maximum_track_z=maximum_track_z)
 

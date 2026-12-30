@@ -313,13 +313,24 @@ def test_new_pair_emitter_is_required_and_legacy_digests_retain_the_old_file_ord
         out.write_bytes((checkpoint.PACKAGE / key).read_bytes())
     pins = checkpoint.emitter_source_pins(root)
     assert checkpoint.verify_producer(pins, root)
+    bridge = root / "hardware/leaf_bridges.py"
+    bridge.write_text(bridge.read_text() + "\n# changed bridge\n")
+    with pytest.raises(ValueError, match="recorded source"):
+        checkpoint.verify_producer(pins, root)
+    bridge.unlink()
+    previous = checkpoint.emitter_source_pins(root)
+    assert previous == {k: v for k, v in pins.items() if k != "hardware/leaf_bridges.py"}
+    expected = "".join(previous[k] for k in (*checkpoint._BASE_EMITTER_FILES, "hardware/register_pair.py"))
+    assert checkpoint._emitter_digest(previous) == sha256(expected.encode("ascii")).hexdigest()
+    with pytest.raises(ValueError, match="unreviewed"):
+        checkpoint.verify_producer(previous, root)
     path = root / "hardware/register_pair.py"
     path.write_text(path.read_text() + "\n# changed emitter\n")
     with pytest.raises(ValueError, match="recorded source"):
-        checkpoint.verify_producer(pins, root)
+        checkpoint.verify_producer(previous, root)
     path.unlink()
     legacy = checkpoint.emitter_source_pins(root)
-    assert legacy == {key: h for key,h in pins.items() if key != "hardware/register_pair.py"}
+    assert legacy == {key: h for key,h in previous.items() if key != "hardware/register_pair.py"}
     expected = "".join(legacy[k] for k in checkpoint._BASE_EMITTER_FILES).encode("ascii")
     assert checkpoint._emitter_digest(legacy) == sha256(expected).hexdigest()
     with pytest.raises(ValueError, match="unreviewed"):

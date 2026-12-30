@@ -159,6 +159,24 @@ def _shortlist(context, cid, children, baseline, maximum_y, nets):
             from .tier_packing import interleave
             options = {}
             rise = 4 if context.low_profile else 10
+            # Opposed registers expose all operands along their own tier.
+            # A graph-cut score alone sees only one net here, the clock.
+            # Put the clock port over the middle of the rows and tuck the
+            # narrowest row between the two widest. The actual wire audit
+            # below still includes every one of the independent data pins.
+            if not large and 2 <= n <= 4 and all(not c.children for c in children.values()):
+                clocks = [k for k,c in children.items() if c.ports and
+                          c.ports.keys() <= context.clock_port_entities and not context.clusters[k]["cell_ids"]]
+                data = sorted((k for k in ids if k not in clocks), key=lambda k:(-sizes[k].x,k))
+                if len(clocks) == 1 and all(
+                        "north-register" in children[k].modules["leaf",k].physical.cell_poses.values() for k in data):
+                    order = tuple(data[::2] + data[1::2][::-1] + clocks)
+                    rows = ((order,),)
+                    origins = _positions(rows, sizes, 0, capacity)
+                    if origins:
+                        width = max(s.x for s in sizes.values())
+                        center = {k:p.offset(dx=(width-sizes[k].x)//2) for k,p in origins.items()}
+                        yield _score(center,sizes,nets,rise_offset=rise), rows, center, "registers"
             for _, rows, initial in best.values():
                 if not any(len(stack)>1 for row in rows for stack in row):
                     continue
@@ -258,7 +276,13 @@ def try_compact_logic(context, cid, children, maximum_y, *, fallback):
     winner, before, best = baseline, None, None
     padding = baseline.packing.get("clock_padding_blocks", 0)
     for origins, packing in _shortlist(context, cid, by_id, baseline, maximum_y, nets):
-        candidate = _route(context, cid, by_id, maximum_y, origins, packing, padding)
+        # A shorter clock tree may no longer need the extra delay space
+        # reserved by the initial packing. Re-match the real taps first.
+        candidate = None
+        if padding and getattr(context, "native_layout", False):
+            candidate = _route(context, cid, by_id, maximum_y, origins, dict(packing), 0)
+        if candidate is None:
+            candidate = _route(context, cid, by_id, maximum_y, origins, packing, padding)
         if candidate is None or candidate.unique_blocks > baseline.unique_blocks:
             continue
         if "tier_alignment" in packing and candidate.unique_blocks > winner.unique_blocks:
@@ -472,6 +496,46 @@ def _refit(context, child, *, storage):
     return facade.EgressCluster(**vars(result), exposed_ports=dict(result.ports))
 
 
+def _inward_stairs(context, node):
+    """Reconnect one spilling parent at its existing width, depth and clock ceiling."""
+    from .leaf_trunks import lower_group
+
+    cid = node.cluster_id
+    if (not getattr(context, "native_layout", False) or not node.packing.get("level_exports")
+            or not node.packing.get("export_apron") or node.packing.get("clock_padding_blocks")
+            or len(context.links_by_cluster[cid]) > 128
+            or context.prefix_options(cid).get("prefix_banks", 1) > 1):
+        return node
+    left = min(c.bounds.min.x for c in node.children) - node.bounds.min.x
+    right = node.bounds.max.x - max(c.bounds.max.x for c in node.children)
+    if max(left, right) < 16:
+        return node
+    # Keep the actual packed tiers, using a private copy for counter-
+    # balancing. No apron retries or changes to the parent's free space.
+    children = tuple(c.translated(Vec3(0,0,0)) for c in node.children)
+    packing = {**node.packing, "inward_stairs": True}
+    for field in ("lower_data_trunks", "lower_parent_trunks", "tightened_tracks", "prior_group_blocks"):
+        packing.pop(field, None)
+    try:
+        trial = facade._connect_attempt(context, cid, children, node.bounds.max.y, packing,
+                                        packing["export_apron"], dense="levels")
+        if any(p.z != trial.bounds.max.z for p in trial.exposed_ports.values()) or any(
+                p.z != trial.bounds.max.z for t in trial.modules.values()
+                for bank in (t.physical.input_ports, t.physical.output_ports)
+                for pins in bank.values() for p in pins):
+            return node
+        clocks = facade._match_subtree(context,trial)
+    except (PlacementError, ClockCapacityError):
+        return node
+    _check_clocks(context, cid, clocks)
+    trial = lower_group(context, _close_clock_gaps(context, trial))
+    a, b = node.bounds.size, trial.bounds.size
+    if b.x >= a.x or b.y > a.y or b.z > a.z or not _better_group(context,node,trial):
+        return node
+    trial.packing.update(occupied_chunks=_measure(trial)[0], prior_inward_width=a.x)
+    return trial
+
+
 def fold_group(context, children, connect):
     """Refit gate pins only after routing their enclosing wiring as well.
 
@@ -489,8 +553,9 @@ def fold_group(context, children, connect):
     if not can_fold and not any(c.ports.keys() & context.clock_port_entities for c in children):
         return connect(children)
     chosen = _choose_group(context, children, connect) if can_fold else connect(children)
-    from .leaf_trunks import lower_group
-    return lower_group(context, _close_clock_gaps(context, chosen))
+    from .leaf_trunks import close_leaf_buses, lower_group
+    tightened = lower_group(context, _close_clock_gaps(context, chosen))
+    return close_leaf_buses(context, _inward_stairs(context, tightened))
 
 
 def _choose_group(context, children, connect):
@@ -533,5 +598,5 @@ def fold_root_leaf(context, node):
         if candidate is not node and _better_group(context, node, candidate):
             node = candidate
             break
-    from .leaf_trunks import lower_group
-    return lower_group(context, _close_clock_gaps(context, node))
+    from .leaf_trunks import close_leaf_buses, lower_group
+    return close_leaf_buses(context, lower_group(context, _close_clock_gaps(context, node)))

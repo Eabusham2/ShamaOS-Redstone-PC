@@ -131,7 +131,8 @@ def gate_handoffs(physical, native, clocks):
     return direct, tuple(remaining)
 
 
-def level_exports(connected, external, child_ports, front, branch_y, clocks, clock_ports, *, inset=False):
+def level_exports(connected, external, child_ports, front, branch_y, clocks, clock_ports, *,
+                  inset=False, inward=None):
     """Retain the X/Y of ordinary data pins on the front of a stack.
 
     A multipoint connection still needs a trunk. An original port and a
@@ -150,11 +151,11 @@ def level_exports(connected, external, child_ports, front, branch_y, clocks, clo
         return {}, {}
     faces = {p for pins in connected.values() for p in pins if p.z == front}
     faces.update(p for _,p in child_ports.values() if p.z == front)
-    sides = _clear_stairs(direct, faces - set(direct.values()), branch_y, inset=inset)
+    sides = _clear_stairs(direct, faces - set(direct.values()), branch_y, inset=inset, inward=inward)
     return direct, sides
 
 
-def _clear_stairs(direct, others, branch_y, *, inset=False):
+def _clear_stairs(direct, others, branch_y, *, inset=False, inward=None):
     """Give each remaining staircase a side before reserving straight lanes.
 
     At a given height, all south-facing X stairs have the same rising
@@ -197,6 +198,19 @@ def _clear_stairs(direct, others, branch_y, *, inset=False):
             overhang = west-p.x+run if prefer_left else p.x+run-east
             if overhang >= 16 and 2*run < east-west:
                 prefer_left = not prefer_left
+        if inward is not None and abs(len(left)-len(right)) <= 1:
+            # A launch near an outer wall can leave the whole group by
+            # dozens of blocks. Try its other side, displacing at most one
+            # extra flat wire. Keep the old route as the comparison case.
+            low, high = inward
+            rise = branch_y - 4 - p.y
+            run = rise + 2*max(0, (rise-1)//10)
+            if p.x+run > high and p.x-run >= low:
+                prefer_left = True
+                sides[p] = -1
+            elif p.x-run < low and p.x+run <= high:
+                prefer_left = False
+                sides[p] = 1
         if left != right:
             sides[p] = -1 if prefer_left else 1
         # A lane displaced to the upper plane now needs its own stair.

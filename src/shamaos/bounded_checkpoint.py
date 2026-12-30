@@ -53,16 +53,19 @@ _BASE_EMITTER_FILES = (
     "hardware/logic.py", "hardware/memory.py", "hardware/routing.py",
 )
 _PAIR_EMITTER = "hardware/register_pair.py"
-_EMITTER_FILES = (*_BASE_EMITTER_FILES, _PAIR_EMITTER)
+_BRIDGE_EMITTER = "hardware/leaf_bridges.py"
+_EMITTER_FILES = (*_BASE_EMITTER_FILES, _PAIR_EMITTER, _BRIDGE_EMITTER)
 _PLACEMENT_SYMBOLS = ("PlacementError", "_translate", "_box", "translate_tile", "PlacedCluster")
 
 
 def _emission_files(package):
-    # A frozen pre-pair package never contained register_pair.py. Its
-    # original digest is still checked against the exact reviewed list.
+    # Preserve the order and exact file set of earlier frozen packages.
+    # Their digests are still checked against the reviewed producer list.
     # The live reader always requires the complete dependency set.
-    if package != PACKAGE and not (package / _PAIR_EMITTER).exists():
-        return _BASE_EMITTER_FILES
+    if package != PACKAGE and not (package / _BRIDGE_EMITTER).exists():
+        if not (package / _PAIR_EMITTER).exists():
+            return _BASE_EMITTER_FILES
+        return (*_BASE_EMITTER_FILES, _PAIR_EMITTER)
     return _EMITTER_FILES
 
 
@@ -112,7 +115,8 @@ _REVIEWED_READER = "2527d4280318f79fef9683b3bbbeafda2279cb02e607720580f4bef0f052
 
 
 def _emitter_digest(pins):
-    files = _EMITTER_FILES if _PAIR_EMITTER in pins else _BASE_EMITTER_FILES
+    files = _EMITTER_FILES if _BRIDGE_EMITTER in pins else (
+        (*_BASE_EMITTER_FILES, _PAIR_EMITTER) if _PAIR_EMITTER in pins else _BASE_EMITTER_FILES)
     return hashlib.sha256("".join(pins[name] for name in files).encode("ascii")).hexdigest()
 
 
@@ -693,7 +697,7 @@ def _seal_component(artifact, *, expected_sha256, mapped, mapped_sha256,
                 raise ValueError("complete mapped/native cell inventory differs")
             from .hardware.contours import profile_boxes
             metadata = deepcopy({"manifest": part.manifest(), "bounds": part.bounds,
-                "contours": profile_boxes(part.placed),
+                "contours": profile_boxes(part.placed, pockets=True),
                 "circuit_blocks": part.placed.unique_blocks,
                 "clock_loads": part.input_clock_loads(),
                 "surface_y": part.surface_y, "maximum_y": part.maximum_y,

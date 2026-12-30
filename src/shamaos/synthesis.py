@@ -82,10 +82,10 @@ class PhysicalNetlist:
         kind = self.cell_types[name]
         folded = self.folded_registers if normalize_cell_type(kind) == "DFF" else self.folded_gates
         key = kind, self.uses_narrow_cell(name), self.packed_cells, folded
-        # A return routed behind a selector has more literal blocks than
-        # a normal DFF. Other poses preserve the four-field inventory key.
+        # Register returns and gates aligned to register pitch have their
+        # own literal inventories. Ordinary poses preserve the old key.
         pose = self.cell_poses.get(name, "")
-        return (*key, pose) if pose.startswith("return") else key
+        return (*key, pose) if pose.startswith(("return", "north-")) else key
 
     def cell_template(self, name):
         kind, narrow, packed, folded = self.cell_variant(name)[:4]

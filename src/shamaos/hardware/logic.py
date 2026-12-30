@@ -672,9 +672,10 @@ NARROW_TEMPLATES["DFF"] = replace(
 )
 
 
-def _short_pair(origin,component,*,kind):
-    """Two input lanes and one output lane, one empty block apart."""
-    for x in (0,2):
+def _short_pair(origin,component,*,kind,pitch=2):
+    """Two inputs and one output, aligned for a gate or a register row."""
+    out = pitch+2
+    for x in (0,pitch):
         if kind in ("OR","NOR","CLOCK_OR"):
             yield from _dust(origin,x,0,component)
             yield from _repeater(origin,x,-1,"north",component)
@@ -683,22 +684,22 @@ def _short_pair(origin,component,*,kind):
                     yield from _dust(origin,x,z,component)
         else:
             negative = (kind in ("AND","NAND") or (kind=="ANDNOT" and x==0)
-                        or (kind=="ORNOT" and x==2))
+                        or (kind=="ORNOT" and x==pitch))
             yield from _inverted_input(origin,component,x,invert=negative)
     z = -2 if kind in ("OR","CLOCK_OR") else -4
-    for x in range(5):
-        if x==3 and kind not in ("NOR","ANDNOT"):
+    for x in range(out+1):
+        if x==out-1 and kind not in ("NOR","ANDNOT"):
             yield from _repeater(origin,x,z,"east",component)
         else:
             yield from _dust(origin,x,z,component)
     if kind in ("AND","NOR","ANDNOT"):
-        yield from _repeater(origin,4,-3,"south",component)
-        yield _place(origin,4,1,-2,SUPPORT,component)
-        yield _place(origin,4,1,-1,WALL_TORCH_S,component)
-        yield from _dust(origin,4,0,component)
+        yield from _repeater(origin,out,-3,"south",component)
+        yield _place(origin,out,1,-2,SUPPORT,component)
+        yield _place(origin,out,1,-1,WALL_TORCH_S,component)
+        yield from _dust(origin,out,0,component)
     else:
         for row in range(z+1,1):
-            yield from _dust(origin,4,row,component)
+            yield from _dust(origin,out,row,component)
 
 
 # Actual names and input order are identical across the three footprints.
@@ -742,43 +743,47 @@ for _n, _pairs in (("AO21",1),("AO22",2)):
         emitter=partial(_compound, pairs=_pairs, conjunction=True, pitch=2, positive=True))
 
 
-def _folded_select(origin, component, *, invert, reverse=False):
+def _folded_select(origin, component, *, invert, reverse=False, pitch=2):
     """Merge the select at the data inputs and turn both products inward."""
     # At tick two the two dust lanes carry (A | S) and (B | !S).
     # They are isolated from each input by a diode or the selector torch.
-    for x in (0, 4):
+    right, out = pitch*2, pitch*2+2
+    for x in (0, right):
         yield from _dust(origin, x, 0, component)
         yield from _repeater(origin, x, -1, "north", component, delay=2)
         yield from _dust(origin, x, -2, component)
         yield from _repeater(origin, x, -3, "north", component)
         yield _place(origin, x, 1, -4, SUPPORT, component)
-    yield from _dust(origin, 2, 0, component)
-    yield from _repeater(origin, 2, -1, "north", component)
-    yield _place(origin, 2, 1, -2, SUPPORT, component)
+    yield from _dust(origin, pitch, 0, component)
+    yield from _repeater(origin, pitch, -1, "north", component)
+    yield _place(origin, pitch, 1, -2, SUPPORT, component)
     if reverse:
-        yield _place(origin, 1, 1, -2, WALL_TORCH_W, component)
-        yield from _repeater(origin, 3, -2, "east", component)
+        yield _place(origin, pitch-1, 1, -2, WALL_TORCH_W, component)
+        yield from _repeater(origin, pitch+1, -2, "east", component)
     else:
-        yield from _repeater(origin, 1, -2, "west", component)
-        yield _place(origin, 3, 1, -2, WALL_TORCH_E, component)
+        yield from _repeater(origin, pitch-1, -2, "west", component)
+        yield _place(origin, pitch+1, 1, -2, WALL_TORCH_E, component)
+    for x in range(1,pitch-1):
+        yield from _dust(origin,x,-2,component)
+        yield from _dust(origin,right-x,-2,component)
 
     # Their NOR outputs form the complement of the selected bit at tick
     # four. Restore the specified polarity and exact six/seven-tick delay.
     yield _place(origin, 1, 1, -4, WALL_TORCH_E, component)
-    yield _place(origin, 3, 1, -4, WALL_TORCH_W, component)
-    for x in range(1, 4):
+    yield _place(origin, right-1, 1, -4, WALL_TORCH_W, component)
+    for x in range(1, right):
         yield from _dust(origin, x, -5, component)
     if not invert:
-        yield from _return_bus(origin, component, 6, -5, invert=True, tight=True)
+        yield from _return_bus(origin, component, out, -5, invert=True, tight=True)
         return
-    yield from _repeater(origin, 4, -5, "east", component)
-    yield from _dust(origin, 5, -5, component)
-    yield from _dust(origin, 6, -5, component)
+    yield from _repeater(origin, right, -5, "east", component)
+    yield from _dust(origin, right+1, -5, component)
+    yield from _dust(origin, out, -5, component)
     for z in range(-4, 1):
         if z in (-3, -1):
-            yield from _repeater(origin, 6, z, "south", component)
+            yield from _repeater(origin, out, z, "south", component)
         else:
-            yield from _dust(origin, 6, z, component)
+            yield from _dust(origin, out, z, component)
 
 
 def _parity_bridge(origin, component, *, invert):
@@ -887,10 +892,26 @@ def oriented_template(kind, narrow, packed, folded, pose, turns=0):
 
     F and M select the normal or mirrored body. The remaining letters give
     physical input locations for each logical pin in alphabetic order.
-    A quarter turn changes the access face, so the single-face leaf router
-    only selects F/M. Rotated templates expose their new physical pins.
+    A quarter turn changes the access face. A register row can put a
+    matching gate across its private data pins, on a higher north face.
     """
     source = template_for(kind, narrow=narrow, packed=packed, folded=folded)
+    if (pose == "north-register" and type(turns) is int and turns == 0 and packed):
+        key = normalize_cell_type(kind)
+        if key in ("XOR", "XNOR"):
+            source = PACKED_TEMPLATES[key]
+        elif key in ("MUX", "NMUX"):
+            source = replace(PACKED_TEMPLATES[key], width=15, depth=6,
+                pins={k: Vec3(x,1,0) for k,x in (("A",0),("S",6),("B",12),("Y",14))},
+                emitter=partial(_folded_select, invert=key == "NMUX", pitch=6))
+        elif key in ("AND","OR","NOR","NAND","ANDNOT","ORNOT"):
+            source = replace(PACKED_TEMPLATES[key], width=9, depth=3 if key == "OR" else 5,
+                pins={k: Vec3(x,1,0) for k,x in (("A",0),("B",6),("Y",8))},
+                emitter=partial(_short_pair, kind=key, pitch=6))
+        else:
+            raise ValueError("gate has no register-aligned north face")
+        # Half-turn plus reflection preserves the lane order.
+        pose, turns = "M" + "".join(sorted(source.pins.keys()-{"Y"})), 2
     if (type(pose) is str and pose.startswith(("return", "reverse-data"))
             and type(turns) is int and turns == 0 and packed and folded):
         from .register_pair import pair_template
