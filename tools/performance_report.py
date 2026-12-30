@@ -11,17 +11,23 @@ from shamaos.os_image import build_default_os_image
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def measurements(directory):
+def measurements(directory, *, architecture="balanced"):
     """Do not combine different firmware or hardware revisions in the same chart."""
     def read(path):
         return json.loads((directory / path).read_text(encoding="utf-8"))
 
-    editing = read("compact-rtl/session.json")
-    apps = read("flash-apps/session.json")
-    samples = read("app-cycles.json")
+    if architecture == "reference":
+        bundle = read("processor-reference.json")
+        editing, apps, samples = (bundle[k] for k in ("editor","apps","periodic"))
+    elif architecture == "balanced":
+        editing = read("compact-rtl/session.json")
+        apps = read("flash-apps/session.json")
+        samples = read("app-cycles.json")
+    else:
+        raise ValueError("unknown processor schedule")
     code = sha256(build_default_os_image().image).hexdigest()
     rtl = _digest(_sources(ROOT))
-    if len({item.get("architecture", "reference") for item in (editing, apps, samples)}) != 1:
+    if {item.get("architecture", "reference") for item in (editing, apps, samples)} != {architecture}:
         raise ValueError("incompatible RTL architectures in performance evidence")
     for item in (editing, apps, samples):
         if (item["firmware_sha256"] != code or item["rtl_source_digest"] != rtl
@@ -52,7 +58,6 @@ def measurements(directory):
             raise ValueError("inconsistent concurrent dashboard sample")
         intervals[name] = (total, count)
         overlap[name] = [started, finished, work, busy]
-    # Each older value is from the same sequence in ce55caa.
     return dict(
         raw=RAW, firmware=code[:12], sources=rtl[:12],
         startup=editing["frames"][0]["core_edges"],
@@ -64,7 +69,8 @@ def measurements(directory):
 
 
 def render(directory):
-    payload = json.dumps(measurements(directory), separators=(",", ":"), allow_nan=False)
+    measured = {k:measurements(directory,architecture=k) for k in ("reference","balanced")}
+    payload = json.dumps(measured, separators=(",", ":"), allow_nan=False)
     return TEMPLATE.replace("@DATA@", payload.replace("<", "\\u003c"))
 
 
@@ -109,6 +115,7 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 <div class="mode" role="group" aria-label="Clock setting">
 <button id="normal" aria-pressed="false">Normal</button><button id="turbo" aria-pressed="true">Turbo</button>
 </div>
+<label>Processor schedule<select id="schedule"><option value="balanced">Balanced</option><option value="reference">Reference</option></select></label>
 <label>Example divider tap<select id="tap"></select></label>
 <label>Redstone ticks per second<input type="number" id="rate" min="0.000001" max="1000000000000" step="any" value="10" required></label>
 <small>10 is the nominal baseline. Higher rates assume the host can sustain them.</small>
@@ -128,10 +135,10 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 </div></div>
 <p class="warn" id="limit">Time estimates assume all chunks stay active and every cycle succeeds. No Minecraft runtime speed has been verified.</p>
 <section><h2>How much work changed?</h2>
-<p>Both runs include the same input sequence. The current PC fills its 8 KiB cache and RAM backing together. The measurements include display work and input handling.</p>
+<p>Both runs include the same input sequence. Both schedules use the same 8 KiB executable cache and RAM backing. The measurements include display work and input handling.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Core cycles and estimated time">
-<table><thead><tr><th>Workflow</th><th>Earlier cycles</th><th>Current cycles</th><th>Reduction</th><th>Estimated time</th></tr></thead><tbody id="runs"></tbody></table></div>
-<p class="note">Earlier runs use ce55caa. The program workflow includes a power cycle, reopening a file, assembling instructions and returning Home. The app workflow visits Miner, Monitor, Terminal, Calculator, Settings and Paint. Both runs open Monitor’s allocation page.</p>
+<table><thead><tr><th>Workflow</th><th>Reference cycles</th><th>Balanced cycles</th><th>Reduction</th><th>Estimated time</th></tr></thead><tbody id="runs"></tbody></table></div>
+<p class="note">The time column uses the selected schedule and clock. The program workflow includes a power cycle, reopening a file, assembling instructions and returning Home. The app workflow visits Miner, Monitor, Terminal, Calculator, Settings and Paint. Both runs open Monitor’s allocation page.</p>
 </section>
 <section><h2>Editor and Miner</h2><p id="editing"></p>
 <div class="scroll" tabindex="0" role="region" aria-label="Mining work and attempts"><table>
@@ -145,7 +152,7 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 </details></section>
 <footer><span id="revision"></span><span>OFFLINE CALCULATOR</span></footer></main>
 <script>
-const data=@DATA@;
+const samples=@DATA@;
 const el=id=>document.getElementById(id), output=(id,value)=>{el(id).textContent=value};
 const fmt=(v,d=0)=>v.toLocaleString('en-US',{maximumFractionDigits:d});
 const precise=v=>v<.001||v>=1e6?v.toExponential(3):v.toLocaleString('en-US',{maximumSignificantDigits:5});
@@ -164,18 +171,20 @@ const rows=(id,items)=>{
    for(const value of line)r.insertCell().textContent=value;
  }
 };
-const scenarios=[['Boot to Desktop',204807,data.startup],['Editor to program return',1863251,data.program],['Six additional apps',2313981,data.apps]];
+const scenarios=[['Boot to Desktop','startup'],['Editor to program return','program'],['Six additional apps','apps']]
+ .map(([label,key])=>[label,samples.reference[key],samples.balanced[key]]);
 function update(){
+ const schedule=el('schedule').value, data=samples[schedule];
  const k=Number(el('tap').value), rate=el('rate').valueAsNumber;
  const ticks=data.raw*2**(k+1)*(turbo?1:2);
  const valid=el('rate').checkValidity() && Number.isFinite(rate);
  const at=n=>valid?duration(n*ticks/rate):'—';
- output('setting',(imported?'LOADED PROFILE':'EXAMPLE')+' / TAP '+k+' / '+(turbo?'TURBO':'NORMAL'));
+ output('setting',(imported?'LOADED PROFILE':'EXAMPLE')+' / '+schedule.toUpperCase()+' / TAP '+k+' / '+(turbo?'TURBO':'NORMAL'));
  output('period',valid?at(1)+' per cycle':'Enter a valid rate');
  output('ticks',fmt(ticks));output('hz',valid?precise(rate/ticks)+' Hz':'—');
  output('relation',turbo?'Every complete fast pulse reaches the core.':'One of every two fast pulses reaches the core.');
  for(const key of ['normal','turbo'])el(key).setAttribute('aria-pressed',String((key==='turbo')===turbo));
- rows('runs',scenarios.map(([title,a,b])=>[title,fmt(a),fmt(b),fmt((1-b/a)*100,1)+'%',at(b)]));
+ rows('runs',scenarios.map(([title,a,b])=>[title,fmt(a),fmt(b),fmt((1-b/a)*100,1)+'%',at(schedule==='balanced'?b:a)]));
  for(const [i,[,a,b]] of scenarios.entries()){
    const track=document.createElement('span'),fill=document.createElement('i');
    track.className='bar';fill.style.width=((1-b/a)*100)+'%';track.append(fill);
@@ -185,6 +194,9 @@ function update(){
    output(name,at(total/count));
    return [name==='native'?'Native SHA':'CPU software',fmt(total),fmt(count),fmt(total/count,2),valid?precise(count*rate/(total*ticks)):'—'];
  }));
+output('editing','The A, B and C keys took '+data.keys.map(x=>fmt(x)).join(', ')+' core cycles respectively. They committed '+data.rows.join(', ')+' rows out of 180.');
+output('overlap','While the GPU drew the new dashboard, the CPU started '+fmt(data.overlap.native[0])+' native attempts and completed '+fmt(data.overlap.native[1])+'. The separate software run overlapped '+fmt(data.overlap.software[2])+' cycles of work with drawing.');
+output('revision','RTL '+data.sources+' / FLASH '+data.firmware);
 }
 function example(message){
  imported=null;request++;output('source',message||'Examples only. No tap is confirmed for the complete PC.');
@@ -192,14 +204,16 @@ function example(message){
 }
 el('turbo').onclick=()=>{turbo=true;update()};
 el('normal').onclick=()=>{turbo=false;update()};
-el('rate').oninput=update;el('tap').onchange=()=>example();
+el('rate').oninput=update;el('tap').onchange=el('schedule').onchange=()=>example();
 el('file').onchange=async event=>{
  const file=event.target.files[0];if(!file)return;
  const task=++request;event.target.value='';
  try{
    const doc=JSON.parse(await file.text()), p=doc.clock_profile;
    if(task!==request)return;
-   const k=p.core_bit, fast=data.raw*2**(k+1);
+   const schedule=doc.architecture??'reference';
+   if(!['reference','balanced'].includes(schedule)) throw new Error();
+   const data=samples[schedule],k=p.core_bit, fast=data.raw*2**(k+1);
    const limits=Object.values(p.local_minimum_ticks);
    if(!limits.length || limits.some(x=>!Number.isSafeInteger(x)||x<0) ||
       p.local_minimum_ticks[p.critical]!==p.minimum_period_ticks ||
@@ -212,14 +226,11 @@ el('file').onchange=async event=>{
       p.normal_period_ticks!==fast*2||!Number.isInteger(p.minimum_period_ticks)||p.minimum_period_ticks<=0||
       p.minimum_period_ticks>fast||p.turbo_margin_ticks!==fast-p.minimum_period_ticks||
       p.normal_margin_ticks!==fast*2-p.minimum_period_ticks)throw new Error();
-   imported=p;el('tap').value=String(k);
-   output('source','Loaded static profile. The limiting path is '+p.critical+'. Turbo margin is '+fmt(p.turbo_margin_ticks)+' redstone ticks. No file was uploaded.');
+   imported=p;el('tap').value=String(k);el('schedule').value=schedule;
+   output('source','Loaded static profile for '+schedule+'. The limiting path is '+p.critical+'. Turbo margin is '+fmt(p.turbo_margin_ticks)+' redstone ticks. No file was uploaded.');
    update();
  }catch{if(task===request)example('Could not confirm a safe static profile. Showing an example.')}
 };
-output('editing','The A, B and C keys took '+data.keys.map(x=>fmt(x)).join(', ')+' core cycles respectively. They committed '+data.rows.join(', ')+' rows out of 180.');
-output('overlap','While the GPU drew the new dashboard, the CPU started '+fmt(data.overlap.native[0])+' native attempts and completed '+fmt(data.overlap.native[1])+'. The separate software run overlapped '+fmt(data.overlap.software[2])+' cycles of work with drawing.');
-output('revision','RTL '+data.sources+' / FLASH '+data.firmware);
 update();
 </script></body></html>
 """

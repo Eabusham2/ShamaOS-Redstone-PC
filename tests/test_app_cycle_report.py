@@ -78,6 +78,11 @@ def test_clock_calculator_uses_complete_sessions_and_rejects_unrelated_runs(tmp_
 
     assert render(EVIDENCE) == (EVIDENCE/"performance.html").read_text(encoding="utf-8")
     metrics = measurements(EVIDENCE)
+    old = measurements(EVIDENCE,architecture="reference")
+    assert all(metrics[k]<old[k] for k in ("program","startup","apps"))
+    assert metrics["sources"]==old["sources"] and old["firmware"]==metrics["firmware"]
+    with pytest.raises(ValueError,match="unknown processor"):
+        measurements(EVIDENCE,architecture="unrecognized")
     assert metrics["raw"] == 70
     assert metrics["program"] > metrics["startup"] > 0
     assert metrics["apps"] > metrics["startup"]
