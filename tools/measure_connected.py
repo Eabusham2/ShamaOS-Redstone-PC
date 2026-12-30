@@ -37,7 +37,7 @@ SCHEDULES = ("reference","balanced","registers")
 
 def recipe(name, *, dense=False):
     """Use the same small set of prewired candidates for both schedules."""
-    if not dense and name in ("u_cpu","u_gpu","u_input_capture",SHELL_LOGIC_INSTANCE):
+    if not dense and name in ("u_cpu","u_gpu","u_input_capture","u_display_bridge",SHELL_LOGIC_INSTANCE):
         return dict(port_budget=120 if name in ("u_cpu","u_gpu") else 80, stacked_logic=True,
                     dense_logic=True, low_profile=True, native_layout=True,
                     localize=True, stacked_rows=True)

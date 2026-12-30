@@ -41,7 +41,7 @@ def clock_loads(physical, partitions):
                 raise ValueError("two clock loads alias the same shell contact")
             loads[point] = ClockLoad(ticks, count, f"{name}.{pin}[{index}]")
     for name, kind in physical.cell_types.items():
-        cell = template_for(kind)
+        cell = physical.cell_template(name)
         if cell.edge_triggered:
             offset = cell.pins["C"]
             point = physical.cell_origins[name].offset(offset.x, offset.y, offset.z)
@@ -364,11 +364,12 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
     from .fabric_routes import plan_fabric_routes
     nets = tuple(ExternalNet(f"shell-bit-{net.bit}", net.source.pos,
                              tuple(p.pos for p in net.sinks)) for net in physical.nets)
+    shell_columns = compact_links and "u_shell_logic" in partitions and physical.narrow_registers
     routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
         trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,
         endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds,
-        register_bank=partitions.get("u_registers"))
+        register_bank=partitions.get("u_registers"), shell_columns=shell_columns)
     def program(plan):
         if physical.track_pitch == 3:
             from .compact_links import close_shell_tracks
@@ -378,7 +379,7 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
     if compact_links:
         from .compact_links import shorter_links
         candidate = shorter_links(routes, routing, maximum_y=maximum_y,
-                                  fixed_prefixes="u_registers" in partitions)
+                                  fixed_prefixes=shell_columns or "u_registers" in partitions)
         if candidate is not routes:
             try:
                 return program(candidate)

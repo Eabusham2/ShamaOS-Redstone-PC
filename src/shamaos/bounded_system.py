@@ -453,6 +453,9 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     macros = {name: MacroInstance(name, part.top, part) for name, part in partitions.items()}
     physical = build_physical_netlist(shell_mapped, top=shell_top, origin=shell_origin,
         macro_instances=macros, routing_branch_y=branch_y, routing_trunk_y=trunk_y, minimum_build_y=minimum)
+    from .hardware.receipt_row import receipt_row, native_access as receipt_access
+    if compact_routes:
+        physical = receipt_row(physical)
     if close_tracks:
         physical = replace(physical, track_pitch=3)
     local = tuple(physical._iter_local_placements("shell-native"))
@@ -487,6 +490,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             raise ValueError("shell native placement intrudes into a complete bounded partition")
         native_access = {p: ("north",) for ports in (physical.input_ports, physical.output_ports)
                          for pins in ports.values() for p in pins}
+        native_access.update(receipt_access(physical))
         routing = merge_interfaces(*contracts, RoutingInterfaces(native_access, local, {}, (), minimum))
         if not compact_routes:
             break

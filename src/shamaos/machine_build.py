@@ -552,6 +552,8 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     provisional = build_physical_netlist(shell_mapped, top=shell_top,
         origin=Vec3(0, minimum_y, 0), minimum_build_y=minimum_y,
         macro_instances={key: MacroInstance(key, part.top, part) for key, part in row.items()})
+    from .hardware.receipt_row import receipt_row
+    provisional = receipt_row(provisional)
     native_right = max(provisional.manifest()["max_x"],
                        max((p.x for pins in provisional.input_ports.values() for p in pins), default=0))
     fixed = Vec3(right - native_right, minimum_y, 0)
@@ -630,6 +632,11 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
         from .hardware.device_columns import device_columns
         slots = device_columns(device_geometry,provisional.input_ports,provisional.output_ports)
     def trials():
+        from .board_bands import controller_bands
+        yield from controller_bands(positioned, center=origin, minimum_y=minimum_y,
+                                    roof=limits["roof"], layouts=layouts)
+        if layouts is not None and all(k.startswith("tight-bus") for k in layouts):
+            return
         settings = dict(provisional=provisional, shell_origin=shell_origin, minimum_y=minimum_y,
                         roof=limits["roof"], device_slots=slots)
         seeds = []
@@ -642,7 +649,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
             yield from interlock_trials(seeds, **settings)
 
     for label, group in trials():
-        if label.startswith(("tight-counter-", "tight-contour-")):
+        if label.startswith(("tight-counter-", "tight-contour-", "tight-bus")):
             # Measure this pose against the previous winner after that
             # winner has had its own data paths and clocks shortened.
             level = max(p.bounds.max.y for p in group.values()) + SHELL_BRANCH_CLEARANCE
@@ -726,8 +733,11 @@ def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered,
             return (result, delivery_period(result),
                     result.shell.wiring.panel_report["feedback_minimum_ticks"])
 
-        schedule, connected, minimum, bound, local_plan = connect_local_clock(
-            bridge, fifo, parts, initial)
+        from .hardware.shell_columns import repeat_geometry
+        cache = []
+        with repeat_geometry(cache):
+            schedule, connected, minimum, bound, local_plan = connect_local_clock(
+                bridge, fifo, parts, initial)
         connected.shell.source["local_clock_plan"] = local_plan
         connected.shell.source["input_schedule"] = dict(schedule.report(),
             delivery_minimum_ticks=minimum, feedback_minimum_ticks=bound, raw_controls=26,
@@ -745,11 +755,12 @@ def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered,
             bind_panel_clocks(shell, path, candidate)
             frame = connected.shell.physical
             source = connected.shell.source
-            trial = prepare_bounded_logic(path, shell_top="shama_soc", partitions=dict(connected.partitions),
-                shell_origin=frame.origin, branch_y=frame.routing_branch_y, trunk_y=frame.routing_trunk_y,
-                front_clearance=source["front_clearance_blocks"], compact_routes=True,
-                compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
-                device_geometry=paired, from_east=source.get("east_sweep",False))
+            with repeat_geometry(cache):
+                trial = prepare_bounded_logic(path, shell_top="shama_soc", partitions=dict(connected.partitions),
+                    shell_origin=frame.origin, branch_y=frame.routing_branch_y, trunk_y=frame.routing_trunk_y,
+                    front_clearance=source["front_clearance_blocks"], compact_routes=True,
+                    compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
+                    device_geometry=paired, from_east=source.get("east_sweep",False))
             trial = restore_compact_routes(trial,layered=profile!="reference")
             minimum = delivery_period(trial)
             bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]

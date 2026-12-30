@@ -416,6 +416,7 @@ def plan_fabric_routes(
     short_landings: bool = False,
     folded=frozenset(),
     register_bank=None,
+    shell_columns: bool = False,
 ) -> FabricRoutes:
     """Plan all escapes jointly before choosing any automatic track.
 
@@ -481,6 +482,14 @@ def plan_fabric_routes(
                               _bounds(escapes, rows, branch_y, trunk_y))
         _check_upper(result, upper, [box for box in boxes if box.max.y >= branch_y - 2])
         return result
+
+    if shell_columns:
+        if targets is not None or folded or compact_walls or not short_landings:
+            raise ValueError("shell columns require automatic short landings")
+        from .shell_columns import shell_prefixes
+        return finish(shell_prefixes(points, capture(), access=access or {}, branch_y=branch_y,
+            minimum_y=minimum_y, maximum_y=maximum_y, endpoint_bounds=endpoint_bounds or {},
+            boxes=boxes, register_bank=register_bank))
 
     if register_bank is not None:
         # Bottom selects and Q taps use the same face. Reserve their
