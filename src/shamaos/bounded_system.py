@@ -402,7 +402,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
                           shell_origin: Vec3, branch_y=300, trunk_y=304,
                           maximum_y=319, track_base_z=None, front_clearance=96, compact_routes=False,
                           compact_links=False, close_tracks=False, device_geometry=None, from_east=False,
-                          west_front=False, column_center=None):
+                          west_front=False, column_center=None, column_pitch=3, height_buses=False):
     """Return the same ports/manifest/emitter seam consumed by system_build.
 
     All child artifacts must already be fully placed. Their original mapped
@@ -505,7 +505,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         try:
             wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
                                 compact_links=compact_links, from_east=from_east,
-                                clock_first=west_front, column_center=column_center)
+                                clock_first=west_front, column_center=column_center, column_pitch=column_pitch,
+                                height_buses=height_buses)
         except ValueError as exc:
             if "cannot isolate physical endpoint" not in str(exc) or gap >= 6 * len(routing.access) + 32:
                 raise
@@ -523,6 +524,10 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     if compact_routes:
         source["front_clearance_blocks"] = gap
         source["raised_device_ports"] = compact_links
+        if column_pitch != 3:
+            source["column_pitch"] = column_pitch
+        if height_buses:
+            source["height_buses"] = True
         if from_east:
             source["east_sweep"] = True
         if close_tracks:

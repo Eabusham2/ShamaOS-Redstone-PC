@@ -45,6 +45,49 @@ def test_adjacent_pins_keep_independent_signals_and_strength():
         assert _literal_ticks(states,n.source,n.sinks[0]) == estimates[n.name]
 
 
+def test_two_block_parallel_branches_keep_three_block_turns_and_clock_clearance():
+    from shamaos.hardware.compact_links import close_shell_tracks
+    from test_wall_routes import _check_isolation
+
+    nets, links = _array(32)
+    base = _plan(nets,links)
+    trial = close_shell_tracks(_plan(nets,links,column_pitch=2),links)
+    coords = sorted(e.branch_x for e in trial.escapes.values())
+    assert min(b-a for a,b in zip(coords,coords[1:]))==2
+    assert trial.track_spacing==3 and len(set(z%3 for z in trial.track_zs))==1
+    assert trial.report()["emitted_route_placements"]<base.report()["emitted_route_placements"]
+    _check_isolation(trial,links.obstacles)
+    states = _literal_states(chain(links.obstacles,trial.iter_placements()))
+    limits = {d.name:d.ticks for d in trial.iter_delays()}
+    for n in nets:
+        assert _literal_ticks(states,n.source,n.sinks[0])==limits[n.name]
+    for invalid in (1,True,2.0,4):
+        with pytest.raises(ValueError,match="dedicated"):
+            _plan(nets,links,column_pitch=invalid)
+    with pytest.raises(ValueError,match="dedicated"):
+        _plan(nets,links,column_pitch=2,shell_columns=False)
+
+
+def test_two_block_receivers_remain_isolated_in_redstone_engine():
+    from shamaos.hardware.compact_links import close_shell_tracks
+    from test_mchprs_runtime import run_case
+
+    nets,links = _array(16)
+    plan = close_shell_tracks(_plan(nets,links,column_pitch=2),links)
+    def move(p):
+        return p.offset(300,80,180)
+    inputs = {n.name:move(n.source).offset(dz=-2) for n in nets}
+    outputs = {n.name:move(n.sinks[0]) for n in nets}
+    blocks = [replace(p,pos=move(p.pos)) for p in chain(links.obstacles,plan.iter_placements())]
+    steps = [dict(drive={n.name:bool(word&(1<<i)) for i,n in enumerate(nets)},ticks=100)
+             for word in (0xaaaa,0x5555,0x00ff,0xff00,0xffff,0)]
+    observed = run_case(blocks,inputs,outputs,steps,capture_trace=True)
+    for path in plan.iter_delays():
+        key = path.name
+        expected = [False]*(path.ticks-1)+[s["drive"][key] for s in steps for _ in range(s["ticks"])]
+        assert observed["traces"][key]==expected[:600]
+
+
 def test_only_identical_geometry_can_reuse_prefixes(monkeypatch):
     nets, links = _array(8)
     real = shell_columns._route

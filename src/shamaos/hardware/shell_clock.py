@@ -359,7 +359,7 @@ class ShellWiring:
 
 
 def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False, from_east=False,
-               clock_first=False, column_center=None):
+               clock_first=False, column_center=None, column_pitch=3, height_buses=False):
     """Use one shared layout for timing, resource accounting and physical emission."""
     from .external_router import ExternalNet
     from .fabric_routes import plan_fabric_routes
@@ -367,16 +367,19 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
                              tuple(p.pos for p in net.sinks)) for net in physical.nets)
     shell_columns = compact_links and "u_shell_logic" in partitions and physical.narrow_registers
     clock_pins = ()
+    approach = None
     if clock_first:
+        from .shell_columns import processor_approach
         clock = partitions["u_clock_control"]
         clock_pins = tuple(p for bank in (clock.input_ports,clock.output_ports)
                            for pins in bank.values() for p in pins)
+        approach = processor_approach(partitions,physical.origin,layered=height_buses)
     routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
         trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,
         endpoint_bounds=routing.endpoint_bounds, obstacle_bounds=routing.obstacle_bounds,
         register_bank=partitions.get("u_registers"), shell_columns=shell_columns,
-        clock_pins=clock_pins, column_center=column_center)
+        clock_pins=clock_pins, column_center=column_center, column_pitch=column_pitch,approach=approach)
     def program(plan):
         if physical.track_pitch == 3:
             from .compact_links import close_shell_tracks

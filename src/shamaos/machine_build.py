@@ -575,9 +575,9 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     offset = Vec3(origin.x - native_right//2 - ordered.shell_origin.x, 0, origin.z)
     positioned = {name: part.translated(offset) for name, part in ordered.partitions.items()}
     shell_origin = ordered.shell_origin.offset(offset.x, 0, offset.z)
-    from .board_bands import initial_clearance
+    from .board_bands import initial_clearance, wiring_options
     def connect(group, level, close, *, close_tracks=False, from_east=False, west_front=False,
-                column_center=None, clearance=16):
+                column_center=None, clearance=16, column_pitch=3, height_buses=False):
         # Match the gate row to the top of the surrounding stacks with
         # one routing pitch of headroom for the templates and their ties.
         # Keep the ground-level row unchanged for the reference layouts.
@@ -589,7 +589,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
             shell_origin=gate_origin, branch_y=level, trunk_y=level+trunk_y-branch_y,
             front_clearance=clearance, compact_routes=True, compact_links=close or device_geometry is not None,
             close_tracks=close_tracks, device_geometry=device_geometry, from_east=from_east,
-            west_front=west_front, column_center=column_center)
+            west_front=west_front, column_center=column_center, column_pitch=column_pitch, height_buses=height_buses)
     from .fold_placement import fold_components
     from .shell_placement import use_clock_front
     choices, failed = [], []
@@ -674,9 +674,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
                     continue
                 try:
                     candidate = connect(group, level, True, close_tracks=True, from_east=east,
-                                        west_front=label in ("tight-bus-west","tight-bus-center"),
-                                        column_center=origin.x-900 if label=="tight-bus-center" else None,
-                                        clearance=initial_clearance(label))
+                                        clearance=initial_clearance(label),**wiring_options(label,origin.x))
                 except (ValueError, WorldWriteError) as error:
                     failed.append((name, str(error)[:400]))
                 else:
@@ -780,7 +778,8 @@ def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered,
                     front_clearance=source["front_clearance_blocks"], compact_routes=True,
                     compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
                     device_geometry=paired, from_east=source.get("east_sweep",False),
-                    west_front=source.get("west_front",False), column_center=source.get("column_center"))
+                    west_front=source.get("west_front",False), column_center=source.get("column_center"),
+                    column_pitch=source.get("column_pitch",3),height_buses=source.get("height_buses",False))
             trial = restore_compact_routes(trial,layered=profile!="reference")
             minimum = delivery_period(trial)
             bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]

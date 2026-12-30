@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from heapq import heappop, heappush
 
 from .external_router import _PrefixReservations, _plan_escapes
@@ -92,16 +93,42 @@ def clear_runs(columns, access, branch_y, boxes, owners):
     return runs
 
 
-def nearest_columns(points, branch_y, occupied):
+@dataclass(frozen=True)
+class Approach:
+    early: frozenset = frozenset()
+    west: frozenset = frozenset()
+    front: int | None = None
+
+
+def processor_approach(parts,origin,*,layered=False):
+    """Protect the recessed clock face when a bank flanks the processor."""
+    front = origin.z-50 if layered else None
+    bank = parts.get("u_registers")
+    if bank is None or bank.bounds.max.z>=parts["u_cpu"].bounds.max.z:
+        return Approach(front=front)
+    cpu = parts["u_cpu"].bounds
+    clock = parts["u_clock_control"]
+    edge = clock.collision_boxes[0].max.x
+    first = frozenset(p for group in (clock.input_ports,clock.output_ports)
+                      for pins in group.values() for p in pins if p.x<=edge)
+    west = frozenset(clock.output_ports["core_clk"]) if bank.bounds.max.x<cpu.min.x else frozenset()
+    return Approach(first,west,front)
+
+
+def nearest_columns(points, branch_y, occupied, *, pitch=3, west=()):
     """Keep parallel taps two blocks apart climbing in the same direction."""
-    slots = _Columns()
+    if type(pitch) is not int or pitch not in (2,3):
+        raise ValueError("parallel branch columns require two or three blocks")
+    slots = _Columns(pitch)
     for x in sorted(occupied):
         slots.reserve(x)
     contacts = set(points)
     columns = {}
     for p in points:
         reach = _reach(p, branch_y)
-        if p.offset(dx=2) in contacts or p.offset(dx=-2) in contacts:
+        if p in west:
+            columns[p] = slots.reserve(slots._free(slots.left,p.x-reach))
+        elif p.offset(dx=2) in contacts or p.offset(dx=-2) in contacts:
             # Adjacent terminals with one air column cannot turn inward
             # without a step crossing the other terminal's flat leg.
             columns[p] = slots.reserve(slots._free(slots.right, p.x + reach))
@@ -124,7 +151,8 @@ def repeat_geometry(cache):
 
 
 def shell_prefixes(points, obstacles, *, access, branch_y, minimum_y, maximum_y,
-                   endpoint_bounds, boxes, register_bank, clock_pins=(), center=None):
+                   endpoint_bounds, boxes, register_bank, clock_pins=(), center=None, pitch=3,
+                   approach=Approach()):
     """Reuse just the pin approaches when a clock tap changes.
 
     All obstacles, access directions, native contacts and heights must
@@ -135,19 +163,20 @@ def shell_prefixes(points, obstacles, *, access, branch_y, minimum_y, maximum_y,
     if cache is not None:
         obstacles = tuple(obstacles)
         key = (frozenset(points), obstacles, dict(access), branch_y, minimum_y,
-               maximum_y, dict(endpoint_bounds), tuple(boxes), register_bank, frozenset(clock_pins), center)
+               maximum_y, dict(endpoint_bounds), tuple(boxes), register_bank, frozenset(clock_pins), center,
+               pitch,approach)
         for previous, routes in cache:
             if previous == key:
                 return routes.copy()
     result = _route(points, obstacles, access, branch_y, minimum_y, maximum_y,
-                    endpoint_bounds, boxes, register_bank, clock_pins, center)
+                    endpoint_bounds, boxes, register_bank, clock_pins, center, pitch,approach)
     if cache is not None:
         cache[:] = [(key, result.copy()), *cache[:1]]
     return result
 
 
 def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_bounds, boxes,
-           register_bank, clock_pins, center):
+           register_bank, clock_pins, center, pitch,approach):
     """Return only fully collision-checked approaches in one reservation pool."""
     pool = _PrefixReservations(points, obstacles)
     front = [p for p in points if p.y == branch_y - 6 and p not in endpoint_bounds
@@ -175,13 +204,30 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
     if clock_pins:
         priority = frozenset(clock_pins)
         free.sort(key=lambda p:p not in priority)
-    columns = nearest_columns(free, branch_y, pool.branch_x)
-    runs = clear_runs(columns, access, branch_y, boxes, endpoint_bounds)
+    columns = nearest_columns(free, branch_y, pool.branch_x, pitch=pitch, west=approach.west)
+    # At two-block pitch use the tested parallel branch planner. It
+    # checks the full approach without any precomputed delivery hint.
+    # Side taps and public contacts already reserved their wider pitch.
+    if pitch==2:
+        options["close_columns"] = True
+    else:
+        options["delivery_runs"] = clear_runs(columns, access, branch_y, boxes, endpoint_bounds)
+    if approach.early:
+        priority = [p for p in free if p in approach.early]
+        free = [p for p in free if p not in approach.early]
+        exits.update(_plan_escapes(priority,branch_y,branch_columns=columns,
+            half_pitch=True,compact_faces=True,outward_first=True,**options))
+    if approach.front is not None:
+        from .height_buses import height_buses
+        stacked = height_buses(free,columns,access,branch_y,endpoint_bounds,boxes,pool,
+                               minimum_y,maximum_y,first_z=approach.front)
+        free = [p for p in free if p not in stacked]
+        exits.update(stacked)
     # _plan_escapes orders by height itself. Keep the full endpoint
     # inventory in this call so a small low row can search past the
     # other rows' occupied lanes without running out of approach space.
     exits.update(_plan_escapes(free, branch_y, branch_columns=columns,
-        delivery_runs=runs, half_pitch=True, compact_faces=True, outward_first=True, **options))
+        half_pitch=True, compact_faces=True, outward_first=True, **options))
     if len(exits) != len(points) or len({e.branch_x for e in exits.values()}) != len(points):
         raise ValueError("incomplete or aliased shell branch columns")
     return exits

@@ -88,6 +88,7 @@ class FabricRoutes:
     delay_limits: Mapping[Vec3, int] = field(default_factory=dict)
     direct: frozenset[Vec3] = frozenset()
     lowered: frozenset[str] = frozenset()
+    column_pitch: int = 3
 
     def _legs(self, net, z, path):
         """Use exactly the same path and transition orientation for either inventory."""
@@ -417,7 +418,7 @@ def plan_fabric_routes(
     folded=frozenset(),
     register_bank=None,
     shell_columns: bool = False,
-    clock_pins=(), column_center=None,
+    clock_pins=(), column_center=None, column_pitch=3, approach=None,
 ) -> FabricRoutes:
     """Plan all escapes jointly before choosing any automatic track.
 
@@ -427,6 +428,8 @@ def plan_fabric_routes(
     For automatic tracks, compact_walls also tries a split debug wall. Keep
     the original when the split is blocked or fails to shorten total wiring.
     """
+    if type(column_pitch) is not int or column_pitch not in (2,3) or column_pitch==2 and not shell_columns:
+        raise ValueError("the two-block option requires dedicated shell columns")
     if type(compact_walls) is not bool:
         raise ValueError("compact_walls must be a boolean")
     if type(short_landings) is not bool:
@@ -480,17 +483,18 @@ def plan_fabric_routes(
                 spans.append((min(xs), max(xs), limit, i))
         rows = tracks if targets is not None else (_assign(spans, track_spacing) if spans else ())
         result = FabricRoutes(nets, component, branch_y, trunk_y, track_spacing, rows, escapes,
-                              _bounds(escapes, rows, branch_y, trunk_y))
+                              _bounds(escapes, rows, branch_y, trunk_y), column_pitch=column_pitch)
         _check_upper(result, upper, [box for box in boxes if box.max.y >= branch_y - 2])
         return result
 
     if shell_columns:
         if targets is not None or folded or compact_walls or not short_landings:
             raise ValueError("shell columns require automatic short landings")
-        from .shell_columns import shell_prefixes
+        from .shell_columns import shell_prefixes, Approach
         return finish(shell_prefixes(points, capture(), access=access or {}, branch_y=branch_y,
             minimum_y=minimum_y, maximum_y=maximum_y, endpoint_bounds=endpoint_bounds or {},
-            boxes=boxes, register_bank=register_bank, clock_pins=clock_pins, center=column_center))
+            boxes=boxes, register_bank=register_bank, clock_pins=clock_pins, center=column_center,
+            pitch=column_pitch,approach=approach if approach is not None else Approach()))
 
     if register_bank is not None:
         # Bottom selects and Q taps use the same face. Reserve their

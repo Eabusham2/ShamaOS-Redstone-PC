@@ -73,7 +73,7 @@ def stack_data_trunks(wiring, routing):
             or any(net.wired_or for net in plan.nets)):
         return wiring
     columns = sorted(e.branch_x for e in tile.escapes.values())
-    if any(b-a < 3 for a,b in zip(columns,columns[1:])):
+    if plan.column_pitch not in (2,3) or any(b-a < plan.column_pitch for a,b in zip(columns,columns[1:])):
         return wiring
     fixed = fixed_wires(wiring)
     spans = []

@@ -35,8 +35,31 @@ _ELEVATED = {
     "tight-bus-center": (-11520, -7200, 1450, -5100, 950, 1704),
 }
 
+# A pair of two-row processors leaves room alongside the CPU for all
+# three read ports. Move the command banks to the GPU's new output edge.
+# The final clearance is only a starting point for the real stair checks.
+_FOLDED = {
+    "tight-bus-folded": (False,3,-900,3816),
+    "tight-bus-tower": (True,3,-900,3556),
+    "tight-bus-narrow": (True,2,-885,3180),
+    "tight-bus-levels": (True,2,-885,2216),
+    "tight-bus-cache": (True,2,-900,2624),
+    "tight-bus-cache-wide": (True,3,-900,2624),
+}
+
+
+def wiring_options(label,center):
+    if label in _FOLDED:
+        _,pitch,dx,_ = _FOLDED[label]
+        return dict(west_front=True,column_center=center+dx,column_pitch=pitch,
+                    height_buses=label in ("tight-bus-levels","tight-bus-cache","tight-bus-cache-wide"))
+    return dict(west_front=label in ("tight-bus-west","tight-bus-center"),
+                column_center=center-900 if label=="tight-bus-center" else None)
+
 
 def initial_clearance(label):
+    if label in _FOLDED:
+        return _FOLDED[label][-1]
     if label in _ELEVATED:
         return _ELEVATED[label][-1]
     return 16
@@ -62,6 +85,61 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         below = place(first, x, z)
         above = place(second, x, z, below.y + 2)
         return x + max(below.x, above.x) + 4
+
+    if elevated in ("tight-bus-cache","tight-bus-cache-wide"):
+        # Put the processor's fetch and load/store contacts at the front
+        # edge, close to the execution cache. The GPU queue and controller
+        # move with the GPU. Complete circuits keep their original ports.
+        place("cpu",-9120,-40)
+        place("registers",-10780,-1260)
+        place("clock_control",-11700,-2630)
+        gpu = place("gpu",-6550,-4900)
+        qx = -6550+gpu.x+24
+        middle = stack("gpu_queue_0","gpu_queue_1",qx,-4900)
+        stack("gpu_queue_2","gpu_queue_3",middle,-4900)
+        lift = sum(parts["u_gpu_queue_"+str(i)].bounds.size.y+2 for i in (0,1))
+        place("vram",qx,-4900,lift)
+        stack("call_stack","data_stack",5110,-4900)
+        place("input",5670,-1060)
+        place("input_capture",5670,-80)
+        place("panel_sample",5438,-80,135)
+        place("panel_pulse",5630,-80,84)
+        place("shell_logic",-4750,740)
+        place("cache",-740,320)
+        place("ram",-50,380)
+        place("flash",800,380)
+        place("display_bridge",3072,750)
+        return poses
+    if elevated in _FOLDED:
+        tower = _FOLDED[elevated][0]
+        clock = place("clock_control",-11700,-2610)
+        cpu_x = -6710 if elevated=="tight-bus-levels" else -7200
+        place("cpu",cpu_x,-2610-clock.z+1-128)
+        gpu = place("gpu",-4390,-40)
+        qx = -4390+gpu.x+23
+        middle = stack("gpu_queue_0","gpu_queue_1",qx,-40)
+        stack("gpu_queue_2","gpu_queue_3",middle,-40)
+        place("input",-10900,-1050)
+        place("input_capture",-10900,-80)
+        place("panel_sample",-11120,-80,135)
+        place("panel_pulse",-10920,-80,84)
+        place("shell_logic",-2600,800)
+        place("display_bridge",-5060,745)
+        if tower:
+            place("registers",-8970,-5800)
+            stack("call_stack","data_stack",7450,-410)
+            height = sum(parts["u_gpu_queue_"+str(i)].bounds.size.y+2 for i in (0,1))
+            place("vram",qx,-40,height)
+            level = 0
+            for controller in ("flash","ram","cache"):
+                level += place(controller,7830,0,level).y+2
+        else:
+            place("registers",-7200,1220)
+            stack("call_stack","data_stack",7300,-730)
+            place("vram",5500,440)
+            for controller,x in (("cache",7460),("ram",8060),("flash",8910)):
+                place(controller,x,0)
+        return poses
 
     # Narrow, independently routed front bank. The position of the GPU
     # determines the location of its four private command banks.
@@ -135,6 +213,9 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
                      for pins in bank.values() for p in pins)
         if raised:
             designs = [(name,dict(elevated=name)) for name in _ELEVATED]
+            if (cpu.bounds.size.x<20000 and parts["u_gpu"].bounds.size.z<=2180
+                    and parts["u_input"].bounds.size.x<=6400):
+                designs = [(name,dict(elevated=name)) for name in _FOLDED] + designs
         else:
             designs.extend((("tight-bus-inset", dict(inset=True)), ("tight-bus-video", dict(video_west=True))))
     for label, options in designs:

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from shamaos.board_bands import _positions, _REQUIRED
+from shamaos.board_bands import _positions, _REQUIRED, _FOLDED
 from shamaos.model import Box, Vec3
 
 
@@ -67,3 +67,41 @@ def test_elevated_cpu_faces_the_memory_controllers_without_box_conflicts(name):
     assert boxes["u_panel_pulse"].max.x < boxes["u_input_capture"].min.x
     assert initial_clearance(name)>=16
     assert boxes["u_cpu"].max.y == boxes["u_gpu"].max.y <= 287
+
+
+@pytest.mark.parametrize("name",tuple(_FOLDED))
+def test_new_processor_placement_aligns_short_buses_and_stack_faces(name):
+    from shamaos.board_bands import wiring_options, initial_clearance
+    parts = _sizes(True)
+    parts["u_cpu"].bounds.size = Vec3(13883,346,2417)
+    parts["u_gpu"].bounds.size = Vec3(11032,346,2017)
+    parts["u_input"].bounds.size = Vec3(6262,346,1423)
+    parts["u_input_capture"].bounds.size = Vec3(3981,302,908)
+    coords = _positions(parts,-60,elevated=name)
+    assert coords.keys()==parts.keys()
+    boxes = {}
+    for key,p in coords.items():
+        size = parts[key].bounds.size
+        boxes[key] = Box(p,p.offset(size.x-1,size.y-1,size.z-1))
+        assert -60<=p.y<=boxes[key].max.y<=287
+    for a,b in combinations(boxes,2):
+        assert not boxes[a].intersects(boxes[b]),(a,b)
+    options = wiring_options(name,1000)
+    assert options["west_front"] and options["column_pitch"] in (2,3)
+    assert initial_clearance(name)>=16
+    queue = boxes["u_gpu_queue_0"]
+    assert queue.min.x-boxes["u_gpu"].max.x<=25
+    assert queue.max.z==boxes["u_gpu"].max.z
+    if name=="tight-bus-folded":
+        return
+    assert boxes["u_vram"].min.y==boxes["u_gpu_queue_1"].max.y+3
+    assert boxes["u_vram"].min.x==queue.min.x
+    if name.startswith("tight-bus-cache"):
+        assert 0<boxes["u_cache"].min.z-boxes["u_cpu"].max.z<300
+        assert options["height_buses"]
+    else:
+        assert boxes["u_registers"].max.x<boxes["u_cpu"].min.x
+        for a,b in (("u_flash","u_ram"),("u_ram","u_cache")):
+            assert boxes[a].min.x==boxes[b].min.x
+            assert boxes[a].max.z==boxes[b].max.z
+            assert boxes[a].max.y+3==boxes[b].min.y

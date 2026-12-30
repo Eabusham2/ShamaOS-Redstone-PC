@@ -52,7 +52,9 @@ def close_shell_tracks(plan, routing, *, from_east=False):
             or any(e.branch_direction != -1 for e in plan.escapes.values())):
         raise ValueError("packing needs ordinary unprogrammed shell tracks")
     columns = sorted(e.branch_x for e in plan.escapes.values())
-    if any(b-a < 3 for a,b in zip(columns,columns[1:])):
+    # Neighboring parallel Z runs may use a single clear column. The
+    # perpendicular X turns above them still need a three-row pitch.
+    if plan.column_pitch not in (2,3) or any(b-a < plan.column_pitch for a,b in zip(columns,columns[1:])):
         raise ValueError("shell staircase columns overlap")
     spans, weights = [], []
     for i,net in enumerate(plan.nets):
