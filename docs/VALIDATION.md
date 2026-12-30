@@ -17,6 +17,35 @@ uses the same generator policy as the four production adapters. Its external
 paths assume zero delay inside the unplaced shell. The earlier tests below
 retain the geometry and capacities they actually exercised.
 
+## Generator compatibility
+
+[Issue #1](https://github.com/Eabusham2/ShamaOS-Redstone-PC/issues/1) reports
+two failures on Windows. The [option tests](../tests/test_yosys_portability.py)
+check the ABC command with and without support for `-fast`. The [register
+tests](../tests/test_sequential_lowering.py) exercise the reported
+`$_SDFFE_PP0P_` cell through both physical backends, including the enabled
+register's synchronous reset priority. The current flash design also removes
+the standalone filesystem circuit from the production partitions.
+
+The [failing push run](https://github.com/Eabusham2/ShamaOS-Redstone-PC/actions/runs/52422535588)
+had a separate Icarus 12 problem. Evaluating `$bits(byte_address)` in a
+parameter override produced a two-bit child port. All 15 flash cases and both
+SoC elaboration checks failed on that revision. The wrappers now use integer
+constants to size both ends of each link. The compact cache, RAM, flash and
+VRAM adapters receive 13, 17, 18 and 15 address bits respectively. Full
+byte-addressed ports retain all 32 bits for range checks.
+
+The [address test](../tests/test_compact_memory_rtl.py) drives each bit into
+the actual child port. Both the word and byte versions fail on the old RTL
+with Icarus 12 and pass with the correction. The flash and adapter suites
+were also checked with Icarus 13. The connected app sessions were replayed
+with Icarus 12. The separate periodic Miner measurement used Icarus 13
+after the Icarus 12 measurement reached its 900-second timeout.
+
+These are source and isolated circuit checks. The Windows instructions
+include [a preflight for an empty destination](TUTORIAL.md#check-the-failures-in-issue-1-without-creating-a-world).
+A successful full Windows generation and boot still require verification.
+
 ## Automated evidence
 
 | Layer | What executes | Important coverage | Limit |
