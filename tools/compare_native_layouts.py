@@ -20,6 +20,7 @@ else:
 from shamaos.hardware.local_router import ClockCapacityError
 from shamaos.hardware.partition_placement import PlacementError
 from shamaos.optimization import Cost
+from shamaos.placement_restart import locality_changes_map
 
 
 def _cost(row):
@@ -40,6 +41,8 @@ def compare_one(name, directory, tool, *, probe=None):
         raise ValueError("an unregistered example cannot qualify clock timing")
     options = dict(density._variants("u_cpu"))["dense"]
     profiles = {"dense":options, "local":dict(options, native_layout=True, port_budget=80)}
+    if locality_changes_map(mapped,name,port_budget=80):
+        profiles["localized"] = dict(profiles["local"],localize=True)
     samples = {}
     for mode, settings in profiles.items():
         try:
@@ -103,7 +106,8 @@ def summarize(results, version, *, engine):
             raise ValueError("the measured circuit definition changed")
         if engine:
             pair = [row["electrical_probe"] for row in item["samples"].values()]
-            if (len(pair)!=2 or len({p["vectors_sha256"] for p in pair})!=1
+            if (set(item["samples"]) not in ({"dense","local"},{"dense","local","localized"})
+                    or len({p["vectors_sha256"] for p in pair})!=1
                     or any(p["settled"] is not True or p["backend"]!="interpreted" for p in pair)):
                 raise ValueError("the paired electrical traces do not use one complete stimulus")
             probes.extend(pair)

@@ -172,8 +172,65 @@ def _root_subset(cells, clusters, coverage, population, arity, direct_bus=False)
                 if score < old and score[1] <= old[1]), default=(old, None))[1]
 
 
+def _whole_cones(incidence, population, cell_count, cell_budget, boundary_budget):
+    """Keep repeated independent operations and their registers in one leaf.
+
+    Grow through exactly the same local nets as the sparse frontier. A
+    broadcast does not merge every lane into a giant group. It still counts
+    in the full cut. Stop early on the first component too large for a leaf.
+    """
+    roots = [-1]*cell_count
+    def root(i):
+        while roots[i] >= 0:
+            if roots[roots[i]] >= 0:
+                roots[i] = roots[roots[i]]
+            i = roots[i]
+        return i
+
+    first = {}
+    for i in range(cell_count):
+        for bit in incidence[i]:
+            if population[bit] > 16:
+                continue
+            a, b = root(first.setdefault(bit, i)), root(i)
+            if a == b:
+                continue
+            if roots[a] > roots[b]:
+                a, b = b, a
+            roots[a] += roots[b]
+            if -roots[a] > cell_budget:
+                return None
+            roots[b] = a
+    cones = defaultdict(list)
+    for i in range(cell_count):
+        cones[root(i)].append(i)
+    if len(cones) == cell_count:
+        return None
+    # Assign whole lanes to the least full leaf. Keep the original minimum
+    # leaf count and break ties by entity identity in both passes.
+    count = (cell_count+cell_budget-1)//cell_budget
+    heap = [(0,i) for i in range(count)]
+    batches = [[] for _ in range(count)]
+    for lane in sorted(cones.values(),key=lambda g:(-len(g),g[0])):
+        size,i = heappop(heap)
+        size += len(lane)
+        if size > cell_budget:
+            return None
+        batches[i].extend(lane)
+        heappush(heap,(size,i))
+    result = []
+    for cells in batches:
+        uses = Counter(b for i in cells for b in incidence[i])
+        boundary = Counter({b:n for b,n in uses.items() if n < population[b]})
+        if len(boundary) > boundary_budget:
+            return None
+        result.append((cells, boundary))
+    return result
+
+
 def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
-          arity, ports_at_root, port_budget, inline_ports=False, direct_bus=False):
+          arity, ports_at_root, port_budget, inline_ports=False, direct_bus=False,
+          groups=None):
     """Coarsen actual remaining cuts after each level, keeping receivers intact."""
     clusters, coverage = [], {}
     leaves = [-1] * len(incidence)
@@ -193,12 +250,14 @@ def _tree(incidence, population, *, cell_count, cell_budget, boundary_budget,
 
     # Do not leave a tiny spill group at the end of a wide datapath.
     # The hard cut and cell budgets still apply to each balanced group.
-    if inline_ports and cell_count > cell_budget:
+    if inline_ports and groups is None and cell_count > cell_budget:
         count = (cell_count+cell_budget-1)//cell_budget
         cell_budget = (cell_count+count-1)//count
     cells = []
-    for group, boundary in _batches(range(cell_count), incidence, population, cell_budget,
-                                    boundary_budget=boundary_budget):
+    if groups is None:
+        groups = _batches(range(cell_count), incidence, population, cell_budget,
+                          boundary_budget=boundary_budget)
+    for group, boundary in groups:
         cells.append(add(sorted(group), [], [], boundary))
     if leaves.count(-1) > len(leaves) - cell_count:
         return None
@@ -270,6 +329,15 @@ def choose_tree(graph, original, *, cell_budget, boundary_budget, domain_budget,
                            facade=facade,shared_prefix_budget=shared_prefix_budget,prefix_banks=prefix_banks)
     if localize and graph.cell_count > cell_budget:
         from .signal_locality import refine
+        if inline_ports:
+            groups = _whole_cones(incidence, population, graph.cell_count, cell_budget, boundary_budget)
+            if groups:
+                whole = _tree(incidence, population, cell_count=graph.cell_count, cell_budget=cell_budget,
+                              boundary_budget=boundary_budget, arity=arity, ports_at_root=ports_at_root,
+                              port_budget=port_budget, inline_ports=True, direct_bus=direct_bus, groups=groups)
+                original = _prefer(graph, original, whole, incidence, population, domain_budget=domain_budget,
+                                   facade=facade, shared_prefix_budget=shared_prefix_budget,
+                                   prefix_banks=prefix_banks, fewer_links=True)
         trial = refine(original, incidence, population, cell_count=graph.cell_count,
                        cell_budget=cell_budget, boundary_budget=boundary_budget)
         if trial is not original and _profile(trial,incidence,population,facade).peak <= _profile(
@@ -280,13 +348,13 @@ def choose_tree(graph, original, *, cell_budget, boundary_budget, domain_budget,
 
 
 def _prefer(graph,original,candidate,incidence,population,*,domain_budget,facade,
-            shared_prefix_budget,prefix_banks):
+            shared_prefix_budget,prefix_banks,fewer_links=False):
     if candidate is None:
         return original
     current = _profile(original, incidence, population, facade)
     trial = _profile(candidate, incidence, population, facade)
     del incidence, population
-    if not trial.improves(current):
+    if not trial.improves(current) or (fewer_links and (trial.links >= current.links or trial.peak > current.peak)):
         return original
     if shared_prefix_budget is not None and trial.peak > shared_prefix_budget:
         if prefix_banks == 1 or current.peak <= shared_prefix_budget:

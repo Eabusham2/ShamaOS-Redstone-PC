@@ -123,6 +123,17 @@ def _component_plan(graph, *, port_budget, dense_groups, localize=False):
                       direct_bus=dense_groups and graph.source["top"] == MEMORY_ADAPTERS["u_vram"])
 
 
+def locality_changes_map(mapped, top, *, port_budget):
+    """Compare the actual assignments before allocating a second placement."""
+    graph = Graph.read(mapped, top)
+    if graph.cell_count <= 64:
+        return False
+    def assignment(localize):
+        plan = _component_plan(graph, port_budget=port_budget, dense_groups=True, localize=localize)
+        return plan["entity_leaf"]
+    return assignment(False) != assignment(True)
+
+
 def prepare_plan(mapped, mapped_sha256, top, directory, *, reserve_bytes=8 << 30, port_budget=None,
                  dense_groups=False, localize=False):
     """Save a separate complete plan with the production facade budgets."""

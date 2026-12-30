@@ -431,6 +431,11 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
         local = dict(port_budget=_CONTROLLER_GROUPS.get(name,80), stacked_logic=True,
                      native_layout=True, dense_logic=True, low_profile=True)
         variants.append(("local", local))
+        # Smaller cuts may lengthen a critical register path. Leave the
+        # unmodified native plan eligible and only route distinct trees.
+        if shortlist is None or "localized" in shortlist:
+            if restart.locality_changes_map(mapped,top,port_budget=local["port_budget"]):
+                variants.append(("localized", dict(local,localize=True)))
         if compound_map is not None and cp.sha(compound_map)!=cp.sha(mapped):
             variants.append(("compounds", dict(local,port_budget=120)))
     viable = {}

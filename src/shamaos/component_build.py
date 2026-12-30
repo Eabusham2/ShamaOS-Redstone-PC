@@ -58,7 +58,7 @@ def place_component(mapped: Path, top: str, directory: Path, *, progress=None, r
                     surface_y=-61, maximum_y=285, port_budget=None, stacked_logic=False,
                     compact_wiring=True, compact_io=True, packed_geometry=False,
                     group_port_nets=True, shorter_row=True, clock_only_padding=True, low_profile=False,
-                    dense_logic=False, native_layout=False):
+                    dense_logic=False, native_layout=False, localize=False):
     """Return the pinned keyword arguments for seal_placement, excluding cache.
 
     Repeating this call with the same source, map and policy resumes an
@@ -72,7 +72,8 @@ def place_component(mapped: Path, top: str, directory: Path, *, progress=None, r
             or (port_budget is not None and (type(port_budget) is not int or not 1 <= port_budget <= 128))
             or any(type(flag) is not bool for flag in (stacked_logic, compact_wiring, compact_io,
                 packed_geometry, group_port_nets, shorter_row, clock_only_padding, low_profile,
-                dense_logic, native_layout)) or (native_layout and not dense_logic)):
+                dense_logic, native_layout, localize)) or (native_layout and not dense_logic)
+            or (localize and not native_layout)):
         raise ValueError("invalid component placement policy")
     low_profile = low_profile or dense_logic
     mapped, directory = Path(mapped).resolve(), Path(directory).resolve()
@@ -95,7 +96,7 @@ def place_component(mapped: Path, top: str, directory: Path, *, progress=None, r
         producer = checkpoint.emitter_source_pins()
         identity = dict(schema="shama-component-v1", top=top, map_sha256=mapped_digest,
                         source_sha256=_json_digest(sources), emitter_pins=producer,
-                        port_budget=port_budget, options=options)
+                        port_budget=port_budget, options=options, localize=localize)
         state = dict(identity=identity, plan_sha256=None, metadata_sha256=None,
                      frontier_sha256=None, frontier=None, complete_sha256=None)
         if receipt.exists():
@@ -116,7 +117,7 @@ def place_component(mapped: Path, top: str, directory: Path, *, progress=None, r
             _set_aside(plan)
             record = restart.prepare_plan(mapped, mapped_digest, top, plan,
                                           reserve_bytes=reserve_bytes, port_budget=port_budget,
-                                          dense_groups=dense_logic, localize=native_layout)
+                                          dense_groups=dense_logic, localize=localize)
             state.update(plan_sha256=record["plan_sha256"], metadata_sha256=_json_digest(record))
             checkpoint.verify_files({metadata: state["metadata_sha256"]})
             restart._save_json(receipt, state, reserve_bytes)

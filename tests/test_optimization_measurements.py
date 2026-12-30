@@ -19,8 +19,11 @@ def read(key):
 def test_all_thirteen_datapaths_have_a_paired_mask_and_minimum_clock():
     records = read("native-layouts")
     assert not records["full_machine_placed"] and not records["runtime_verified"]
-    assert records["local_engine_checked"] and records["circuit_checks"]==26
-    assert records["vector_checks"]==544
+    assert records["local_engine_checked"]
+    layouts = {name:set(item["samples"]) for name,item in records["examples"].items()}
+    assert all(group in ({"dense","local"},{"dense","local","localized"}) for group in layouts.values())
+    assert records["circuit_checks"] == sum(map(len,layouts.values())) >= 26
+    assert records["vector_checks"] == sum(len(list(examples(n)))*len(g) for n,g in layouts.items()) >= 544
     assert records["examples"].keys() == DATAPATHS.keys()
     floor = 2*template_for("DFF").minimum_clock_half_period
     for name,item in records["examples"].items():
