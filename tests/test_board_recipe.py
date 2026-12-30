@@ -135,3 +135,28 @@ def test_portable_chunk_raster_tracks_negative_coordinates():
     assert len(raw)==10*h
     assert {(x-34,z-13) for z in range(h) for x in range(w)
             if raw[10*z+1+x//8] & (128 >> (x%8))}==expected
+
+
+@pytest.mark.parametrize("profile",["reference","balanced"])
+def test_memory_preview_places_every_physical_bank_at_its_own_height(profile):
+    from collections import Counter
+    from tools.connected_report import storage_columns
+    config = generator.load_config(recipe.system._repo_root()/"configs/default.toml")
+    _planning_geometry(config,profile)
+    hardware = recipe.asdict(generator.geometry_from_config(config))
+    columns = storage_columns(hardware)
+    assert [[v["kib"] for v in group] for group in columns]==[[120],[120],[16,104],[8,24,32]]
+    capacities = Counter()
+    banks = set()
+    for column in columns:
+        for part in column:
+            key = part["key"]
+            capacities[key] += part["kib"]
+            assert part["first_cell"]==part["bottom"]+3
+            assert part["last_cell"]==part["top"]-3
+            assert part["last_cell"]-part["first_cell"]==12*(part["banks"]-1)
+            for i in range(part["banks"]):
+                banks.add((key,part["first_bank"]+i))
+    assert len(banks)==106 and capacities=={"cache":8,"flash":256,"ram":128,"vram":32}
+    assert [(v["key"],v["first_cell"],v["last_cell"]) for v in columns[-1]]==[
+        ("cache",-53,-41),("ram",-1,59),("vram",75,159)]

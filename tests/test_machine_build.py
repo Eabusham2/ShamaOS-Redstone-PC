@@ -503,7 +503,13 @@ def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, m
     printed = capsys.readouterr().out
     assert "Device union" in printed and "Fixed devices only" in printed
     result = json.loads(target.read_bytes())
-    assert len(result["pending_internal_hardware"]) == 9
+    if "connected_measurement" in result:
+        measured = result["connected_measurement"]
+        assert result["pending_logic"] == result["pending_internal_hardware"] == []
+        assert all(n in measured["layers"] for n in (*system.PRIVATE_BANKS["u_cpu"],*system.PRIVATE_BANKS["u_gpu"]))
+        assert "Connected circuit measurements" in printed and "needs at least" not in printed
+    else:
+        assert len(result["pending_internal_hardware"]) == 9
     assert not {"u_asm_hash","u_asm_value"}.intersection(result["pending_internal_hardware"])
     floor = result["machine_lower_bound"]
     assert not floor["measured_complete_machine"] and floor["clock_control"]["checked_alignments"] == 256

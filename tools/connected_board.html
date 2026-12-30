@@ -88,6 +88,26 @@ code{font-family:ui-monospace,"SFMono-Regular",monospace}
 #plotHint{font-weight:450}#warning{padding:10px 16px;background:#fff3db;color:#824210;margin:0 0 18px;border-radius:7px;font-size:14px}
 @media(max-width:900px){.summary{grid-template-columns:1fr 1fr}.summary article:nth-child(3){border-left:none}.summary article:nth-child(n+3){border-top:1px solid var(--line)}.compare{grid-template-columns:1fr}.heading{margin:23px 0 18px}.tools{padding:12px}.detail{padding:16px}.summary article{padding:14px 16px}}
 @media(max-width:540px){nav{gap:9px}.brand span{display:none}nav .controls{gap:12px}.choice button{font-size:13px;padding:6px 8px}.heading{gap:13px}.summary article{padding:12px}.summary b{font-size:22px}.summary .eyebrow{font-size:10px;letter-spacing:.6px}table{font-size:13px}.delta{font-size:12px}.chips{padding:9px 9px 0}.chips button{padding:2px 6px;min-height:28px}.tools{gap:7px}.tools .controls{gap:6px}.tools button{padding:4px 8px}#plotHint{font-size:12px}#clocks .line{grid-template-columns:134px 1fr 52px}.detail .controls{width:100%}#find{flex:1;width:100px}td,th{padding:9px 7px}}
+.physical{display:grid;grid-template-columns:minmax(0,1fr) minmax(288px,24%)}
+#storage{border:1px solid var(--line);border-right:none;padding:18px;display:grid;gap:12px;align-content:center;min-width:0}
+#storage small{font-size:12px;color:var(--mid)}
+#storage h3{margin:0 0 4px}
+.stackkeys{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.stackkeys button{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:6px;font-weight:600;font-size:13px;padding:7px}
+.stackkeys button[aria-pressed=true]{background:#edf4f2;border-color:#66998d;color:var(--fg)}
+.rack{display:flex;gap:10px;height:clamp(206px,17vw,300px);padding-bottom:22px;box-sizing:content-box;margin:5px 0 0}
+.shaft{flex:1;position:relative;background:repeating-linear-gradient(transparent 0,transparent calc(10% - 1px),#e7ece8 calc(10% - 1px),#e7ece8 10%),#f7f9f8;border-radius:4px}
+.shaft span{display:block;position:absolute;bottom:-20px;color:var(--mid);font-size:11px;text-align:center;width:100%}
+.slab{position:absolute;display:block;width:100%;min-height:0;border:none;border-radius:3px;color:white;font-size:12px;font-weight:650;padding:0 3px;background-image:linear-gradient(#ffffff25 1px,transparent 1px)}
+.slab:hover{outline:2px solid #28474d;outline-offset:1px}
+.slab.dim{opacity:.28}
+.slab.active{outline:2px solid #28474d;outline-offset:1px;z-index:1}
+#stackDetail{color:var(--mid);font-size:13px;line-height:1.45;min-height:56px}
+.physical canvas{height:100%;position:absolute;inset:0}
+#plot{min-height:clamp(385px,38vw,640px)}
+#variants{flex-wrap:wrap}
+@media(max-width:1050px){.physical{grid-template-columns:1fr}#storage{grid-template-columns:minmax(247px,1fr) 1fr;align-items:center;border-left:none}#stackDetail{min-height:0}.rack{grid-column:2;grid-row:1/4;margin:0;height:185px}.stackkeys{grid-column:1}.stackkeys button{justify-content:center}}
+@media(max-width:540px){#plot{min-height:clamp(206px,58vw,278px)}#storage{padding:14px;display:flex;flex-direction:column;gap:10px;align-items:stretch}#storage h3{font-size:16px}.rack{height:205px;order:1}#stackDetail{order:2}.choice button{white-space:nowrap}#variants{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#variants button{font-size:12px;padding:5px}}
 </style>
 <header><nav><div class="brand"><svg viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="7" fill="#006759"/><path d="M22 7H8v8h14v8H8" fill="none" stroke="white" stroke-width="2.5" stroke-linejoin="round"/><g fill="#c4f79d" stroke="#006759"><circle cx="22" cy="7" r="3"/><circle cx="8" cy="23" r="3"/></g></svg>ShamaOS<span>Java Edition 1.20.4</span></div><div class="controls"><a href="#map">Map</a><a href="#parts">Components</a><a href="#speed">Timing</a></div></nav></header>
 <main>
@@ -96,7 +116,14 @@ code{font-family:ui-monospace,"SFMono-Regular",monospace}
 <section class="box summary" id="summary"></section>
 <section class="box" id="map">
 <div class="tools"><h3>Chunk map</h3><div class="controls"><div class="choice" id="mapMode" aria-label="Layers"><button data-value="all">All layers</button><button data-value="chips">Components</button><button data-value="wires">Wiring</button></div><div class="controls zoom"><button id="minus" aria-label="Zoom out">−</button><span id="scale">100%</span><button id="plus" aria-label="Zoom in">+</button></div><button id="reset">Fit board</button></div></div>
+<div class="physical">
 <div id="plot"><canvas id="board" tabindex="0" aria-label="Top view of connected components. Select a component from the table for its exact contribution."></canvas><div id="popup" hidden></div></div>
+<aside id="storage">
+<div><h3>Memory stacks</h3><small>Side view · 106 banks · 424 KiB</small></div>
+<div class="stackkeys" id="memoryKeys"></div>
+<div class="rack" id="rack" aria-label="Storage banks by height"></div>
+<div id="stackDetail" aria-live="polite"></div>
+</aside></div>
 <div class="status"><span id="selection" aria-live="polite">Whole computer</span><span id="plotHint">Drag to pan · Scroll to zoom · Click a chunk to see every layer</span></div>
 <div class="chips" id="legend"></div><div id="selectionDetail"></div>
 </section>
@@ -124,7 +151,21 @@ let current,images={},generation=0,selection=null,filter=null,layerMode='all',so
 let W,H,step,base,shadowX=0,shadowZ=0,zoom=1,drag=null,clickOrigin=null;
 const reference=report.designs[0];
 const active=()=>current.layers;
-const color=k=>({u_shell_logic:'#586b75',u_clock_control:'#a44c31',system_interconnect:'#f08b27',u_display_bridge:'#378da5',u_registers:'#36a889',u_input_capture:'#654985',u_gpu_queue_2:'#3e7eab',u_gpu_queue_3:'#3e7eab'}[k]||colors[active()[k].group]);
+const memory={ram:['RAM','#007665'],cache:['Cache','#9b4177'],flash:['Flash','#995919'],vram:['VRAM','#2562a6']};
+const color=k=>memory[k]?.[1]||({u_shell_logic:'#586b75',u_clock_control:'#a44c31',system_interconnect:'#f08b27',u_display_bridge:'#378da5',u_registers:'#36a889',u_input_capture:'#654985',u_gpu_queue_2:'#3e7eab',u_gpu_queue_3:'#3e7eab'}[k]||colors[active()[k].group]);
+function storage(){
+ const units=current.stacks.flat(), mem=selection in memory?selection:null;
+ const low=Math.min(...units.map(v=>v.bottom)),top=Math.max(...units.map(v=>v.top));
+ const range=top-low+5;
+ el('memoryKeys').innerHTML=Object.keys(memory).map(k=>'<button data-memory="'+k+'" aria-pressed="'+(k===mem)+'"><i class="dot" style="background:'+color(k)+'"></i>'+active()[k].name+'</button>').join('');
+ el('rack').innerHTML=current.stacks.map((group,index)=>'<div class="shaft">'+group.map(v=>{
+  const k=v.key,label=memory[k][0],desc=label+' · '+v.kib+' KiB · '+v.banks+' banks · Cell levels Y '+v.first_cell+' to '+v.last_cell;
+  const style='bottom:'+((v.bottom-low)*100/range)+'%;height:'+(v.banks*v.pitch-1)*100/range+'%;background-color:'+color(k)+';background-size:100% '+100/v.banks+'%';
+  return '<button class="slab'+(mem?k===mem?' active':' dim':'')+'" data-memory="'+k+'" style="'+style+'" title="'+desc+'" aria-label="'+desc+'">'+label+'</button>';
+ }).join('')+'<span>Stack '+(index+1)+'</span></div>').join('');
+ const present=current.stacks.flatMap((stack,i)=>stack.filter(v=>v.key===mem).map(v=>v.kib+' KiB in stack '+(i+1)+' · Y '+v.first_cell+' to '+v.last_cell));
+ el('stackDetail').innerHTML=mem?'<strong>'+active()[mem].name+' · cell heights</strong><br>'+present.join('<br>'):'Each stripe is one 4 KiB bank. Select a memory type to locate it on the map and see its cell heights.';
+}
 function pct(n){return n.toFixed(1)+'%'}
 function compared(a,b){
  if(!b)return 'New layer';
@@ -157,9 +198,10 @@ function legend(){
  el('mapMode').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.value===layerMode));
 }
 function details(){
+ storage();
  const row=selection?active()[selection]:filter?current.groups[filter]:current.board,s=current.split;
  el('selection').textContent=(selection?row.name:filter?groups[filter]:'Whole computer')+' · '+fmt(row.x)+' × '+fmt(row.z)+' chunks · '+fmt(row.occupied)+' occupied';
- const pos=selection&&row.origin?' · Block origin ('+[row.origin.x,row.origin.y,row.origin.z].map(fmt).join(', ')+')':'';
+ const pos=selection&&row.origin?' · Block origin ('+[row.origin.x,row.origin.y,row.origin.z].map(fmt).join(', ')+') · Y '+fmt(row.origin.y)+' to '+fmt(row.origin.y+row.size_blocks.y-1):'';
  const detail=selection||filter?'<strong>'+fmt(row.empty)+'</strong> empty chunks within this layer’s bounds'+pos:
  '<strong>'+fmt(s.only_wires)+'</strong> chunks contain only connecting wires. <strong>'+fmt(s.shared)+'</strong> carry wiring above components. Another <strong>'+fmt(s.only_components)+'</strong> contain components alone.';
  el('selectionDetail').innerHTML=detail;
@@ -198,18 +240,18 @@ function draw(){
  for(let i=z%grid;i<H;i+=grid){ctx.moveTo(0,i);ctx.lineTo(W,i)}ctx.stroke();
  const b=current.board;
  ctx.fillStyle='#fafbf9';ctx.fillRect(x+b.min_x*step,z+b.min_z*step,b.x*step,b.z*step);
- const keys=Object.keys(images).filter(k=>k in active()&&show(k)).sort((a,b2)=>Number(a===selection)-Number(b2===selection)||Number(active()[a].group==='wires')-Number(active()[b2].group==='wires')||active()[b2].occupied-active()[a].occupied);
+ const keys=Object.keys(images).filter(k=>k in active()&&show(k)).sort((a,b2)=>Number(a===selection)-Number(b2===selection)||Number(a in memory)-Number(b2 in memory)||Number(active()[a].group==='wires')-Number(active()[b2].group==='wires')||active()[b2].occupied-active()[a].occupied);
  const labels=[];
  for(const k of keys){
   const v=active()[k],hot=selection?selection===k:filter?filter===v.group:true;
   const isWire=v.group==='wires';
-  ctx.globalAlpha=hot?(isWire&&layerMode==='all'&&!selection&&!filter?0.48:1):.08;
+  ctx.globalAlpha=hot?(isWire&&layerMode==='all'&&!selection&&!filter?0.29:1):.08;
   const xx=x+v.min_x*step,zz=z+v.min_z*step,w=v.x*step,h=v.z*step;
   ctx.imageSmoothingEnabled=step<1;
   ctx.drawImage(images[k],xx,zz,w,h);
   if(!hot||isWire&&!filter&&layerMode!=='wires'&&!selection||w<88||h<25)continue;
   const left=Math.max(8,xx),right=Math.min(W-8,xx+w),top=Math.max(8,zz),bottom=Math.min(H-8,zz+h);
-  const title=v.name;
+  const title=k in memory&&!selection&&zoom===1?'Memory · 424 KiB':v.name;
   const fs=Math.min(24,Math.max(12,Math.floor(w/13)),Math.max(12,Math.floor(h/6)));
   ctx.font='650 '+fs+'px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';
   const tw=ctx.measureText(title).width+16,th=fs+10;
@@ -270,7 +312,8 @@ async function change(index){
  }));
  if(token===generation){images=Object.fromEntries(pieces);draw()}
 }
-el('variants').innerHTML=report.designs.map((r,i)=>'<button data-index="'+i+'">'+designName[r.schedule]+(i===report.selected?' ✓':'')+'</button>').join('');
+el('variants').innerHTML=report.designs.map((r,i)=>'<button data-index="'+i+'">'+(r.label||designName[r.schedule])+(i===report.selected?' ✓':'')+'</button>').join('');
+el('storage').onclick=e=>{const b=e.target.closest('button[data-memory]');if(!b)return;const k=b.dataset.memory;select(k===selection?null:k,null,k!==selection);if(W<540)el('plot').scrollIntoView({block:'start'})};
 el('variants').onclick=e=>{const b=e.target.closest('button');if(b)change(+b.dataset.index)};
 el('find').oninput=table;
 el('partList').onclick=e=>{const b=e.target.closest('button');if(b){select(b.dataset.key,null,true);el('map').scrollIntoView({block:'nearest'})}};

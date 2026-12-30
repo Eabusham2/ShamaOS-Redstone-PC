@@ -159,7 +159,7 @@ def device_footprint(geometry):
         fixed.merge_x(local)
         components[name] = local.report()
     return dict(components=components, devices=fixed.report(), computer=None,
-                scope="Fixed devices only. Logic, internal storage and connecting wires await routing.")
+                scope="Fixed devices only. This subtotal excludes logic, private banks and connecting wires.")
 
 
 def machine_footprint(prepared, geometry, *, component_masks=None):

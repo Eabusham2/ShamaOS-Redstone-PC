@@ -168,18 +168,21 @@ def main(argv: list[str] | None = None) -> int:
                 from .size_floor import current_estimate, minimum_machine_size
                 floor = minimum_machine_size(report["devices"],compact_clock=mode!="reference")
                 summary["machine_lower_bound"] = floor
-                print(f"This planning candidate needs at least {floor['minimum_chunk_width']:,} × "
-                      f"{floor['minimum_chunk_depth']:,} enclosing chunks and "
-                      f"{floor['minimum_occupied_chunks']:,} occupied chunks.")
-                print(floor["scope"])
                 from .board_recipe import measured_board
                 measured_layout = measured_board(geometry_from_config(config), mode)
+                if not measured_layout:
+                    print(f"This planning candidate needs at least {floor['minimum_chunk_width']:,} × "
+                          f"{floor['minimum_chunk_depth']:,} enclosing chunks and "
+                          f"{floor['minimum_occupied_chunks']:,} occupied chunks.")
+                    print(floor["scope"])
                 forecast = current_estimate(geometry_from_config(config),profile=mode)
                 if forecast:
                     summary["planning_estimate"] = forecast
                 if measured_layout:
                     summary["connected_measurement"] = measured_layout
                     summary["logic_bounds_scope"] = "Measured placements in connected_measurement. No world generated."
+                    for key in ("pending_logic","pending_internal_hardware"):
+                        summary[key] = [n for n in summary[key] if n not in measured_layout["layers"]]
                     print("\nConnected circuit measurements in horizontal chunks. Shared columns count once.")
                     print(f"{'Module or route':<29} {'X':>7} {'Z':>7} {'Occupied':>12} {'Empty':>12}")
                     rows = [(r["name"],r) for r in measured_layout["layers"].values()]

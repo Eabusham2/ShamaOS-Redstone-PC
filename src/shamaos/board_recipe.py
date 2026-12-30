@@ -70,7 +70,7 @@ def map_for(maps,name,mode):
     return top,path
 
 
-def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve):
+def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve, fold=False):
     settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
     if top=="shama_register_bank":
         return place_register_bank(**settings)
@@ -81,9 +81,9 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
         return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
             compact_clock=mode!="reference",origin=Vec3(0,geometry.surface_y+1,0),**settings)
     record = pins(name)
-    if center:
+    if center or fold:
         from .port_shelf import recenter
-        record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve)
+        record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve,fold=fold)
     part = cp.seal_placement(**record,cache=Path(scratch)/name,
                              reuse_geometry=True,period_ticks=period_for(name))
     stack.callback(part.close)
@@ -193,8 +193,14 @@ def load_choice(config,root):
             return None
         selected = dict(config,memory=dict(config["memory"],**storage))
         geometry = generator.geometry_from_config(selected)
+        from .hardware.array_fold import PATTERNS
+        from .input_schedule import InputSchedule
+        folded = set(row.get("fold",[]))
+        if "seed" in row:
+            InputSchedule(**row["seed"])
         if (geometry.surface_y!=-61 or machine._digest(asdict(geometry))!=machine._digest(bounds)
                 or not row["layout_filter"] or set(row["center"])-{"u_cpu","u_gpu"}
+                or not folded.issubset(PATTERNS) or folded.intersection(row["center"]+row["dense"])
                 or set(row["dense"]).intersection(row["center"])):
             return None
         return selected,storage,row
@@ -229,14 +235,17 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
             for name,(top,path) in maps.items():
                 progress("placing",name=name)
                 part = open_part(name,top,path,geometry,mode,pins,temp,audit,
-                                 center=name in row["center"],reserve=reserve)
+                                 center=name in row["center"],fold=name in row.get("fold",()),reserve=reserve)
                 size = part.bounds.size
                 parts[name] = part
                 progress("placed",name=name,width=size.x,height=size.y,depth=size.z)
                 gc.collect()
-            output = directory/"assembly"/machine._digest([key,mode,row["layout_filter"],row["center"]])
+            output = directory/"assembly"/machine._digest([key,mode,row["layout_filter"],row["center"],
+                                                           row.get("fold",[]),row.get("seed")])
             output.mkdir(exist_ok=True,parents=True)
-            taps = row["clock"]
+            # Retiming can shorten data trunks on the already placed board.
+            # Seed the original search and rerun it with its frozen geometry.
+            taps = row.get("seed",row["clock"])
             result = connect_board(selected,root,parts,output,shell,original,extra,extraction,
                                    reserve=reserve,progress=progress,layouts=row["layout_filter"],
                                    seed=InputSchedule(taps["capture_bit"],taps["core_bit"]))

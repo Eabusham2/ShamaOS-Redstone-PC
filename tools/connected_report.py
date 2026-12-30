@@ -25,6 +25,8 @@ from shamaos.board_recipe import choose_record
 from shamaos.clock_profile import _require_profile
 from shamaos.machine_build import _digest
 from shamaos.input_schedule import InputSchedule
+from shamaos.layout import MachineGeometry, default_origins, memory_specs, vram_spec
+from shamaos.model import Vec3
 from shamaos.optimization import Cost
 from shamaos.placement_footprint import ChunkFootprint
 from shamaos.workloads import read_workloads
@@ -48,6 +50,36 @@ GROUPS = dict(processor=("u_cpu","u_registers","u_call_stack","u_data_stack"),
     control=("u_shell_logic","u_clock_control","clock","debug_panel"),
     wires=("shell","system_interconnect"))
 GROUP = {name:group for group,items in GROUPS.items() for name in items}
+
+
+def storage_columns(hardware):
+    """Show the actual bank coordinates separately from decoder and bus heights."""
+    g = MachineGeometry(**dict(hardware,origin=Vec3(**hardware["origin"])))
+    origins = default_origins(g)
+    columns = defaultdict(list)
+    total = 0
+    for key,fabric in zip(("cache","ram","flash","vram"),(*memory_specs(g),vram_spec(g)),strict=True):
+        origin = getattr(origins,key)
+        for i in range(fabric.group_count):
+            tile = fabric.tile_spec(i)
+            start = i*fabric.layers
+            end = start+tile.banks-1
+            first = fabric.bank_origin(origin,start)
+            last = fabric.bank_origin(origin,end)
+            # The end stacks share their longitudinal start and have a
+            # small lateral offset for the independent decoder risers.
+            row = first.x if fabric.across else first.z
+            count = sum(fabric.bank_spec(j).bytes for j in range(start,end+1))
+            total += count
+            columns[row].append(dict(key=key, first_bank=start, banks=tile.banks,
+                kib=count//1024, x=first.x, z=first.z, pitch=fabric.layer_pitch,
+                bottom=first.y, top=last.y+fabric.bank.read_y,
+                first_cell=first.y+fabric.bank.cell_y,last_cell=last.y+fabric.bank.cell_y))
+    stacks = [sorted(v,key=lambda r:r["bottom"]) for _,v in sorted(columns.items(),reverse=g.memory_across)]
+    if (total!=424*1024 or sum(v["banks"] for group in stacks for v in group)!=106
+            or any(a["top"]>=b["bottom"] for group in stacks for a,b in zip(group,group[1:]))):
+        raise ValueError("the storage preview lost a bank or overlapped data layers")
+    return stacks
 
 
 def layer_png(mask):
@@ -165,6 +197,10 @@ def summarize(record, *, root=ROOT):
                 mask.merge(layers[name])
         groups[label] = bounds(mask.report())
     return dict(schedule=mode,layout=record["layout"],clock=clock,
+                fold=record.get("fold",[]),
+                stacks=storage_columns(record["hardware"]),
+                seed=record.get("seed") or {k:timing["local_clock_plan"]["initial"][k]
+                                            for k in ("capture_bit","core_bit")},
                 sources=_digest(record["source"]["files_sha256"]),hardware=record["hardware"],
                 layout_filter=record["layout_filter"],dense=record["dense"],center=record["center"],
                 board=bounds(fp["computer"]),layers=parts,groups=groups,
