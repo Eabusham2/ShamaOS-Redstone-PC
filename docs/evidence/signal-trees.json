@@ -39,34 +39,34 @@
           "top": "shama_cache_adapter"
         },
         "u_cpu": {
-          "junction_terminals_saved": 1915,
-          "links_saved": 1136,
+          "junction_terminals_saved": 1871,
+          "links_saved": 1131,
           "localized": {
             "clocks": 2492,
-            "domains": 707,
-            "endpoints": "55609a1b6cc7b25493469b2bae35dcf25cae1b86bb553e09998937d4c4f164f7",
+            "domains": 716,
+            "endpoints": "a92f4602a1162b6be6eec162d58c0df362e3b90908712a226c3cfb49e1797a99",
             "hierarchy_depth": 5,
-            "junction_terminals": 92935,
-            "leaf_clusters": 284,
-            "links": 52018,
-            "peak": 7579,
-            "sinks": 47861,
-            "topology": "ce996e92625815fb188c71a0e4b9a434c3b228eec63683f2223de5e4ebf2c234"
+            "junction_terminals": 93920,
+            "leaf_clusters": 285,
+            "links": 52496,
+            "peak": 7406,
+            "sinks": 48090,
+            "topology": "038aebf0f508d9b2034dff223551df65977a31513ec1c15a15f453625f71ec7b"
           },
-          "native_cells": 17803,
+          "native_cells": 17906,
           "ordinary": {
             "clocks": 2492,
-            "domains": 721,
-            "endpoints": "55609a1b6cc7b25493469b2bae35dcf25cae1b86bb553e09998937d4c4f164f7",
+            "domains": 729,
+            "endpoints": "a92f4602a1162b6be6eec162d58c0df362e3b90908712a226c3cfb49e1797a99",
             "hierarchy_depth": 5,
-            "junction_terminals": 94850,
-            "leaf_clusters": 284,
-            "links": 53154,
-            "peak": 7757,
-            "sinks": 47861,
-            "topology": "bd5e397f39da5462d2ef47037f45b3c5769b60a1b8ccebdcb8fa10fd5999e2cc"
+            "junction_terminals": 95791,
+            "leaf_clusters": 285,
+            "links": 53627,
+            "peak": 7578,
+            "sinks": 48090,
+            "topology": "8f2419729048e2c4898dfe383a7611fc4134f3ca7c8c1f5c738d53513ea494fa"
           },
-          "packed_cell_blocks": 1041889,
+          "packed_cell_blocks": 1047607,
           "port_budget": 120,
           "ports": 1212,
           "registers": 2492,
@@ -146,27 +146,27 @@
           "localized": {
             "clocks": 1607,
             "domains": 362,
-            "endpoints": "95cba1e51bb4fe3ee547b2507059822cf9d717c977cfa244a38822f7af274a70",
+            "endpoints": "615c3ff91056b75355921588d6c8fa51f5e50b41e0864369bf86e1629564066f",
             "hierarchy_depth": 5,
             "junction_terminals": 42905,
             "leaf_clusters": 261,
             "links": 26881,
             "peak": 2458,
             "sinks": 35989,
-            "topology": "4a626309d112fcfab3a242f35c4d4c46a1aad587a0bb82d27a10c683fbfcb812"
+            "topology": "29c5600233a685c8f5d321be2bbbfdb41b42a92a56d11fc4b78987bfc7042619"
           },
           "native_cells": 13455,
           "ordinary": {
             "clocks": 1607,
             "domains": 399,
-            "endpoints": "95cba1e51bb4fe3ee547b2507059822cf9d717c977cfa244a38822f7af274a70",
+            "endpoints": "615c3ff91056b75355921588d6c8fa51f5e50b41e0864369bf86e1629564066f",
             "hierarchy_depth": 5,
             "junction_terminals": 47102,
             "leaf_clusters": 261,
             "links": 29579,
             "peak": 2701,
             "sinks": 35989,
-            "topology": "ad8a52505c8e4a673ea8aadf72c5727f1684a3cb506dd5115cb598c5daef0ab9"
+            "topology": "b4267f2731f6dec12f8e4b5650ff3cb7a50487a95dfee9e757ef456290a9458f"
           },
           "packed_cell_blocks": 776963,
           "port_budget": 120,
@@ -381,10 +381,10 @@
       },
       "register_interface": null,
       "totals": {
-        "junction_terminals_saved": 7936,
-        "links_saved": 5121,
-        "native_cells": 42444,
-        "packed_cell_blocks": 2412660,
+        "junction_terminals_saved": 7892,
+        "links_saved": 5116,
+        "native_cells": 42547,
+        "packed_cell_blocks": 2418378,
         "registers": 6543
       },
       "wired_shell_macros": 19
@@ -815,34 +815,34 @@
           "top": "shama_cache_adapter"
         },
         "u_cpu": {
-          "junction_terminals_saved": 4382,
-          "links_saved": 2634,
+          "junction_terminals_saved": 3414,
+          "links_saved": 2130,
           "localized": {
             "clocks": 2012,
-            "domains": 525,
-            "endpoints": "08674221c1b3244b9b5f69d872ec0eb547b16359152b47c94219dd1e151cbeb1",
+            "domains": 534,
+            "endpoints": "9e85c758446264cf43fe3368dc2fd793cb97913ad5789494f725dc6d3d077d3c",
             "hierarchy_depth": 6,
-            "junction_terminals": 67293,
-            "leaf_clusters": 280,
-            "links": 38992,
+            "junction_terminals": 67544,
+            "leaf_clusters": 289,
+            "links": 39126,
             "peak": 5542,
-            "sinks": 39409,
-            "topology": "eb8e74122d3345e00d78743b0ab350a678095386c65298ff991ac9c7be39a9d9"
+            "sinks": 39608,
+            "topology": "08ec11aac0ed1d7908cf594b5318e4228cb9665e385d5957ffa3209d9bb71853"
           },
-          "native_cells": 15044,
+          "native_cells": 15141,
           "ordinary": {
             "clocks": 2012,
-            "domains": 566,
-            "endpoints": "08674221c1b3244b9b5f69d872ec0eb547b16359152b47c94219dd1e151cbeb1",
+            "domains": 557,
+            "endpoints": "9e85c758446264cf43fe3368dc2fd793cb97913ad5789494f725dc6d3d077d3c",
             "hierarchy_depth": 6,
-            "junction_terminals": 71675,
-            "leaf_clusters": 280,
-            "links": 41626,
+            "junction_terminals": 70958,
+            "leaf_clusters": 289,
+            "links": 41256,
             "peak": 5542,
-            "sinks": 39409,
-            "topology": "a73b9048a8e5ee77d2cbd6914ae87aa4c5031f044c9e25041d8c52e6094815cf"
+            "sinks": 39608,
+            "topology": "29f2a72237d4e05036715349a127515ef5755f6a58b966429293c685dd8b848a"
           },
-          "packed_cell_blocks": 879197,
+          "packed_cell_blocks": 885260,
           "port_budget": 120,
           "ports": 1388,
           "registers": 2012,
@@ -922,27 +922,27 @@
           "localized": {
             "clocks": 1607,
             "domains": 362,
-            "endpoints": "95cba1e51bb4fe3ee547b2507059822cf9d717c977cfa244a38822f7af274a70",
+            "endpoints": "615c3ff91056b75355921588d6c8fa51f5e50b41e0864369bf86e1629564066f",
             "hierarchy_depth": 5,
             "junction_terminals": 42905,
             "leaf_clusters": 261,
             "links": 26881,
             "peak": 2458,
             "sinks": 35989,
-            "topology": "4a626309d112fcfab3a242f35c4d4c46a1aad587a0bb82d27a10c683fbfcb812"
+            "topology": "29c5600233a685c8f5d321be2bbbfdb41b42a92a56d11fc4b78987bfc7042619"
           },
           "native_cells": 13455,
           "ordinary": {
             "clocks": 1607,
             "domains": 399,
-            "endpoints": "95cba1e51bb4fe3ee547b2507059822cf9d717c977cfa244a38822f7af274a70",
+            "endpoints": "615c3ff91056b75355921588d6c8fa51f5e50b41e0864369bf86e1629564066f",
             "hierarchy_depth": 5,
             "junction_terminals": 47102,
             "leaf_clusters": 261,
             "links": 29579,
             "peak": 2701,
             "sinks": 35989,
-            "topology": "ad8a52505c8e4a673ea8aadf72c5727f1684a3cb506dd5115cb598c5daef0ab9"
+            "topology": "b4267f2731f6dec12f8e4b5650ff3cb7a50487a95dfee9e757ef456290a9458f"
           },
           "packed_cell_blocks": 776963,
           "port_budget": 120,
@@ -1165,16 +1165,16 @@
         "storage_bits": 480
       },
       "totals": {
-        "junction_terminals_saved": 10403,
-        "links_saved": 6619,
-        "native_cells": 39685,
-        "packed_cell_blocks": 2249968,
+        "junction_terminals_saved": 9435,
+        "links_saved": 6115,
+        "native_cells": 39782,
+        "packed_cell_blocks": 2256031,
         "registers": 6543
       },
       "wired_shell_macros": 20
     }
   },
-  "rtl_source_digest": "5e5a6a0cdbf4bc3f1f58f9ece5c6f338428d7eea6657834d6ef00c18d7553864",
+  "rtl_source_digest": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7",
   "runtime_verified": false,
   "scope": "Directed graph cuts at the production pin widths. Excludes physical wire distance, clock island, private stores and fixed devices. Register totals include the optional physical bank. Its separate harness is excluded from the tree counts.",
   "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"

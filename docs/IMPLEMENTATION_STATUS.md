@@ -7,8 +7,8 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
-The [whole-PC forecast](CHUNK_ESTIMATE.md) is 2,969 × 2,382 chunks with
-3,866,065 occupied on the same density assumptions as the prior design.
+The [whole-PC forecast](CHUNK_ESTIMATE.md) is 2,964 × 2,367 chunks with
+3,816,788 occupied on the same density assumptions as the prior design.
 The generator derives the starting tap from the placed
 local paths, then rechecks the connected circuit and both clock settings.
 The [timing report](PERFORMANCE.md) separates core cycle counts from elapsed
@@ -43,7 +43,7 @@ runs secondary routing on measured height profiles, and compares memory
 layouts after matching the shell clocks, capture feedback and device buses.
 The original controller and counter remain available alongside the
 shorter circuits. The [13 routed examples](CHUNK_ESTIMATE.md#measured-circuits)
-use 630,592 blocks in the selected layouts, down from 664,344. All 766
+use 563,799 blocks in the selected layouts, down from 664,344. All 766
 registers remain present. No selected minimum register period increased.
 The PC forecast keeps the prior density assumptions.
 

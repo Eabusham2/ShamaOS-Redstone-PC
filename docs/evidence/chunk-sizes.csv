@@ -1,6 +1,6 @@
 ﻿Group,Component,X chunks,Z chunks,Occupied chunks,Basis,Previous X,Previous Z,Previous occupied,Key
-Processing and display,CPU and shared hash engine,2969,866,1551223,Model,2982,870,1565113,u_cpu
-Processing and display,GPU,2792,814,1371837,Model,2750,802,1330716,u_gpu
+Processing and display,CPU and shared hash engine,2964,865,1546072,Model,2982,870,1565113,u_cpu
+Processing and display,GPU,2744,800,1325301,Model,2750,802,1330716,u_gpu
 Processing and display,Display bridge,578,169,58764,Model,617,180,66924,u_display_bridge
 Processing and display,Clock controller,1276,137,17585,Clock allowance,1296,146,17974,u_clock_control
 Input,Input queue,1238,361,269852,Model,1292,377,293725,u_input
@@ -26,10 +26,10 @@ Storage and devices,Keyboard and controller,14,9,47,Geometry,14,9,47,controls
 Storage and devices,Debug lamps,9,1,9,Geometry,9,1,9,debug_panel
 Storage and devices,Oscillator,7,4,17,Geometry,7,4,17,clock
 Connections,Connecting logic,777,227,106370,Model,777,227,106370,u_shell_logic
-Connections,Between hardware modules,1889,1459,291777,Model,1900,1481,290924,internal_routes
+Connections,Between hardware modules,1861,1460,292378,Model,1900,1481,290924,internal_routes
 Connections,To fixed devices,509,161,43115,Connector fixture,510,175,49019,external_routes
 Combined footprints,"Cache, RAM and VRAM together",387,31,11956,Geometry,387,38,14656,shared_memory
 Combined footprints,All four memory fabrics,389,60,23142,Geometry,389,74,28544,all_memory
 Combined footprints,All fixed devices,389,107,23323,Geometry,389,121,28725,union
-Combined footprints,Logic with internal routes,2969,2271,3816328,Model,2982,2279,3841597,logic_with_routes
-Combined footprints,Whole PC,2969,2382,3866065,Model,2982,2404,3898423,whole_pc
+Combined footprints,Logic with internal routes,2964,2256,3767051,Model,2982,2279,3841597,logic_with_routes
+Combined footprints,Whole PC,2964,2367,3816788,Model,2982,2404,3898423,whole_pc
