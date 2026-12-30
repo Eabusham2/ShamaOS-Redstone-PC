@@ -431,6 +431,11 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
         local = dict(port_budget=_CONTROLLER_GROUPS.get(name,80), stacked_logic=True,
                      native_layout=True, dense_logic=True, low_profile=True)
         variants.append(("local", local))
+        # Evaluate a compact stack of complete gate rows. Its measured
+        # clock period and wire costs compete with the ordinary layouts.
+        if name in {"u_cpu","u_gpu","u_shell_logic","u_input","u_input_capture","u_display_bridge"}:
+            variants.append(("stacked-rows",dict(local,stacked_rows=True,localize=True,
+                                                  port_budget=120 if compound_map is not None else 80)))
         # Smaller cuts may lengthen a critical register path. Leave the
         # unmodified native plan eligible and only route distinct trees.
         if shortlist is None or "localized" in shortlist:
@@ -449,7 +454,8 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
             # On the two processors this is an emergency spacing fallback.
             # Retain the original selected cut, not every failed fallback.
             continue
-        fused = label in ("compounds","localized-compounds")
+        fused = label in ("compounds","localized-compounds") or (
+            label=="stacked-rows" and compound_map is not None)
         source = compound_map if fused else mapped
         location = work / name / label
         if fused:

@@ -170,3 +170,27 @@ def test_dense_logic_receipt_resumes_only_with_identical_grouping_and_wiring(com
         assert part.bounds.min.y == -60 and part.bounds.max.y <= 285
     finally:
         part.close()
+
+
+def test_stacked_rows_are_receipted_and_rechecked_on_resume(component, tmp_path):
+    component.update(dense_logic=True, native_layout=True, localize=True, stacked_rows=True,
+                     stacked_logic=True, packed_geometry=True)
+    with pytest.raises(InterruptedError):
+        place_component(**component, progress=_stop)
+    tree = component["directory"]
+    record = json.loads((tree/"placement/frontier.json").read_bytes())
+    assert record["identity"]["stacked_rows"]
+    assert json.loads((tree/"plan/plan.json").read_bytes())["localize"]
+    for key in ("stacked_rows","localize"):
+        with pytest.raises(ValueError, match="source, map or policy"):
+            place_component(**{**component,key:False})
+    pins = place_component(**component)
+    part = checkpoint.seal_placement(**pins,cache=tmp_path/"index",reuse_geometry=True,
+                                     period_ticks=2048)
+    try:
+        timing = part.register_timing()
+        assert timing["registers"]==2 and timing["complete"] and timing["clock_period_ok"]
+        assert timing["hold_ok"] and timing["setup_ok"]
+        assert len({p.pos for p in part.iter_placements()}) == part.circuit_blocks
+    finally:
+        part.close()

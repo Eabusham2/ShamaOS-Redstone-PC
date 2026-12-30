@@ -228,7 +228,46 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
                         group_port_nets=getattr(context, "group_port_nets", False), low_profile=True,
                         dense_leaf=True)
                 except ValueError:
-                    pass
+                    # Some high-fanout decoder faces can lose every ordinary
+                    # approach. The packed contacts climb earlier, so a two-
+                    # block gap can still work even if larger cells cannot.
+                    for fold in (True,False):
+                        try:
+                            compact = _place_leaf(context,cluster_id,finalize_tracks,
+                                compact_cell_pitch=True,group_port_nets=getattr(context,"group_port_nets",False),
+                                low_profile=True,dense_leaf=True,packed_cells=True,
+                                folded_gates=fold,folded_registers=fold)
+                        except ValueError:
+                            continue
+                        if any(p.z!=compact.bounds.max.z for p in
+                               (*compact.ports.values(),*compact.terminals.values())):
+                            continue
+                        compact.packing.update(low_profile=True,dense_leaf=True,
+                            packed_cells=True,low_profile_rejection=rejection,early_contact_retry=True)
+                        return compact
+                    # Opposed banks of taps can consume more than the
+                    # usual two extra lanes. Grow only the terminal strip.
+                    # Every retry reruns the full obstacle and clock checks.
+                    count = len(context.signals_by_leaf[cluster_id])
+                    maximum = max(128, 6*count+16)
+                    gap = 64
+                    while gap <= maximum:
+                        try:
+                            compact = _place_leaf(context,cluster_id,finalize_tracks,
+                                compact_cell_pitch=True,group_port_nets=getattr(context,"group_port_nets",False),
+                                dense_leaf=True,packed_cells=True,folded_gates=True,folded_registers=True,
+                                low_profile=True,contact_clearance=gap)
+                        except ValueError:
+                            pass
+                        else:
+                            if all(p.z==compact.bounds.max.z for p in
+                                   (*compact.ports.values(),*compact.terminals.values())):
+                                compact.packing.update(low_profile=True,dense_leaf=True,packed_cells=True,
+                                    contact_clearance=gap,low_profile_rejection=rejection)
+                                return compact
+                        if gap==maximum:
+                            break
+                        gap = min(2*gap,maximum)
                 else:
                     result.packing.update(low_profile=True, dense_leaf=True, low_profile_rejection=rejection)
                     return _pack_gate_row(context, cluster_id, finalize_tracks, result)
@@ -251,7 +290,12 @@ def _leaf(context: _Context, cluster_id: int, *, finalize_tracks=None) -> Placed
             return _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=True)
         except ValueError as error:
             rejection = str(error)
-    placed = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=False)
+    try:
+        placed = _place_leaf(context, cluster_id, finalize_tracks, compact_cell_pitch=False)
+    except ValueError as error:
+        if "cannot isolate physical endpoint" not in str(error):
+            raise
+        raise PlacementError(f"leaf {cluster_id} exhausted the available contact faces: {error}") from error
     if rejection is not None:
         placed.packing["uniform_cell_pitch_reason"] = rejection
     return placed
@@ -544,7 +588,7 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                 group_port_nets: bool = False, low_profile: bool = False,
                 dense_leaf: bool = False, packed_cells: bool = False, cell_order=None,
                 single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False,
-                orient=False, register_pairs=False) -> PlacedCluster:
+                orient=False, register_pairs=False, contact_clearance=None) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -635,7 +679,9 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                        # Sparse faces predominantly extend straight out.
                        compact_contacts=single_gap and (not boundary_names if wider_apron else len(boundary_names) <= 8))
         tile = None
-        if wider_apron:
+        if contact_clearance is not None:
+            tile = compact_tile(physical, **options, front_clearance=contact_clearance)
+        elif wider_apron:
             tile = compact_tile(physical, **options, front_clearance=26)
         elif dense_leaf and (single_gap or any(not template_for(kind).edge_triggered for kind in kinds.values())):
             try:
@@ -682,6 +728,25 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
                  for name, pins in ports.items() if name in boundary_names}
     ports = {entity: (tile.physical.input_ports | tile.physical.output_ports)[name][0]
              for entity, name in original_ports.items()}
+    # The enclosing level is only allowed to approach the south face.
+    # A far escape on a lower gate can bury the chosen terminal strip
+    # even when its own local paths were individually legal.
+    taps = (*terminals.values(), *ports.values())
+    if (getattr(context,"low_profile",False) and taps
+            and any(p.z!=bounds.max.z for p in taps)):
+        if contact_clearance is not None:
+            raise PlacementError("gate contact strip remains behind a rising wire")
+        nearest = max(16, bounds.max.z-origin.z+4)
+        for gap in dict.fromkeys((nearest,nearest+12,2*nearest)):
+            try:
+                return _place_leaf(context,cluster_id,finalize_tracks,compact_cell_pitch=compact_cell_pitch,
+                    group_port_nets=group_port_nets,low_profile=low_profile,dense_leaf=dense_leaf,
+                    packed_cells=packed_cells,cell_order=cell_order,single_gap=single_gap,
+                    wider_apron=wider_apron,folded_gates=folded_gates,folded_registers=folded_registers,
+                    orient=orient,register_pairs=register_pairs,contact_clearance=gap)
+            except ValueError:
+                continue
+        raise PlacementError("no unobstructed gate contact strip after measuring the stair bank")
     return PlacedCluster(cluster_id, bounds, (), {("leaf", cluster_id): tile},
                          terminals, ports, unique_blocks,
                          packing={"clock_padding_blocks": padding} if padding else {})

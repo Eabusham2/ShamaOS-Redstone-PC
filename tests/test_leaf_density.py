@@ -191,3 +191,22 @@ def test_adjacent_narrow_gates_expose_six_block_handoffs_without_a_trunk(tmp_pat
         a,b,c = bits
         assert bool(circuit.level(paths[5].sinks[0].pos)) == bool(a and b)
         assert bool(circuit.level(paths[6].sinks[0].pos)) == (not ((a and b) or c))
+
+
+@pytest.mark.parametrize("success", [0,64,128])
+def test_a_crowded_row_can_escape_before_widening_all_cells(tmp_path,monkeypatch,success):
+    ctx = _bank(tmp_path,8)
+    ctx.dense_leaves = ctx.dense_logic = True
+    original = placement._place_leaf
+    trials = []
+    def blocked(*args,**options):
+        trials.append(options)
+        if not options.get("packed_cells") or (options.get("contact_clearance") or 0)<success:
+            raise ValueError("cannot isolate physical endpoint")
+        return original(*args,**options)
+    monkeypatch.setattr(placement,"_place_leaf",blocked)
+    leaf = placement._leaf(ctx,0,finalize_tracks=ctx.finalize_tracks)
+    assert len(trials)>=3 and leaf.packing["packed_cells"]
+    assert leaf.packing.get("contact_clearance",0) == success
+    assert all(p.z==leaf.bounds.max.z for p in (*leaf.terminals.values(),*leaf.ports.values()))
+    _literal_paths(leaf)

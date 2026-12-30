@@ -328,7 +328,15 @@ def _direct_blocks(net: RoutedNet, *, cells=False) -> Iterator[Placement]:
             raise ValueError("short turns require adjacent equal-height pins")
         dz = 2 if cells else -2
         left, right = a.offset(dz=dz), b.offset(dz=dz)
-        yield from _wire_z(a, left, signal_forward=True, component=component, include_end=False)
+        # Adjacent synchronizer stages still have a 12-tick capture
+        # aperture. Q arrives after seven ticks. Spend the missing three
+        # on the existing first diode so a two-diode turn covers all five
+        # data ticks. The two lanes and their supports stay unchanged.
+        register_handoff = cells and net.source.pin == "Q" and sink.pin == "D"
+        for p in _wire_z(a, left, signal_forward=True, component=component, include_end=False):
+            if register_handoff and p.block.name=="minecraft:repeater":
+                p = replace(p, block=repeater("south",delay=4))
+            yield p
         for x in range(min(a.x, b.x), max(a.x, b.x) + 1):
             p = Vec3(x, left.y, left.z)
             yield Placement(p.offset(dy=-1), SUPPORT, component)

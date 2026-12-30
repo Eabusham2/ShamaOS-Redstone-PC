@@ -83,3 +83,31 @@ def test_adjacent_gate_stairs_and_their_parent_match_their_translated_geometry(t
         block_map = _literal(translated)
         assert leaf_summary(translated) == (placement._box(block_map), len(block_map))
     assert found == {"close","climb"}
+
+
+@pytest.mark.parametrize("span",[2,-2,3,-4])
+def test_short_register_handoffs_respect_both_input_clock_apertures(span):
+    from shamaos.hardware.local_router import _direct_blocks, _direct_escapes, LocalTile
+    from shamaos.hardware.route_timing import iter_net_delays
+    from shamaos.native_input_lifecycle import GATES
+    from shamaos.synthesis import PhysicalNetlist, RoutedNet, Endpoint
+    from test_mchprs_runtime import run_case
+    a = Vec3(25,40,40)
+    b = a.offset(dx=span)
+    net = RoutedNet(5,Endpoint("q","Q",a,True),(Endpoint("next","D",b,False),),0)
+    circuit = PhysicalNetlist("leaf-0",a,{},{"q":"DFF","next":"DFF"},{},{},(net,),())
+    tile = LocalTile(circuit,_direct_escapes(a,b,cells=True),{},0,52,56)
+    blocks = tuple(_direct_blocks(net,cells=True))
+    delay, = iter_net_delays(tile,net)
+    assert delay.ticks == sum(int(dict(p.block.properties)["delay"]) for p in blocks
+                              if p.block.name=="minecraft:repeater")
+    assert delay.ticks+GATES["clock_to_Q_rt"]==GATES["hold_rt"]
+    assert len({op.pos for op in blocks})==len(blocks)
+    steps = []
+    for level in (True,False,True,False):
+        steps += [dict(ticks=delay.ticks-1,drive={"source":level},expect={"dest":not level}),
+                  dict(ticks=1,expect={"dest":level}),dict(ticks=8,expect={"dest":level},continuous=True)]
+    # The interpreted runner puts a redstone block one step south
+    # of the supplied pin. Drive from the north, behind Q, so the
+    # source block cannot replace the very diode under test.
+    run_case(blocks,{"source":a.offset(dz=-2)},{"dest":b},steps,initial_ticks=24)
