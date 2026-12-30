@@ -1,5 +1,5 @@
 {
-  "circuit_checks": 26,
+  "circuit_checks": 34,
   "engine_scope": "Stable outputs and clocked data with extended phases. Minimum periods are static.",
   "examples": {
     "add16": {
@@ -44,37 +44,103 @@
           "z": 6
         },
         "local": {
+          "alignment": {
+            "initial": [
+              113,
+              23,
+              5
+            ],
+            "literal_dimensions": [
+              366,
+              80
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
-            ".WWWWWWWWWWWWWWWWWWWWWWW",
-            ".GGGGGGGGGGGGGGGGGGGGGGG",
-            ".GGGGGGGGGGGGGGGGGGGGGGG",
-            "WWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWW",
-            ".WWWWWWWWWWWWWWWWWW.WWWW"
+            "GGGGGGGGGGGGGGGGGGGGGGG",
+            "GGGGGGGGGGGGGGGGGGGGGGG",
+            "WWWWWWWWWWWWWWWWWWWWWWW",
+            "WWWWWWWWWWWWWWWWWW.WWWW",
+            "WWWWWWWWWWWWWWWWWW.WWWW"
           ],
-          "data_path_ticks": 278,
+          "data_path_ticks": 234,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 17,
-            "phase_ticks": 475,
+            "phase_ticks": 424,
             "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
             "settled": true,
             "steps": 100,
-            "ticks": 48450,
+            "ticks": 43248,
             "vectors": 20,
             "vectors_sha256": "6afe0ef223644b3ba2c430a3ec8cad6d86e7c94743c2ebf4f5aca834d181feba"
           },
           "gate_and_register_blocks": 8374,
           "gate_and_register_chunks": 46,
           "height_blocks": 73,
-          "minimum_hold_margin_ticks": 26,
-          "minimum_period_ticks": 278,
-          "occupied_chunks": 139,
+          "minimum_hold_margin_ticks": 19,
+          "minimum_period_ticks": 234,
+          "occupied_chunks": 113,
           "registers": 49,
-          "unique_blocks": 57008,
-          "unused_chunks": 5,
-          "wire_and_port_blocks": 48634,
-          "wire_and_port_only_chunks": 93,
+          "unique_blocks": 47464,
+          "unused_chunks": 2,
+          "wire_and_port_blocks": 39090,
+          "wire_and_port_only_chunks": 67,
+          "x": 23,
+          "z": 5
+        },
+        "localized": {
+          "alignment": {
+            "initial": [
+              120,
+              24,
+              6
+            ],
+            "literal_dimensions": [
+              370,
+              83
+            ],
+            "translation": [
+              -4,
+              0
+            ],
+            "tried": 256
+          },
+          "chunk_rows": [
+            ".............WWWWWW.....",
+            "....WWWWWWWWWWWWWWWWWWWW",
+            "..GGGGGGGGGGGGGGGGGGGGGG",
+            "WWGGGGGGGGGGGGGGGGGGGGGG",
+            "W..WWWWWWWWWWWWWWWWWWWWW",
+            "WWWWWWWWWWWWWWWWWWWWWWWW"
+          ],
+          "data_path_ticks": 252,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 17,
+            "phase_ticks": 441,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 44982,
+            "vectors": 20,
+            "vectors_sha256": "6afe0ef223644b3ba2c430a3ec8cad6d86e7c94743c2ebf4f5aca834d181feba"
+          },
+          "gate_and_register_blocks": 8374,
+          "gate_and_register_chunks": 44,
+          "height_blocks": 73,
+          "minimum_hold_margin_ticks": 19,
+          "minimum_period_ticks": 252,
+          "occupied_chunks": 118,
+          "registers": 49,
+          "unique_blocks": 55174,
+          "unused_chunks": 26,
+          "wire_and_port_blocks": 46800,
+          "wire_and_port_only_chunks": 74,
           "x": 24,
           "z": 6
         }
@@ -124,39 +190,107 @@
           "z": 7
         },
         "local": {
+          "alignment": {
+            "initial": [
+              216,
+              42,
+              6
+            ],
+            "literal_dimensions": [
+              655,
+              96
+            ],
+            "translation": [
+              4,
+              0
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
-            ".......WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW....",
-            ".......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW..",
-            ".......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW",
-            ".......GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW",
-            "WWWWWWWGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW....",
-            "....WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...."
+            "........GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW.",
+            ".......WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWW",
+            "......WWGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWW",
+            "WWWWWWWWGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWWWW",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+            "......WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..."
           ],
-          "data_path_ticks": 374,
+          "data_path_ticks": 340,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 33,
-            "phase_ticks": 612,
+            "phase_ticks": 542,
             "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
             "settled": true,
             "steps": 100,
-            "ticks": 62424,
+            "ticks": 55284,
             "vectors": 20,
             "vectors_sha256": "f3cd7418cdddc8e5fcd5cd9f646f2193b217a35c3cf4faf056e11c5e29600391"
           },
           "gate_and_register_blocks": 17264,
-          "gate_and_register_chunks": 118,
-          "height_blocks": 121,
-          "minimum_hold_margin_ticks": 35,
-          "minimum_period_ticks": 374,
-          "occupied_chunks": 241,
+          "gate_and_register_chunks": 119,
+          "height_blocks": 127,
+          "minimum_hold_margin_ticks": 21,
+          "minimum_period_ticks": 340,
+          "occupied_chunks": 212,
           "registers": 97,
-          "unique_blocks": 138138,
-          "unused_chunks": 46,
-          "wire_and_port_blocks": 120874,
-          "wire_and_port_only_chunks": 123,
+          "unique_blocks": 120194,
+          "unused_chunks": 34,
+          "wire_and_port_blocks": 102930,
+          "wire_and_port_only_chunks": 93,
           "x": 41,
+          "z": 6
+        },
+        "localized": {
+          "alignment": {
+            "initial": [
+              233,
+              35,
+              7
+            ],
+            "literal_dimensions": [
+              547,
+              108
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
+          "chunk_rows": [
+            "WWWWWWWWWWWWWWWWWWWWWWWWW..........",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWW",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWW",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "WWWWWWWWWWWWWWWWWWWWWWWWW.WWWWWW.WW"
+          ],
+          "data_path_ticks": 441,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 33,
+            "phase_ticks": 682,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 69564,
+            "vectors": 20,
+            "vectors_sha256": "f3cd7418cdddc8e5fcd5cd9f646f2193b217a35c3cf4faf056e11c5e29600391"
+          },
+          "gate_and_register_blocks": 18006,
+          "gate_and_register_chunks": 133,
+          "height_blocks": 121,
+          "minimum_hold_margin_ticks": 17,
+          "minimum_period_ticks": 441,
+          "occupied_chunks": 233,
+          "registers": 97,
+          "rejected": "step",
+          "unique_blocks": 127544,
+          "unused_chunks": 12,
+          "wire_and_port_blocks": 109538,
+          "wire_and_port_only_chunks": 100,
+          "x": 35,
           "z": 7
         }
       },
@@ -203,38 +337,103 @@
           "z": 5
         },
         "local": {
+          "alignment": {
+            "initial": [
+              70,
+              19,
+              4
+            ],
+            "literal_dimensions": [
+              284,
+              51
+            ],
+            "translation": [
+              6,
+              -2
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
-            "...WWWWWWWWWWWWWWW",
-            "...GGGGGGGGGGGGGGG",
             "WWWGGGGGGGGGGGGGGG",
-            "W.WWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWW.WWWW"
+            "W..GGGGGGGGGGGGGGG",
+            "WWWWWWWWWWWWWWWWWW",
+            "...WWWWWWWWWW.WWW."
           ],
-          "data_path_ticks": 175,
+          "data_path_ticks": 135,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 9,
-            "phase_ticks": 402,
+            "phase_ticks": 391,
             "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
             "settled": true,
             "steps": 100,
-            "ticks": 41004,
+            "ticks": 39882,
             "vectors": 20,
             "vectors_sha256": "0c0b90aae16dcfb00afe3a53b102e81a2a8ca841cf0498f636b73a695fd95bcd"
           },
           "gate_and_register_blocks": 3916,
           "gate_and_register_chunks": 30,
-          "height_blocks": 42,
-          "minimum_hold_margin_ticks": 35,
-          "minimum_period_ticks": 175,
-          "occupied_chunks": 82,
+          "height_blocks": 56,
+          "minimum_hold_margin_ticks": 19,
+          "minimum_period_ticks": 135,
+          "occupied_chunks": 65,
           "registers": 25,
-          "unique_blocks": 22118,
-          "unused_chunks": 8,
-          "wire_and_port_blocks": 18202,
-          "wire_and_port_only_chunks": 52,
+          "unique_blocks": 16952,
+          "unused_chunks": 7,
+          "wire_and_port_blocks": 13036,
+          "wire_and_port_only_chunks": 35,
           "x": 18,
-          "z": 5
+          "z": 4
+        },
+        "localized": {
+          "alignment": {
+            "initial": [
+              69,
+              18,
+              4
+            ],
+            "literal_dimensions": [
+              273,
+              53
+            ],
+            "translation": [
+              0,
+              -2
+            ],
+            "tried": 256
+          },
+          "chunk_rows": [
+            "WGGGGGGGGGGGGGGGGW",
+            "GGGGGGGGGGGGGGGGGW",
+            "WWWWWWWWWWWWWWWWW.",
+            ".WW.WWW.WWWWWWWWW."
+          ],
+          "data_path_ticks": 201,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 9,
+            "phase_ticks": 389,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 39678,
+            "vectors": 20,
+            "vectors_sha256": "0c0b90aae16dcfb00afe3a53b102e81a2a8ca841cf0498f636b73a695fd95bcd"
+          },
+          "gate_and_register_blocks": 4048,
+          "gate_and_register_chunks": 33,
+          "height_blocks": 56,
+          "minimum_hold_margin_ticks": 18,
+          "minimum_period_ticks": 201,
+          "occupied_chunks": 67,
+          "registers": 25,
+          "rejected": "step",
+          "unique_blocks": 18352,
+          "unused_chunks": 5,
+          "wire_and_port_blocks": 14304,
+          "wire_and_port_only_chunks": 34,
+          "x": 18,
+          "z": 4
         }
       },
       "selected": "local"
@@ -279,37 +478,52 @@
           "z": 4
         },
         "local": {
+          "alignment": {
+            "initial": [
+              51,
+              18,
+              3
+            ],
+            "literal_dimensions": [
+              278,
+              43
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
             "GGGGGGGGGGGGGGGGGG",
-            "GGGGGGGGGGGGGGGGGG",
-            "WW.W.WWWWWWWWWWW.W",
-            "WW.W.WWWW.WWWWWW.W"
+            "WWWWWWWWWWWWWWWWWW",
+            "WW.W.WWWWWWWWWWW.W"
           ],
-          "data_path_ticks": 53,
+          "data_path_ticks": 42,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 8,
-            "phase_ticks": 355,
+            "phase_ticks": 354,
             "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
             "settled": true,
             "steps": 100,
-            "ticks": 36210,
+            "ticks": 36108,
             "vectors": 20,
             "vectors_sha256": "38a778ef58a91075e42bd89633d63fda4453f64fcd1e5d77b11296f23dde8c7e"
           },
           "gate_and_register_blocks": 2412,
-          "gate_and_register_chunks": 36,
+          "gate_and_register_chunks": 18,
           "height_blocks": 31,
           "minimum_hold_margin_ticks": 23,
-          "minimum_period_ticks": 53,
-          "occupied_chunks": 65,
+          "minimum_period_ticks": 42,
+          "occupied_chunks": 51,
           "registers": 23,
-          "unique_blocks": 9842,
-          "unused_chunks": 7,
-          "wire_and_port_blocks": 7430,
-          "wire_and_port_only_chunks": 29,
+          "unique_blocks": 8230,
+          "unused_chunks": 3,
+          "wire_and_port_blocks": 5818,
+          "wire_and_port_only_chunks": 33,
           "x": 18,
-          "z": 4
+          "z": 3
         }
       },
       "selected": "local"
@@ -354,10 +568,26 @@
           "z": 4
         },
         "local": {
+          "alignment": {
+            "initial": [
+              86,
+              29,
+              3
+            ],
+            "literal_dimensions": [
+              449,
+              33
+            ],
+            "translation": [
+              -1,
+              -7
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
             ".WWWWWWWWWWWWWWWWWWWWWWWWWWWW",
             "GGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
-            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWW."
           ],
           "data_path_ticks": 23,
           "electrical_probe": {
@@ -372,16 +602,16 @@
             "vectors_sha256": "d8e2972db2c364e7fdf01771b6b6e791f1cd3f290d430e0ee47d670cd4fa58be"
           },
           "gate_and_register_blocks": 3776,
-          "gate_and_register_chunks": 58,
+          "gate_and_register_chunks": 29,
           "height_blocks": 12,
           "minimum_hold_margin_ticks": 13,
           "minimum_period_ticks": 24,
-          "occupied_chunks": 86,
+          "occupied_chunks": 85,
           "registers": 32,
           "unique_blocks": 10756,
-          "unused_chunks": 1,
+          "unused_chunks": 2,
           "wire_and_port_blocks": 6980,
-          "wire_and_port_only_chunks": 28,
+          "wire_and_port_only_chunks": 56,
           "x": 29,
           "z": 3
         }
@@ -428,6 +658,22 @@
           "z": 4
         },
         "local": {
+          "alignment": {
+            "initial": [
+              62,
+              23,
+              3
+            ],
+            "literal_dimensions": [
+              361,
+              43
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
             "GGGGGGGGGGGGGGGGGGGGGGG",
             "WWWWWWWWWWWWWWWWWWWWWWW",
@@ -448,13 +694,13 @@
           "gate_and_register_blocks": 5792,
           "gate_and_register_chunks": 23,
           "height_blocks": 50,
-          "minimum_hold_margin_ticks": 28,
+          "minimum_hold_margin_ticks": 21,
           "minimum_period_ticks": 53,
           "occupied_chunks": 62,
           "registers": 64,
-          "unique_blocks": 27840,
+          "unique_blocks": 27648,
           "unused_chunks": 7,
-          "wire_and_port_blocks": 22048,
+          "wire_and_port_blocks": 21856,
           "wire_and_port_only_chunks": 39,
           "x": 23,
           "z": 3
@@ -501,35 +747,51 @@
           "z": 3
         },
         "local": {
+          "alignment": {
+            "initial": [
+              36,
+              12,
+              3
+            ],
+            "literal_dimensions": [
+              192,
+              44
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
-            "GGGGGGGGGGGGGGGG",
-            "GGGGGGGGGGGGGGGG",
-            "WWWWWWWWWWWWWWWW"
+            "GGGGGGGGGGGG",
+            "GGGGGGGGGGGG",
+            "WWWWWWWWWWWW"
           ],
-          "data_path_ticks": 34,
+          "data_path_ticks": 25,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 16,
-            "phase_ticks": 393,
+            "phase_ticks": 385,
             "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
             "settled": true,
             "steps": 100,
-            "ticks": 40086,
+            "ticks": 39270,
             "vectors": 20,
             "vectors_sha256": "d93bee0502b353eafae2c1d9650b8936074de3dc654a1333069d07713a4f820e"
           },
-          "gate_and_register_blocks": 4480,
-          "gate_and_register_chunks": 32,
-          "height_blocks": 54,
-          "minimum_hold_margin_ticks": 14,
-          "minimum_period_ticks": 34,
-          "occupied_chunks": 48,
+          "gate_and_register_blocks": 4992,
+          "gate_and_register_chunks": 24,
+          "height_blocks": 56,
+          "minimum_hold_margin_ticks": 15,
+          "minimum_period_ticks": 25,
+          "occupied_chunks": 36,
           "registers": 64,
-          "unique_blocks": 17920,
+          "unique_blocks": 15234,
           "unused_chunks": 0,
-          "wire_and_port_blocks": 13440,
-          "wire_and_port_only_chunks": 16,
-          "x": 16,
+          "wire_and_port_blocks": 10242,
+          "wire_and_port_only_chunks": 12,
+          "x": 12,
           "z": 3
         }
       },
@@ -574,6 +836,22 @@
           "z": 3
         },
         "local": {
+          "alignment": {
+            "initial": [
+              77,
+              27,
+              3
+            ],
+            "literal_dimensions": [
+              423,
+              47
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
             "GGGGGGGGGGGGGGGGGGGGGGGGG..",
             "GGGGGGGGGGGGGGGGGGGGGGGGGWW",
@@ -598,15 +876,63 @@
           "minimum_period_ticks": 43,
           "occupied_chunks": 77,
           "registers": 128,
-          "unique_blocks": 37602,
+          "unique_blocks": 34738,
           "unused_chunks": 4,
-          "wire_and_port_blocks": 27618,
+          "wire_and_port_blocks": 24754,
           "wire_and_port_only_chunks": 27,
           "x": 27,
           "z": 3
+        },
+        "localized": {
+          "alignment": {
+            "initial": [
+              51,
+              17,
+              3
+            ],
+            "literal_dimensions": [
+              264,
+              44
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
+          "chunk_rows": [
+            "GGGGGGGGGGGGGGGGG",
+            "GGGGGGGGGGGGGGGGG",
+            "WWWWWWWWWWWWWWWWW"
+          ],
+          "data_path_ticks": 25,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 32,
+            "phase_ticks": 400,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 40800,
+            "vectors": 20,
+            "vectors_sha256": "50f7424b23af542b72c415c82fcc742cccc700e373cd63b91af612760d51e2f4"
+          },
+          "gate_and_register_blocks": 9984,
+          "gate_and_register_chunks": 34,
+          "height_blocks": 73,
+          "minimum_hold_margin_ticks": 15,
+          "minimum_period_ticks": 25,
+          "occupied_chunks": 51,
+          "registers": 128,
+          "unique_blocks": 29840,
+          "unused_chunks": 0,
+          "wire_and_port_blocks": 19856,
+          "wire_and_port_only_chunks": 17,
+          "x": 17,
+          "z": 3
         }
       },
-      "selected": "dense"
+      "selected": "localized"
     },
     "sel16": {
       "map_sha256": "6d7a49d5f414c12c507e27522c6eb76730cbc35fe8faaadd4dd7ef2067bd19a7",
@@ -649,41 +975,105 @@
           "z": 5
         },
         "local": {
+          "alignment": {
+            "initial": [
+              123,
+              25,
+              5
+            ],
+            "literal_dimensions": [
+              386,
+              62
+            ],
+            "translation": [
+              -2,
+              -4
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
-            "WWWWWWWWWWWWWWWWWWWWWWWW.",
-            "GGGGGGGGGGGGGGGGGGGGGGGG.",
-            "GGGGGGGGGGGGGGGGGGGGGGGGW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWW"
+            "GGGGGGGGGGGGGGGGGGGGGGGGG",
+            "GGGGGGGGGGGGGGGGGGGGGGGGG",
+            "WW.WWWWWWWWWWWWWWWWWWWWWW",
+            "WW.WWWWWWWWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 152,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 16,
-            "phase_ticks": 413,
+            "phase_ticks": 412,
             "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
             "settled": true,
             "steps": 100,
-            "ticks": 42126,
+            "ticks": 42024,
             "vectors": 20,
             "vectors_sha256": "038fcadd0681ceb00c7e5748e45ccabd0af029f9d8d9a423c0a702bc8abcf990"
           },
           "gate_and_register_blocks": 7678,
-          "gate_and_register_chunks": 48,
+          "gate_and_register_chunks": 50,
           "height_blocks": 64,
           "minimum_hold_margin_ticks": 22,
           "minimum_period_ticks": 152,
-          "occupied_chunks": 123,
+          "occupied_chunks": 98,
           "registers": 82,
-          "unique_blocks": 41054,
+          "unique_blocks": 36806,
           "unused_chunks": 2,
-          "wire_and_port_blocks": 33376,
-          "wire_and_port_only_chunks": 75,
+          "wire_and_port_blocks": 29128,
+          "wire_and_port_only_chunks": 48,
           "x": 25,
-          "z": 5
+          "z": 4
+        },
+        "localized": {
+          "alignment": {
+            "initial": [
+              86,
+              22,
+              4
+            ],
+            "literal_dimensions": [
+              337,
+              56
+            ],
+            "translation": [
+              6,
+              0
+            ],
+            "tried": 256
+          },
+          "chunk_rows": [
+            "WGGGGGGGGGGGGGGGGGGGGG",
+            "WGGGGGGGGGGGGGGGGGGGGG",
+            "WWWWWWWWWWWWWWWWWWWW.W",
+            ".WWWWWWWWWWWWWWWWWWW.W"
+          ],
+          "data_path_ticks": 124,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 417,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 42534,
+            "vectors": 20,
+            "vectors_sha256": "038fcadd0681ceb00c7e5748e45ccabd0af029f9d8d9a423c0a702bc8abcf990"
+          },
+          "gate_and_register_blocks": 7068,
+          "gate_and_register_chunks": 42,
+          "height_blocks": 70,
+          "minimum_hold_margin_ticks": 22,
+          "minimum_period_ticks": 124,
+          "occupied_chunks": 85,
+          "registers": 82,
+          "unique_blocks": 33330,
+          "unused_chunks": 3,
+          "wire_and_port_blocks": 26262,
+          "wire_and_port_only_chunks": 43,
+          "x": 22,
+          "z": 4
         }
       },
-      "selected": "local"
+      "selected": "localized"
     },
     "select16": {
       "map_sha256": "4e701a7224a2136acf8e95cf50826bf3bf12515b15610361580c9c0e6641217a",
@@ -724,12 +1114,76 @@
           "z": 3
         },
         "local": {
+          "alignment": {
+            "initial": [
+              56,
+              19,
+              3
+            ],
+            "literal_dimensions": [
+              300,
+              43
+            ],
+            "translation": [
+              0,
+              2
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
             "..GGGGGGGGGGGGGGGG.",
             "WWGGGGGGGGGGGGGGGGW",
             "WWWWWWWWWWWWWWWWWWW"
           ],
           "data_path_ticks": 104,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 395,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 40290,
+            "vectors": 20,
+            "vectors_sha256": "d180f622de6dd88ee3fcbdd277e44cb5559cd47e2243d9c696adea9d7c340e72"
+          },
+          "gate_and_register_blocks": 4002,
+          "gate_and_register_chunks": 32,
+          "height_blocks": 36,
+          "minimum_hold_margin_ticks": 15,
+          "minimum_period_ticks": 104,
+          "occupied_chunks": 54,
+          "registers": 49,
+          "unique_blocks": 15170,
+          "unused_chunks": 3,
+          "wire_and_port_blocks": 11168,
+          "wire_and_port_only_chunks": 22,
+          "x": 19,
+          "z": 3
+        },
+        "localized": {
+          "alignment": {
+            "initial": [
+              42,
+              14,
+              3
+            ],
+            "literal_dimensions": [
+              213,
+              43
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
+          "chunk_rows": [
+            "GGGGGGGGGGGGGG",
+            "WWWWWWWWWWWWWW",
+            "WWWWWWWWWWWWWW"
+          ],
+          "data_path_ticks": 84,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 16,
@@ -741,22 +1195,22 @@
             "vectors": 20,
             "vectors_sha256": "d180f622de6dd88ee3fcbdd277e44cb5559cd47e2243d9c696adea9d7c340e72"
           },
-          "gate_and_register_blocks": 4002,
-          "gate_and_register_chunks": 32,
-          "height_blocks": 36,
-          "minimum_hold_margin_ticks": 15,
-          "minimum_period_ticks": 104,
-          "occupied_chunks": 54,
+          "gate_and_register_blocks": 3610,
+          "gate_and_register_chunks": 14,
+          "height_blocks": 50,
+          "minimum_hold_margin_ticks": 14,
+          "minimum_period_ticks": 84,
+          "occupied_chunks": 42,
           "registers": 49,
-          "unique_blocks": 16290,
-          "unused_chunks": 3,
-          "wire_and_port_blocks": 12288,
-          "wire_and_port_only_chunks": 22,
-          "x": 19,
+          "unique_blocks": 13754,
+          "unused_chunks": 0,
+          "wire_and_port_blocks": 10144,
+          "wire_and_port_only_chunks": 28,
+          "x": 14,
           "z": 3
         }
       },
-      "selected": "dense"
+      "selected": "localized"
     },
     "shift16": {
       "map_sha256": "dffde7f194732345684e43b319b582ad45f4074d1c822ae10f5c73b593b8f304",
@@ -800,14 +1254,30 @@
           "z": 6
         },
         "local": {
+          "alignment": {
+            "initial": [
+              159,
+              33,
+              5
+            ],
+            "literal_dimensions": [
+              511,
+              80
+            ],
+            "translation": [
+              4,
+              0
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
-            "...WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            ".GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
-            ".WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
+            "..WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+            "WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
           ],
-          "data_path_ticks": 207,
+          "data_path_ticks": 194,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 16,
@@ -820,18 +1290,71 @@
             "vectors_sha256": "243bbbbd30c95bbbdab00ac9badd1e4d5cf19a6ce7da7e9f8a4d23f94999f67e"
           },
           "gate_and_register_blocks": 6927,
-          "gate_and_register_chunks": 61,
+          "gate_and_register_chunks": 62,
           "height_blocks": 50,
           "minimum_hold_margin_ticks": 23,
-          "minimum_period_ticks": 207,
-          "occupied_chunks": 159,
+          "minimum_period_ticks": 194,
+          "occupied_chunks": 158,
           "registers": 36,
-          "unique_blocks": 64669,
-          "unused_chunks": 6,
-          "wire_and_port_blocks": 57742,
-          "wire_and_port_only_chunks": 98,
-          "x": 33,
+          "unique_blocks": 61033,
+          "unused_chunks": 2,
+          "wire_and_port_blocks": 54106,
+          "wire_and_port_only_chunks": 96,
+          "x": 32,
           "z": 5
+        },
+        "localized": {
+          "alignment": {
+            "initial": [
+              177,
+              31,
+              7
+            ],
+            "literal_dimensions": [
+              483,
+              105
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
+          "chunk_rows": [
+            ".............................W.",
+            "...WWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
+            "...WWWWWWWWWWWWWWW.WWWWWW.WWWW."
+          ],
+          "data_path_ticks": 237,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 16,
+            "phase_ticks": 422,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 100,
+            "ticks": 43044,
+            "vectors": 20,
+            "vectors_sha256": "243bbbbd30c95bbbdab00ac9badd1e4d5cf19a6ce7da7e9f8a4d23f94999f67e"
+          },
+          "gate_and_register_blocks": 6927,
+          "gate_and_register_chunks": 60,
+          "height_blocks": 50,
+          "minimum_hold_margin_ticks": 26,
+          "minimum_period_ticks": 237,
+          "occupied_chunks": 177,
+          "registers": 36,
+          "rejected": "depth, step",
+          "unique_blocks": 60983,
+          "unused_chunks": 40,
+          "wire_and_port_blocks": 54056,
+          "wire_and_port_only_chunks": 117,
+          "x": 31,
+          "z": 7
         }
       },
       "selected": "local"
@@ -884,46 +1407,115 @@
           "z": 12
         },
         "local": {
+          "alignment": {
+            "initial": [
+              363,
+              39,
+              10
+            ],
+            "literal_dimensions": [
+              613,
+              140
+            ],
+            "translation": [
+              1,
+              -4
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
             "........WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.W.",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
             "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.",
             ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.W.",
-            ".WWWWWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWW.W.",
-            ".WWWWWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWW.W.",
-            ".WWWWWW.WWWWWWWWWWWWWWWWWWWWWWWWWWWW.W."
+            ".WWWWWW.WWW.WWWWWWWWWWWWWWWWWWWWWWWW.W.",
+            ".WWWWWW.WWW.WWWWWWWWWWWWWWWWWWWWWWWW.W."
           ],
-          "data_path_ticks": 428,
+          "data_path_ticks": 415,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 32,
-            "phase_ticks": 658,
+            "phase_ticks": 645,
             "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
             "settled": true,
             "steps": 160,
-            "ticks": 106596,
+            "ticks": 104490,
             "vectors": 32,
             "vectors_sha256": "fd8c2fc20af8d09be4a7610e67a2f3edf04a352ea2e122a408be52ae53edf5df"
           },
           "gate_and_register_blocks": 16129,
-          "gate_and_register_chunks": 39,
+          "gate_and_register_chunks": 78,
           "height_blocks": 88,
           "minimum_hold_margin_ticks": 39,
-          "minimum_period_ticks": 428,
-          "occupied_chunks": 363,
+          "minimum_period_ticks": 415,
+          "occupied_chunks": 326,
           "registers": 69,
-          "unique_blocks": 175567,
-          "unused_chunks": 27,
-          "wire_and_port_blocks": 159438,
-          "wire_and_port_only_chunks": 324,
+          "unique_blocks": 167191,
+          "unused_chunks": 25,
+          "wire_and_port_blocks": 151062,
+          "wire_and_port_only_chunks": 248,
           "x": 39,
-          "z": 10
+          "z": 9
+        },
+        "localized": {
+          "alignment": {
+            "initial": [
+              312,
+              38,
+              9
+            ],
+            "literal_dimensions": [
+              601,
+              139
+            ],
+            "translation": [
+              7,
+              0
+            ],
+            "tried": 256
+          },
+          "chunk_rows": [
+            ".......WWWWWWWWWWWWWWWWWWWWWWWWWWWW...",
+            ".WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "...WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "...WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.W",
+            "...WWW..W..WWWWWWWWWWWWWWWWWWWWWWWWW.W",
+            "...WWW..W..WWWWWWWWWWWWWWWWWWWWWWWWW.W"
+          ],
+          "data_path_ticks": 410,
+          "electrical_probe": {
+            "backend": "interpreted",
+            "output_bits": 32,
+            "phase_ticks": 606,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "settled": true,
+            "steps": 160,
+            "ticks": 98172,
+            "vectors": 32,
+            "vectors_sha256": "fd8c2fc20af8d09be4a7610e67a2f3edf04a352ea2e122a408be52ae53edf5df"
+          },
+          "gate_and_register_blocks": 15040,
+          "gate_and_register_chunks": 38,
+          "height_blocks": 90,
+          "minimum_hold_margin_ticks": 39,
+          "minimum_period_ticks": 410,
+          "occupied_chunks": 308,
+          "registers": 69,
+          "unique_blocks": 168634,
+          "unused_chunks": 34,
+          "wire_and_port_blocks": 153594,
+          "wire_and_port_only_chunks": 270,
+          "x": 38,
+          "z": 9
         }
       },
-      "selected": "local"
+      "selected": "localized"
     },
     "xor16": {
       "map_sha256": "48f6bbcb90b555965edd2839ba31a1524982ef8b3e080e984d22dda4b91ab193",
@@ -964,39 +1556,55 @@
           "z": 3
         },
         "local": {
+          "alignment": {
+            "initial": [
+              56,
+              19,
+              3
+            ],
+            "literal_dimensions": [
+              291,
+              35
+            ],
+            "translation": [
+              0,
+              0
+            ],
+            "tried": 256
+          },
           "chunk_rows": [
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "GGGGGGGGGGGGGGGGGGGGGGGGGGG",
-            "GGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            "GGGGGGGGGGGGGGGGGGW",
+            "GGGGGGGGGGGGGGGGGGW",
+            "GGGGGGGGGGGGGGGGGG."
           ],
-          "data_path_ticks": 36,
+          "data_path_ticks": 27,
           "electrical_probe": {
             "backend": "interpreted",
             "output_bits": 16,
-            "phase_ticks": 357,
+            "phase_ticks": 349,
             "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
             "settled": true,
             "steps": 100,
-            "ticks": 36414,
+            "ticks": 35598,
             "vectors": 20,
             "vectors_sha256": "ad0aa672fe8d1916131bfe108efb52a20c421bd75e28d4eee027f5d5da1ccb22"
           },
-          "gate_and_register_blocks": 4256,
+          "gate_and_register_blocks": 4320,
           "gate_and_register_chunks": 54,
-          "height_blocks": 15,
+          "height_blocks": 18,
           "minimum_hold_margin_ticks": 17,
-          "minimum_period_ticks": 36,
-          "occupied_chunks": 81,
+          "minimum_period_ticks": 27,
+          "occupied_chunks": 56,
           "registers": 48,
-          "unique_blocks": 11788,
-          "unused_chunks": 0,
-          "wire_and_port_blocks": 7532,
-          "wire_and_port_only_chunks": 27,
-          "x": 27,
+          "unique_blocks": 10730,
+          "unused_chunks": 1,
+          "wire_and_port_blocks": 6410,
+          "wire_and_port_only_chunks": 2,
+          "x": 19,
           "z": 3
         }
       },
-      "selected": "dense"
+      "selected": "local"
     }
   },
   "full_machine_placed": false,
@@ -1014,15 +1622,15 @@
       "wire_and_port_blocks": 569738
     },
     "selected": {
-      "gate_and_register_blocks": 94990,
-      "minimum_period_ticks": 1961,
-      "occupied_chunks": 1580,
+      "gate_and_register_blocks": 93475,
+      "minimum_period_ticks": 1717,
+      "occupied_chunks": 1324,
       "registers": 766,
-      "unique_blocks": 630592,
-      "unused_chunks": 116,
-      "wire_and_port_blocks": 535602
+      "unique_blocks": 563799,
+      "unused_chunks": 95,
+      "wire_and_port_blocks": 470324
     }
   },
-  "vector_checks": 544,
+  "vector_checks": 716,
   "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
 }

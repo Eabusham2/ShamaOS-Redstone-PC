@@ -29,7 +29,8 @@ def test_observing_activity_does_not_change_execution_or_count_initialization():
 
 def test_recorded_activity_includes_all_edges_and_original_clock_conditions():
     record = json.loads((Path(__file__).resolve().parents[1]/"docs/evidence/routing-activity.json").read_bytes())
-    for circuit,label in [(record["gates"],"local"), *((v,"shared") for v in record["clock"].values())]:
+    for circuit,label in [(record["gates"],"local"), (record["registered_mask"],"local"),
+                          *((v,"shared") for v in record["clock"].values())]:
         a,b = circuit["reference"],circuit[label]
         assert a["ticks"]==b["ticks"]
         for metric in ("scheduled_events","end_of_tick_state_changes","positions"):

@@ -80,6 +80,39 @@ def gate_sample(tmp):
     return metrics
 
 
+def register_sample(tmp):
+    """Two edges per pixel mask. Include all transitions and the final settle."""
+    from test_facing_register_rows import MASKS
+    from test_level_exports import _masked_word
+    from shamaos.hardware.register_timing import analyze_register_timing
+
+    def bus(name,value):
+        return {f"{name}{i}":bool(value & (1 << i)) for i in range(8)}
+
+    graph = _masked_word(tmp,8)
+    steps = []
+    last = 0
+    for old,incoming,mask in MASKS:
+        drive = bus("old_word",old) | bus("incoming",incoming) | bus("mask",mask)
+        steps.append(dict(ticks=120,drive=drive,expect=bus("out",last),continuous=True))
+        steps.extend(dict(ticks=120,drive={"clk0":high}) for high in (True,False,True,False))
+        last = (old & ~mask) | (incoming & mask)
+        steps[-1]["expect"] = bus("out",last)
+    result = {}
+    for name in ("reference","local"):
+        part,chunks = _routed(graph,native=name=="local",**OPTIONS)
+        timing = analyze_register_timing(part.plan,part.placed)
+        lo = part.bounds.min
+        unit = part.translated(Vec3(32-(lo.x//16)*16,16-lo.y,32-(lo.z//16)*16))
+        inputs = {f"{k}{i}":p for k,pins in unit.input_ports.items() for i,p in enumerate(pins)}
+        outputs = {f"out{i}":p for i,p in enumerate(unit.output_ports["out"])}
+        stats,_ = _readback(unit.iter_placements(),inputs,outputs,steps)
+        if stats["chunks"]!=chunks or not timing["hold_ok"]:
+            raise ValueError("unverified registered mask layout")
+        result[name] = dict(stats, minimum_period_ticks=timing["minimum_clock_period_ticks"])
+    return result
+
+
 def measure():
     if not Path(os.environ.get("SHAMA_MCHPRS_RUNNER","")).is_file():
         raise ValueError("set SHAMA_MCHPRS_RUNNER to the interpreted test runner")
@@ -87,7 +120,8 @@ def measure():
         return dict(scope="Small matched MCHPRS fixtures, excluding initialization. No full-machine inference.",
                     counters="Scheduled redstone tick callbacks and distinct placed block states changed "
                              "between consecutive end-of-tick samples. Intra-tick neighbor calls excluded.",
-                    gates=gate_sample(Path(tmp)),clock={str(t):clock_sample(t) for t in (50,135,200,350,500)})
+                    gates=gate_sample(Path(tmp)),registered_mask=register_sample(Path(tmp)),
+                    clock={str(t):clock_sample(t) for t in (50,135,200,350,500)})
 
 
 if __name__ == "__main__":

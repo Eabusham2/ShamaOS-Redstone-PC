@@ -21,6 +21,26 @@
       "longest_wire_ticks": 2
     }
   },
+  "registered_mask": {
+    "reference": {
+      "end_of_tick_state_changes": 44928,
+      "peak_state_changes": 198,
+      "positions": 7754,
+      "scheduled_events": 12742,
+      "ticks": 3600,
+      "chunks": 51,
+      "minimum_period_ticks": 35
+    },
+    "local": {
+      "end_of_tick_state_changes": 39250,
+      "peak_state_changes": 224,
+      "positions": 6266,
+      "scheduled_events": 11061,
+      "ticks": 3600,
+      "chunks": 24,
+      "minimum_period_ticks": 25
+    }
+  },
   "clock": {
     "50": {
       "reference": {

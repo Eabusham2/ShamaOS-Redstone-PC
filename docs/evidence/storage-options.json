@@ -1111,7 +1111,7 @@
         "prefixes": {
           "count": 1169,
           "external_trunks_included": false,
-          "max_z_displacement": 3583
+          "max_z_displacement": 1855
         },
         "read_ports": 3,
         "width_blocks": 88,
@@ -1198,7 +1198,7 @@
         "prefixes": {
           "count": 849,
           "external_trunks_included": false,
-          "max_z_displacement": 3474
+          "max_z_displacement": 899
         },
         "read_ports": 3,
         "width_blocks": 148,
@@ -1521,6 +1521,6 @@
       }
     }
   },
-  "source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+  "source_digest": "5e5a6a0cdbf4bc3f1f58f9ece5c6f338428d7eea6657834d6ef00c18d7553864",
   "world_placed": false
 }

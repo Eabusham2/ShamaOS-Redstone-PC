@@ -381,7 +381,8 @@ function trials(){
   const name=k==='reference'?'Reference':'Staggered · '+k.split('-')[1]+(k==='staggered-1'?' branch':' branches');
   return '<tr class="'+(k==='staggered-1'?'chosen':'')+'"><td>'+name+'</td>'+[v.fixed,v.moves,v.links.occupied,v.longest,v.minimum].map(n=>'<td>'+fmt(n)+'</td>').join('')+'</tr>';
  }).join('');
- const examples=[['Eight NAND gates',data.activity.gates],...Object.entries(data.activity.clock).map(([n,v])=>['Clock with '+n+'-tick delay',v])];
+ const examples=[['Eight NAND gates',data.activity.gates],['8-bit registered pixel mask',data.activity.registered_mask],
+                 ...Object.entries(data.activity.clock).map(([n,v])=>['Clock with '+n+'-tick delay',v])];
  $('activity').innerHTML=examples.map(([name,r])=>{
   const a=r.reference,b=r.local||r.shared;
   return '<tr><td>'+name+'</td>'+[a.scheduled_events,b.scheduled_events,a.end_of_tick_state_changes,b.end_of_tick_state_changes].map(n=>'<td>'+fmt(n)+'</td>').join('')+'</tr>';
