@@ -62,7 +62,8 @@ def _literal(tile):
 
 
 @pytest.mark.parametrize("inward", (True, False))
-@pytest.mark.parametrize("rise,gap", [(0, 6), (2, 16), (10, 15), (12, 18), (32, 80), (43, 512)])
+@pytest.mark.parametrize("rise,gap", [(0, 6), (2, 16), (10, 15), (12, 18), (32, 80), (43, 512),
+                                       (0, 513), (0, 1421), (0, 6144)])
 def test_direct_wire_has_power_in_both_directions_and_exact_projection(inward, rise, gap):
     a, b = Vec3(-15, -16-rise, 0), Vec3(-15, -16, gap)
     physical = _contacts(a, b, inward=inward)
@@ -217,3 +218,30 @@ def test_data_order_follows_short_paths_and_preserves_feedback_and_unused_cells(
         compact_tile(body, cell_order=result[:-1])
     with pytest.raises(ValueError, match="every native cell"):
         compact_tile(body, cell_order=result+[result[0]])
+
+
+def test_long_data_bus_reserves_the_middle_and_both_ends():
+    from shamaos.hardware.external_router import _PrefixReservations
+    from shamaos.hardware.parent_density import _reserve
+    a,b = Vec3(3,0,0),Vec3(3,0,1751)
+    net, = _contacts(a,b).nets
+    for intrusion in (Vec3(2,1,891),Vec3(3,-1,1720),Vec3(3,0,1)):
+        blocked = _PrefixReservations([a,b],[Placement(intrusion,DUST,"neighbor")])
+        assert not _reserve(net,a,b,blocked)
+        assert not blocked.reserved.planes
+        assert a in blocked.blocked_wires and b in blocked.blocked_wires
+    good = _PrefixReservations([a,b],[])
+    assert _reserve(net,a,b,good)
+    assert all(a.offset(dz=i) in good.reserved for i in range(b.z+1))
+
+
+def test_large_level_lanes_do_not_admit_crossing_slopes():
+    # The vertical climb belongs to the outer routing plane. An incidental
+    # matching X column cannot replace the crossing with a sloping shortcut.
+    first = _contacts(Vec3(0,-42,0),Vec3(0,-16,256))
+    others = [_contacts(Vec3(-128+4*i,-16,0),Vec3(-128+4*i,-16,256),bit=50+i)
+              for i in range(65) if i!=32]
+    tiles,_ = _trial(first,*others,stair_sides={})
+    assert 7 in tiles[0].tracks
+    assert all(not t.tracks for t in tiles[1:])
+    _literal(tiles[0])

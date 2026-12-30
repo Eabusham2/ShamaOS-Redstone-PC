@@ -140,6 +140,10 @@ class _TileTiming:
 
     def delays(self, net: RoutedNet) -> Iterator[LocalDelay]:
         if net.bit not in self.tile.tracks:
+            axis = self.tile.long_direct_axis(net)
+            if axis is not None:
+                yield LocalDelay(net.bit,net.source,net.sinks[0],0,self._flat(axis),0)
+                return
             if len(net.sinks) > 1:
                 arms = self.tile.direct_arms(net)
                 for sink in net.sinks:

@@ -336,9 +336,12 @@ def _direct_blocks(net: RoutedNet, *, cells=False) -> Iterator[Placement]:
         yield from _wire_z(right, b, signal_forward=True, component=component, include_start=False)
         return
     north, south = sorted((net.source.pos, sink.pos), key=lambda p: p.z)
-    if north.x != south.x or not 6 <= south.z - north.z <= 512:
+    if north.x != south.x or south.z - north.z < 6 or (south.z-north.z > 512 and north.y!=south.y):
         raise ValueError("direct data contacts require a clear aligned Z run")
     forward = net.source.pos == north
+    if south.z-north.z > 512:
+        yield from _wire_z(north,south,signal_forward=forward,component=component)
+        return
     start, end = north.offset(dz=2), south.offset(dz=-2)
     yield from _wire_z(north, start, signal_forward=forward, component=component, include_end=False)
     yield from iter_stair(end, start, axis="z", signal_forward=not forward, component=component)
@@ -392,6 +395,19 @@ class LocalTile:
         if is_bridge(self, net):
             return bridge_arms(self, net)
         return paired_arms(self, net)
+
+    def long_direct_axis(self, net):
+        """Only long, exactly horizontal handoffs use periodic Z refresh."""
+        if net.bit in self.tracks or len(net.sinks)!=1:
+            return None
+        a,b = net.source.pos,net.sinks[0].pos
+        if a.x!=b.x or a.y!=b.y or abs(a.z-b.z)<=512:
+            return None
+        if any(self.escapes.get(p)!=e for p,e in _direct_escapes(a,b).items()):
+            raise ValueError("missing or inconsistent direct data escapes")
+        from .packed_parent_union import _AxisWire
+        north,south = (a,b) if a.z<b.z else (b,a)
+        return _AxisWire(north,south,"z",north==a,f"local-tile:net-{net.bit}")
 
     def direct_run(self, net: RoutedNet) -> Iterator[Placement]:
         """Replay the trackless run or fanout from the ordinary escape table."""

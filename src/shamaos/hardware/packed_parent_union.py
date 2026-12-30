@@ -316,6 +316,11 @@ def _tile_inventory(tile: LocalTile):
     overrides = _RouteOverrides(tile.overrides)
     for net in tile.physical.nets:
         if net.bit not in tile.tracks:
+            wire = tile.long_direct_axis(net)
+            if wire is not None:
+                wire.overrides = overrides
+                yield wire
+                continue
             for operation in tile.direct_run(net):
                 state = tile.overrides.get(operation.pos)
                 yield operation if state is None else replace(operation, block=state)

@@ -63,7 +63,8 @@ def _candidate(net, access, front, branch_y):
         return None
     a, b = sorted((net.source.pos, net.sinks[0].pos), key=lambda p: p.z)
     if (a.x != b.x or a.z != front or access[a] != ("south",) or access[b] != ("north",)
-            or max(a.y, b.y) > branch_y - 6 or not 6 <= b.z - a.z <= 512):
+            or max(a.y, b.y) > branch_y - 6 or b.z - a.z < 6
+            or b.z - a.z > 512 and a.y != b.y):
         return None
     # The complete wire lies strictly outside the frontmost child except
     # for its declared tap. Both ends include a flat diode and a dust step.
@@ -76,6 +77,22 @@ def _candidate(net, access, front, branch_y):
 def _reserve(net, a, b, reservations, *, cells=False, native=False):
     """Reserve a handoff only when all previously routed stairs stay clear."""
     from .local_router import _direct_blocks
+    if not native and a.x==b.x and a.y==b.y and b.z-a.z>=64:
+        # A straight extension has no stair headroom. Check every block
+        # of its inclusive electrical halo and all interior supports.
+        wires = reservations.blocked_wires
+        wires.discard(a)
+        wires.discard(b)
+        try:
+            if (reservations.heads.intersects_z(a,a.z,b.z) or wires.nearby_z(a,a.z,b.z)
+                    or reservations.placed.blocking_z(a,a.z+1,b.z-1)):
+                return None
+        finally:
+            wires.add(a)
+            wires.add(b)
+        wires.update_z(a,a.z,b.z)
+        reservations.reserved.update_z(a,a.z,b.z)
+        return True
     try:
         path = [p.pos for p in _direct_blocks(net, cells=cells) if p.block != SUPPORT]
     except ValueError:
@@ -235,7 +252,12 @@ def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits,
         for net in physical.nets:
             if direct_runs and net.bit not in clocks:
                 pair = _candidate(net, access, front, branch_y)
-                if pair and _reserve(net, *pair, reservations):
+                # A sloping shortcut to an unrelated high export may
+                # cross a whole bank of preassigned stairs. In a large
+                # level layout keep those paths on the routing plane.
+                # The ordinary direct trial still tries them separately.
+                if (pair and (stair_sides is None or len(access)<=128 or pair[0].y==pair[1].y)
+                        and _reserve(net, *pair, reservations)):
                     direct.update(_direct_escapes(*pair))
                     continue
             pins = [net.source.pos, *(sink.pos for sink in net.sinks)]
