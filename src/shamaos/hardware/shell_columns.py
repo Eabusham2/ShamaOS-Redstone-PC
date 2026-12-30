@@ -10,7 +10,6 @@ from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from heapq import heappop, heappush
-from itertools import groupby
 
 from .external_router import _PrefixReservations, _plan_escapes
 from .parent_density import _Columns
@@ -42,6 +41,54 @@ def approach_runs(columns, access, branch_y):
                 slot = len(ends)
             runs[point] = 6 + 3 * slot
             heappush(ends, (high, slot))
+    return runs
+
+
+def _rise(distance, steps):
+    """Height of a rising X stair, including two refresh blocks per ten climbs."""
+    groups, remainder = divmod(distance,12)
+    return min(steps, 10*groups + min(10,remainder))
+
+
+def clear_runs(columns, access, branch_y, boxes, owners):
+    """Skip obstructed rows before expanding any candidate into individual blocks.
+
+    For a north/south pin each lateral climb is translated along Z unchanged.
+    Its height is monotone. The two ends of its X intersection with a box
+    therefore suffice to reject all landing rows across that box. This only
+    advances the search. The exact router still checks every selected step,
+    turn, support, neighbor and headroom reservation.
+    """
+    runs = approach_runs(columns,access,branch_y)
+    for point,x in columns.items():
+        steps = branch_y-4-point.y
+        if steps <= 0:
+            continue
+        sign = 1 if x>point.x else -1
+        size = abs(x-point.x)
+        south = access[point] == ("south",)
+        blocked = []
+        for box in boxes:
+            if (box.max.y+2 < point.y or box.min.y-1>branch_y-4
+                    or box==owners.get(point)):
+                continue
+            if sign>0:
+                lo,hi = box.min.x-1-point.x, box.max.x+1-point.x
+            else:
+                lo,hi = point.x-box.max.x-1, point.x-box.min.x+1
+            lo,hi = max(lo,1), min(hi,size)
+            if (hi < lo or point.y+_rise(hi,steps)<box.min.y-1
+                    or point.y+_rise(lo,steps)>box.max.y+2):
+                continue
+            first,last = ((box.min.z-point.z-1,box.max.z-point.z+1) if south else
+                          (point.z-box.max.z-1,point.z-box.min.z+1))
+            if last >= runs[point]:
+                blocked.append((first,last))
+        for first,last in sorted(blocked):
+            if first>runs[point]:
+                break
+            if last >= runs[point]:
+                runs[point] = 3*(last//3+1)
     return runs
 
 
@@ -77,7 +124,7 @@ def repeat_geometry(cache):
 
 
 def shell_prefixes(points, obstacles, *, access, branch_y, minimum_y, maximum_y,
-                   endpoint_bounds, boxes, register_bank):
+                   endpoint_bounds, boxes, register_bank, clock_pins=(), center=None):
     """Reuse just the pin approaches when a clock tap changes.
 
     All obstacles, access directions, native contacts and heights must
@@ -88,18 +135,19 @@ def shell_prefixes(points, obstacles, *, access, branch_y, minimum_y, maximum_y,
     if cache is not None:
         obstacles = tuple(obstacles)
         key = (frozenset(points), obstacles, dict(access), branch_y, minimum_y,
-               maximum_y, dict(endpoint_bounds), tuple(boxes), register_bank)
+               maximum_y, dict(endpoint_bounds), tuple(boxes), register_bank, frozenset(clock_pins), center)
         for previous, routes in cache:
             if previous == key:
                 return routes.copy()
     result = _route(points, obstacles, access, branch_y, minimum_y, maximum_y,
-                    endpoint_bounds, boxes, register_bank)
+                    endpoint_bounds, boxes, register_bank, clock_pins, center)
     if cache is not None:
         cache[:] = [(key, result.copy()), *cache[:1]]
     return result
 
 
-def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_bounds, boxes, register_bank):
+def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_bounds, boxes,
+           register_bank, clock_pins, center):
     """Return only fully collision-checked approaches in one reservation pool."""
     pool = _PrefixReservations(points, obstacles)
     front = [p for p in points if p.y == branch_y - 6 and p not in endpoint_bounds
@@ -119,11 +167,21 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
     fixed = [p for p in points if p not in exits and access.get(p) not in (("north",), ("south",))]
     exits.update(_plan_escapes(fixed, branch_y, **options))
     free = sorted((p for p in points if p not in exits), key=lambda p: (-p.y, p.x, p.z))
+    # The raw counter has recessed edge pins with little room before
+    # their first turn. Assign those columns before filling the field
+    # with wide buses. The actual stairs are still reserved top down.
+    if center is not None:
+        free.sort(key=lambda p:(abs(p.x-center),-p.y,p.z,p.x))
+    if clock_pins:
+        priority = frozenset(clock_pins)
+        free.sort(key=lambda p:p not in priority)
     columns = nearest_columns(free, branch_y, pool.branch_x)
-    runs = approach_runs(columns, access, branch_y)
-    for _, level in groupby(free, key=lambda p: p.y):
-        exits.update(_plan_escapes(tuple(level), branch_y, branch_columns=columns,
-            delivery_runs=runs, half_pitch=True, compact_faces=True, outward_first=True, **options))
+    runs = clear_runs(columns, access, branch_y, boxes, endpoint_bounds)
+    # _plan_escapes orders by height itself. Keep the full endpoint
+    # inventory in this call so a small low row can search past the
+    # other rows' occupied lanes without running out of approach space.
+    exits.update(_plan_escapes(free, branch_y, branch_columns=columns,
+        delivery_runs=runs, half_pitch=True, compact_faces=True, outward_first=True, **options))
     if len(exits) != len(points) or len({e.branch_x for e in exits.values()}) != len(points):
         raise ValueError("incomplete or aliased shell branch columns")
     return exits

@@ -401,7 +401,8 @@ class BoundedSystemLogic:
 def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, BoundedPartition],
                           shell_origin: Vec3, branch_y=300, trunk_y=304,
                           maximum_y=319, track_base_z=None, front_clearance=96, compact_routes=False,
-                          compact_links=False, close_tracks=False, device_geometry=None, from_east=False):
+                          compact_links=False, close_tracks=False, device_geometry=None, from_east=False,
+                          west_front=False, column_center=None):
     """Return the same ports/manifest/emitter seam consumed by system_build.
 
     All child artifacts must already be fully placed. Their original mapped
@@ -418,6 +419,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         raise ValueError("compact shell routing uses automatic tracks and four-block planes")
     if type(close_tracks) is not bool or close_tracks and not (compact_links and compact_routes):
         raise ValueError("close tracks require compact automatic shell wiring")
+    if type(west_front) is not bool or west_front and (not compact_links or device_geometry is None):
+        raise ValueError("west strip needs actual compact device slots")
     if type(from_east) is not bool or (from_east and not close_tracks):
         raise ValueError("alternate trunk order requires close tracks")
     for part in partitions.values(): part.audit()
@@ -478,7 +481,11 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             from .hardware.device_columns import device_columns
             slots = device_columns(device_geometry,unbound.input_ports,unbound.output_ports)
             source["facing_device_strip"] = True
-        columns = packed_front(unbound, pitch=physical.track_pitch, device_slots=slots)
+        columns = packed_front(unbound, pitch=physical.track_pitch, device_slots=slots, west=west_front)
+        if west_front:
+            source["west_front"] = True
+            if column_center is not None:
+                source["column_center"] = column_center
     while True:
         front = edge + gap
         # A six-block drop gives the stair two rising steps before its
@@ -497,7 +504,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         from .hardware.shell_clock import wire_shell
         try:
             wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
-                                compact_links=compact_links, from_east=from_east)
+                                compact_links=compact_links, from_east=from_east,
+                                clock_first=west_front, column_center=column_center)
         except ValueError as exc:
             if "cannot isolate physical endpoint" not in str(exc) or gap >= 6 * len(routing.access) + 32:
                 raise

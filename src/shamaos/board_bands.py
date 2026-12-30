@@ -24,7 +24,25 @@ _REQUIRED = frozenset("u_" + name for name in (
     "shell_logic", "panel_sample"))
 
 
-def _positions(parts, minimum_y, *, video_west=False, inset=False):
+# Measured block offsets from the native bus center. The last value is
+# the first clearance to try past the frontmost device. It includes
+# occupied stair runs. A longer one still triggers an explicit rebind.
+# (CPU X, register X/Z, VRAM controller X/Z, first front clearance)
+_ELEVATED = {
+    "tight-bus-near": (-12000, -6900, 1530, -6450, 1250, 3504),
+    "tight-bus-wide": (-9570, -7900, 1300, -5700, 1050, 2160),
+    "tight-bus-west": (-11520, -7200, 1450, -5100, 950, 2944),
+    "tight-bus-center": (-11520, -7200, 1450, -5100, 950, 1704),
+}
+
+
+def initial_clearance(label):
+    if label in _ELEVATED:
+        return _ELEVATED[label][-1]
+    return 16
+
+
+def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None):
     """Block offsets relative to the bus center, with fronts specified at Z.
 
     These lane starts were selected with the complete mapped pin vectors.
@@ -90,6 +108,17 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False):
     clock = place("clock_control", -11700, clock_front)
     clearance = (940 if inset else 160) if shared else 2100
     place("cpu", -16000 if shared else -19700, clock_front-clock.z+1-clearance)
+    if elevated:
+        x,bank,bank_z,video,video_z,_ = _ELEVATED[elevated]
+        # The new processor's data ports face east. Its debug/bypass
+        # signals and the front of the command FIFO remain on the west.
+        place("cpu", x, clock_front-clock.z+1-clearance)
+        place("registers",bank,bank_z)
+        place("panel_pulse",fifo_x-24,-144,84)
+        place("vram",video,video_z)
+        place("cache",7700,0)
+        place("ram",8300,0)
+        place("flash",9150,0)
     return poses
 
 
@@ -101,7 +130,13 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
     base["u_clock_control"] = replace(parts["u_clock_control"], share_counter_space=True)
     designs = [("tight-bus", {})]
     if "u_registers" in parts:
-        designs.extend((("tight-bus-inset", dict(inset=True)), ("tight-bus-video", dict(video_west=True))))
+        cpu = parts["u_cpu"]
+        raised = all(p.y >= minimum_y+300 for bank in (cpu.input_ports,cpu.output_ports)
+                     for pins in bank.values() for p in pins)
+        if raised:
+            designs = [(name,dict(elevated=name)) for name in _ELEVATED]
+        else:
+            designs.extend((("tight-bus-inset", dict(inset=True)), ("tight-bus-video", dict(video_west=True))))
     for label, options in designs:
         if layouts is not None and label not in layouts:
             continue

@@ -73,6 +73,55 @@ def test_only_identical_geometry_can_reuse_prefixes(monkeypatch):
         _plan(nets,links,track_base_z=-100)
 
 
+def test_smaller_lower_tier_can_search_past_an_entire_busy_upper_tier(monkeypatch):
+    pins = [Vec3(i*6,17,0) for i in range(150)] + [Vec3(2020,-59,0)]
+    access = dict.fromkeys(pins,("south",))
+    calls = []
+    real = shell_columns._plan_escapes
+    def plan(points,*args,**kwargs):
+        points = list(points)
+        if kwargs.get("branch_columns") is not None:
+            calls.append(len(points))
+        return real(points,*args,**kwargs)
+    monkeypatch.setattr(shell_columns,"_plan_escapes",plan)
+    result = shell_columns.shell_prefixes(pins,(),access=access,branch_y=32,
+        minimum_y=-60,maximum_y=319,endpoint_bounds={},boxes=(),register_bank=None)
+    assert calls==[151] and set(result)==set(pins)
+
+
+def test_clearance_jumps_only_past_boxes_the_actual_stair_would_hit():
+    from random import Random
+    from shamaos.hardware.routing import _build_stair_points
+    rng = Random(913)
+    jumps = 0
+    for _ in range(500):
+        point = Vec3(rng.randrange(-50,50), rng.randrange(-55,110), rng.randrange(-33,40))
+        rise = rng.randrange(1,135)
+        branch = point.y+rise+4
+        reach = shell_columns._reach(point,branch)
+        end = point.offset(dx=rng.choice((-1,1))*(reach+rng.randrange(45)),dy=rise)
+        path = _build_stair_points(point,end,axis="x")
+        assert all(q.y==point.y+shell_columns._rise(i,rise) for i,q in enumerate(path))
+        step = rng.choice((-1,1))
+        access = {point:("south",) if step==1 else ("north",)}
+        boxes = []
+        for i in range(5):
+            pin = rng.choice(path)
+            low = pin.offset(rng.randrange(-10,6),rng.randrange(-6,5),step*rng.randrange(2,50)-12)
+            boxes.append(Box(low,low.offset(12,8,24)))
+        def blocked(distance):
+            return any(b.min.z-1<=point.z+step*distance<=b.max.z+1
+                       and any(b.min.x-1<=p.x<=b.max.x+1 and b.min.y-1<=p.y<=b.max.y+2
+                               for p in path[1:]) for b in boxes)
+        expected = 6
+        while blocked(expected):
+            expected += 3
+        result = shell_columns.clear_runs({point:end.x},access,branch,boxes,{})
+        assert result[point]==expected
+        jumps += expected>6
+    assert jumps>250
+
+
 def test_interval_coloring_leaves_a_three_block_gap_between_overlapping_flats():
     a,b,c = Vec3(0,-59,2), Vec3(4,-59,2), Vec3(31,-59,2)
     runs = shell_columns.approach_runs({a:61,b:54,c:118},dict.fromkeys((a,b,c),("south",)),-30)

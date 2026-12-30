@@ -417,6 +417,7 @@ def plan_fabric_routes(
     folded=frozenset(),
     register_bank=None,
     shell_columns: bool = False,
+    clock_pins=(), column_center=None,
 ) -> FabricRoutes:
     """Plan all escapes jointly before choosing any automatic track.
 
@@ -489,7 +490,7 @@ def plan_fabric_routes(
         from .shell_columns import shell_prefixes
         return finish(shell_prefixes(points, capture(), access=access or {}, branch_y=branch_y,
             minimum_y=minimum_y, maximum_y=maximum_y, endpoint_bounds=endpoint_bounds or {},
-            boxes=boxes, register_bank=register_bank))
+            boxes=boxes, register_bank=register_bank, clock_pins=clock_pins, center=column_center))
 
     if register_bank is not None:
         # Bottom selects and Q taps use the same face. Reserve their

@@ -15,7 +15,7 @@ SIDE_GAP = 4
 TIER_GAP = 2
 
 
-def packed_front(physical, *, pitch=4, device_slots=None):
+def packed_front(physical, *, pitch=4, device_slots=None, west=False):
     """Fit the two port banks to the chosen slots, retaining every bit identity.
 
     A span between two pin sets is minimized on an interval of offsets.
@@ -51,6 +51,11 @@ def packed_front(physical, *, pitch=4, device_slots=None):
             anchors.extend((min(internal)-min(external), max(internal)-max(external)))
     left, right = pins[0].x, pins[-1].x - max(slots.values())
     start = max(left, min(median_low(anchors), right)) if anchors else (left+right)//2
+    # An outer contact strip can otherwise occupy all the short
+    # branch columns of an elevated processor face. A second placement
+    # keeps the pin order and aligns the west edge of its legal interval.
+    if west:
+        start = left
     return {p:start+index for p,index in slots.items()}
 
 

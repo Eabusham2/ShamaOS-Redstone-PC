@@ -48,3 +48,22 @@ def test_full_board_lanes_are_grounded_and_disjoint(options):
         assert max(b.max.x for b in boxes.values()) - min(b.min.x for b in boxes.values())+1 == (
             boxes["u_cpu"].size.x)
         assert boxes["u_registers"].min.z > boxes["u_input_capture"].max.z
+
+
+@pytest.mark.parametrize("name", ("tight-bus-west","tight-bus-near","tight-bus-wide","tight-bus-center"))
+def test_elevated_cpu_faces_the_memory_controllers_without_box_conflicts(name):
+    from shamaos.board_bands import initial_clearance
+    parts = _sizes(True)
+    parts["u_cpu"].bounds.size = Vec3(26952,346,3345)
+    parts["u_gpu"].bounds.size = Vec3(11727,346,2881)
+    positions = _positions(parts,-60,elevated=name)
+    boxes = {}
+    for key,p in positions.items():
+        s = parts[key].bounds.size
+        boxes[key]=Box(p,p.offset(s.x-1,s.y-1,s.z-1))
+    for first,second in combinations(boxes.values(),2):
+        assert not first.intersects(second)
+    assert boxes["u_gpu"].max.x < boxes["u_cache"].min.x < boxes["u_flash"].min.x
+    assert boxes["u_panel_pulse"].max.x < boxes["u_input_capture"].min.x
+    assert initial_clearance(name)>=16
+    assert boxes["u_cpu"].max.y == boxes["u_gpu"].max.y <= 287
