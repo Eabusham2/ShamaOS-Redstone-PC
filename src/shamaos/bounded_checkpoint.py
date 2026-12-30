@@ -46,13 +46,24 @@ def _runtime_source_pins():
 # Pin actual emission dependencies independently of planner-only changes.
 # In particular, a faster leaf envelope validator must not invalidate already
 # emitted geometry when the cluster class and all route/native emitters agree.
-_EMITTER_FILES = (
+_BASE_EMITTER_FILES = (
     "model.py", "synthesis.py", "hardware/bounded_facade.py",
     "hardware/bounded_interfaces.py", "hardware/interfaces.py",
     "hardware/local_router.py", "hardware/external_router.py",
     "hardware/logic.py", "hardware/memory.py", "hardware/routing.py",
 )
+_PAIR_EMITTER = "hardware/register_pair.py"
+_EMITTER_FILES = (*_BASE_EMITTER_FILES, _PAIR_EMITTER)
 _PLACEMENT_SYMBOLS = ("PlacementError", "_translate", "_box", "translate_tile", "PlacedCluster")
+
+
+def _emission_files(package):
+    # A frozen pre-pair package never contained register_pair.py. Its
+    # original digest is still checked against the exact reviewed list.
+    # The live reader always requires the complete dependency set.
+    if package != PACKAGE and not (package / _PAIR_EMITTER).exists():
+        return _BASE_EMITTER_FILES
+    return _EMITTER_FILES
 
 
 def emitter_source_pins(package=None):
@@ -64,7 +75,7 @@ def emitter_source_pins(package=None):
     smaller dependency set or override the subsequent whole-component audit.
     """
     package = PACKAGE if package is None else Path(package).resolve()
-    pins = {relative: sha(package / relative) for relative in _EMITTER_FILES}
+    pins = {relative: sha(package / relative) for relative in _emission_files(package)}
     relative = "hardware/partition_placement.py"
     tree = ast.parse((package / relative).read_text())
     definitions = {node.name: node for node in tree.body
@@ -101,7 +112,8 @@ _REVIEWED_READER = "2527d4280318f79fef9683b3bbbeafda2279cb02e607720580f4bef0f052
 
 
 def _emitter_digest(pins):
-    return hashlib.sha256("".join(pins[name] for name in _EMITTER_FILES).encode("ascii")).hexdigest()
+    files = _EMITTER_FILES if _PAIR_EMITTER in pins else _BASE_EMITTER_FILES
+    return hashlib.sha256("".join(pins[name] for name in files).encode("ascii")).hexdigest()
 
 
 def verify_producer(expected, producer_package=None):
@@ -112,7 +124,7 @@ def verify_producer(expected, producer_package=None):
             raise ValueError("producer geometry source pins differ from the current emission contract")
         return {}
     package = Path(producer_package).resolve()
-    files = (*_EMITTER_FILES, "hardware/partition_placement.py")
+    files = (*_emission_files(package), "hardware/partition_placement.py")
     pins = {str(package / name): sha(package / name) for name in files}
     actual = emitter_source_pins(package)
     verify_files(pins)
