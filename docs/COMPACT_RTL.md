@@ -4,34 +4,33 @@ The compact RTL booted the installed firmware, reached Desktop, processed keyboa
 
 [Open the nine-screen viewer](evidence/compact-rtl/screens.html) locally or browse the individual PNGs below. [Raw frame counts and digests](evidence/compact-rtl/session.json) are recorded alongside the 180 rows of 320 bits per capture. Each screen is decoded from the actual row data, index and one-hot row strobe. The decoder reverses the alternating panel polarity. It draws no additional letters or controls.
 
-The two sessions boot the same 256 KiB image and reach the same Desktop
-with identical panel data. The first workflow runs in **1,712,198 core
-cycles**, down from 1,863,251 in the
-[previous version](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/ce55caab5e43041890efc26319a326b4f1578b17/docs/evidence/compact-rtl).
-The second covers the same six other apps and runs in **2,154,344 cycles**,
-down from 2,313,981. Both sessions use the expanded memory controllers.
-See [performance and clock selection](PERFORMANCE.md) for the differences
-between instruction counts, display work and physical timing.
+The paired runs use the same 256 KiB image and input sequence. The
+[reference schedule](evidence/processor-reference.json) took 1,712,198 core
+cycles for the editing and programming session. The balanced schedule
+took **1,441,946**. The separate foreground session fell from 2,154,344
+to **1,664,622**. All static pixels matched. Only the displayed Miner
+cycle count and Monitor activity values and bars changed.
+See [performance and clock selection](PERFORMANCE.md) for the limits.
 
 ## What the bench checked
 
-* The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **191,204 simulated core edges**.
+* The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **167,513 simulated core edges**.
 * Pause held the CPU counter still and a single STEP delivered exactly one clock.
-* The Editor control opened the app at 6,216 bytes of live RAM. Opening a small document added one 4,096-byte page. Key signals created `X.TXT` with the three bytes `ABC`. The letters took 2,994, 3,008 and 2,936 core cycles. Each committed ten rows, including the cursor. The bench checked the dirty flag, requested Home and verified that the work buffer was cleared.
+* The Editor control opened the app at 6,216 bytes of live RAM. Opening a small document added one 4,096-byte page. Key signals created `X.TXT` with the three bytes `ABC`. The letters took 2,209, 2,199 and 2,199 core cycles. Each committed ten rows, including the cursor. The bench checked the dirty flag, requested Home and verified that the work buffer was cleared.
 * Power was turned off while paused. The system completed shutdown, released the clock hold and cleared cache. After restart, File Explorer located `X.TXT` and transferred it back to Editor. The original bytes survived in the simulated flash.
 * Key signals entered `LDI R1 42` and `HLT`, each followed by Enter. Editor kept both instructions visible with the cursor on the final blank row. The assembler produced separate 14-byte source and 12-byte executable files. The bench checked both directory entries, all saved bytes and **R1 = 42** in the halted CPU. Home exited the halted program and cleared its staging area.
 
 | Captured display | Simulated core edges since startup | Row commits |
 | --- | ---: | ---: |
-| [Desktop](evidence/compact-rtl/desktop.png) | 191,204 | 180 |
-| [Editor](evidence/compact-rtl/editor.png) | 296,506 | 360 |
-| [Typed ABC](evidence/compact-rtl/typed.png) | 382,424 | 437 |
-| [Restarted Desktop](evidence/compact-rtl/reboot.png) | 717,843 | 797 |
-| [File Explorer](evidence/compact-rtl/files.png) | 956,884 | 991 |
-| [Reopened document](evidence/compact-rtl/reopened.png) | 1,108,001 | 1,171 |
-| [Assembly source](evidence/compact-rtl/source.png) | 1,443,679 | 1,715 |
-| [Assemble and run](evidence/compact-rtl/assemble.png) | 1,512,897 | 1,823 |
-| [Home after HLT](evidence/compact-rtl/home.png) | 1,712,198 | 2,003 |
+| [Desktop](evidence/compact-rtl/desktop.png) | 167,513 | 180 |
+| [Editor](evidence/compact-rtl/editor.png) | 252,881 | 360 |
+| [Typed ABC](evidence/compact-rtl/typed.png) | 323,530 | 437 |
+| [Restarted Desktop](evidence/compact-rtl/reboot.png) | 614,744 | 797 |
+| [File Explorer](evidence/compact-rtl/files.png) | 814,200 | 991 |
+| [Reopened document](evidence/compact-rtl/reopened.png) | 943,290 | 1,171 |
+| [Assembly source](evidence/compact-rtl/source.png) | 1,213,856 | 1,715 |
+| [Assemble and run](evidence/compact-rtl/assemble.png) | 1,264,040 | 1,823 |
+| [Home after HLT](evidence/compact-rtl/home.png) | 1,441,946 | 2,003 |
 
 The [visible text checks](evidence/compact-rtl/pixels.json) compare 38,185 foreground and background pixels across these frames with the resident font, titles, filenames, typed source and memory figures. The [controller log](evidence/compact-rtl/checks.txt) records the program result and final write counts.
 
@@ -43,11 +42,11 @@ flash image and uses the same hardware. Both reports include the complete
 image digest, hardware source digest and `os.sys` metadata.
 [Session records](evidence/flash-apps/session.json) and
 [controller assertions](evidence/flash-apps/checks.txt) accompany the
-[52,574 pixel checks](evidence/flash-apps/pixels.json).
+[58,489 pixel checks](evidence/flash-apps/pixels.json).
 
 * Miner ran both hash modes and compared all eight result words. The screen
   check reads both digest rows, both target rows and all three memory meters.
-  The comparison took 361 native and 78,385 software cycles. The bench
+  The comparison took 361 native and 78,305 software cycles. The bench
   verified the history record in flash after Home.
 * Monitor retained the Desktop, Miner and Desktop samples, including
   a nonzero SHA interval under 1%. Pressing Left displayed live allocations.
@@ -62,14 +61,14 @@ image digest, hardware source digest and `os.sys` metadata.
 
 | Captured display | Simulated core edges since startup | Row commits |
 | --- | ---: | ---: |
-| [Desktop](evidence/flash-apps/desktop.png) | 191,204 | 180 |
-| [Bitcoin Miner](evidence/flash-apps/miner.png) | 669,506 | 430 |
-| [System Monitor](evidence/flash-apps/monitor.png) | 997,948 | 811 |
-| [Allocation details](evidence/flash-apps/allocations.png) | 1,102,949 | 895 |
-| [Terminal](evidence/flash-apps/terminal.png) | 1,374,249 | 1,311 |
-| [Calculator](evidence/flash-apps/calculator.png) | 1,536,197 | 1,533 |
-| [Settings](evidence/flash-apps/settings.png) | 1,868,351 | 1,971 |
-| [Paint](evidence/flash-apps/paint.png) | 2,154,344 | 2,384 |
+| [Desktop](evidence/flash-apps/desktop.png) | 167,513 | 180 |
+| [Bitcoin Miner](evidence/flash-apps/miner.png) | 526,978 | 430 |
+| [System Monitor](evidence/flash-apps/monitor.png) | 780,121 | 811 |
+| [Allocation details](evidence/flash-apps/allocations.png) | 838,478 | 895 |
+| [Terminal](evidence/flash-apps/terminal.png) | 1,053,484 | 1,311 |
+| [Calculator](evidence/flash-apps/calculator.png) | 1,177,932 | 1,533 |
+| [Settings](evidence/flash-apps/settings.png) | 1,438,431 | 1,971 |
+| [Paint](evidence/flash-apps/paint.png) | 1,664,622 | 2,384 |
 
 ## Extra VRAM and program installation
 
@@ -93,7 +92,7 @@ The simulation uses the real memory controllers and passive storage models. It s
 To check the hardware source at the physical divider setting, run this from the checkout with Yosys 0.33 and the project dependencies installed.
 
 ```sh
-python tools/check_compact_rtl.py
+python tools/check_compact_rtl.py --balanced
 ```
 
 This checks the full source hierarchy for conflicting drivers, undriven signals and logic loops. It verifies 11 RTL instances and the interfaces to six private storage banks and one input latch bank. It also checks the control, display and memory connections. The command uses temporary files and stops before technology mapping or physical placement. A passing result leaves physical timing and Minecraft behavior unverified.
@@ -107,11 +106,11 @@ python -m pytest -q tests/test_compact_handoff.py::test_production_divider_pause
 Use Python with the project dependencies and Icarus Verilog from the source checkout. The extended test is separate from routine CI.
 
 ```sh
-python tools/compact_screen.py --output build/rtl-session --session --program
+python tools/compact_screen.py --balanced --output build/rtl-session --session --program
 python tools/check_rtl_pixels.py build/rtl-session > build/rtl-session/pixels.json
 python tools/rtl_gallery.py build/rtl-session --output build/rtl-session/screens.html
 
-python tools/compact_screen.py --output build/rtl-apps --apps
+python tools/compact_screen.py --balanced --output build/rtl-apps --apps
 python tools/check_rtl_pixels.py build/rtl-apps > build/rtl-apps/pixels.json
 python tools/rtl_gallery.py build/rtl-apps --output build/rtl-apps/screens.html
 ```

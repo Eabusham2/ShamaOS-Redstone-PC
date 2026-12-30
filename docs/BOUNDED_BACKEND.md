@@ -173,7 +173,10 @@ row cannot replace data on the relock edge.
 for the whole PC. In a source checkout it also shows the saved [planning
 estimate](CHUNK_ESTIMATE.md) when its digest matches the hardware, geometry
 and planner. The manifest keeps these figures in `planning_estimate`.
-The default origin and grass level give these fixed counts.
+The default planning profile uses staggered banks with a shared row
+decoder and the shorter clock corridors. The writer chooses only from
+connected layouts after rerouting and timing. Use `shamaos plan --chunks
+--profile reference` to inspect the four-block-pitch option.
 
 | Fixed device | X × Z in chunks | Occupied chunks |
 | --- | ---: | ---: |
@@ -181,34 +184,28 @@ The default origin and grass level give these fixed counts.
 | Walkable controls and pulse circuits | 14 × 9 | 47 |
 | Debug wall | 9 × 1 | 9 |
 | Oscillator | 7 × 4 | 17 |
-| Cache | 386 × 20 | 7,713 |
-| Main RAM | 387 × 38 | 14,271 |
-| Flash | 388 × 53 | 20,057 |
-| VRAM | 386 × 18 | 6,942 |
-| **Fixed device union** | **389 × 121** | **28,725** |
+| Cache | 386 × 16 | 6,170 |
+| Main RAM | 387 × 31 | 11,570 |
+| Flash | 388 × 42 | 16,197 |
+| VRAM | 386 × 14 | 5,399 |
+| **Fixed device union** | 389 × 107 | 23,323 |
 
-Cache, VRAM and RAM have separate data and address lines but share horizontal
-space at different heights. Flash has three tile groups. RAM shares the
-third column with flash and the fourth with cache and VRAM. Adding individual counts would
-count some columns more than once. A north-facing stair layout budgets 448
-blocks between logic and transverse storage. The default facing columns
-start at 16 blocks by turning low stairs back along the bank edges. The
-router checks the actual outlets, climbs and clock clearance. Setting `memory_across = false` in
-`[generator]` selects the 163 × 397 north/south layout directly.
+Flash occupies two complete columns and part of a third. RAM fills
+the rest of that column and shares the fourth with cache and VRAM.
+The facing strip starts with 16 blocks of clearance. For each east
+and west control pin the planner also reserves the actual northbound
+rise over the front memory tier. The first controller riser limited
+the staggered placement in this profile.
 
-The folded clock controller has a 20,709 × 2,314 block X/Z envelope.
-The generator reads the [packed counter](../src/shamaos/hardware/data/folded_counter.blocks.xz)
-with its reset receipt and the [shorter wrapper](../src/shamaos/hardware/data/folded_clock_control.blocks.xz).
-STEP matching checks the wrapper's contacts, unchanged turns and diode
-sequences against the original asset. The planner includes the new selector leads when it unions both packed
-templates at all 256 chunk alignments. They occupy at least 16,785 chunks. A chunk boundary and
-at least four clear blocks separate the logic envelope from the devices
-in Z. Longer approaches are allowed when the wiring requires them. At the default
-origin that gives **a minimum of 45,510 occupied chunks** and **a minimum
-enclosing rectangle of 1,295 × 266 chunks**. The rectangle includes empty
-space. Actual placement of the remaining hardware and wiring determines
-the final size. The compiler compares complete projected footprints
-before accepting a different alignment.
+The [shorter counter](../src/shamaos/hardware/data/compact_counter.blocks.xz)
+and [controller](../src/shamaos/hardware/data/compact_clock_control.blocks.xz)
+occupy a 20,390 × 2,170 block X/Z envelope. The two stored circuits plus
+the selector occupy at least 16,396 chunks across all 256 chunk phases.
+The compiler checks the STEP paths against the original and first-fold
+templates and aligns only the whole connected layout. A chunk boundary
+separates the logic envelope from fixed devices. At this origin the
+[planning lower bound](CHUNK_ESTIMATE.md) is 39,719 occupied chunks within
+at least 1,275 × 243 enclosing chunks. It excludes the rest of the logic.
 
 The machine command uses `build/physical` by default. Its component archive
 stores each cluster's local geometry with a separate compressed record.

@@ -7,8 +7,8 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
-The [whole-PC forecast](CHUNK_ESTIMATE.md) is 2,982 × 2,404 chunks with
-3,898,423 occupied on the same density assumptions as the prior design.
+The [whole-PC forecast](CHUNK_ESTIMATE.md) is 2,969 × 2,382 chunks with
+3,866,065 occupied on the same density assumptions as the prior design.
 The generator derives the starting tap from the placed
 local paths, then rechecks the connected circuit and both clock settings.
 The [timing report](PERFORMANCE.md) separates core cycle counts from elapsed
@@ -31,20 +31,21 @@ including a saved and reopened document, an assembled user program and
 a return to Desktop. The hardware counters track active CPU, SHA and GPU
 cycles over the same interval. The firmware supports an eight-session
 history, four memory views, on-demand Editor pages and installation of
-new or updated executables. The periodic Miner run completed another 42
+new or updated executables. The periodic Miner run completed another 20
 native attempts while the GPU rendered a queued snapshot. A register-only
 input path returns ordinary events without spilling a full supervisor frame.
 In the typing session, File Explorer needed 14 rows to select the document.
 
 ### Generator wiring and compaction
 
-The generator aligns the GPU queue and VRAM above a low part of the
-clock. It checks the reset rail and keeps earlier placements as options.
-It then tries moving eligible data bends into columns already used by
-another wire. In [13 isolated checks](CHUNK_ESTIMATE.md#measured-circuits),
-wire-only chunks fell from 1,255 to 1,129. All 766
-registers and signal endpoints remain present. No minimum register period
-increased. The PC forecast uses the same density assumptions as before.
+The [balanced search](OPTIMIZATION.md) compares both CPU/GPU schedules,
+runs secondary routing on measured height profiles, and compares memory
+layouts after matching the shell clocks, capture feedback and device buses.
+The original controller and counter remain available alongside the
+shorter circuits. The [13 routed examples](CHUNK_ESTIMATE.md#measured-circuits)
+use 652,290 blocks in the selected layouts, down from 664,344. All 766
+registers remain present. No selected minimum register period increased.
+The PC forecast keeps the prior density assumptions.
 
 The generator now tries fitting whole stacks behind the external contacts
 and lowering the shared wiring over shorter components. These measurements

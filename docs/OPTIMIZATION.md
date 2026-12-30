@@ -1,0 +1,205 @@
+# ShamaOS generator optimization
+
+[Board and wiring map](evidence/chunk-map.html) · [Component sizes](evidence/chunk-sizes.csv) · [Before and after](evidence/optimization-comparison.json) · [Speed calculator](evidence/performance.html)
+
+The default generator now searches for a compact, fast implementation.
+It compares two CPU/GPU schedules, native gate and register layouts, clock
+corridors, memory geometries, and connected motherboard routes. A result
+needs physical routing and timing checks before it can replace the reference.
+The measurements committed here cover software execution, isolated circuits
+and a device interface fixture. There is no completed world or measured
+whole-machine clock yet.
+
+## Design basis
+
+The references informed the techniques. Their published speeds and footprint
+figures are specific to their own machines.
+
+| Source | What ShamaOS uses or tests |
+|---|---|
+| [CHUNGUS 2](https://github.com/sammyuri/chungus-2-assembler) | Overlapping stages, automatic caches, control terms shared by several instructions, stable flag and counted-loop prediction, independent returns. |
+| [MattBatWings and BatPU-2](https://github.com/mattbatwings/BatPU-2) | Reusable arithmetic slices, carry cancellation, isolated register taps, vertical arrays, local decode and shared buses. |
+| [Minecraft in Minecraft](https://www.youtube.com/watch?v=-BP7DhHTU-I) | A separate graphics pipeline with private command storage, accelerated rendering and local scanout. |
+| [CraftGPT](https://github.com/sammyuri/craftgpt) | Generated repetitive structures, height-aware packing, specialized immutable storage experiments. |
+| [Redstone computer lessons](https://www.youtube.com/playlist?list=PL5LiOvrbVo8nPTtdXAdSmDWzu85zzdgRT) and [logic demonstration](https://www.youtube.com/watch?v=jTZaUz8bYW8) | Parallel decode, signal strength storage trials, nearby latches, real input pulses and short feedback paths. |
+| MIPS pipeline techniques | Forwarding, interlocks, speculative fetch, branch recovery and memory locality. ShamaOS keeps its own instruction encoding. |
+
+## What the generator can select
+
+### CPU, SHA and registers
+
+The reference path and the balanced path share the four-stage 32-bit
+[CPU](CPU.md). They use 16 architectural registers with three concurrent
+reads and hardwired R0. The balanced path forwards pending scalar values
+at the read masks, predicts using stable flags, bypasses return address
+setup when the stack is ready, and handles dependent loops without adding
+an instruction. The DEC destination supplies the hardware loop count.
+The exit predictor checks for the last iteration. Both instructions retire,
+and trap, hold and branch recovery continue to work. With four wait clocks,
+the dependent arithmetic test went from 611 to 420 clocks.
+
+The CPU shares an adder for mutually exclusive work, keeps the integer
+and Boolean results close to writeback and uses one integrated compression
+engine. Fixed rotations use bit connections. The balanced engine groups
+carry-save terms by neighboring lanes. A [registered sample](evidence/sha-lanes.json)
+went from 156 to 119 chunks, 35,476 to 30,948 blocks and 179 to 157 ticks.
+The alternate rotation selector increased both occupancy and delay, so
+the balanced path keeps the existing selector.
+
+The [gate mapper](../src/shamaos/compact_data.py) tries prewired reductions,
+carry joins and compound Boolean gates on private networks. It checks
+each changed truth table, pin delay, fanout, constant, direction and public
+boundary. Both native choices start from the same ABC mapping. The extra
+folding pass removed 44 CPU and 87 GPU cells in the [balanced maps](evidence/processor-folds.json).
+No register disappeared. Two small examples used more wiring after folding,
+so the physical comparison retains the original map.
+
+The [register pair router](../src/shamaos/hardware/register_pair.py) brings
+Q back behind its selector while retaining the independent output. Busy Q
+nets can use only the short forward path. Existing MUX, NMUX, AO21, AO22
+and lowered enable circuits keep their original gate identities. These
+placements have their own physical counts, direction checks and checkpoint
+replay. A 32-bit enabled row uses 86 occupied chunks and 6,980 wire and
+port blocks, compared with 115 chunks and 15,300 blocks. Its minimum
+period is 24 ticks including the register pulse floor.
+
+### Graphics and controls
+
+The [GPU](GPU.md) consumes a 256-command queue independently of CPU
+execution. Six-word drawing requests can be submitted from shared RAM.
+The four private banks keep pending commands available without competing
+for the CPU's application memory. The packed implementation combines
+adjacent updates, uses glyph-row masks for both fonts, splits at word
+boundaries, clips sprites and lines, and shares coordinate calculations.
+Dirty rows plus word bounds allow partial synchronization of the two
+framebuffers. The bridge receives scanout row and column coordinates
+directly. It retains the full 510 panel connections, independent lamp
+latches and stable double-buffer output.
+
+The [input bank](CONTROLS.md) stores simultaneous presses across
+27 isolated planes, including reset. Its 1,566 blocks fit in an
+8 × 80 × 8 envelope. The capture reader uses local reductions and
+the event queue computes admission at the same time as acknowledgment.
+The tests exercise held and released keys, simultaneous inputs, Shift,
+overflow, urgent eviction and repeated acknowledgments. The keyboard,
+controller, Pause, STEP, reset, power and Turbo controls remain accessible.
+
+### Storage and locality
+
+The [memory](MEMORY.md) search compares the original four-block bit pitch
+with staggered three-block cells using one, 16 or 32 decoder branches.
+The branched versions isolate low-address switching behind a selected
+high-address group. All keep direct access and use shared local read,
+write and return lines. A two-block trial electrically activated a neighbor
+and is excluded. The generator reconnects the two CPU stacks and four GPU
+command banks as well as the 106 main banks. The console and display stay
+fixed. The staggered geometry leaves room for the northbound control
+stairs over VRAM.
+
+The automatic instruction and data caches are independent of the 8 KiB
+executable store. Stores, changes of address space, FENCE and CFLUSH
+maintain coherence. The optional paired transfers and replacement policy
+are documented in [CPU cache trials](CPU.md#automatic-caches).
+RAM, cache and VRAM share a height column, with the remaining RAM above
+the tail of flash. The layout search includes the GPU queue, VRAM adapter
+and a low counter shelf. It scores the actual pin spans of CPU and cache,
+the integrated SHA, the GPU and display bridge, and all controller links.
+
+### Wiring, height and clock
+
+The native layout trials mirror cells, reorder electrically equivalent
+pins, line up single-destination chains, and route short turns directly.
+The template library also supports quarter turns. A gate row uses only
+orientations with accessible terminals. Narrow tiers slide into spaces
+beside or beneath wider tiers. The motherboard search uses up to eight
+conservative height bands per sealed component. It moves entire circuits,
+preserves bus indices, and rechecks original pin access, supports and
+electrical clearance. The final color and glass passes keep the circuit
+blocks and the open display face intact.
+
+Long data buses can use an additional X plane four blocks below the Z
+branches. Explicit descending stairs have a flat lower contact. Clock,
+STEP, reset and input handshakes keep their existing routes. On a 16-line
+[fixture](../tests/test_layered_trunks.py), both three- and four-block
+grids matched every predicted edge. The generator also checks the new
+wire union, wire length, delay, setup and hold before choosing the route.
+
+The clock controller can use 17,162 fewer literal blocks. All 69 counter
+contacts, 78 controller contacts and both ticket registers remain. The
+[clock tests](../tests/test_compact_clock_corridors.py) compare all 256
+chunk phases and 166 distinct pulse paths. Clock branches share required
+delays before extending an entire row. Normal and Turbo use complete
+pulses, with safe switching and a separate capture clock. Slow memory
+and multicycle operations wait for acknowledgments. The system retimes
+the selected counter taps and checks the private banks, display,
+feedback and STEP ticket again. See [clock limits](PERFORMANCE.md).
+
+The default Java 1.20.4 grass is at Y −61. Supports start at −60.
+The component ceiling is 287, the motherboard can use 301 and 305, and
+the device routes can reach 315 and 319. The upper layers are reserved
+for the circuitry that must cross the processors and memory.
+
+## Experiments retained for comparison
+
+| Candidate | Result and current decision |
+|---|---|
+| [Four byte carry-cancel sections](evidence/byte-slices.json) | The 32-bit logic fell from 266 to 224 folded cells. Wiring the byte slice at the two measured cut sizes raised occupancy. The default retains shared arithmetic. |
+| [Central 34-output PLA](evidence/pla.json) | Gate depth fell from 56 to 37 ticks. The routed fetch example grew from 232 to 286 chunks. A second fetch decoder keeps overlapping stages independent. No separate torch ROM was added to the production critical path. |
+| [Complete vertical register banks](REGISTER_BANK.md) | A centered clock and shared Q taps passed simultaneous three-port reads and launch tests. The shared writer includes six physical shifts and a trap input. Duplicating writable state is unnecessary for that design. Large external harnesses still require CPU-level qualification. The deployed alternative uses register pairs. |
+| Paired instruction/data cache fills | Two-way instruction pairs and two associative data pairs use partial fills, unused lines and LRU replacement. They improve specific conflict and adjacent-word workloads at extra cost. They remain opt-in. |
+| [Exact dirty-word journal and control matrix](evidence/journal-trial.json) | Eight sparse entries improve isolated copy latency. The journal adds 420 folded GPU cells. Across both complete app sessions the combined experiment saved 2,308 and 120 cycles, with unchanged final pixels. It stays outside the default search. |
+| [Serial payloads and four-bit ROM](evidence/storage-options.json) | The serial miss requires 3,584 ticks plus external logic. A signal-strength constant table needed up to 282 ticks versus 85 for binary. Binary and parallel paths remain active. |
+| Serial GPU multiplication | Smaller, but adds up to nine clocks and slows some clipped circles. The packed engine keeps the parallel multiplier. |
+
+These are distinct testable implementations. Keeping an experiment in
+the repository does not imply it is used by the generated computer.
+
+## Comparison contract
+
+1. Load the same flash image and check both RTL schedules against the
+   same operator actions. The two register-level sessions cover nine
+   applications, in-machine editing, assembly, execution, shutdown,
+   persistence in the simulated store, monitoring and debugging.
+2. Produce protected maps and physical candidates. Keep at most four
+   distinct alternatives per component. Search up to eight combined
+   assignments including the previous placement. A saved shortlist is
+   only a hint. Reopen and audit the geometry and reconnect the survivors.
+3. Route the complete shell and device contacts. Recheck clock trees,
+   fanout, setup, hold, pulse and storage phase constraints. Reject
+   missing or unsafe timing. Compare occupied X/Z columns and the
+   enclosing rectangle after all rigid moves and rewiring.
+4. Within one schedule the score uses the ratio of clock periods. Across
+   schedules it multiplies each workload's measured core cycles by the
+   routed Turbo period. Equalize attempt counts before comparing Miner.
+   Time has 50% weight. Occupied chunks and enclosing area have 25%
+   each. A wider, deeper, more occupied or slower candidate cannot
+   displace the working reference. Missing or stale workload evidence
+   keeps the safe reference. Redstone activity is reported on matched
+   fixtures only. Unknown whole-machine update counts stay unreported.
+5. Preserve the 32-bit ISA, both 256-word stacks, 128 KiB RAM, 8 KiB cache,
+   256 KiB flash, 32 KiB VRAM, two fonts, 17 sprite pages and the 320 × 180
+   display. The original ShamaOS applications, persistent filesystem and
+   assembler run as flash software. All run-time computation uses redstone.
+
+## Reproduction and remaining checks
+
+Use [the tutorial](TUTORIAL.md) for the pinned tools. The following
+commands read existing reports and check source inputs without writing a world.
+
+```sh
+python -m shamaos generate --world build/ShamaOS --check-only
+python -m shamaos plan --chunks
+python -m pytest -q tests/test_schedule_selection.py tests/test_optimization_measurements.py
+```
+
+For an explicit complete placement and wiring search without world
+emission, use `python -m shamaos generate --world build/ShamaOS --profile compare`.
+This is a large operation. A result would include `layout-comparison.json`,
+`wired-footprint.json` and `wired-timing.json` in the build directory.
+The report records measured component dimensions, empty columns, wiring
+and interface block counts, timing limits, and the selected architecture.
+
+Complete-machine routing, full literal block verification, save generation,
+cold boot, persistence after reopening the save, pulse behavior and
+interactive Minecraft performance remain unverified. Run the [acceptance
+checks](VALIDATION.md) after generator work and full construction.

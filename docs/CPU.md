@@ -29,10 +29,10 @@ loads and SHA compression use extra cycles. A held memory request owns
 the shared bus until acknowledgment. The controller acknowledges input
 and performs stores only for an executing, valid instruction.
 
-The default schedule interlocks register dependencies and predicts backward
-branches taken. The optional `SHAMA_CPU_BALANCED` schedule combines four
-individually testable changes. Neither schedule changes the instruction
-encoding, privilege checks, trap frame or counter definitions.
+The reference schedule interlocks register dependencies and predicts backward
+branches taken. The default generator compares it with `SHAMA_CPU_BALANCED`,
+which combines the following changes and the grouped SHA lanes. Both retain
+the same encoding, privilege checks, trap frame and counter definitions.
 
 | Flash CPU define | Effect |
 | --- | --- |

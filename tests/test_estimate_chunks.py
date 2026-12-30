@@ -193,7 +193,7 @@ def test_map_overlay_counts_and_prior_dimensions_follow_the_two_estimates():
     import zlib
 
     folder = Path(__file__).resolve().parents[1] / "docs/evidence"
-    comparison = json.loads((folder/"memory-comparison.json").read_bytes())
+    comparison = json.loads((folder/"optimization-comparison.json").read_bytes())
     current = json.loads((folder/"flash-chunk-estimate.json").read_bytes())
     assert comparison["current"]["planning_digest"] == current["planning_digest"]
     with (folder/"chunk-sizes.csv").open(encoding="utf-8-sig") as file:
@@ -266,14 +266,17 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
     report = json.loads((source/"flash-chunk-estimate.json").read_bytes())
     prior = json.loads((source/"speed-comparison.json").read_bytes())
     processor = json.loads((source/"processor-comparison.json").read_bytes())
-    proof = json.loads((source/"memory-comparison.json").read_bytes())
+    memory = json.loads((source/"memory-comparison.json").read_bytes())
+    proof = json.loads((source/"optimization-comparison.json").read_bytes())
     central = report["scenarios"]["central"]
     clock = central["modules"]["u_clock_control"]
-    cells = _stored_clock(clock_control.FOLDED_TEMPLATE.read_bytes(),raw_counter.FOLDED_TEMPLATE.read_bytes())
+    cells = _stored_clock(clock_control.COMPACT_TEMPLATE.read_bytes(),raw_counter.COMPACT_TEMPLATE.read_bytes())
     assert (clock["x"],clock["z"]) == (cells["maximum_chunk_width"],cells["maximum_chunk_depth"])
     assert clock["occupied"] == cells["least_stored_chunks"] + 1189
-    assert proof["clock_templates"]["folded_sha256"] == raw_counter.FOLDED_SHA
-    assert proof["clock_templates"]["folded_controller_sha256"] == clock_control.FOLDED_SHA
+    assert memory["clock_templates"]["folded_sha256"] == raw_counter.FOLDED_SHA
+    assert memory["clock_templates"]["folded_controller_sha256"] == clock_control.FOLDED_SHA
+    assert proof["clock_templates"]["compact_sha256"] == raw_counter.COMPACT_SHA
+    assert proof["clock_templates"]["compact_controller_sha256"] == clock_control.COMPACT_SHA
     assert not proof["in_game_verified"] and not proof["full_placement"]
     assert proof["current"]["whole_pc"] == central["whole_pc"]
     assert proof["current"]["space"] == central["space"]
@@ -286,11 +289,16 @@ def test_folded_bay_width_and_active_counter_contacts_agree_with_the_estimate():
     assert historical["current"]["whole_pc"] == earlier["previous"]["whole_pc"]
     assert earlier["current"] == prior["previous"]
     assert prior["current"] == processor["previous"]
-    assert processor["current"] == proof["previous"]
-    assert processor["devices"]["after"] == proof["devices"]["before"]
+    assert processor["current"] == memory["previous"]
+    assert processor["devices"]["after"] == memory["devices"]["before"]
+    assert memory["current"] == proof["previous"]
+    assert memory["devices"]["after"] == proof["devices"]["before"]
     assert prior["clock_templates"]["before"] == earlier["clock_templates"]["after"]
     assert processor["clock_templates"]["before"] == prior["clock_templates"]["after"]
-    assert proof["clock_templates"]["before"] == processor["clock_templates"]["after"]
+    assert memory["clock_templates"]["before"] == processor["clock_templates"]["after"]
+    assert proof["clock_templates"]["before"] == memory["clock_templates"]["after"]
+    assert proof["clock_templates"]["minimum_saving"] == 357
+    assert proof["clock_templates"]["maximum_saving"] == 546
     for field, value in cells.items():
         if field != "counts":
             assert proof["clock_templates"]["after"][field] == value
@@ -378,8 +386,10 @@ def test_optimized_operators_and_routed_leaf_counts_match_published_sources():
     assert gpu["baseline"] == cpu["base"] == proof["comparison_base"]
     expansion = read("memory-comparison.json")
     sources = expansion["processor_sources"]
+    latest = read("optimization-comparison.json")
+    assert latest["processor_sources"]["before"]==sources["after"]
     for name in ("shama_cpu.sv", "sha256_compress.sv", "shama_gpu.sv"):
-        assert sources["after"][name] == sha256((root/"rtl"/name).read_bytes()).hexdigest()
+        assert latest["processor_sources"]["after"][name] == sha256((root/"rtl"/name).read_bytes()).hexdigest()
         previous = gpu["after"]["source_sha256"] if name == "shama_gpu.sv" else cpu["sources"]["current"][name]
         assert sources["before"][name] == previous
     assert expansion["current"]["register_bits"]["u_cpu"] == expansion["previous"]["register_bits"]["u_cpu"]
@@ -390,6 +400,8 @@ def test_optimized_operators_and_routed_leaf_counts_match_published_sources():
     assert sum(test["edges"] for test in gpu["pair_test"]["cases"]) == 91075
     assert proof["firmware_sha256"] == expansion["prior_firmware_sha256"]
     assert expansion["firmware_sha256"] == read("app-cycles.json")["firmware_sha256"]
+    assert latest["firmware_sha256"] == expansion["firmware_sha256"]
+    assert latest["workload_samples"]["source_digest"]==read("app-cycles.json")["rtl_source_digest"]
     for when, label in (("current","after"), ("previous","before")):
         row = proof[when]
         assert row["register_bits"]["u_cpu"] == cpu["sources"][when]["register_bits"]

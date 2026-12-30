@@ -1,172 +1,155 @@
-# ShamaOS footprint and bank placement
+# ShamaOS footprint and placement
 
-[Interactive layout](evidence/chunk-map.html) · [34 sizes](evidence/chunk-sizes.csv) · [Planning data](evidence/flash-chunk-estimate.json) · [Before and after](evidence/memory-comparison.json)
+[Interactive map](evidence/chunk-map.html) · [34 sizes](evidence/chunk-sizes.csv) · [Planning model](evidence/flash-chunk-estimate.json) · [Controller routes](evidence/controller-routes.json) · [Optimization guide](OPTIMIZATION.md)
 
-The estimated footprint is **2,982 × 2,404 chunks**, or 47,712 ×
-38,464 blocks of horizontal coverage. The prior [79-bank design](https://github.com/Eabusham2/ShamaOS-Redstone-PC/commit/ce55caab5e43041890efc26319a326b4f1578b17)
-needed 2,982 × 2,405 chunks under the same assumptions. The new design
-adds 108 KiB while reducing the enclosing rectangle by one row. Neither
-forecast counts a completed Minecraft world.
+The projected computer spans **2,969 × 2,382 chunks**, or 47,504 × 38,112
+blocks in X and Z. The [previous design](https://github.com/Eabusham2/ShamaOS-Redstone-PC/blob/e8b133fe7c854ac75d2e7bce4aa89cf6f9cfb2e2/docs/CHUNK_ESTIMATE.md)
+spanned 2,982 × 2,404. Both have 424 KiB of primary memory. The rectangle
+shrinks by **96,570 chunk positions**. The complete PC has not been placed.
+
+Using the four independently routed controller shapes, the projected
+occupancy falls from **3,845,698 to 3,811,615 chunks**. The remaining
+logic still uses estimated dimensions and pin positions. The direct
+density model, which also estimates the controller shapes, puts the
+current total at **3,866,065 chunks**. Compare like columns below.
 
 ## Where the space went
 
-The second column uses the previous design. The third repeats its density,
-height and placement assumptions on the current design. The fourth substitutes
-the dimensions and occupied counts of four independently routed controllers,
-then repeats the layout search. CPU, SHA, GPU, input, display bridge and shell
-dimensions still depend on the model in both current columns.
+| Horizontal measure | Previous model | Current model | Previous with routed controllers | Current with routed controllers |
+|---|---:|---:|---:|---:|
+| Enclosing rectangle | 7,168,728 | 7,072,158 | 7,168,728 | 7,072,158 |
+| Occupied | 3,898,423 | 3,866,065 | 3,845,698 | 3,811,615 |
+| Gaps inside logic | 2,372,115 | 2,349,528 | 2,357,141 | 2,336,398 |
+| Gaps between logic components | 582,266 | 576,743 | 649,965 | 644,323 |
+| Device and approach clearances | 315,924 | 279,822 | 315,924 | 279,822 |
+| Total unoccupied | 3,270,305 | 3,206,093 | 3,323,030 | 3,260,543 |
+| Inter-module wire steps | 26,013,247 | 25,587,656 | 24,233,795 | 23,723,877 |
+| Wire chunks | 290,924 | 291,777 | 255,122 | 252,488 |
+| Wire chunks added to logic | 136,308 | 139,264 | 123,034 | 124,148 |
+| Wire chunks outside component outlines | 25,991 | 28,278 | 31,372 | 33,682 |
+| Device wire chunks added | 26,565 | 24,878 | 26,565 | 24,878 |
 
-| Horizontal measure | Previous | Same model | With controller measurements |
-|---|---:|---:|---:|
-| Enclosing rectangle | 7,171,710 | 7,168,728 | 7,168,728 |
-| Occupied chunks | 3,929,853 | 3,898,423 | 3,845,698 |
-| Internal gaps | 2,389,347 | 2,372,115 | 2,357,141 |
-| Gaps between logic components | 525,919 | 582,266 | 649,965 |
-| Gaps around fixed devices and approaches | 326,591 | 315,924 | 315,924 |
-| Total unoccupied | 3,241,857 | 3,270,305 | 3,323,030 |
-| Wire steps between modules | 27,721,639 | 26,013,247 | 24,233,795 |
-| Chunks touched by inter-module wiring | 309,102 | 290,924 | 255,122 |
-| Additional positions used by that wiring | 145,039 | 136,308 | 123,034 |
-| Wires outside module outlines | 25,705 | 25,991 | 31,372 |
-| Additional positions used by device wiring | 27,018 | 26,565 | 26,565 |
+In the controller-based calculation, 46.1% of the rectangle remains
+empty. Gaps inside logic fell by 20,743 chunks. The new wiring uses
+509,918 fewer horizontal steps and touches 2,634 fewer chunks overall.
+It adds 1,114 more positions outside the occupied circuit bodies because
+its overlap with those bodies is smaller. Electrical isolation and rising
+wires require some of the open space.
 
-The like-for-like calculation saves **31,430 occupied positions**. It has
-17,232 fewer gaps inside the component outlines. The smaller controllers
-also leave 56,347 more positions between modules. Overall unused positions
-increase by 28,448. Keeping the CPU and GPU widths, clock clearances and
-isolated wire lanes means the remaining space is not a single free rectangle.
-
-The GPU grows by 4,447 occupied chunks in this model. Five added register
-bits select the new sprite pages. Its extra storage is counted separately.
-The CPU and SHA occupy roughly 40.1% of projected occupancy and the GPU
-34.1%. The complete 320 × 180 panel and all six private stores remain.
+The CPU and integrated SHA shrink by 13,890 occupied positions in this
+model. The packed GPU grows by 41,121 as it gains parallel drawing and
+word-level update logic. Input capture, the queue, bridge, banks, clock
+and device wiring account for most of the savings. The complete generator
+compares both CPU/GPU schedules against their actual surrounding routes
+before it can select a winner.
 
 ## Placement and timing
 
-The four memory systems use [106 full banks](MEMORY.md) and 424 KiB.
-The first two columns contain 30 flash banks each. RAM occupies 26 levels
-above four flash banks in the third and six levels between cache and VRAM
-in the fourth. The 32-block inset in the third column separates the two
-decoder paths. The seven groups occupy five distinct X/Z tile origins.
-The controller footprints in the diagram are separate from these arrays.
+The four bank columns hold 30, 30, 30 and 16 banks respectively.
+The last four flash banks share the third column with 26 RAM banks.
+The fourth column contains two cache, six RAM and eight VRAM banks.
+Three-block staggered cells and shorter return lines reduce the fixed
+device footprint from 28,725 to 23,323 occupied chunks. The generator
+checks the stair from every east- or west-facing console outlet against
+the storage height. The default planning phase leaves clearance over
+the VRAM bank without moving the keyboard or screen.
 
-The controller-based projection stacks cache, RAM and flash control beside
-the display bridge. The VRAM controller and four GPU command banks can take
-separate landings on the low clock shelf. Keeping them in one narrow
-column had excluded this option. With measured controller sizes, the
-selected route touches **255,122 chunks** and uses
-**24,233,795 horizontal steps** between modules.
+The [device fixture](evidence/controller-routes.json) binds all 1,948
+external signals to 2,177 device contacts, including 1,504 direct columns.
+It checks 23 delay-matched groups. The longest device wire falls from
+595 to 577 ticks and wire steps from 6,511,175 to 6,095,551. The fixture
+uses a solid logic envelope and zero internal shell delay.
 
-The [device test](../tools/device_floorplan.py) connects **1,948 external
-signals to 2,177 device contacts**. It includes 1,504 direct columns, 23
-matched groups and 97 folded memory stairs. The 106-bank comparison moves
-diagnostic exits west and reserves east-side positions for distant writes.
-It reduces the longest device wire from 673 to 595 redstone ticks. The new
-device routing still takes 6,511,175 steps, up from 6,006,303 on the
-smaller 79-bank configuration. Across both wiring groups the like-for-like
-model saves 1,203,520 steps.
-
-The [controller check](evidence/controller-routes.json) uses a placeholder
-for the unplaced logic, contacts at Y291 and zero internal shell delays.
-It matches 410 source memory signals to 638 physical memory contacts
-after fanout and reversed readback. Every read, full-write and masked-write
-phase meets the same 71,680-tick test period, including the conservative
-bank reserve. The program checks the real system timing separately when
-generating a complete machine.
-
-| Controller | Isolated X × Z | Occupied | Empty | Local minimum ticks | Bank paths | Minimum fixture ticks |
+| Isolated adapter | X × Z chunks | Occupied | Circuit blocks | Wiring and ports | Register minimum | Bank fixture minimum |
 |---|---:|---:|---:|---:|---:|---:|
-| Cache | 36 × 7 | 251 → 251 | 1 → 1 | 269 → 269 | 78 | 53,895 |
-| RAM | 52 × 9 | 473 → 430 | 57 → 38 | 438 → 507 | 184 | 56,205 |
-| Flash | 46 × 12 | 618 → 468 | 118 → 84 | 405 → 397 | 292 | 56,460 |
-| VRAM | 48 × 10 | 655 → 456 | 159 → 24 | 369 → 349 | 84 | 54,214 |
+| Cache | 36 × 7 | 251 | 118,966 | 108,186 | 269 ticks | 53,380 ticks |
+| RAM | 52 × 9 | 430 | 176,226 | 162,596 | 507 ticks | 55,695 ticks |
+| Flash | 46 × 12 | 468 | 200,888 | 187,114 | 397 ticks | 55,884 ticks |
+| VRAM | 48 × 10 | 456 | 163,899 | 150,996 | 349 ticks | 53,699 ticks |
 
-Both columns in each pair use the expanded memory layout. Across the four
-isolated controllers, occupied positions fall from 1,997 to 1,605
-and internal gaps from 335 to 147. They use 87,942 fewer
-wire and port blocks. All 235 registers and 2,721 original receiver paths
-remain. RAM's local minimum period increases by 69 ticks. The combined
-RAM controller and bank timing bound falls by 22 ticks in the fixture.
-The [paired data](evidence/controller-grouping.json) includes the grids
-and alternative placements. No game speed has been inferred from them.
+These values cover registered controller logic and a conservative
+address, read and write window for the attached banks. Complete clock
+selection also depends on CPU, GPU, data transfers, capture feedback,
+display and STEP timing. [Clock selection](PERFORMANCE.md) explains
+how those limits are checked.
 
 ## Component breakdown
 
-Rows can overlap in X/Z. The measured regular-component union counts these
-overlaps once. The table matches the same-density calculation and the
-downloadable CSV. The separate table above gives direct controller
-measurements. The clock allowance includes both folded templates at their
-best alignment plus 1,189 chunks for remaining circuitry.
+The main model keeps the same operator-density assumptions for every
+logic component. The table above gives the separate, routed controller
+measurements. Components, vertical tiers and crossing wires overlap.
+The totals count each X/Z position once.
 
 | Group | Component | X × Z in chunks | Occupied | Basis |
 |---|---|---:|---:|---|
-| Processing and display | CPU and shared hash engine | 2,982 × 870 | 1,565,113 | Model |
-| Processing and display | GPU | 2,750 × 802 | 1,330,716 | Model |
-| Processing and display | Display bridge | 617 × 180 | 66,924 | Model |
-| Processing and display | Clock controller | 1,296 × 146 | 17,974 | Clock allowance |
-| Input | Input queue | 1,292 × 377 | 293,725 | Model |
-| Input | Input capture | 1,273 × 371 | 285,254 | Model |
+| Processing and display | CPU and shared hash engine | 2,969 × 866 | 1,551,223 | Model |
+| Processing and display | GPU | 2,792 × 814 | 1,371,837 | Model |
+| Processing and display | Display bridge | 578 × 169 | 58,764 | Model |
+| Processing and display | Clock controller | 1,276 × 137 | 17,585 | Clock allowance |
+| Input | Input queue | 1,238 × 361 | 269,852 | Model |
+| Input | Input capture | 1,223 × 357 | 263,204 | Model |
 | Input | Control sampler | 58 × 30 | 951 | Model |
 | Input | Input latches | 1 × 1 | 1 | Aligned template |
 | Memory controllers | Cache controller | 167 × 86 | 7,846 | Model |
 | Memory controllers | RAM controller | 196 × 101 | 10,737 | Model |
 | Memory controllers | VRAM controller | 179 × 92 | 8,989 | Model |
 | Memory controllers | Flash controller | 214 × 110 | 12,824 | Model |
-| Private storage | CPU call stack | 18 × 98 | 1,662 | Aligned template |
-| Private storage | CPU data stack | 18 × 98 | 1,662 | Aligned template |
-| Private storage | GPU queue bank 1 | 18 × 98 | 1,662 | Aligned template |
-| Private storage | GPU queue bank 2 | 18 × 98 | 1,662 | Aligned template |
-| Private storage | GPU queue bank 3 | 18 × 98 | 1,662 | Aligned template |
-| Private storage | GPU queue bank 4 | 18 × 98 | 1,662 | Aligned template |
-| Storage and devices | 128 KiB RAM | 387 × 38 | 14,271 | Geometry |
-| Storage and devices | 256 KiB flash | 388 × 53 | 20,057 | Geometry |
-| Storage and devices | 8 KiB cache | 386 × 20 | 7,713 | Geometry |
-| Storage and devices | 32 KiB VRAM | 386 × 18 | 6,942 | Geometry |
+| Private storage | CPU call stack | 14 × 98 | 1,368 | Aligned template |
+| Private storage | CPU data stack | 14 × 98 | 1,368 | Aligned template |
+| Private storage | GPU queue bank 1 | 14 × 98 | 1,368 | Aligned template |
+| Private storage | GPU queue bank 2 | 14 × 98 | 1,368 | Aligned template |
+| Private storage | GPU queue bank 3 | 14 × 98 | 1,368 | Aligned template |
+| Private storage | GPU queue bank 4 | 14 × 98 | 1,368 | Aligned template |
+| Storage and devices | 128 KiB RAM | 387 × 31 | 11,570 | Geometry |
+| Storage and devices | 256 KiB flash | 388 × 42 | 16,197 | Geometry |
+| Storage and devices | 8 KiB cache | 386 × 16 | 6,170 | Geometry |
+| Storage and devices | 32 KiB VRAM | 386 × 14 | 5,399 | Geometry |
 | Storage and devices | 320 × 180 screen | 84 × 2 | 108 | Geometry |
 | Storage and devices | Keyboard and controller | 14 × 9 | 47 | Geometry |
 | Storage and devices | Debug lamps | 9 × 1 | 9 | Geometry |
 | Storage and devices | Oscillator | 7 × 4 | 17 | Geometry |
 | Connections | Connecting logic | 777 × 227 | 106,370 | Model |
-| Connections | Between hardware modules | 1,900 × 1,481 | 290,924 | Model |
-| Connections | To fixed devices | 510 × 175 | 49,019 | Connector fixture |
-| Combined footprints | Cache, RAM and VRAM together | 387 × 38 | 14,656 | Geometry |
-| Combined footprints | All four memory fabrics | 389 × 74 | 28,544 | Geometry |
-| Combined footprints | All fixed devices | 389 × 121 | 28,725 | Geometry |
-| Combined footprints | Logic with internal routes | 2,982 × 2,279 | 3,841,597 | Model |
-| Combined footprints | Whole PC | 2,982 × 2,404 | 3,898,423 | Model |
+| Connections | Between hardware modules | 1,889 × 1,459 | 291,777 | Model |
+| Connections | To fixed devices | 509 × 161 | 43,115 | Connector fixture |
+| Combined footprints | Cache, RAM and VRAM together | 387 × 31 | 11,956 | Geometry |
+| Combined footprints | All four memory fabrics | 389 × 60 | 23,142 | Geometry |
+| Combined footprints | All fixed devices | 389 × 107 | 23,323 | Geometry |
+| Combined footprints | Logic with internal routes | 2,969 × 2,271 | 3,816,328 | Model |
+| Combined footprints | Whole PC | 2,969 × 2,382 | 3,866,065 | Model |
 
 ## Measured circuits
 
-Each [routed example](evidence/memory-wiring.json) uses the same mapped
-gates and signal endpoints on both sides. G marks a gate or register,
-W marks wiring and ports only, and a dot marks an empty chunk. The
-[earlier measurements](evidence/processor-wiring.json) end at the starting
-point for this comparison.
+The [13 examples](evidence/native-layouts.json) compare two layouts
+of the same mapped circuits. All 766 registers survive. Occupancy fell
+from 1,756 to 1,723 chunks and wire and port blocks fell from 569,738 to
+557,300. Four extra empty positions appear inside the majority example
+because some wiring no longer covers them. The candidate's total envelope
+did not grow. The generator checks occupancy, dimensions and timing
+independently. A sample's savings are never applied as a percentage to
+the whole PC.
 
-The 13 circuits retain 766 registers. Five need fewer occupied chunks,
-ten need fewer wire and port blocks, and all meet or improve their prior
-minimum period. Occupied chunks fell from **1,918 to 1,756**, wire-only
-positions from **1,255 to 1,129**, and gaps from **186 to 103**. Wiring
-and port blocks fell from 603,438 to 569,738. The 32-bit adder is one
-chunk wider and three rows shallower. The [literal path checks](evidence/memory-wire-paths.json)
-followed 4,046 receiver paths in 31 gate rows and repeated them after
-translation. These examples are separate from the PC density model.
+| Registered circuit | Occupied chunks | Wire and port blocks | Minimum period, ticks | Selected |
+|---|---:|---:|---:|---|
+| `add16` | 139 → 139 | 50,706 → 50,706 | 283 → 283 | dense |
+| `add32` | 253 → 253 | 125,088 → 124,532 | 385 → 382 | local |
+| `add8` | 82 → 82 | 19,070 → 18,720 | 178 → 178 | local |
+| `combined8` | 65 → 65 | 7,502 → 7,502 | 53 → 53 | dense |
+| `enable32` | 115 → 86 | 15,300 → 6,980 | 39 → 24 | local |
+| `maj16` | 86 → 82 | 26,364 → 23,360 | 64 → 56 | local |
+| `pixel16` | 48 → 48 | 13,568 → 13,440 | 35 → 34 | local |
+| `pixel32` | 77 → 77 | 27,618 → 27,618 | 43 → 43 | dense |
+| `sel16` | 124 → 124 | 33,732 → 33,652 | 153 → 153 | local |
+| `select16` | 54 → 54 | 12,288 → 12,288 | 104 → 104 | dense |
+| `shift16` | 191 → 191 | 61,020 → 61,020 | 219 → 219 | dense |
+| `shift32` | 441 → 441 | 169,950 → 169,950 | 432 → 432 | dense |
+| `xor16` | 81 → 81 | 7,532 → 7,532 | 36 → 36 | dense |
 
-| Circuit | Occupied chunks | Wiring only | Empty positions | Minimum period in ticks |
-|---|---:|---:|---:|---:|
-| 32-bit adder | 363 → 253 | 209 → 135 | 37 → 34 | 490 → 385 |
-| 32-bit variable shifter | 484 → 441 | 445 → 402 | 76 → 27 | 432 → 432 |
-| 32-bit masked pixel write | 77 → 77 | 27 → 27 | 4 → 4 | 43 → 43 |
-| 16-bit four-way selector | 124 → 124 | 76 → 76 | 1 → 1 | 153 → 153 |
-| 16-bit majority | 89 → 86 | 66 → 63 | 7 → 6 | 64 → 64 |
-| 16-bit two-way selector | 54 → 54 | 22 → 22 | 3 → 3 | 104 → 104 |
-| 32-bit enabled register | 115 → 115 | 57 → 57 | 1 → 1 | 39 → 39 |
-| 16-bit XOR | 81 → 81 | 27 → 27 | 0 → 0 | 36 → 36 |
-| 16-bit adder | 139 → 139 | 93 → 93 | 5 → 5 | 283 → 283 |
-| 16-bit variable shifter | 195 → 191 | 134 → 130 | 36 → 7 | 219 → 219 |
-| 16-bit masked pixel write | 50 → 48 | 18 → 16 | 1 → 0 | 35 → 35 |
-| 8-bit adder | 82 → 82 | 52 → 52 | 8 → 8 | 178 → 178 |
-| 8-bit combined logic | 65 → 65 | 29 → 29 | 7 → 7 | 53 → 53 |
+The [activity measurements](evidence/routing-activity.json) use identical
+input transitions in the interpreted redstone engine. The eight-gate
+example needed 584 scheduled ticks compared with 1,228. End-of-tick
+state changes fell from 6,216 to 1,932. The five clock samples also
+reduced both counts. These measurements exclude initialization and
+intra-tick neighbor notifications.
 
 ### Earlier register and bus samples at 97d51e8
 
@@ -237,38 +220,33 @@ reductions are specific to these circuits.
 
 ## Reproduction
 
-These commands report planning figures and check isolated controllers
-without placing the full computer or opening a world.
+The first command reads the stored projection. The next three recompute
+the model, isolated adapters and small registered examples. The final
+command rebuilds the map, component CSV and comparison against the pinned
+previous commit. It requires that commit in the local Git history.
 
-~~~sh
-shamaos plan --chunks --manifest build/plan.json
-PYTHONPATH=src python tools/estimate_chunks.py --report build/chunk-estimate.json
-PYTHONPATH=src python tools/measure_controller_routes.py --estimate build/chunk-estimate.json --report build/controller-routes.json
-~~~
+```sh
+python -m shamaos plan --chunks --manifest build/plan.json
+python tools/estimate_chunks.py --report docs/evidence/flash-chunk-estimate.json
+python tools/measure_controller_routes.py --report docs/evidence/controller-routes.json
+python tools/compare_native_layouts.py --report docs/evidence/native-layouts.json
+python tools/compare_board.py
+```
 
-For the smaller registered examples, use a trusted source checkout with
-the reference commit. The comparison executes the placement code from both
-revisions.
+The model keeps 10,882 original FIFO cells per 10,409 weight units,
+approximately 35 chunks per modeled controller cell and 45 for larger
+logic. The three scenarios vary area, aspect ratio and available height.
+They describe sensitivity to these assumptions. They are not guaranteed
+bounds.
 
-~~~sh
-reference="$(mktemp -d)"
-git archive ce55caa src rtl tools configs synth | tar -x -C "$reference"
-PYTHONPATH=src python tools/measure_logic_area.py --datapaths --baseline-tree "$reference" --report build/memory-wiring.json
-~~~
-
-The model keeps the scale of 10,882 original FIFO cells per 10,409 weight
-units. It uses approximately 35 occupied chunks per modeled controller
-cell and 45 for larger logic. The three profiles vary area, aspect ratio
-and height assumptions. They do not define a guaranteed range.
-
-| Scenario | Relative logic area | Enclosing X × Z chunks | Occupied chunks |
+| Scenario | Relative logic area | X × Z in chunks | Occupied chunks |
 |---|---:|---:|---:|
-| Dense | 65% | 2,082 × 2,253 | 2,558,472 |
-| Central | 100% | 2,982 × 2,404 | 3,898,423 |
-| Spread | 140% | 3,945 × 2,536 | 5,436,779 |
+| Dense | 65% | 2,073 × 2,231 | 2,529,716 |
+| Central | 100% | 2,969 × 2,382 | 3,866,065 |
+| Spread | 140% | 3,928 × 2,513 | 5,387,863 |
 
-The fixed devices and clock templates alone require at least **45,510
-occupied chunks** in a rectangle at least **1,295 × 266 chunks**. Only
-the full generator can establish the final footprint and connected timing.
-Its reports are `wired-footprint.json` and `wired-timing.json`. Native
-clock behavior, boot and saved-world persistence remain unverified.
+The fixed devices and two stored clock templates alone require **39,719
+occupied chunks** and at least **1,275 × 243 enclosing chunks** in the
+balanced planning candidate. Full routing produces `wired-footprint.json`
+and `wired-timing.json`. World construction and in-game acceptance remain
+separate steps.

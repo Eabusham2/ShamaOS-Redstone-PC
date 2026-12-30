@@ -6,7 +6,7 @@ from pathlib import Path
 
 from shamaos import memory_timing
 from shamaos.generator import load_config, geometry_from_config
-from shamaos.cli import _use_compact_geometry
+from shamaos.cli import _planning_geometry
 from shamaos.layout import memory_specs, vram_spec
 from shamaos.size_floor import planning_digest
 
@@ -24,7 +24,7 @@ def test_isolated_controller_coordinates_keep_the_declared_topology():
     details = load("controller-routes.json")
     original = load("controller-grouping.json")
     config = load_config(ROOT/"configs/default.toml")
-    _use_compact_geometry(config)
+    _planning_geometry(config)
     geometry = geometry_from_config(config)
     assert details["planning_digest"] == forecast["planning_digest"] == planning_digest(ROOT,geometry)
     assert details["source_digest"] == forecast["hierarchy"]["source_digest"]
@@ -60,13 +60,17 @@ def test_programmed_device_delays_and_all_memory_phases_stay_in_budget():
     details = load("controller-routes.json")
     sample = details["device_fixture"]
     order = load("controller-grouping.json")["device_order"]
-    assert sample["selected"]["steps"] == order["after"]["steps"]
-    assert sample["maximum_wire_ticks"] == order["after"]["maximum_ticks"]
+    previous = load("memory-comparison.json")["devices"]["after"]
+    assert previous["selected"]["steps"] == order["after"]["steps"]
+    assert previous["maximum_wire_ticks"] == order["after"]["maximum_ticks"]
+    assert sample["maximum_wire_ticks"] == 577 < previous["maximum_wire_ticks"]
+    for k in ("steps","occupied","extra","x","z"):
+        assert sample["selected"][k] < previous["selected"][k]
     for field in ("steps","maximum_ticks","occupied","extra"):
         assert order["after"][field] < order["before"][field]
     assert order["after"]["direct"] == order["before"]["direct"] == sample["direct_columns"]
     config = load_config(ROOT/"configs/default.toml")
-    _use_compact_geometry(config)
+    _planning_geometry(config)
     geometry = geometry_from_config(config)
     fabrics = dict(zip(("cache","ram","flash","vram"),(*memory_specs(geometry),vram_spec(geometry)),strict=True))
     paths = details["bank_phases"]
@@ -98,7 +102,7 @@ def test_measured_controller_shapes_can_still_use_the_clock_shelf():
     details = load("controller-routes.json")
     projected = details["projected_with_measured_controllers"]
     central = load("flash-chunk-estimate.json")["scenarios"]["central"]
-    previous = load("memory-comparison.json")["previous"]
+    previous = load("optimization-comparison.json")["controller_projection"]["before"]
     trial = projected["layout_trials"][projected["layout"]]
     assert set(projected["modules"]) == set(central["modules"])
     for key, shape in projected["modules"].items():

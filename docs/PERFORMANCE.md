@@ -13,33 +13,31 @@ slack. Selecting a tap in the viewer only changes the calculation.
 
 ## Work per operation
 
-| Operation | 8daaf8b | ce55caa | Expanded memory |
-|---|---:|---:|---:|
-| Boot to Desktop event loop | 204,977 | 204,807 | 191,204 |
-| Boot through editing, reboot, assembly, run and Home | 2,222,164 | 1,863,251 | 1,712,198 |
-| Boot through the six other apps to Paint | 2,446,198 | 2,313,981 | 2,154,344 |
-| Create the named document and enter editing | 46,070 | 20,526 | 20,526 |
-| Type A in the open Editor document | 3,640 | 2,994 | 2,994 |
-| Explorer jumps to X.TXT | 141,790 | 110,870 | 110,870 |
-| Terminal types A after C | 6,603 | 3,225 | 3,225 |
-| Native comparison section | 361 | 361 | 361 |
-| Software comparison section | 79,243 | 78,385 | 78,385 |
+| Operation | Reference cycles | Balanced cycles |
+|---|---:|---:|
+| Boot to Desktop event loop | 191,204 | 167,513 |
+| Boot through editing, reboot, assembly, run and Home | 1,712,198 | 1,441,946 |
+| Boot through six other apps to Paint | 2,154,344 | 1,664,622 |
+| Create the named document and enter editing | 20,526 | 15,445 |
+| Type A in the open Editor document | 2,994 | 2,209 |
+| Explorer selects X.TXT | 110,870 | 104,093 |
+| Terminal types A after C | 3,225 | 2,284 |
+| Native comparison section | 361 | 361 |
+| Software comparison section | 78,385 | 78,305 |
 
-The numbers are simulated core cycles. The [79-bank baseline](https://github.com/Eabusham2/ShamaOS-Redstone-PC/tree/ce55caab5e43041890efc26319a326b4f1578b17/docs/evidence)
-and [106-bank sessions](COMPACT_RTL.md) follow the same inputs and commit
-the same 2,003 and 2,384 display rows. The loader now fills cache and the
-backing RAM in parallel. The full editing workflow saves 8.1% of its cycles
-and the other session saves 6.9%. The unchanged times for individual keys
-show where the extra memory makes little difference.
+The [reference](evidence/processor-reference.json) and
+[balanced](COMPACT_RTL.md) workloads use the same 106 banks, flash
+bytes, panel and operator actions. Editing and programming used 15.8%
+fewer cycles. The six-app session used 22.7% fewer. Corresponding
+screens used the same 2,003 and 2,384 row commits. VRAM writes fell
+from 50,922 to 37,975 and from 93,371 to 69,026.
 
-Opening Calculator from Terminal takes 101,028 cycles. The first digit
-takes 25,450 cycles because the GPU must copy the front buffer.
-Editor synchronizes both planes when opening a document and after each
-text update. Cursor-only movement presents the overlay directly.
-
-The [GPU copy test](GPU.md) still measures 19,800 cycles for the full
-1,800-word copy, 291 for one interior row and 181 for identical planes.
-The memory controller still completes full-word writes in six clocks.
+Opening Calculator from Terminal took 78,253 cycles. The first digit
+took 23,505 cycles including the initial copy. See [GPU measurements](GPU.md)
+for the cost of complete, partial and sparse copies. A third
+[control matrix and dirty-word experiment](evidence/journal-trial.json)
+took 1,439,638 and 1,664,502 cycles. The extra registers and larger
+fetch example outweighed that small gain on complete sessions.
 
 The [CPU pipeline tests](../tests/test_cpu_pipeline.py) exercise independent
 and dependent instructions, holds, IRQs, branches, fences and a self-modifying
@@ -59,22 +57,20 @@ presentation and save paths.
 
 | Mode | First attempt | Attempts before refresh | Refresh submission with poll | Total clocks | Clocks per attempt |
 |---|---:|---:|---:|---:|---:|
-| Native | 1,170 | 224 | 16,724 | 279,696 | 1,248.64 |
-| CPU software | 79,194 | 4 | 16,717 | 333,505 | 83,376.25 |
+| Native | 1,156 | 226 | 15,660 | 277,816 | 1,229.27 |
+| CPU software | 79,090 | 4 | 15,703 | 332,075 | 83,018.75 |
 
-The earlier native loop averaged 1,675.30 cycles per attempt, including
-the wait for the dashboard. The new loop saves 25.5% of that work per
-attempt. Software averaged 96,017 cycles previously. These averages
-cover the interval through submission and return to the input loop.
-They measure the pace at which the app can keep working.
+The reference loop averaged 1,248.64 native cycles and 83,376.25 software
+cycles per attempt. The selection score normalizes native samples to the
+same number of attempts before comparing the two intervals. The counters
+include the work through submitting the redraw and returning to the loop.
 
-In both runs the GPU presented 42 rows. With native hashing, 43 more
-attempts began and 42 completed during the 49,535 cycles of background
-drawing. The SHA unit was busy for 8,316 of those cycles. In software
-mode one attempt started while the GPU was busy, with 9,270 execution
-cycles inside the software routine before drawing completed. That attempt
-continued after the last row. The checker samples the nonce and digest
-before dispatch so the screen must match one coherent snapshot.
+Both runs presented 42 rows. In native mode, 21 further attempts started
+and 20 completed during 23,636 cycles of background drawing. The SHA
+unit was busy for 4,105 cycles. In software mode one attempt overlapped
+the redraw for 4,569 cycles. The checker captures the nonce and digest
+before submitting the draw commands and compares the displayed result
+with that snapshot.
 
 The rate field on the screen is a reciprocal count of raw periods for the
 hashing section. The whole-loop cost above includes input polls, coherent
@@ -95,7 +91,7 @@ against those records without overwriting them.
 
 ```sh
 mkdir -p build
-PYTHONPATH=src python tools/measure_app_cycles.py --periodic --live-dashboard build/miner-live > build/app-cycles.json
+PYTHONPATH=src python tools/measure_app_cycles.py --balanced --periodic --live-dashboard build/miner-live > build/app-cycles.json
 PYTHONPATH=src python tools/performance_report.py --output build/performance.html
 python -m pytest -q tests/test_cpu_pipeline.py tests/test_gpu_sparse.py \
   tests/test_miner_checkpoint.py tests/test_app_cycle_report.py \

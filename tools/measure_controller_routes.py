@@ -120,11 +120,13 @@ def phased_paths(routes, logic, geometry, reports):
 def measure(estimate):
     config = load_config(ROOT / "configs/default.toml")
     _use_compact_geometry(config)
+    config["memory"].update(estimate.get("storage_profile", {}))
     geometry = geometry_from_config(config)
     digest = planning_digest(ROOT, geometry)
     if estimate["planning_digest"] != digest:
         raise ValueError("refresh the source estimate before measuring the controller routes")
-    hierarchy, modules = read_hierarchy(optimize=True)
+    balanced = estimate["hierarchy"].get("architecture")=="balanced"
+    hierarchy, modules = read_hierarchy(optimize=True, balanced=balanced)
     if hierarchy["source_digest"] != estimate["hierarchy"]["source_digest"]:
         raise ValueError("controller and estimate RTL sources differ")
     device = estimate["device_fixture"]
@@ -139,7 +141,7 @@ def measure(estimate):
     with TemporaryDirectory(prefix="shama-adapters-") as folder:
         for name, top in system_build.MEMORY_ADAPTERS.items():
             mapped = Path(folder) / (name + ".json")
-            system_build.synthesize_partition(ROOT, top, mapped, private_stores=True)
+            system_build.synthesize_partition(ROOT, top, mapped, private_stores=True, balanced=balanced)
             record, timing[name] = measure_adapter(name, mapped)
             results[name.removeprefix("u_")] = record
             print(name, record["shape"], file=sys.stderr, flush=True)

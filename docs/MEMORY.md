@@ -19,8 +19,9 @@ needs a partial bank. Capacity does not change when banks are stacked vertically
 
 ## Compact bit cell
 
-Each cell stores one binary bit in a locked repeater. The default bit pitch is
-four blocks. Word pitch is six. Three separated vertical planes carry data,
+Each cell stores one binary bit in a locked repeater. The reference bit pitch is
+four blocks. The balanced planner uses three-block staggered cells. Both
+keep a word pitch of six. Three separated vertical planes carry data,
 storage/read gates, and the read-return bus.
 
 A target block makes the straight data column connect into its two-torch riser
@@ -40,7 +41,7 @@ Counts below include support blocks and internal bank buses, using the real
 emitter. They exclude binary row decoders, bank-selection backbones, synthesized controllers, display,
 CPU/GPU logic and external routes.
 
-| Metric, one 4 KiB bank | Eight-block pitch | Five-block pitch | Current four-block pitch |
+| Metric, one 4 KiB bank | Eight-block pitch | Five-block pitch | Reference four-block pitch |
 |---|---:|---:|---:|
 | Placed blocks | 2,511,744 | 1,991,552 | 1,864,576 |
 | Placed blocks per stored bit | 76.65 | 60.78 | 56.90 |
@@ -210,30 +211,41 @@ zero-byte mask commits once, preserving the word. The controller phase
 counts describe the logical interface. Physical clock limits depend on
 the final route, decoder and storage timing.
 
+### Balanced planning geometry
+
+The [device report](evidence/storage-options.json) compares the same four
+memory capacities and their independent controls. The balanced plan uses
+the three-block staggered bank and one binary decoder. It keeps the
+reference and two hierarchically gated decoders for connected comparisons.
+All three denser choices keep a clear approach from the controller keys.
+The camera, viewing area and keyboard stay in place.
+
 | Fabric | Bank modules | Logical tiles | Storage-only chunks | With local controls and decoder |
 |---|---:|---:|---:|---:|
-| Cache | 2 | 1 | 3,465 | 7,713 |
-| Main RAM | 32 | 2 | 6,930 | 14,271 |
-| Flash | 64 | 3 | 10,395 | 20,057 |
-| VRAM | 8 | 1 | 3,465 | 6,942 |
-| **Occupied union** | **106** | **4 horizontal columns** | **14,630** | **28,544** |
+| Cache | 2 | 1 | 3,080 | 6,170 |
+| Main RAM | 32 | 2 | 6,160 | 11,570 |
+| Flash | 64 | 3 | 9,240 | 16,197 |
+| VRAM | 8 | 1 | 3,080 | 5,399 |
+| **Occupied union** | **106** | **4 horizontal columns** | **13,090** | **23,142** |
 
-Counting overlaps once saves 20,439 horizontal positions across the four
-memory systems. The storage cells alone touch 39 regions with a minimum
-sector and header cost of 60,243,968 bytes. Compression and other devices
-change the final save size.
+Counting overlaps once saves 16,194 horizontal positions across these
+fabric envelopes, including their local wiring. The storage cells alone
+touch 39 regions with a minimum sector and header cost of 53,936,128
+bytes. Compression and other devices change the final save size.
 
-| Regular circuits | Placement operations |
-|---|---:|
-| Storage and internal bank buses | 197,645,056 |
-| Local selectors and read returns | 49,215,640 |
-| Binary row decoders | 5,120,840 |
-| Screen, controls, diagnostics and oscillator | 2,391,931 |
-| **Total** | **254,373,467** |
+| Regular circuits | Reference placements | Staggered placements |
+|---|---:|---:|
+| Storage and internal bank buses | 197,645,056 | 199,707,392 |
+| Local selectors and read returns | 49,215,640 | 35,322,176 |
+| Binary row decoders | 5,120,840 | 5,120,840 |
+| Screen, controls, diagnostics and oscillator | 2,391,931 | 2,391,931 |
+| **Total** | **254,373,467** | **242,542,339** |
 
 A placement operation can revisit a coordinate. The screen, controls,
-diagnostic wall and oscillator add 108, 47, 9 and 17 horizontal chunks,
-respectively. Together with memory, they occupy **28,725 chunks**.
+diagnostic wall and oscillator add 108, 47, 9 and 17 horizontal chunks.
+The resulting union is **23,323 chunks**. Most of the savings come
+from the shorter selection and return wiring. More supports and isolated
+read taps are required inside the staggered rows.
 
 The full 320×180 panel now stands upright, with three-block column pitch and
 two-block row pitch. Its **2,371,162 placements / 108 occupied chunks** are
@@ -267,7 +279,8 @@ the locked repeaters. Older saves default to north/south storage.
 | Chunk-aligned decoders, staggered flash, display and input probes | 20,627 | 59,094 | 190,035,977 |
 | Storage across the back of the console | 20,627 | 51,992 | 190,035,977 |
 | Shorter approach over the front flash stack | 20,627 | 47,336 | 190,035,977 |
-| **106 banks with shared end columns and raised diagnostics** | **28,725** | **47,069** | **254,373,467** |
+| 106 banks with shared end columns and raised diagnostics | 28,725 | 47,069 | 254,373,467 |
+| **106 staggered banks and isolated control risers** | **23,323** | **41,623** | **242,542,339** |
 
 In the previous layout the 30-bank and 20-bank flash stacks reached different heights. The
 [layout calculation](../src/shamaos/layout.py) measures the stair run above

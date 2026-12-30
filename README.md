@@ -32,17 +32,17 @@ report includes the shortfall in bytes. Passing this check does not
 establish full disk capacity for the final machine. The second command
 reports fixed-device dimensions. When the layout, hardware
 and planner match the saved estimate, it also shows the whole PC and
-per-module chunk counts. Neither command creates a world. The compact default
-storage, screen, controls, diagnostic wall and oscillator share **28,725
-occupied chunks in a 389 × 121 chunk rectangle**. Including the separate
-clock circuits raises the lower bound to **45,510 occupied chunks** and
-**1,295 × 266 chunks of space**.
+per-module chunk counts. Neither command creates a world. The [balanced design](docs/OPTIMIZATION.md)
+projects the staggered memory banks and shorter clock corridors.
+The fixed devices occupy **23,323 chunks in a 389 × 107 rectangle**.
+Together with the two stored clock templates, they give a lower bound
+of **39,719 occupied chunks** and **1,275 × 243 enclosing chunks**.
 
-The [whole-machine estimate](docs/CHUNK_ESTIMATE.md) is **2,982 × 2,404
-chunks**. The same-density comparison gives **3,898,423 occupied chunks**,
-down 31,430 from the 79-bank design. The [interactive map](docs/evidence/chunk-map.html)
-includes the four measured controllers, memory stack coordinates and
-separate estimates for the remaining hardware.
+The [whole-machine estimate](docs/CHUNK_ESTIMATE.md) is **2,969 × 2,382
+chunks**. The same density model estimates **3,866,065 occupied chunks**,
+down 32,358 from the previous 106-bank design. Explore the
+[interactive map](docs/evidence/chunk-map.html) for the alternative forecast
+using four independently routed controllers and the individual component sizes.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run
@@ -52,7 +52,11 @@ shamaos generate --world build/ShamaOS
 ```
 
 This command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
-It groups gates by shared signals, connects aligned pins directly and
+The default `--profile balanced` compares the reference and optimized
+processors on complete routes. Use `--profile compare` to refresh all
+candidates and stop before writing a save, or `--route-only` to reuse
+a matching shortlist. Both require full placement and can be expensive.
+The generator groups gates by shared signals, connects aligned pins directly and
 fits whole stacks into rows around their busiest connections. The clock
 can reuse freed lanes if every receiver retains its original arrival
 time. The screen and diagnostic panel have 1,504 direct connections. The
@@ -231,21 +235,21 @@ The lowest support sits at Y=−60, one block above the default grass.
 The regular devices reach Y=304. The four columns behind the controls
 hold 30, 30, 30 and 16 banks. The third stacks RAM over flash and the
 fourth places RAM between cache and VRAM. Their decoders, selectors and
-read-return wires are included below. The 6,221 × 1,922 block area is
-one chunk wider and one row shorter than the previous device section.
+read-return wires are included below. The balanced planning candidate saves 14 rows of chunks behind the
+console. Unchanged reference banks remain available to the router.
 
 | Component | Physical capacity | Bank modules | Occupied X/Z chunks |
 |---|---:|---:|---:|
-| Main RAM | 128 KiB | 32 | 14,271 |
-| VRAM | 32 KiB | 8 | 6,942 |
-| Cache | 8 KiB | 2 | 7,713 |
-| Flash and local wiring | 256 KiB | 64 | 20,057 |
-| **All memory, counting overlap once** | **424 KiB** | **106** | **28,544** |
+| Main RAM | 128 KiB | 32 | 11,570 |
+| VRAM | 32 KiB | 8 | 5,399 |
+| Cache | 8 KiB | 2 | 6,170 |
+| Flash and local wiring | 256 KiB | 64 | 16,197 |
+| **All memory, counting overlap once** | **424 KiB** | **106** | **23,142** |
 | Screen | 320×180 pixels | — | 108 |
 | Keyboard / controller circuitry | — | — | 47 |
 | Diagnostic panel | — | — | 9 |
 | Oscillator | — | — | 17 |
-| **Measured regular-component subtotal** | **424 KiB memory** | **106** | **28,725** |
+| **Measured regular-component subtotal** | **424 KiB memory** | **106** | **23,323** |
 | CPU, GPU, controllers, private stores and routes | — | — | See [estimates](docs/CHUNK_ESTIMATE.md) |
 
 The generator connects **18 hardware modules** around the shell. The former
@@ -262,8 +266,8 @@ occupied chunks from the five-block-pitch layout. The resulting subtotal is
 **190,035,905 placement operations**. Physical capacity, the upright screen and
 the 79 original controls are included in the [earlier geometry report](docs/evidence/four-block-memory-preflight.json).
 The current [regular components](docs/MEMORY.md) include the Turbo lever and
-SHA indicator. They require 254,373,467 placement operations including the
-additional storage. Flash accounts for 151,189,476 of these operations.
+SHA indicator. They require 242,542,339 placement operations including the
+additional storage. Flash accounts for 144,046,124 of these operations.
 The count includes repeat writes to the same coordinate and excludes the
 synthesized logic and global wires.
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 import json
 import math
 from statistics import median_low
@@ -16,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from shamaos import system_build as system
-from shamaos.cli import _use_compact_geometry
+from shamaos.cli import _planning_geometry
 from shamaos.band_placement import band_offsets
 from shamaos.cluster_placement import pack_columns, tighten_columns
 from shamaos.clock_placement import counter_offsets
@@ -64,12 +65,42 @@ LOGIC_SHAPE = 3.428733459357278, 0.6033285040748022
 FIFO_CELLS = 10_882
 # Normalize against the previously measured FIFO, even as its RTL changes.
 REFERENCE_FIFO_WEIGHT = 10_409
-PRIVATE_STORE = Estimate(18, 98, 1662, 89)
-PULSE_BANK = Estimate(1, 1, 1, 106)
+
+
+def _template_size(part):
+    from shamaos.placement_footprint import ChunkFootprint
+    footprint = ChunkFootprint()
+    part.add_footprint(footprint)
+    r = footprint.report()
+    return Estimate(r["chunk_width"],r["chunk_depth"],r["occupied_horizontal_chunks"],part.bounds.size.y)
+
+
+@lru_cache(maxsize=4)
+def _private_store(staggered=False, decoder_branches=1):
+    from shamaos.hardware.stack_bank import place_stack_bank
+    return _template_size(place_stack_bank(staggered=staggered, decoder_branches=decoder_branches))
+
+
+def _pulse_bank():
+    from shamaos.hardware.input_latch_bank import place_input_latch_bank
+    from shamaos.input_schedule import RAW
+    return _template_size(place_input_latch_bank(period_ticks=RAW))
+
+
+PRIVATE_STORE = _private_store()
+PULSE_BANK = _pulse_bank()
 # Same 1,189 chunks of allowance over the stored templates and the new selector.
 # The folded template also includes its reset receipt. The controller's
 # three other children are placed only when a real build is requested.
 CLOCK_ALLOWANCE = Estimate(1296, 146, 16785 + 1189, 213)
+
+
+@lru_cache(maxsize=1)
+def _clock_candidate():
+    from shamaos.size_floor import clock_size
+    measured = clock_size(compact_clock=True)
+    return Estimate(measured["maximum_chunk_width"], measured["maximum_chunk_depth"],
+                    measured["least_stored_chunks"]+1189, measured["blocks_y"])
 
 def _memory_cost(module):
     """Charge only storage still abstract in this particular elaborated instance."""
@@ -136,14 +167,18 @@ def _graph(modules, *, signals=None):
     def total(module, descend=True):
         costs = Counter()
         costs["memory"] = _memory_cost(module)
-        for cell in module["cells"].values():
+        for instance,cell in module["cells"].items():
             kind = cell["type"]
             if kind in modules and modules[kind]["cells"]:
                 if descend:
                     costs[kind] += total(modules[kind])
             elif ((kind.startswith("$") and not kind.startswith("$paramod")) or
-                  kind in ("WRITE_GUARD", "CLOCK_OR", "DFF_CLOCK_RECEIPT", "AO21", "AO22", "BUF")):
+                  kind in ("WRITE_GUARD", "CLOCK_OR", "CLOCK_GUARD", "CLOCK_GUARD_ACK",
+                           "CLOCK_PROFILE", "DFF_CLOCK_RECEIPT", "AO21", "AO22", "BUF",
+                           "CARRY_JOIN", "OR4", "OR8")):
                 costs[kind] += _weight(cell)
+            elif kind not in ("shama_stack_bank","shama_input_latch_bank") and (descend or instance not in names):
+                raise ValueError(f"unmodeled physical instance in compact hierarchy: {kind}")
         return sum(costs.values())
 
     names, weights = [], {}
@@ -188,12 +223,15 @@ def _graph(modules, *, signals=None):
     return names, weights, nets
 
 
-def _sizes(names, weights, pins, scale, aspect, levels):
+def _sizes(names, weights, pins, scale, aspect, levels, *, geometry=None, compact_clock=False):
     unit = FIFO_CELLS / REFERENCE_FIFO_WEIGHT
     values = {None: Estimate(math.ceil(pins/4), 4, 0, 20),
-              "u_panel_pulse": PULSE_BANK, "u_clock_control": CLOCK_ALLOWANCE}
+              "u_panel_pulse": PULSE_BANK,
+              "u_clock_control": _clock_candidate() if compact_clock else CLOCK_ALLOWANCE}
+    bank = (_private_store(True, geometry.memory_decoder_branches)
+            if geometry is not None and geometry.memory_staggered else PRIVATE_STORE)
     for group in system.PRIVATE_BANKS.values():
-        values.update(dict.fromkeys(group, PRIVATE_STORE))
+        values.update(dict.fromkeys(group, bank))
     for name, weight in weights.items():
         controller = name in system.MEMORY_ADAPTERS or name == "u_panel_sample"
         rate = CONTROLLER_RATE if controller else LOGIC_RATE
@@ -263,14 +301,16 @@ def _contacts(sizes, position, nets, pitch, port_x=None, *, align=True):
     return points
 
 
-def _counter_leads(module):
+def _counter_leads(module, *, compact_clock=False):
     """Charge the added delivery runs to all live eastern counter outputs."""
     from shamaos.hardware import clock_control, raw_counter
     import lzma
-    with lzma.open(clock_control.FOLDED_TEMPLATE) as stream:
+    wrapper = clock_control.COMPACT_TEMPLATE if compact_clock else clock_control.FOLDED_TEMPLATE
+    divider = raw_counter.COMPACT_TEMPLATE if compact_clock else raw_counter.FOLDED_TEMPLATE
+    with lzma.open(wrapper) as stream:
         header = json.loads(stream.readline())
-    edge = clock_control._east_edge(clock_control.FOLDED_TEMPLATE.read_bytes()) + 16
-    with lzma.open(raw_counter.FOLDED_TEMPLATE) as stream:
+    edge = clock_control._east_edge(wrapper.read_bytes()) + 16
+    with lzma.open(divider) as stream:
         counter = json.loads(stream.readline())
     pins = [counter["binary"][str(i)] for i in range(64)]
     used = {v for n, cell in module["cells"].items() if n != "u_clock_control"
@@ -351,11 +391,15 @@ def _stack_layouts(ordered, stacks, sizes, nets, port_x):
                 name: (round(cx + shifts[owner[name]][0]/16), round(shifts[owner[name]][1]/16))
                 for name,(cx, _) in straight.items()
             }, []
-    # Keep a conservative 892 chunks of the eastern counter in the
-    # model. Actual terminal bands and the controller extents are checked
-    # by the generator against the measured clock templates.
+    # Remove every shortened chunk from the earlier conservative eastern
+    # shelf. Its western limit and the 128-block terminal strip stay put.
+    from shamaos.hardware import raw_counter, clock_control
+    compact = sizes["u_clock_control"] != CLOCK_ALLOWANCE
+    dx = raw_counter.COMPACT_WIDTH_SAVED-raw_counter.FOLDED_WIDTH_SAVED if compact else 0
+    dz = raw_counter.COMPACT_DEPTH_SAVED-raw_counter.FOLDED_DEPTH_SAVED if compact else 0
+    front = clock_control.COMPACT_DEPTH_SAVED-clock_control.FOLDED_DEPTH_SAVED if compact else 0
     east = columns[clock][1]
-    low = Box(Vec3(east-892*16+1,-60,-2313), Vec3(east,1,-1478))
+    low = Box(Vec3(east-892*16+1+dx,-60,-2313+dz+front), Vec3(east,1,-1478+front))
     heights = [(-60, -61+sum(sizes[n].height for n in s.members)+2*(len(s.members)-1), 287)
                for s in stacks]
     moves = counter_offsets(columns, heights, (-96,95,-64), 0, spans, clock, low)
@@ -385,7 +429,7 @@ def _stack_layouts(ordered, stacks, sizes, nets, port_x):
     # reset path and for phase rounding. The generator uses exact boxes.
     start = columns[clock][0]+14*16
     from shamaos.hardware.clock_control import SHELF_ACCESS
-    shelf = Box(Vec3(start,-60,low.min.z),Vec3(start+368*16-1,1,-1350-SHELF_ACCESS))
+    shelf = Box(Vec3(start,-60,low.min.z),Vec3(start+368*16-1,1,-1350+front-SHELF_ACCESS))
     fixed = gpu_shelf(columns,heights,0,shelf,owner,extend=True)
     for label,shelves in (("counter-deck",None),("counter-shelf",fixed)):
         if label == "counter-shelf" and not shelves:
@@ -437,7 +481,7 @@ def _trunks(contact_groups, *, pitch=4, from_east=False):
 
 
 def _project(sizes, position, nets, *, interior=False, metrics=None, pitch=4, bundle=False,
-             counter_leads=(), port_x=None, from_east=False):
+             counter_leads=(), port_x=None, from_east=False, layered=False, wire_rows=None):
     """Union trunk/branch chunk rows with the estimated stack densities."""
     rects = {}
     for n,(x,z) in position.items():
@@ -452,14 +496,20 @@ def _project(sizes, position, nets, *, interior=False, metrics=None, pitch=4, bu
 
     points = _contacts(sizes,position,nets,pitch,port_x)
     tracks = _trunks(points,pitch=pitch,from_east=from_east)
-    if interior:
+    if interior or layered:
         protected = {"u_clock_control", "u_panel_pulse", "u_panel_sample", "u_input_capture", "u_input"}
         keep = {i for i, n in enumerate(nets) if protected.intersection(n)}
         spans = [(a, b, [z for _,z in ends]) for (a,b,_),ends in zip(tracks,points,strict=True)]
         original = [z for _,_,z in tracks]
-        rows = _positions(spans,original,keep,pitch=pitch)
+        rows = _positions(spans,original,keep,pitch=pitch) if interior else original
         if bundle:
             rows = bundled_rows(points,rows,keep,pitch=pitch,prior=original)
+        if layered:
+            from shamaos.hardware.layered_trunks import stack_rows
+            north = min(z for group in points for _,z in group)
+            rows,lowered = stack_rows([(a,b) for a,b,_ in spans],rows,keep,north-14,pitch)
+            if metrics is not None:
+                metrics["lower_data_trunks"] = len(lowered)
         tracks = [(a,b,row) for (a,b,_),row in zip(tracks,rows,strict=True)]
     if metrics is not None:
         metrics["wire_steps"] = sum(b-a+sum(abs(z-row) for _,z in ends)
@@ -510,6 +560,8 @@ def _project(sizes, position, nets, *, interior=False, metrics=None, pitch=4, bu
                 bit = 1 << (x-west)
                 vertical = vertical | bit if active[x] else vertical & ~bit
             row = trunks.get(z, 0) | vertical
+            if wire_rows is not None and row:
+                wire_rows[z] = row
             wiring += row.bit_count()
             extra += row.bit_count()
             for cover,p in strips:
@@ -548,11 +600,14 @@ def _devices(footprints):
 def _choose_layout(names,nets,sizes,leads,pin_orders):
     """Keep the old selection reproducible and compare complete alternatives to it."""
     trials = {}
-    def score(label,placement,elevated,interior,pitch,bundle=False):
+    def score(label,placement,elevated,interior,pitch,bundle=False,layered=False):
         metrics = {}
         trial = label + ("-bundled" if bundle else "-interior" if interior else "")
+        if layered:
+            trial += "-layered"
         projection = _project(sizes, placement, nets, interior=interior, metrics=metrics,
-                              pitch=pitch, bundle=bundle, port_x=pin_orders[pitch], from_east=label.endswith("-east"),
+                              pitch=pitch, bundle=bundle, layered=layered,
+                              port_x=pin_orders[pitch], from_east=label.endswith("-east"),
                               counter_leads=leads if label.startswith("counter-") else ())
         logic,wiring,_ = projection
         trials[trial] = dict(**metrics,**logic.report(),raised=elevated,track_pitch=pitch,
@@ -584,6 +639,16 @@ def _choose_layout(names,nets,sizes,leads,pin_orders):
             if (all(x<=y for x,y in zip(option[0],reference,strict=True))
                     and rank(option[0]) < rank(chosen[0])):
                 chosen = option
+    if sizes["u_clock_control"] != CLOCK_ALLOWANCE:
+        # Model the same second plane only on the selected layout. Do not
+        # infer real pin access, hold margins or unmeasured gate savings.
+        cost,selected,placement,_ = chosen
+        trial = trials[selected]
+        base = selected.removesuffix("-bundled").removesuffix("-interior")
+        layered = score(base,placement,trial["raised"],selected!=base,trial["track_pitch"],
+                        selected.endswith("-bundled"),layered=True)
+        if all(a<=b for a,b in zip(layered[0],cost,strict=True)) and rank(layered[0])<rank(cost):
+            chosen = layered
     return trials,kind,chosen[1],chosen[2],chosen[3]
 
 
@@ -635,25 +700,30 @@ def controller_projection(estimate, modules, geometry, controllers):
     names, weights, nets = _graph(modules, signals=signals)
     ports = modules["shama_soc"]["ports"]
     pin_orders = _pin_columns(geometry, ports, signals)
-    sizes = _sizes(names, weights, estimate["hierarchy"]["external_bits"], 1., 1., (266, 278, 110))
+    compact = estimate.get("compact_clock",False)
+    sizes = _sizes(names, weights, estimate["hierarchy"]["external_bits"], 1., 1., (266, 278, 110),
+                   geometry=geometry, compact_clock=compact)
     for name, record in controllers.items():
         row = record["shape"]
         sizes["u_"+name] = Estimate(row["x"], row["z"], row["occupied"], row["max_y"]-row["min_y"]+1)
-    result = _choose_layout(names, nets, sizes, _counter_leads(modules["shama_soc"]), pin_orders)
+    result = _choose_layout(names, nets, sizes, _counter_leads(modules["shama_soc"],compact_clock=compact), pin_orders)
     devices = {"union": Estimate(**estimate["fixed_devices"]["union"])}
     return _scenario(names, sizes, pin_orders, result, devices, Estimate(**estimate["external_routes"]),
                      estimate["external_routes_outside_devices"], estimate["additional_approach_chunks"], 1., 1.)
 
 
-def estimate(hierarchy, modules):
+def estimate(hierarchy, modules, *, memory=None):
     config = load_config(ROOT / "configs/default.toml")
-    _use_compact_geometry(config)
+    if memory is not None:
+        config["memory"].update(memory)
+    _planning_geometry(config,hierarchy.get("architecture","reference"))
     geometry = geometry_from_config(config)
     source = planning_digest(ROOT,geometry)
     footprints = {}
     regular_fabric_resources(geometry, footprints=footprints)
     devices = _devices(footprints)
-    leads = _counter_leads(modules["shama_soc"])
+    compact = hierarchy.get("architecture")=="balanced"
+    leads = _counter_leads(modules["shama_soc"],compact_clock=compact)
     device_fixture = None
     signals = []
     names, weights, nets = _graph(modules,signals=signals)
@@ -665,7 +735,8 @@ def estimate(hierarchy, modules):
     }
     scenarios = {}
     for profile, (scale, ratio, heights) in profiles.items():
-        sizes = _sizes(names, weights, hierarchy["external_bits"], scale, ratio, heights)
+        sizes = _sizes(names, weights, hierarchy["external_bits"], scale, ratio, heights, geometry=geometry,
+                       compact_clock=compact)
         result = _choose_layout(names, nets, sizes, leads, pin_orders)
         trials, _, kind, _, (logic, _, _) = result
         if device_fixture is None:
@@ -705,6 +776,9 @@ def estimate(hierarchy, modules):
         "fixed_devices": {key: v.report() for key,v in devices.items()},
         "external_routes": external.report(), "external_routes_outside_devices": added,
         "storage_turned": geometry.memory_across, "additional_approach_chunks": extra_clearance,
+        "compact_clock":compact,
+        "storage_profile": dict(staggered=geometry.memory_staggered,
+                                decoder_branches=geometry.memory_decoder_branches),
         "device_fixture": device_fixture,
         "scenarios": scenarios,
     }
@@ -713,9 +787,17 @@ def estimate(hierarchy, modules):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--yosys", default="yosys")
+    parser.add_argument("--profile", choices=("reference","balanced"))
+    parser.add_argument("--storage", choices=("reference","1","16","32"),
+                        help="override fixed geometry with a specific memory candidate")
     parser.add_argument("--report", type=Path, default=Path("build/chunk-estimate.json"))
     args = parser.parse_args()
-    report = estimate(*read_hierarchy(args.yosys, optimize=True))
+    profile = args.profile or load_config(ROOT/"configs/default.toml")["generate"].get("profile","reference")
+    memory = None
+    if args.storage:
+        staggered = args.storage!="reference"
+        memory = dict(staggered=staggered, decoder_branches=int(args.storage) if staggered else 1)
+    report = estimate(*read_hierarchy(args.yosys, optimize=True, balanced=profile!="reference"), memory=memory)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2, sort_keys=True)+"\n")
     print(report["scope"])

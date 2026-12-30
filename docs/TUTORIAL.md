@@ -236,7 +236,9 @@ alone cannot qualify a release.
 
 ### Comparing physical layouts
 
-The compact command accepts three `--profile` choices.
+The compact command defaults to `--profile balanced`. Use
+`shamaos plan --chunks --profile reference` for the original device arrangement.
+The [optimization guide](OPTIMIZATION.md) explains these three choices.
 
 * `reference` uses the original first viable processor layout and compares
   all four controller shapes.
@@ -249,12 +251,15 @@ The compact command accepts three `--profile` choices.
   their verified component files. A fresh comparison can be requested with
   `compare`. Add `--route-only` to stop before saving.
 
-The score assigns 25% each to occupied chunks and enclosing area, and
-50% to elapsed redstone ticks. The candidate layouts share the same mapped
-logic. For the same sequence of core edges their tick ratios equal the
-Normal and Turbo period ratios. Reports label that static basis separately
-from observed workloads. Timing failures and regressions in width, depth,
-occupancy, either core setting or the capture period reject a substitution.
+The score assigns 25% each to occupied chunks and enclosing area and
+50% to elapsed redstone ticks. Within one architecture, a fixed program
+has the same edge count. Its time ratios follow the routed clock periods.
+Across CPU/GPU schedules the search multiplies seven matched workload
+counts by each qualified period. A missing or stale comparison keeps
+the reference when it is safe. Width, depth, occupancy, capture, core
+period and any slower workload can veto a candidate. The planning table
+shows the staggered memory option. A full build must still qualify its
+actual contact geometry.
 
 Run the following command only when ready to generate the entire PC. Choose
 an empty destination or a closed disposable save created by this generator.
