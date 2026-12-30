@@ -3,101 +3,98 @@
   "balanced": false,
   "processors": {
     "shama_cpu": {
-      "map_sha256": "4f6956e8b912f1e487f43bc583b37f0b63574f4fbcf460beeb7e742d275bcf1f",
+      "map_sha256": "eefe41a8a3c7ad6e9cceef48c597cd7470f18ca452a1dadbb531e32fcf962595",
       "wide": {
-        "mapped_cells": 18678,
-        "folded_cells": 17904,
+        "mapped_cells": 18668,
+        "folded_cells": 17897,
         "registers": 2458,
-        "packed_template_blocks": 1035634,
+        "packed_template_blocks": 1037036,
         "max_gate_ticks": 240,
-        "max_data_fanout": 146
+        "max_data_fanout": 144
       },
       "compounds": {
-        "mapped_cells": 18678,
-        "folded_cells": 17870,
+        "mapped_cells": 18668,
+        "folded_cells": 17860,
         "registers": 2458,
-        "packed_template_blocks": 1035278,
+        "packed_template_blocks": 1036654,
         "max_gate_ticks": 240,
-        "max_data_fanout": 146
+        "max_data_fanout": 144
       },
       "receipt": {
-        "cells_before": 18678,
-        "verified_assignments": 9848,
+        "cells_before": 18668,
+        "verified_assignments": 9428,
         "reductions_3": 320,
-        "reductions_4": 126,
-        "reductions_5": 27,
-        "reductions_6": 11,
-        "reductions_7": 1,
-        "reductions_8": 12,
-        "cells_after": 17870,
+        "reductions_4": 127,
+        "reductions_5": 25,
+        "reductions_6": 12,
+        "reductions_7": 4,
+        "reductions_8": 9,
+        "cells_after": 17860,
         "removed_cells": 808,
         "removed_netnames": 808,
-        "compound_folds": 34,
-        "compound_assignments": 504,
+        "compound_folds": 36,
+        "compound_assignments": 452,
         "compound_or": 5,
         "compound_xnor": 5,
         "compound_ornot": 3,
-        "compound_or7_inv4": 1,
+        "compound_or6": 1,
+        "compound_or3_inv1": 1,
+        "compound_nand": 1,
         "compound_xor": 1,
         "compound_nmux": 8,
         "compound_mux": 8,
         "compound_or6_inv1": 1,
         "compound_nor6_inv2": 2,
-        "compound_removed_cells": 34
+        "compound_removed_cells": 37
       }
     },
     "shama_gpu": {
-      "map_sha256": "7fa4a7046c9e5cce704f879d287ed7146b379db5db894ab53e538f35a10d4209",
+      "map_sha256": "c8b1256bdc17945a7cee0fc07ecd2ff5a241897d80d37425c30d22908342ccf4",
       "wide": {
-        "mapped_cells": 16031,
-        "folded_cells": 13687,
+        "mapped_cells": 15594,
+        "folded_cells": 13367,
         "registers": 1625,
-        "packed_template_blocks": 778599,
-        "max_gate_ticks": 280,
-        "max_data_fanout": 156
+        "packed_template_blocks": 759103,
+        "max_gate_ticks": 276,
+        "max_data_fanout": 159
       },
       "compounds": {
-        "mapped_cells": 16031,
-        "folded_cells": 13590,
+        "mapped_cells": 15594,
+        "folded_cells": 13260,
         "registers": 1625,
-        "packed_template_blocks": 777509,
-        "max_gate_ticks": 278,
-        "max_data_fanout": 156
+        "packed_template_blocks": 757855,
+        "max_gate_ticks": 276,
+        "max_data_fanout": 159
       },
       "receipt": {
-        "cells_before": 16031,
-        "verified_assignments": 52964,
-        "reductions_3": 555,
-        "reductions_4": 245,
-        "reductions_5": 79,
-        "reductions_6": 29,
-        "reductions_7": 21,
-        "reductions_8": 140,
-        "cells_after": 13590,
-        "removed_cells": 2441,
-        "removed_netnames": 2441,
-        "compound_folds": 86,
-        "compound_assignments": 1700,
-        "compound_aoi4": 17,
-        "compound_xnor": 19,
-        "compound_nmux": 5,
-        "compound_nor": 1,
-        "compound_or4_inv2": 1,
+        "cells_before": 15594,
+        "verified_assignments": 52352,
+        "reductions_3": 472,
+        "reductions_4": 225,
+        "reductions_5": 73,
+        "reductions_6": 30,
+        "reductions_7": 32,
+        "reductions_8": 134,
+        "cells_after": 13260,
+        "removed_cells": 2334,
+        "removed_netnames": 2334,
+        "compound_folds": 97,
+        "compound_assignments": 2320,
+        "compound_aoi4": 21,
+        "compound_xnor": 18,
+        "compound_xor": 4,
         "compound_nor8": 1,
         "compound_ornot": 11,
-        "compound_or8_inv1": 1,
         "compound_nor7_inv4": 1,
-        "compound_carry_join": 6,
-        "compound_or": 7,
-        "compound_xor": 2,
-        "compound_nor8_inv1": 1,
+        "compound_carry_join": 4,
+        "compound_or": 6,
+        "compound_or6": 14,
+        "compound_nmux": 6,
+        "compound_or8": 1,
         "compound_nor7_inv1": 1,
-        "compound_oai4": 4,
-        "compound_mux": 3,
-        "compound_ao22": 2,
-        "compound_ao21": 2,
-        "compound_nand": 1,
-        "compound_removed_cells": 97
+        "compound_nor": 5,
+        "compound_ao22": 4,
+        "compound_removed_cells": 107
       }
     }
   },
@@ -108,17 +105,17 @@
       "wide": {
         "cells": 6,
         "registers": 4,
-        "occupied_chunks": 17,
-        "unique_blocks": 2364,
-        "minimum_period_ticks": 46,
+        "occupied_chunks": 16,
+        "unique_blocks": 2168,
+        "minimum_period_ticks": 33,
         "minimum_hold_margin_ticks": 12
       },
       "compounds": {
         "cells": 5,
         "registers": 4,
-        "occupied_chunks": 16,
-        "unique_blocks": 2684,
-        "minimum_period_ticks": 31,
+        "occupied_chunks": 14,
+        "unique_blocks": 2280,
+        "minimum_period_ticks": 26,
         "minimum_hold_margin_ticks": 12
       }
     },
@@ -127,17 +124,17 @@
         "cells": 8,
         "registers": 5,
         "occupied_chunks": 21,
-        "unique_blocks": 3132,
-        "minimum_period_ticks": 49,
+        "unique_blocks": 2988,
+        "minimum_period_ticks": 41,
         "minimum_hold_margin_ticks": 18
       },
       "compounds": {
         "cells": 6,
         "registers": 5,
         "occupied_chunks": 21,
-        "unique_blocks": 3482,
-        "minimum_period_ticks": 48,
-        "minimum_hold_margin_ticks": 35
+        "unique_blocks": 2800,
+        "minimum_period_ticks": 24,
+        "minimum_hold_margin_ticks": 14
       }
     },
     "NMUX": {
@@ -145,16 +142,16 @@
         "cells": 6,
         "registers": 4,
         "occupied_chunks": 24,
-        "unique_blocks": 3797,
+        "unique_blocks": 3733,
         "minimum_period_ticks": 41,
-        "minimum_hold_margin_ticks": 29
+        "minimum_hold_margin_ticks": 23
       },
       "compounds": {
         "cells": 5,
         "registers": 4,
-        "occupied_chunks": 16,
-        "unique_blocks": 2622,
-        "minimum_period_ticks": 34,
+        "occupied_chunks": 14,
+        "unique_blocks": 2266,
+        "minimum_period_ticks": 28,
         "minimum_hold_margin_ticks": 15
       }
     }
