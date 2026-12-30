@@ -7,6 +7,7 @@ import pytest
 from shamaos.gpu import GPUOp as G
 from test_gpu_execution import Scenario, run
 from test_gpu_sparse import copy, transactions
+from test_gpu_shared_dispatch import _prove, _section
 from test_gpu_word_journal import RTL, _compile, _timings
 from test_private_gpu_queue import packed_gpu, private_gpu
 
@@ -61,6 +62,13 @@ def test_compact_adapter_selective_cycles_and_every_changed_word(tmp_path):
     assert selective["after_reset"] == selective["after_clear"] == (19801, 1800, 1800)
     assert selective["new_epoch"] == (40, 1, 1)
     assert selective["clean"] == (1, 0, 0)
+
+    # The optional eight-word stack can coexist with the production
+    # selector. Its overflow must use the current masks, not stale bounds.
+    journal, again = _timings(tmp_path, 8, SELECTIVE)
+    assert again == before
+    assert journal["rows8"] == (89, 8, 8)
+    assert journal["rows9"] == selective["rows9"]
 
 
 @pytest.mark.parametrize("width,height", [(96, 1), (96, 15), (96, 16), (96, 17), (96, 31), (320, 180)])
@@ -136,3 +144,88 @@ def test_streaming_points_capture_destination_before_advancing(selected_gpu, tmp
         s.command(G.SWAP_BUFFER).command(G.COPY_BUFFER).check()
     s.command(G.RESET_CLIP).command(G.FENCE).check()
     run(selected_gpu, tmp_path, s, depth=16, drain_delay=19)
+
+
+@pytest.mark.parametrize("depth", [16, 48, 256])
+def test_striped_tag_read_launch_and_write_for_arbitrary_counts(tmp_path, depth):
+    # Start from arbitrary contents. Check the entire tag bank after
+    # one write and the prefetched tag against a flat index on read.
+    source = (RTL / "shama_native_cells.svh").read_text() + """
+`define SHAMA_PACKED_GPU
+module verify(input clk,rst,input [7:0] q_head,q_tail,input [8:0] q_count,input submit,launch,
+              input [128:0] submitted, output mismatch);
+""" + f"    localparam integer QUEUE_DEPTH={depth};\n" + """
+    logic [QUEUE_DEPTH-1:0] queue_tags;
+    wire queue_start_read=launch && !rst && q_head<QUEUE_DEPTH && q_count>0 && q_count<=QUEUE_DEPTH;
+    wire push_event=submit && q_tail<QUEUE_DEPTH;
+    wire mmio_ready=!rst && !queue_start_read;
+    wire push_accept=push_event && mmio_ready;
+""" + _section("    localparam integer TAG_GROUPS", "`else") + """
+    reg [QUEUE_DEPTH-1:0] next_tags;
+    wire [7:0] newer=q_count-1'b1;
+    reg valid,saved;
+    always @(posedge clk) begin
+        valid<=queue_start_read;
+        saved<=queue_tags[{newer[7:4],q_head[3:0]}];
+        for(integer i=0;i<QUEUE_DEPTH;i++)
+            next_tags[i]<=push_accept && q_tail[3:0]==i%16 ?
+                           (i<16 ? submitted[128] : queue_tags[i-16]) : queue_tags[i];
+    end
+    assign mismatch=(valid && saved!=read_tag) || next_tags!=queue_tags;
+endmodule
+"""
+    _prove(tmp_path, source, sequential=True)
+
+
+def test_arbitrary_sparse_write_cannot_lose_an_earlier_word(tmp_path):
+    # Tap the real generated mask storage. The watched row is arbitrary.
+    # Any previously recorded bit must still be offered on the next
+    # lookup, including when both row tags were already occupied. The
+    # same property covers a simultaneous mark on that row. Check the
+    # priority encoder independently against the lowest set bit.
+    body = _section("    wire [COLUMN_BITS-1:0] copy_start_column;", "`ifdef SHAMA_GPU_WORD_JOURNAL")
+    probes = {
+        "wire [SETS-1:0] enable_mark =": """
+        wire [KEYS-1:0] prev_hit;
+        for(genvar k=0;k<KEYS;k++)
+            assign prev_hit[k]=used[k] && tag[k*Y_BITS+:Y_BITS]==watch;
+        wire [SETS-1:0] watching = {!(|prev_hit) && (&used),prev_hit};
+        wire [SETS-1:0] enable_mark =""",
+        "assign candidates[c]": """
+            assign observed[c]=|(touched & watching);
+            assign candidates[c]""",
+        "assign copy_last_column=!(|candidates);": """
+        assign copy_last_column=!(|candidates);
+        assign offered=candidates;
+        assign onehot=first;""",
+    }
+    for marker, probe in probes.items():
+        assert body.count(marker) == 1
+        body = body.replace(marker, probe)
+    source = (RTL / "shama_native_cells.svh").read_text() + """
+`define SHAMA_PRIVATE_GPU_QUEUE
+module verify(input clk,rst,input [4:0] state,input [7:0] pix_y,push_row,watch,
+              input [3:0] pix_column,push_word_column,input ready,output mismatch);
+    localparam integer ROW_GROUPS=12,Y_BITS=8,COLUMN_BITS=4,ROW_WORDS=10;
+    localparam [4:0] ST_COPY_FIND=31, ST_PIXEL_WRITE=4;
+    localparam bit SELECTIVE_COPY=1;
+    wire mark_pixel = state==ST_PIXEL_WRITE && ready && !rst;
+    wire all_rows = 0, copy_done = 0;
+    wire [ROW_GROUPS-1:0] dirty_high=0,dirty_select=0;
+    wire [ROW_WORDS-1:0] observed,offered,onehot;
+""" + body + """
+    reg valid;
+    reg [7:0] old_watch;
+    reg [9:0] expected;
+    always @(posedge clk) begin
+        valid<=!rst;
+        old_watch<=watch;
+        expected<=observed | ((mark_pixel && watch==pix_y && pix_column<10) ? (10'b1<<pix_column) : 10'b0);
+    end
+    wire reading = state==ST_COPY_FIND && push_row==old_watch;
+    wire lost = valid && reading && (expected & ~offered)!=0;
+    wire bad_next = (|offered) && (onehot!=(offered & -offered) || onehot!=(10'b1<<copy_start_column));
+    assign mismatch=lost || bad_next || (copy_last_column && |offered);
+endmodule
+"""
+    _prove(tmp_path, source, sequential=True)
