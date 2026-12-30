@@ -143,6 +143,33 @@ def choose_record(data,samples,source):
     return rows[best]
 
 
+def measured_board(geometry, profile):
+    """Display an unchanged routed measurement without running a placement."""
+    from .workloads import read_workloads
+    root = system._repo_root()
+    path = root/"docs/evidence/connected-comparison.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_bytes())
+        current = machine._digest(generator.source_provenance()["files_sha256"])
+        best = choose_record(data,read_workloads(root),current)
+        row = data["designs"][0] if profile=="reference" else best
+        if (machine._digest(row["hardware"])!=machine._digest(asdict(geometry))
+                or row["schedule"]=="registers" and not register_qualification(root)["eligible"]):
+            return None
+        board = row["board"]
+        split = row["split"]
+        if (board["occupied"]+board["empty"]!=board["x"]*board["z"]
+                or split["component_union"]+split["only_wires"]!=board["occupied"]
+                or split["shared"]+split["only_wires"]!=split["wire_union"]
+                or any(p["occupied"]+p["empty"]!=p["x"]*p["z"] for p in row["layers"].values())):
+            raise ValueError("inconsistent wired board")
+        return row
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError):
+        return None
+
+
 def load_choice(config,root):
     """Only seed an unmodified default machine, never a user-pinned geometry."""
     from .workloads import read_workloads

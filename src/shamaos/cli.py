@@ -172,9 +172,23 @@ def main(argv: list[str] | None = None) -> int:
                       f"{floor['minimum_chunk_depth']:,} enclosing chunks and "
                       f"{floor['minimum_occupied_chunks']:,} occupied chunks.")
                 print(floor["scope"])
+                from .board_recipe import measured_board
+                measured_layout = measured_board(geometry_from_config(config), mode)
                 forecast = current_estimate(geometry_from_config(config),profile=mode)
                 if forecast:
                     summary["planning_estimate"] = forecast
+                if measured_layout:
+                    summary["connected_measurement"] = measured_layout
+                    summary["logic_bounds_scope"] = "Measured placements in connected_measurement. No world generated."
+                    print("\nConnected circuit measurements in horizontal chunks. Shared columns count once.")
+                    print(f"{'Module or route':<29} {'X':>7} {'Z':>7} {'Occupied':>12} {'Empty':>12}")
+                    rows = [(r["name"],r) for r in measured_layout["layers"].values()]
+                    for name,row in [*rows,("Whole PC",measured_layout["board"])]:
+                        print(f"{name:<29} {row['x']:>7,} {row['z']:>7,} {row['occupied']:>12,} {row['empty']:>12,}")
+                    clock = measured_layout["clock"]
+                    print(f"Normal {clock['normal_period_ticks']:,}, Turbo {clock['turbo_period_ticks']:,} "
+                          "redstone ticks per cycle. Static timing only. No native runtime measurement.")
+                elif forecast:
                     print("\nEstimated horizontal chunks. Components and wiring overlap.")
                     print(f"{'Module or route':<26} {'X':>7} {'Z':>7} {'Occupied':>12}")
                     for key,row in forecast["components"].items():

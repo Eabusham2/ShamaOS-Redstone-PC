@@ -96,6 +96,26 @@ def test_balanced_replay_is_scoped_and_does_not_block_a_fresh_search(tmp_path,mo
     assert builds.count(("replay",tmp_path))==1
 
 
+def test_cli_prefers_connected_counts_when_a_matching_board_is_available(tmp_path, monkeypatch, capsys):
+    from shamaos import cli
+    from shamaos import size_floor
+    data,_ = example()
+    item = data["designs"][1]
+    item.update(layers={"u_cpu":dict(name="CPU + SHA", x=31,z=8,occupied=150,empty=98)})
+    item["board"]["empty"]=item["board"]["x"]*item["board"]["z"]-item["board"]["occupied"]
+    monkeypatch.setattr(recipe,"measured_board",lambda g,profile:item)
+    monkeypatch.setattr(size_floor,"current_estimate",lambda g,profile:dict(scope="rough forecast"))
+    target = tmp_path/"current.json"
+    assert cli.main(["plan","--chunks","--manifest",str(target)])==0
+    output = capsys.readouterr().out
+    assert "Connected circuit measurements" in output and "CPU + SHA" in output
+    assert "Whole PC" in output and "4,100" in output and "Turbo 100" in output
+    assert "Estimated horizontal" not in output
+    saved = json.loads(target.read_text())
+    assert saved["connected_measurement"]==item and "planning_estimate" in saved
+    assert not list(tmp_path.rglob("level.dat"))
+
+
 def test_portable_chunk_raster_tracks_negative_coordinates():
     from base64 import b64decode
     from struct import unpack
