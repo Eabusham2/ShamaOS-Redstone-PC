@@ -167,14 +167,14 @@ def map_core(work, cpu, options, yosys):
     return mapped_metrics(json.loads(out.read_bytes())["modules"]["shama_cpu"])
 
 
-def mapped_metrics(raw):
+def mapped_metrics(raw, *, compounds=False):
     from shamaos.compact_data import compact_data
     from shamaos.hardware.logic import normalize_cell_type, template_for
     from shamaos.hardware.register_timing import _GATE
     from shamaos.model import Vec3
     from shamaos.synthesis import _expand_sequential_cells
 
-    module, _ = compact_data(raw, wide=True)
+    module, _ = compact_data(raw, wide=True, compounds=compounds)
     _expand_sequential_cells(module)
     kinds, sinks = Counter(), Counter()
     nodes, ends = {}, []
