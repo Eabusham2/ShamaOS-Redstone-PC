@@ -8,7 +8,7 @@
     ],
     "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
     "architecture": "reference",
-    "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+    "rtl_source_digest": "5e5a6a0cdbf4bc3f1f58f9ece5c6f338428d7eea6657834d6ef00c18d7553864",
     "supervisor": {
       "execution": "shama-cpu-flash",
       "file": "os.sys",
@@ -118,7 +118,7 @@
     ],
     "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
     "architecture": "reference",
-    "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+    "rtl_source_digest": "5e5a6a0cdbf4bc3f1f58f9ece5c6f338428d7eea6657834d6ef00c18d7553864",
     "supervisor": {
       "execution": "shama-cpu-flash",
       "file": "os.sys",
@@ -211,7 +211,7 @@
     ]
   },
   "periodic": {
-    "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+    "rtl_source_digest": "5e5a6a0cdbf4bc3f1f58f9ece5c6f338428d7eea6657834d6ef00c18d7553864",
     "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
     "architecture": "reference",
     "scope": "Prepared app states in RTL with real adapters, passive memory cells and a short divider",
@@ -356,7 +356,7 @@
     },
     "apps": {
       "desktop": 0,
-      "miner": 25,
+      "miner": 44,
       "monitor": 231,
       "allocations": 0,
       "terminal": 0,

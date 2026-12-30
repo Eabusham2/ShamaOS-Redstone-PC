@@ -142,7 +142,10 @@ def test_extra_word_tracking_and_control_matrix_work_on_the_same_programs():
         assert [(r["name"],r["rows_sha256"]) for r in run["frames"]]==[
             (r["name"],r["rows_sha256"]) for r in base["frames"]]
         assert all(n==0 for n in trial["differing_pixels"][key].values())
-        assert run["frames"][-1]["core_edges"] < base["frames"][-1]["core_edges"]
+        # Selective copy now matches the journal on the six-app trace.
+        # Preserve the actual paired gain rather than assuming both sessions win.
+        delta = base["frames"][-1]["core_edges"] - run["frames"][-1]["core_edges"]
+        assert delta == {"editor":288,"apps":0}[key]
     assert trial["editor"]["program_checked"] and trial["editor"]["save_reopen_checked"]
     assert trial["apps"]["apps_checked"]
     assert trial["periodic"]["miner"]==read("app-cycles")["miner"]

@@ -17,29 +17,28 @@ return the calculator to example mode.
 
 | Operation | Reference cycles | Balanced cycles |
 |---|---:|---:|
-| Boot to Desktop event loop | 191,204 | 167,513 |
-| Boot through editing, reboot, assembly, run and Home | 1,712,198 | 1,441,946 |
-| Boot through six other apps to Paint | 2,154,344 | 1,664,622 |
-| Create the named document and enter editing | 20,526 | 15,445 |
-| Type A in the open Editor document | 2,994 | 2,209 |
-| Explorer selects X.TXT | 110,870 | 104,093 |
-| Terminal types A after C | 3,225 | 2,284 |
+| Boot to Desktop event loop | 191,204 | 167,088 |
+| Boot through editing, reboot, assembly, run and Home | 1,712,198 | 1,430,490 |
+| Boot through six other apps to Paint | 2,154,344 | 1,653,431 |
+| Create the named document and enter editing | 20,526 | 14,922 |
+| Type A in the open Editor document | 2,994 | 1,921 |
+| Explorer selects X.TXT | 110,870 | 103,444 |
+| Terminal types A after C | 3,225 | 2,239 |
 | Native comparison section | 361 | 361 |
-| Software comparison section | 78,385 | 78,305 |
+| Software comparison section | 78,385 | 78,073 |
 
 The [reference](evidence/processor-reference.json) and
 [balanced](COMPACT_RTL.md) workloads use the same 106 banks, flash
-bytes, panel and operator actions. Editing and programming used 15.8%
-fewer cycles. The six-app session used 22.7% fewer. Corresponding
+bytes, panel and operator actions. Editing and programming used 16.5%
+fewer cycles. The six-app session used 23.3% fewer. Corresponding
 screens used the same 2,003 and 2,384 row commits. VRAM writes fell
-from 50,922 to 37,975 and from 93,371 to 69,026.
+from 50,922 to 37,974 and from 93,371 to 69,026.
 
-Opening Calculator from Terminal took 78,253 cycles. The first digit
-took 23,505 cycles including the initial copy. See [GPU measurements](GPU.md)
-for the cost of complete, partial and sparse copies. A third
-[control matrix and dirty-word experiment](evidence/journal-trial.json)
-took 1,439,638 and 1,664,502 cycles. The extra registers and larger
-fetch example outweighed that small gain on complete sessions.
+Opening Calculator from Terminal took 78,059 cycles. The first digit
+took 23,420 cycles including the initial copy. See [GPU measurements](GPU.md)
+for the cost of complete, partial and sparse copies. An additional
+[fetch control matrix and dirty-word experiment](evidence/journal-trial.json)
+took 1,430,202 and 1,653,431 cycles. It saves 288 cycles in the first session and none in the second. The extra journal and fetch logic stay outside the default search.
 
 The [CPU pipeline tests](../tests/test_cpu_pipeline.py) exercise independent
 and dependent instructions, holds, IRQs, branches, fences and a self-modifying
@@ -59,8 +58,8 @@ presentation and save paths.
 
 | Mode | First attempt | Attempts before refresh | Refresh submission with poll | Total clocks | Clocks per attempt |
 |---|---:|---:|---:|---:|---:|
-| Native | 1,156 | 226 | 15,660 | 277,816 | 1,229.27 |
-| CPU software | 79,090 | 4 | 15,703 | 332,075 | 83,018.75 |
+| Native | 1,155 | 226 | 15,605 | 277,760 | 1,229.03 |
+| CPU software | 78,857 | 4 | 15,656 | 331,099 | 82,774.75 |
 
 The reference loop averaged 1,248.64 native cycles and 83,376.25 software
 cycles per attempt. The selection score normalizes native samples to the
@@ -68,9 +67,9 @@ same number of attempts before comparing the two intervals. The counters
 include the work through submitting the redraw and returning to the loop.
 
 Both runs presented 42 rows. In native mode, 21 further attempts started
-and 20 completed during 23,636 cycles of background drawing. The SHA
-unit was busy for 4,105 cycles. In software mode one attempt overlapped
-the redraw for 4,569 cycles. The checker captures the nonce and digest
+and 20 completed during 23,289 cycles of background drawing. The SHA
+unit was busy for 3,960 cycles. In software mode one attempt overlapped
+the redraw for 4,524 cycles. The checker captures the nonce and digest
 before submitting the draw commands and compares the displayed result
 with that snapshot.
 

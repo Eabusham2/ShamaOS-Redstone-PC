@@ -7,30 +7,33 @@ The compact RTL booted the installed firmware, reached Desktop, processed keyboa
 The paired runs use the same 256 KiB image and input sequence. The
 [reference schedule](evidence/processor-reference.json) took 1,712,198 core
 cycles for the editing and programming session. The balanced schedule
-took **1,441,946**. The separate foreground session fell from 2,154,344
-to **1,664,622**. All static pixels matched. Only the displayed Miner
+took **1,430,490**. The separate foreground session fell from 2,154,344
+to **1,653,431**. All static pixels matched. Only the displayed Miner
 cycle count and Monitor activity values and bars changed.
+The [shared-write register variant](evidence/register-file.json) also
+completed both sessions. It matched every captured pixel, register result
+and cycle count in the balanced trace, including the dynamic counters.
 See [performance and clock selection](PERFORMANCE.md) for the limits.
 
 ## What the bench checked
 
-* The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **167,513 simulated core edges**.
+* The OS loaded from the installed flash image. The first Desktop frame reached the event loop after **167,088 simulated core edges**.
 * Pause held the CPU counter still and a single STEP delivered exactly one clock.
-* The Editor control opened the app at 6,216 bytes of live RAM. Opening a small document added one 4,096-byte page. Key signals created `X.TXT` with the three bytes `ABC`. The letters took 2,209, 2,199 and 2,199 core cycles. Each committed ten rows, including the cursor. The bench checked the dirty flag, requested Home and verified that the work buffer was cleared.
+* The Editor control opened the app at 6,216 bytes of live RAM. Opening a small document added one 4,096-byte page. Key signals created `X.TXT` with the three bytes `ABC`. The letters took 1,921, 1,911 and 1,911 core cycles. Each committed ten rows, including the cursor. The bench checked the dirty flag, requested Home and verified that the work buffer was cleared.
 * Power was turned off while paused. The system completed shutdown, released the clock hold and cleared cache. After restart, File Explorer located `X.TXT` and transferred it back to Editor. The original bytes survived in the simulated flash.
 * Key signals entered `LDI R1 42` and `HLT`, each followed by Enter. Editor kept both instructions visible with the cursor on the final blank row. The assembler produced separate 14-byte source and 12-byte executable files. The bench checked both directory entries, all saved bytes and **R1 = 42** in the halted CPU. Home exited the halted program and cleared its staging area.
 
 | Captured display | Simulated core edges since startup | Row commits |
 | --- | ---: | ---: |
-| [Desktop](evidence/compact-rtl/desktop.png) | 167,513 | 180 |
-| [Editor](evidence/compact-rtl/editor.png) | 252,881 | 360 |
-| [Typed ABC](evidence/compact-rtl/typed.png) | 323,530 | 437 |
-| [Restarted Desktop](evidence/compact-rtl/reboot.png) | 614,744 | 797 |
-| [File Explorer](evidence/compact-rtl/files.png) | 814,200 | 991 |
-| [Reopened document](evidence/compact-rtl/reopened.png) | 943,290 | 1,171 |
-| [Assembly source](evidence/compact-rtl/source.png) | 1,213,856 | 1,715 |
-| [Assemble and run](evidence/compact-rtl/assemble.png) | 1,264,040 | 1,823 |
-| [Home after HLT](evidence/compact-rtl/home.png) | 1,441,946 | 2,003 |
+| [Desktop](evidence/compact-rtl/desktop.png) | 167,088 | 180 |
+| [Editor](evidence/compact-rtl/editor.png) | 252,274 | 360 |
+| [Typed ABC](evidence/compact-rtl/typed.png) | 321,208 | 437 |
+| [Restarted Desktop](evidence/compact-rtl/reboot.png) | 611,648 | 797 |
+| [File Explorer](evidence/compact-rtl/files.png) | 810,268 | 991 |
+| [Reopened document](evidence/compact-rtl/reopened.png) | 938,994 | 1,171 |
+| [Assembly source](evidence/compact-rtl/source.png) | 1,204,530 | 1,715 |
+| [Assemble and run](evidence/compact-rtl/assemble.png) | 1,252,990 | 1,823 |
+| [Home after HLT](evidence/compact-rtl/home.png) | 1,430,490 | 2,003 |
 
 The [visible text checks](evidence/compact-rtl/pixels.json) compare 38,185 foreground and background pixels across these frames with the resident font, titles, filenames, typed source and memory figures. The [controller log](evidence/compact-rtl/checks.txt) records the program result and final write counts.
 
@@ -46,7 +49,7 @@ image digest, hardware source digest and `os.sys` metadata.
 
 * Miner ran both hash modes and compared all eight result words. The screen
   check reads both digest rows, both target rows and all three memory meters.
-  The comparison took 361 native and 78,305 software cycles. The bench
+  The comparison took 361 native and 78,073 software cycles. The bench
   verified the history record in flash after Home.
 * Monitor retained the Desktop, Miner and Desktop samples, including
   a nonzero SHA interval under 1%. Pressing Left displayed live allocations.
@@ -61,14 +64,14 @@ image digest, hardware source digest and `os.sys` metadata.
 
 | Captured display | Simulated core edges since startup | Row commits |
 | --- | ---: | ---: |
-| [Desktop](evidence/flash-apps/desktop.png) | 167,513 | 180 |
-| [Bitcoin Miner](evidence/flash-apps/miner.png) | 526,978 | 430 |
-| [System Monitor](evidence/flash-apps/monitor.png) | 780,121 | 811 |
-| [Allocation details](evidence/flash-apps/allocations.png) | 838,478 | 895 |
-| [Terminal](evidence/flash-apps/terminal.png) | 1,053,484 | 1,311 |
-| [Calculator](evidence/flash-apps/calculator.png) | 1,177,932 | 1,533 |
-| [Settings](evidence/flash-apps/settings.png) | 1,438,431 | 1,971 |
-| [Paint](evidence/flash-apps/paint.png) | 1,664,622 | 2,384 |
+| [Desktop](evidence/flash-apps/desktop.png) | 167,088 | 180 |
+| [Bitcoin Miner](evidence/flash-apps/miner.png) | 525,161 | 430 |
+| [System Monitor](evidence/flash-apps/monitor.png) | 777,195 | 811 |
+| [Allocation details](evidence/flash-apps/allocations.png) | 834,544 | 895 |
+| [Terminal](evidence/flash-apps/terminal.png) | 1,048,316 | 1,311 |
+| [Calculator](evidence/flash-apps/calculator.png) | 1,171,636 | 1,533 |
+| [Settings](evidence/flash-apps/settings.png) | 1,429,436 | 1,971 |
+| [Paint](evidence/flash-apps/paint.png) | 1,653,431 | 2,384 |
 
 ## Extra VRAM and program installation
 

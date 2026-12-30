@@ -2,7 +2,7 @@
   "scope": "Desktop launch in compact RTL with a temporary PAGES.BIN, passive storage and divider bit 0.",
   "architecture": "balanced",
   "physical_runtime_verified": false,
-  "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+  "rtl_source_digest": "5e5a6a0cdbf4bc3f1f58f9ece5c6f338428d7eea6657834d6ef00c18d7553864",
   "installed_bytes": 228,
   "installed_sha256": "8a54717c0b092ab5e2845498dc905a410ca113797cabc56f903117ae9f34e22c",
   "flash_with_example_sha256": "1b52ed9824204f2955cfb97ca91d71f768d7088a7102515859af15fd38bd4142",
@@ -12,6 +12,6 @@
   "checked_sprite_words": 3468,
   "checked_pixels": 57600,
   "rows_sha256": "e5fee71e7d3c2f06174a60db345fed07e456c58c69d8237cf10a59d4661c6249",
-  "core_edges": 441378,
+  "core_edges": 412455,
   "row_commits": 423
 }

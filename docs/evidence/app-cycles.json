@@ -1,5 +1,5 @@
 {
-  "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+  "rtl_source_digest": "5e5a6a0cdbf4bc3f1f58f9ece5c6f338428d7eea6657834d6ef00c18d7553864",
   "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
   "architecture": "balanced",
   "scope": "Prepared app states in RTL with real adapters, passive memory cells and a short divider",
@@ -7,44 +7,44 @@
   "key_samples": [
     {
       "letter": "A",
-      "core_cycles": 2209,
+      "core_cycles": 1921,
       "rows": 10
     },
     {
       "letter": "B",
-      "core_cycles": 2199,
+      "core_cycles": 1911,
       "rows": 10
     },
     {
       "letter": "C",
-      "core_cycles": 2199,
+      "core_cycles": 1911,
       "rows": 10
     }
   ],
   "miner": {
     "native": {
-      "first_attempt_cycles": 1156,
-      "interval_cycles": 277816,
+      "first_attempt_cycles": 1155,
+      "interval_cycles": 277760,
       "attempts": 226,
-      "refresh_cycles": 15660,
+      "refresh_cycles": 15605,
       "refresh_rows": 42,
-      "cycles_per_attempt": 1229.274336283186,
-      "background_cycles": 23636,
+      "cycles_per_attempt": 1229.0265486725664,
+      "background_cycles": 23289,
       "started_during_draw": 21,
       "completed_during_draw": 20,
-      "concurrent_sha_cycles": 4105
+      "concurrent_sha_cycles": 3960
     },
     "software": {
-      "first_attempt_cycles": 79090,
-      "interval_cycles": 332075,
+      "first_attempt_cycles": 78857,
+      "interval_cycles": 331099,
       "attempts": 4,
-      "refresh_cycles": 15703,
+      "refresh_cycles": 15656,
       "refresh_rows": 42,
-      "cycles_per_attempt": 83018.75,
-      "background_cycles": 23460,
+      "cycles_per_attempt": 82774.75,
+      "background_cycles": 23113,
       "started_during_draw": 1,
       "completed_during_draw": 0,
-      "concurrent_sha_cycles": 4569
+      "concurrent_sha_cycles": 4524
     }
   }
 }
