@@ -1,0 +1,192 @@
+{
+  "source": "5e5a6a0cdbf4bc3f1f58f9ece5c6f338428d7eea6657834d6ef00c18d7553864",
+  "complete_machine": false,
+  "runtime_verified": false,
+  "scope": "Shared-write bank connected to a port strip. Matched peer timing excludes CPU logic.",
+  "contacts": {
+    "interface": {
+      "contacts": 849,
+      "storage_bits": 480,
+      "read_ports": 3,
+      "sha_bits": 320,
+      "raw_debug_bits": 512,
+      "scalar_forwarding": true,
+      "shared_clock": true
+    },
+    "physical_paths": 849,
+    "clock_source_to_c_ticks": 494,
+    "path_sha256": "6edd61019d5606f71b32f8c4bc6a79af7095a2afb4008a0f3b1b498fa730d71d",
+    "matched_peer": {
+      "period_ticks": 1079,
+      "minimum_period_ticks": 1079,
+      "clock_load_ticks": 56,
+      "setup_ok": true,
+      "hold_ok": true,
+      "critical_setup": {
+        "sink": "read_a[27]",
+        "kind": "output",
+        "earliest_ticks": 323,
+        "latest_ticks": 1127,
+        "earliest_source": "R14[27]",
+        "latest_source": "select_a[7]",
+        "capture_clock_ticks": 56,
+        "setup_margin_ticks": 0,
+        "hold_margin_ticks": 265,
+        "missing_hold_ticks": 0,
+        "paths": 32
+      },
+      "critical_hold": {
+        "sink": "R1[0]",
+        "kind": "storage",
+        "earliest_ticks": 65,
+        "latest_ticks": 731,
+        "earliest_source": "R1[0]",
+        "latest_source": "write_data[0]",
+        "capture_clock_ticks": 56,
+        "setup_margin_ticks": 396,
+        "hold_margin_ticks": 7,
+        "missing_hold_ticks": 0,
+        "paths": 6
+      },
+      "minimum_hold_margin_ticks": 7,
+      "earliest_bank_q_ticks": 60,
+      "latest_bank_q_ticks": 60,
+      "paths": 6048,
+      "runtime_verified": false,
+      "scope": "Local arc inventory with caller-specified launch and receiver timings.",
+      "checked_lanes": 1056
+    },
+    "bank_bounds": {
+      "min": {
+        "x": 0,
+        "y": -60,
+        "z": 0
+      },
+      "max": {
+        "x": 147,
+        "y": 197,
+        "z": 44
+      }
+    },
+    "bank_blocks": 163864,
+    "bank_footprint": {
+      "occupied_horizontal_chunks": 28,
+      "occupied_regions": 1,
+      "minimum_anvil_bytes": 122880,
+      "chunk_width": 10,
+      "chunk_depth": 3,
+      "chunk_x_min": 0,
+      "chunk_x_max": 9,
+      "chunk_z_min": 0,
+      "chunk_z_max": 2
+    },
+    "wires": {
+      "track_spacing": 3,
+      "tracks": 519,
+      "route_x_bounds": [
+        -2486,
+        2609
+      ],
+      "route_z_bounds": [
+        -840,
+        929
+      ],
+      "emitted_route_placements": 7558132,
+      "maximum_single_net_repeater_ticks": 825,
+      "exact_chunk_count": 23887
+    }
+  },
+  "with_sha_and_r15": {
+    "interface": {
+      "contacts": 849,
+      "storage_bits": 480,
+      "read_ports": 3,
+      "sha_bits": 320,
+      "raw_debug_bits": 512,
+      "scalar_forwarding": true,
+      "shared_clock": true
+    },
+    "physical_paths": 1201,
+    "clock_source_to_c_ticks": 537,
+    "path_sha256": "8b8451cb26232dfd868df5d16754725541739fe56306d571aad6d61c27adad95",
+    "matched_peer": {
+      "period_ticks": 1720,
+      "minimum_period_ticks": 1720,
+      "clock_load_ticks": 56,
+      "setup_ok": true,
+      "hold_ok": true,
+      "critical_setup": {
+        "sink": "read_d[31]",
+        "kind": "output",
+        "earliest_ticks": 670,
+        "latest_ticks": 1768,
+        "earliest_source": "R14[31]",
+        "latest_source": "select_d[14]",
+        "capture_clock_ticks": 56,
+        "setup_margin_ticks": 0,
+        "hold_margin_ticks": 612,
+        "missing_hold_ticks": 0,
+        "paths": 32
+      },
+      "critical_hold": {
+        "sink": "R1[0]",
+        "kind": "storage",
+        "earliest_ticks": 65,
+        "latest_ticks": 775,
+        "earliest_source": "R1[0]",
+        "latest_source": "write_data[0]",
+        "capture_clock_ticks": 56,
+        "setup_margin_ticks": 993,
+        "hold_margin_ticks": 7,
+        "missing_hold_ticks": 0,
+        "paths": 6
+      },
+      "minimum_hold_margin_ticks": 7,
+      "earliest_bank_q_ticks": 60,
+      "latest_bank_q_ticks": 60,
+      "paths": 6048,
+      "runtime_verified": false,
+      "scope": "Local arc inventory with caller-specified launch and receiver timings.",
+      "checked_lanes": 1056
+    },
+    "bank_bounds": {
+      "min": {
+        "x": 0,
+        "y": -60,
+        "z": 0
+      },
+      "max": {
+        "x": 147,
+        "y": 197,
+        "z": 44
+      }
+    },
+    "bank_blocks": 163864,
+    "bank_footprint": {
+      "occupied_horizontal_chunks": 28,
+      "occupied_regions": 1,
+      "minimum_anvil_bytes": 122880,
+      "chunk_width": 10,
+      "chunk_depth": 3,
+      "chunk_x_min": 0,
+      "chunk_x_max": 9,
+      "chunk_z_min": 0,
+      "chunk_z_max": 2
+    },
+    "wires": {
+      "track_spacing": 3,
+      "tracks": 651,
+      "route_x_bounds": [
+        -2903,
+        3248
+      ],
+      "route_z_bounds": [
+        -1045,
+        929
+      ],
+      "emitted_route_placements": 11598804,
+      "maximum_single_net_repeater_ticks": 994,
+      "exact_chunk_count": 37596
+    }
+  }
+}

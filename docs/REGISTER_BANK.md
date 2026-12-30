@@ -1,11 +1,22 @@
-# Three-port CPU register bank experiment
+# Three-port CPU register file
 
 Both [physical emitters](../src/shamaos/hardware/register_bank.py) now
 have a matched clock option. A neighboring 32-bit register bank can launch
 new data on the same effective edge without overwriting the current
-capture. The production CPU still uses its existing implementation.
-Selection requires a complete CPU connection and a timing check of the
-resulting routes.
+capture. The generator compares the regular registers with a
+[shared-write bank](../src/shamaos/hardware/register_partition.py)
+on the balanced CPU. The [alternate RTL](../rtl/shama_register_machine.svh)
+keeps the same instruction timing and public bus. The register bank has
+a dedicated physical interface alongside the CPU. It owns the 512 debug
+pins and sends 320 of those lanes to the SHA engine and 32 to the R15
+trap path. The generator verifies lane identity before and after shell
+partitioning. It accounts for every receiver on the selected clock.
+
+Two matching application sessions are required before trying this alternative.
+A source change invalidates their eligibility. The connected comparison
+charges the bank and its wires, rechecks timing and retains the ordinary
+design if the alternative exceeds the previous dimensions, occupancy or
+period. The CPU and bank are colored as one functional unit.
 
 ## What the two layouts share
 
@@ -175,3 +186,31 @@ Some approaches span thousands of blocks. Their delays and footprint
 must be charged when the complete shell is wired. The internal counts
 above exclude those approaches and the test-only launch registers.
 Accelerated execution and saved-world behavior remain unverified.
+
+## Mapped connection checks
+
+[The routing fixture](../tools/measure_register_harness.py) synthesizes the real
+outer CPU interface. It connects the register file to a terminal strip. The
+second pass includes the extra 352 taps that supply SHA and the trap frame.
+The register leads split left and right along the height of the bank, and
+the highest contacts reserve the closest landings first. A wire rising
+above a low contact cannot cross a neighboring stair or enter another
+component. Delay uses the full directional repeater paths and a shared
+clock epoch at the receiving registers.
+
+| Fixture | Paths | Occupied wire chunks | Longest wire in ticks | Matched peer minimum in ticks |
+|---|---:|---:|---:|---:|
+| One path per register pin | 849 | 23,887 | 825 | 1,079 |
+| Including SHA and R15 destinations | 1,201 | 37,596 | 994 | 1,720 |
+
+The [measurements](evidence/register-harness.json) assume a seven-tick
+launch from the peer registers and zero additional gate delay inside that
+peer. Both hold margins are seven ticks. Real CPU logic and the rest of
+the motherboard require a new routed timing result. Reproduce these
+checks with the pinned mapper and Python environment.
+
+```sh
+python tools/measure_register_harness.py --report build/register-harness.json
+python tools/compact_screen.py --register-bank --session --program --output build/register-editor
+python tools/compact_screen.py --register-bank --apps --output build/register-apps
+```
