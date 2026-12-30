@@ -35,6 +35,14 @@ full-machine render. Regenerate it with
 The OS, GUI routines, assembler and filesystem share the orange flash and
 red CPU. The tinted cases follow the hardware that remains in the layout.
 
+For an in-memory check of the optimized two-level wiring, set
+`SHAMA_MCHPRS_CASED_RUNNER` to the prepared dense interpreted runner.
+Run `python -m pytest -q tests/test_leaf_trunks.py -k glass_case`.
+The checks apply CPU and GPU materials to a registered eight-lane
+circuit, add actual glass and frame blocks, and exercise both clock
+edges. They verify clearance and unchanged occupied chunk columns.
+This fixture does not require a Minecraft save.
+
 ## Legend
 
 | Component | Body | Alignment accent |

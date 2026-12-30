@@ -112,3 +112,47 @@ def test_registered_fanout_and_both_stair_directions_in_engine(tmp_path,monkeypa
             value = data
     result = run_case(body.iter_placements(), inputs, outputs, steps, initial_ticks=ticks*2)
     assert not result["has_pending_ticks_after_scenario"]
+
+
+@pytest.mark.parametrize("name",["u_cpu","u_gpu"])
+def test_glass_case_and_colored_supports_keep_lower_bus_live(tmp_path,monkeypatch,name):
+    """Use the repository's extended block registry, with no world writer."""
+    import os
+    from pathlib import Path
+    from shamaos.hardware.appearance import PARTITION_PALETTE, AppearancePlan, AppearanceRegion
+    from shamaos.hardware.casing import TINT,STAINED
+    from shamaos.hardware.memory import SUPPORT
+    from shamaos.model import Placement
+    from test_component_casing import _run
+    runner = os.environ.get("SHAMA_MCHPRS_CASED_RUNNER")
+    if not runner or not Path(runner).is_file():
+        pytest.skip("requires an interpreted runner prepared with --tinted-glass")
+    _,part = _pair(tmp_path,monkeypatch,4)
+    start = part.bounds.min
+    body = part.translated(Vec3(32-start.x,16-start.y,32-start.z))
+    style = AppearancePlan((AppearanceRegion(name,body.bounds,PARTITION_PALETTE[name]),))
+    before = list(body.iter_placements())
+    circuit = list(style.placements(before))
+    for a,b in zip(before,circuit,strict=True):
+        assert a.pos==b.pos and (a.block==SUPPORT or a.block==b.block)
+    panels,stats = _run(style,circuit)
+    assert stats["added_chunks"]==0 and stats["added_blocks"]>0
+    assert TINT in panels.values() and set(panels.values()).intersection(STAINED.values())
+    full = [*circuit,*(Placement(p,b,name) for p,b in panels.items())]
+    inputs = {f"{k}{i}":p for k,v in body.input_ports.items() for i,p in enumerate(v)}
+    outputs = {f"q{i}":p for i,p in enumerate(body.output_ports["q"])}
+    assert all(p.offset(dz=1) not in panels for p in inputs.values())
+    ticks = input_clock_loads(part.plan,part.placed)["clk",0][0]+112
+    def bits(k,v):
+        return {f"{k}{i}":bool((v>>i)&1) for i in range(8)}
+    steps = []
+    for value in (255,0,127,239,207,255,0):
+        steps.append(dict(ticks=ticks,drive=bits("d",value)))
+        answer = value
+        for _ in range(2):
+            answer &= (answer<<1)|(answer>>7)
+        for _ in range(2):
+            steps.extend([dict(ticks=ticks,drive={"clk0":True}),dict(ticks=ticks,drive={"clk0":False})])
+        steps[-1]["expect"] = bits("q",answer)
+    result = run_case(full,inputs,outputs,steps,initial_ticks=ticks*2,runner=runner)
+    assert not result["has_pending_ticks_after_scenario"]
