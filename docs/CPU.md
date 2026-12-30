@@ -22,27 +22,105 @@ The CPU district contains:
 
 ## Pipeline/timing
 
-The flash CPU has four overlapping stages. Fetch reads the next legal word,
-decode predicts the next PC, execute resolves the operation, and writeback
-commits a scalar result. A register dependency holds decode until the last
-write is visible. The control path also interlocks implicit SHA operands,
-system calls and interrupt state. Long arithmetic, loads and SHA compression
-use extra cycles.
+The flash CPU overlaps fetch, decode, execute and writeback. Fetch admits
+a legal executable word, decode predicts the next PC, execute resolves
+the operation and writeback commits a scalar result. Long arithmetic,
+loads and SHA compression use extra cycles. A held memory request owns
+the shared bus until acknowledgment. The controller acknowledges input
+and performs stores only for an executing, valid instruction.
 
-The predictor takes backward branches and lets forward branches fall through.
-An incorrect prediction cancels the younger instruction. Potential side effects
-such as a controller acknowledgment or store wait for execution of a valid
-instruction. A held memory request must finish before another request uses
-the shared bus.
+The default schedule interlocks register dependencies and predicts backward
+branches taken. The optional `SHAMA_CPU_BALANCED` schedule combines four
+individually testable changes. Neither schedule changes the instruction
+encoding, privilege checks, trap frame or counter definitions.
 
-The instruction cache holds eight words in four tagged pairs with individual
-valid bits. A separate automatically filled data word reuses repeated reads,
-including byte accesses in the same aligned word. Writes reach the underlying
-device and invalidate conflicting words. MMIO bypasses this cache. Reset,
-app replacement, `FENCE` and `CFLUSH` invalidate both caches. The existing
-8 KiB executable cache remains separate and its contents are still included
-in the FAST meter. [Pipeline and coherence tests](../tests/test_cpu_pipeline.py)
-exercise hazards, privilege, branches, code changes and waits.
+| Flash CPU define | Effect |
+| --- | --- |
+| `SHAMA_CPU_BYPASS` | Mask the stale row in the read decoder and select the pending scalar in the last pair on each of the three read ports. Each result bit has three additional local taps. Register zero stays hardwired. SHAROUND, SYS, CFLUSH and IRET still interlock. |
+| `SHAMA_CPU_FLAG_HINTS` | Predict from stable flags. If the current operation is writing flags, use branch direction as the fallback. Execute checks the prediction and cancels a wrong successor. |
+| `SHAMA_CPU_LOOP_EXIT` | For DEC followed by backward BRS.NE, predict exit when the input is one or use the completed decrement’s Z flag. Both instructions retire and remain separately interruptible. |
+| `SHAMA_CPU_RETURN` | Read the legal user return target directly from the selected private stack row during execute. Fetch a resolved call target during the independent stack setup phase. The supervisor keeps its protected RAM stack. |
+
+All schedules share the integer adder for the nonce increment and reuse the
+compact writeback selector for a latched scalar. Independent zero and sign
+flag enables remove state transition muxes from the final arithmetic pair.
+A counter read samples its pre-increment value. Faster execution changes the
+elapsed cycle count while preserving the instruction count.
+
+### Automatic caches
+
+The default instruction cache has four direct-mapped pairs with separate
+word-valid bits. The tag includes privilege and every offset bit needed by
+the larger of the linked firmware and user windows. A separate data word
+caches repeated reads, including byte and halfword loads. A completed store
+invalidates conflicting data, including partial, SHA and nonce writes.
+Writes in the visible program window invalidate user code. Reset, app
+replacement, FENCE and CFLUSH invalidate both caches. MMIO bypasses them.
+These small buffers are separate from the existing 8 KiB executable store
+counted by the FAST meter.
+
+Two additional options can be enabled independently of the schedule.
+
+- `SHAMA_CPU_INSTRUCTION_PAIRS` keeps eight words in two sets with two
+  ways each. It fills a matching partial pair first, then an empty way,
+  then the least recently used way. The selected way stays fixed through
+  bus stalls. The adjacent instruction can refill while an even-addressed
+  MUL, DIV or MOD occupies the arithmetic unit.
+- `SHAMA_CPU_DATA_PAIRS` holds two fully associative pairs with the same
+  replacement policy. Two adjacent LDW instructions can use consecutive
+  port transfers if the second instruction dispatches, its base is unchanged,
+  the addresses share an aligned pair, and fetch leaves the port free.
+  A pending second read continues through execute into load. A miss for
+  an isolated word requires just one transfer.
+
+Both refills use two individually acknowledged 32-bit transfers. No port
+gets wider. The first word is available on its usual acknowledgment.
+
+### Reproducing the comparisons
+
+Run the [CPU tests](../tests/test_cpu_frontend.py) and the
+[pipeline and coherence tests](../tests/test_cpu_pipeline.py) with Icarus
+and Yosys. The [variant probe](../tools/measure_cpu_variants.py) compares
+instruction entry state with the preceding writeback applied, final state,
+stack writes, stores, MMIO and input acknowledgments. It checks each core’s
+counters on its own clock. A local Git reference is optional.
+
+```sh
+python -m pytest tests/test_cpu_frontend.py tests/test_cpu_pipeline.py
+python tools/measure_cpu_variants.py --all --base e8b133f --yosys yosys
+```
+
+With four wait clocks per request, the eight programs produced 1,993
+matching trace events per configuration. The following values are simulated
+CPU clocks from user entry through halt. The last column enables both
+optional paired caches on the balanced schedule.
+
+| Program | Reference | Balanced | Balanced with both paired caches |
+| --- | ---: | ---: | ---: |
+| Independent arithmetic | 354 | 352 | 352 |
+| Dependent arithmetic | 611 | 420 | 420 |
+| Branches with stable flags | 485 | 352 | 352 |
+| Calls and returns | 674 | 544 | 544 |
+| Multiply loop | 136 | 134 | 125 |
+| Conflicting code addresses | 652 | 647 | 159 |
+| Adjacent word scan | 581 | 579 | 517 |
+| Repeated adjacent loads | 1,057 | 1,055 | 551 |
+
+The isolated CPU maps below used Yosys 0.33, ABC data gates and wide
+reduction folding. The block column sums packed gate and register
+templates. Delay counts only combinational gate ticks. Placement, routing,
+clock distribution, setup and hold, and Minecraft execution remain outside
+this measurement. The balanced and paired options use more template blocks
+than the current reference.
+
+| Configuration | Folded cells | Registers | Template blocks | Gate ticks |
+| --- | ---: | ---: | ---: | ---: |
+| Original e8b133f | 18,047 | 2,466 | 1,044,804 | 274 |
+| Current reference | 17,895 | 2,458 | 1,035,793 | 239 |
+| Balanced | 18,043 | 2,458 | 1,044,282 | 236 |
+| Balanced with instruction pairs | 18,103 | 2,465 | 1,045,970 | 234 |
+| Balanced with data pairs | 18,542 | 2,576 | 1,074,681 | 234 |
+| Balanced with both | 18,590 | 2,583 | 1,075,277 | 240 |
 
 Architectural requirements:
 
@@ -57,8 +135,7 @@ Architectural requirements:
 There are sixteen 32-bit register numbers. Register `r0` reads as zero
 and discards writes. Integer, load and SHA results share the writeback
 controls. The CPU reads operands through paired word selectors.
-Local enables feed
-the scalar write path, the fixed SHA lanes and trap state. The
+Local enables feed the scalar write path, the fixed SHA lanes and trap state. The
 [isolated bank comparison](evidence/cpu-paths.json) measured a peak
 data fanout of 33 sinks, down from 256, with the same 27-tick logic delay.
 External wiring is measured separately during placement.

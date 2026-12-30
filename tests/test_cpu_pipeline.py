@@ -17,9 +17,9 @@ METRICS = ("cycles", "issued", "fetches", "reads", "writes", "io_reads",
            "chains", "parallel", "mispredictions", "data_hits")
 
 
-def _compile(work, cpu):
+def _compile(work, cpu, *, options=()):
     command = ["iverilog", "-g2012", "-I", RTL, "-DSHAMA_PRIVATE_STACKS",
-               "-DSHAMA_FLASH_OS", "-DSHAMA_COMPACT_ARITHMETIC", "-s", "cpu_pipeline",
+               "-DSHAMA_FLASH_OS", "-DSHAMA_COMPACT_ARITHMETIC", *options, "-s", "cpu_pipeline",
                "-o", work / "pipeline.vvp", RTL / "sha256_compress.sv", cpu,
                ROOT / "tests/rtl/cpu_pipeline.sv"]
     result = subprocess.run(command, text=True, capture_output=True, timeout=30)

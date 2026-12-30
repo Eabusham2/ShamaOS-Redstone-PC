@@ -51,11 +51,16 @@ module cpu_pipeline;
         rst=0;
     end
 
-    // Assert an interrupt while a predicted branch read is in flight. The
-    // handler acknowledges it once and IRET must restart at the correct PC.
+    // The handler must acknowledge a single interrupt and IRET must
+    // restart at the correct PC across all the selected machine states.
     always @(negedge clk) if(!rst) begin
-        if(inject!=0 && !interrupted && !supervisor && state==2 &&
-           instruction[31:24]==8'h47 && valid && !ready) begin
+        if(!interrupted && !supervisor && (
+           (inject==1 && state==2 && instruction[31:24]==8'h47 && valid && !ready) ||
+           (inject==2 && state==2 && instruction[31:24]==8'h19 && !freeze) ||
+`ifndef BASELINE
+           (inject==3 && state==0 && instruction[31:24]==8'h52 && cpu.front_valid) ||
+`endif
+           (inject==4 && state==2 && instruction[31:24]==8'h43 && !freeze))) begin
             event_valid=1;
             interrupted=1;
         end
@@ -65,6 +70,50 @@ module cpu_pipeline;
             event_valid=0;
         end
     end
+
+`ifdef SHAMA_CPU_TRACE
+    // Align architectures at instruction boundaries, independent of
+    // speculative reads and bubbles. The previous scalar may still be
+    // on WB. Overlay just that word on the architectural entry state.
+    integer trace, bus;
+    initial begin
+        trace=$fopen("retire.log","w");
+        bus=$fopen("bus.log","w");
+        if (!trace || !bus) $fatal(1,"unable to open CPU traces");
+    end
+    reg [63:0] expected_cycles=0, expected_retired=0;
+    reg [511:0] entry;
+    always @(posedge clk) if (!rst) begin
+        if ({cpu.cycle_counter,cpu.retired_counter} !== {expected_cycles,expected_retired})
+            $fatal(1,"counter mismatch at PC %h",pc);
+        if (!freeze && !cpu.external_jump_valid) begin
+            expected_cycles <= expected_cycles+1;
+            if (state==2) expected_retired <= expected_retired+1;
+        end
+        if (cpu.writeback_valid && (cpu.load_register || cpu.arithmetic_write))
+            $fatal(1,"two scalar writers at PC %h",pc);
+        if (!freeze && state==2) begin
+            entry=registers;
+            if (cpu.writeback_valid) entry[32*cpu.writeback_rd+:32]=cpu.effective_addr;
+            if (^entry===1'bx || entry[31:0]!==0) $fatal(1,"bad register bank");
+            $fdisplay(trace,"I %h %h %h %h %h %h %h %h %h %h %h %h",expected_retired,
+                supervisor,pc,instruction,flags,fault,cpu.call_sp,cpu.data_sp,
+                cpu.kernel_calls,cpu.kernel_data,cpu.round_counter,entry);
+            if (instruction[31:24]==8'h65) case(instruction[11:0])
+                0: if (cpu.result!==expected_cycles[31:0]) $fatal(1,"RDPMC cycle");
+                1: if (cpu.result!==expected_retired[31:0]) $fatal(1,"RDPMC retired");
+                default: begin end
+            endcase
+        end
+        if (ready) begin
+            $fdisplay(bus,"%0d %0d %0d %0d %0d %h",tick,state,supervisor,cpu.fetch_active,we,addr);
+            if (we || addr[25]) $fdisplay(trace,"B %h %h %h %h",we,addr,wdata,strobe);
+        end
+        if (event_ack) $fdisplay(trace,"A %h",event_ack_data);
+        if (call_write || data_write)
+            $fdisplay(trace,"S %h %h %h",call_write,call_write ? call_row : data_row,stack_word);
+    end
+`endif
 
     logic waiting=0;
     logic [68:0] transaction;
