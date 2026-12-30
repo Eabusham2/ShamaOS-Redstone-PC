@@ -221,7 +221,7 @@ class Study:
             print("measured",name,data,flush=True)
             return data
 
-    def route(self,layouts=None,*,dense=()):
+    def route(self,layouts=None,*,dense=(),overlay=False):
         """Connect all processors, interfaces, power controls and fixed devices."""
         geometry = generator.geometry_from_config(self.config)
         assembly = self.directory/"connect"/self.mode/machine._digest([asdict(geometry),layouts,sorted(dense)])
@@ -257,6 +257,12 @@ class Study:
                 workload_ticks={k:v*period for k,v in samples["cycles"][schedule].items()},
                 layout_filter=layouts,dense=sorted(dense),complete_connection=True,
                 world_generated=False, native_runtime_verified=False)
+            if overlay:
+                if __package__:
+                    from .connected_masks import project
+                else:
+                    from connected_masks import project
+                report_data["overlay"] = project(prepared,generator.geometry_from_config(config),fp)
             for name,child in prepared.logic.partitions:
                 child.audit()
             cp.verify_files(cp.BOOT_SOURCES)
@@ -273,6 +279,7 @@ def main():
     parser.add_argument("--branches",type=int,choices=(0,1,16,32),help="0 selects the original aligned storage")
     parser.add_argument("--dense",nargs="+",default=(),help="use ordinary dense routing for named logic")
     parser.add_argument("--layout",action="append",help="restrict the connected comparison to a specific floorplan")
+    parser.add_argument("--overlay",action="store_true",help="replay and keep checked per-component chunk masks")
     stage = parser.add_mutually_exclusive_group(required=True)
     stage.add_argument("--parts",nargs="+",help="measure selected individual circuits")
     stage.add_argument("--route",action="store_true",help="wire and check the entire design without a save")
@@ -282,6 +289,8 @@ def main():
     if set([*(args.parts or ()), *args.dense])-study.maps.keys():
         parser.error("choose among "+", ".join(study.maps))
     if args.parts:
+        if args.overlay:
+            parser.error("--overlay requires --route")
         records = {}
         for part in args.parts:
             records[part] = study.measure_one(part,dense=part in args.dense)
@@ -289,7 +298,7 @@ def main():
         result = dict(schedule=study.mode, source=generator.source_provenance(), parts=records,
                       complete_connection=False, world_generated=False, native_runtime_verified=False)
     else:
-        result = study.route(layouts=args.layout,dense=args.dense)
+        result = study.route(layouts=args.layout,dense=args.dense,overlay=args.overlay)
     if args.export:
         study.save_receipts(args.export)
     args.output.parent.mkdir(parents=True,exist_ok=True)
