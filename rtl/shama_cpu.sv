@@ -9,6 +9,7 @@
 `define SHAMA_CPU_BYPASS
 `define SHAMA_CPU_FLAG_HINTS
 `define SHAMA_CPU_LOOP_EXIT
+`define SHAMA_CPU_SHA_LANES
 `define SHAMA_CPU_RETURN
 `endif
 `endif
@@ -419,7 +420,18 @@ module shama_cpu (
                       state==S_HASH_LOAD_TARGET || (state==S_DSHA_LOAD && !sha_word_index[4]);
     // A stalled memory bus never advances the loader. The engine keeps
     // running across CPU holds and publishes only the fully retired words.
-    sha256_datapath #(.CPU_STREAM(1),.INITIAL(HASH_IV)) u_hash(
+`ifdef SHAMA_CPU_SHA_LANES
+    localparam SHA_LANES = 1;
+`else
+    localparam SHA_LANES = 0;
+`endif
+`ifdef SHAMA_CPU_SHA_PORTS
+    localparam SHA_PORTS = 1;
+`else
+    localparam SHA_PORTS = 0;
+`endif
+    sha256_datapath #(.CPU_STREAM(1),.INITIAL(HASH_IV),
+                      .LOCAL_LANES(SHA_LANES),.LOCAL_PORTS(SHA_PORTS)) u_hash(
         .clk(clk), .rst(rst || external_jump_valid), .start(core_start),
         .state_in(256'b0), .seed(256'b0), .block_in(512'b0), .preloaded(1'b1),
         .take_word(accepting && take_block),
@@ -1923,5 +1935,6 @@ endmodule
 `undef SHAMA_CPU_BYPASS
 `undef SHAMA_CPU_FLAG_HINTS
 `undef SHAMA_CPU_LOOP_EXIT
+`undef SHAMA_CPU_SHA_LANES
 `undef SHAMA_CPU_RETURN
 `endif

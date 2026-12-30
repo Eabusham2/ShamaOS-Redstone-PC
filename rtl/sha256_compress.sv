@@ -59,9 +59,34 @@ module sha256_window (
     );
 endmodule
 
+// The registered state and the manual operands use the same eight
+// word selectors. Each select repeater drives only its local word.
+module sha256_source_word #(parameter LOCAL_PORTS = 0) (
+    input wire manual,
+    input wire [31:0] registers, stored,
+    output wire [31:0] selected
+);
+`ifdef SYNTHESIS
+    wire take_register;
+    BUF source(.A(manual),.Y(take_register));
+    if (LOCAL_PORTS) begin : paired
+        wire take_stored;
+        BUF local_source(.A(!manual),.Y(take_stored));
+        for (genvar b=0;b<32;b++) begin : bits
+            AO22 join_word(.A(registers[b]),.B(take_register),
+                           .C(stored[b]),.D(take_stored),.Y(selected[b]));
+        end
+    end else assign selected = take_register ? registers : stored;
+`else
+    assign selected = manual ? registers : stored;
+`endif
+endmodule
+
 module sha256_datapath #(
     parameter CPU_STREAM = 0,
-    parameter [255:0] INITIAL = 0
+    parameter [255:0] INITIAL = 0,
+    parameter LOCAL_LANES = 0,
+    parameter LOCAL_PORTS = 0
 ) (
     input logic take_tail, first_block, chained, rehash, long_message,
     input logic [2:0] read_index,
@@ -97,14 +122,9 @@ module sha256_datapath #(
     if (CPU_STREAM) begin : register_lanes
         wire [255:0] local_state = {a,b,c,d,e,f,g,h};
         for (genvar w=0; w<8; w=w+1) begin : word
-`ifdef SYNTHESIS
-            wire select_manual;
-            BUF source(.A(from_registers), .Y(select_manual));
-`else
-            wire select_manual = from_registers;
-`endif
-            assign debug_state[32*w +: 32] = select_manual ?
-                operands[64+32*w +: 32] : local_state[32*w +: 32];
+            sha256_source_word #(.LOCAL_PORTS(LOCAL_PORTS)) select_word(
+                .manual(from_registers), .registers(operands[64+32*w+:32]),
+                .stored(local_state[32*w+:32]), .selected(debug_state[32*w+:32]));
         end
     end else assign debug_state = from_registers ? operands[319:64] : {a,b,c,d,e,f,g,h};
     wire [31:0] ra,rb,rc,rd,re,rf,rg,rh;
@@ -112,10 +132,6 @@ module sha256_datapath #(
 
     wire [31:0] wt = schedule[511:480];
     wire [31:0] new_w, lookahead;
-
-    function automatic logic [31:0] rotr(input logic [31:0] x, input integer n);
-        rotr = (x >> n) | (x << (32-n));
-    endfunction
 
     function automatic logic [31:0] ch(input logic [31:0] x,y,z);
         ch = (x & y) | ((~x) & z);
@@ -125,20 +141,22 @@ module sha256_datapath #(
         maj = (x & y) | ((x | y) & z);
     endfunction
 
+    // Fixed connections from three source lanes to each parity bit.
+    // Rotations wrap at bit 31. Logical shifts tie the high lanes low.
     function automatic logic [31:0] bsig0(input logic [31:0] x);
-        bsig0 = rotr(x,2) ^ rotr(x,13) ^ rotr(x,22);
+        bsig0 = {x[1:0],x[31:2]} ^ {x[12:0],x[31:13]} ^ {x[21:0],x[31:22]};
     endfunction
 
     function automatic logic [31:0] bsig1(input logic [31:0] x);
-        bsig1 = rotr(x,6) ^ rotr(x,11) ^ rotr(x,25);
+        bsig1 = {x[5:0],x[31:6]} ^ {x[10:0],x[31:11]} ^ {x[24:0],x[31:25]};
     endfunction
 
     function automatic logic [31:0] ssig0(input logic [31:0] x);
-        ssig0 = rotr(x,7) ^ rotr(x,18) ^ (x >> 3);
+        ssig0 = {x[6:0],x[31:7]} ^ {x[17:0],x[31:18]} ^ {3'b0,x[31:3]};
     endfunction
 
     function automatic logic [31:0] ssig1(input logic [31:0] x);
-        ssig1 = rotr(x,17) ^ rotr(x,19) ^ (x >> 10);
+        ssig1 = {x[16:0],x[31:17]} ^ {x[18:0],x[31:19]} ^ {10'b0,x[31:10]};
     endfunction
 
     function automatic logic [31:0] kval(input logic [5:0] i);
@@ -231,14 +249,36 @@ module sha256_datapath #(
         // The manual instruction and streaming rounds use the same tree.
         // Keep the common T1 in two words until it branches. Both final
         // additions run simultaneously with no new state or stalls.
-        wire [31:0] k_word = from_registers ? operands[63:32] : round_k;
-        wire [31:0] w_word = from_registers ? operands[31:0] : wt;
+        wire use_k, use_w;
+`ifdef SYNTHESIS
+        if (LOCAL_PORTS) begin : controls
+            BUF select_constant(.A(from_registers),.Y(use_k));
+            BUF select_message(.A(from_registers),.Y(use_w));
+        end else begin : common
+`endif
+            assign use_k = from_registers;
+            assign use_w = from_registers;
+`ifdef SYNTHESIS
+        end
+`endif
+        wire [31:0] k_word = use_k ? operands[63:32] : round_k;
+        wire [31:0] w_word = use_w ? operands[31:0] : wt;
         wire [31:0] choose = ch(re,rf,rg);
         wire [31:0] upper_sum = bsig0(ra) + maj(ra,rb,rc);
+        wire [31:0] sigma_e = bsig1(re);
         wire [31:0] s0,c0,s1,c1,s2,c2;
-        assign {c0,s0} = carry_pair(k_word,choose,w_word);
-        assign {c1,s1} = carry_pair(s0,rh,bsig1(re));
-        assign {c2,s2} = carry_pair(s1,c1,c0);
+        if (LOCAL_LANES) begin : late_constant
+            // Feed the two outputs of each compressor straight to the
+            // next one. The fixed taps and ROM run in parallel. The ROM
+            // output enters last so it crosses just one compressor.
+            assign {c0,s0} = carry_pair(w_word,rh,choose);
+            assign {c1,s1} = carry_pair(s0,c0,sigma_e);
+            assign {c2,s2} = carry_pair(s1,c1,k_word);
+        end else begin : original_order
+            assign {c0,s0} = carry_pair(k_word,choose,w_word);
+            assign {c1,s1} = carry_pair(s0,rh,sigma_e);
+            assign {c2,s2} = carry_pair(s1,c1,c0);
+        end
 
         wire [31:0] sum_a, carry_a, sum_e, carry_e;
         assign {carry_a,sum_a} = carry_pair(s2,c2,upper_sum);
@@ -332,8 +372,20 @@ module sha256_datapath #(
                 3: {upper_iv,lower_iv} = {INITIAL[255:224],INITIAL[127:96]};
             endcase
         end
-        wire [31:0] upper = (chained ? state_out[159:128] : upper_iv) + next_a;
-        wire [31:0] lower = (chained ? state_out[31:0] : lower_iv) + next_e;
+        wire use_upper, use_lower;
+`ifdef SYNTHESIS
+        if (LOCAL_PORTS) begin : controls
+            BUF select_upper(.A(chained),.Y(use_upper));
+            BUF select_lower(.A(chained),.Y(use_lower));
+        end else begin : common
+`endif
+            assign use_upper = chained;
+            assign use_lower = chained;
+`ifdef SYNTHESIS
+        end
+`endif
+        wire [31:0] upper = (use_upper ? state_out[159:128] : upper_iv) + next_a;
+        wire [31:0] lower = (use_lower ? state_out[31:0] : lower_iv) + next_e;
         wire finish_pair = busy && (&round[5:2]);
         wire advance_upper = finish_pair || (busy && first_tail) || (take_tail && !busy && !start);
         wire [255:0] advance_value = {finish_pair ? upper : word_in, state_out[255:160],

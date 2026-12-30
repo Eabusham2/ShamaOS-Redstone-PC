@@ -10,8 +10,11 @@ import pytest
 from shamaos.sha256 import IV
 
 
-@pytest.mark.parametrize("structure",[False, True])
-def test_two_adder_retirement_and_schedule_reuse(tmp_path,structure):
+@pytest.mark.parametrize("structure,lanes,ports", [
+    (False, 0, 0), (True, 0, 0), (False, 1, 0), (True, 1, 0),
+    (True, 0, 1), (True, 1, 1),
+])
+def test_two_adder_retirement_and_schedule_reuse(tmp_path,structure,lanes,ports):
     if not shutil.which("iverilog") or not shutil.which("vvp"):
         pytest.skip("Icarus Verilog required")
     rng = Random(835)
@@ -25,6 +28,7 @@ def test_two_adder_retirement_and_schedule_reuse(tmp_path,structure):
             calls.append(f"run({int(length==80)},640'h{m.ljust(80,bytes(1)).hex()},256'h{digest.hex()});")
     initial = "".join(f"{n:08x}" for n in IV)
     source = BENCH.replace("IV_BITS",initial).replace("// calls","\n        ".join(calls))
+    source = source.replace("MODE_LANES", str(lanes)).replace("MODE_PORTS", str(ports))
     bench = tmp_path/"stream_feed.sv"
     bench.write_text(source)
     dut = Path(__file__).resolve().parents[1]/"rtl/sha256_compress.sv"
@@ -56,7 +60,8 @@ module feed;
     wire [5:0] step,check_step;
     wire busy,done,executing,ready;
     always #5 clk=~clk;
-    sha256_datapath #(.CPU_STREAM(1),.INITIAL(IV)) tight(
+    sha256_datapath #(.CPU_STREAM(1),.INITIAL(IV),
+                      .LOCAL_LANES(MODE_LANES),.LOCAL_PORTS(MODE_PORTS)) tight(
         .clk(clk),.rst(rst),.start(start),.state_in('x),.seed('x),.block_in('x),
         .preloaded(1'b1),.take_word(take),.take_tail(tail),.word_in(input_word),
         .manual(phase==0),.operands('x),.next_a(),.next_e(),.compare_word(),

@@ -106,17 +106,17 @@ optional paired caches on the balanced schedule.
 | Adjacent word scan | 581 | 579 | 517 |
 | Repeated adjacent loads | 1,057 | 1,055 | 551 |
 
-The isolated CPU maps below used Yosys 0.33, ABC data gates and wide
-reduction folding. The block column sums packed gate and register
+The isolated CPU maps at d3992ea used Yosys 0.33, ABC data gates and wide
+reduction folding. The later SHA layout changes are measured separately below. The block column sums packed gate and register
 templates. Delay counts only combinational gate ticks. Placement, routing,
 clock distribution, setup and hold, and Minecraft execution remain outside
 this measurement. The balanced and paired options use more template blocks
-than the current reference.
+than the interlocked schedule at the same revision.
 
 | Configuration | Folded cells | Registers | Template blocks | Gate ticks |
 | --- | ---: | ---: | ---: | ---: |
 | Original e8b133f | 18,047 | 2,466 | 1,044,804 | 274 |
-| Current reference | 17,895 | 2,458 | 1,035,793 | 239 |
+| Reference at d3992ea | 17,895 | 2,458 | 1,035,793 | 239 |
 | Balanced | 18,043 | 2,458 | 1,044,282 | 236 |
 | Balanced with instruction pairs | 18,103 | 2,465 | 1,045,970 | 234 |
 | Balanced with data pairs | 18,542 | 2,576 | 1,074,681 | 234 |
@@ -232,6 +232,54 @@ keeps one shared execution unit and the same retirement schedule for the
 manual round instruction and the streaming block operations. The
 [isolated timing comparison](COMPACT_WIRING.md#shorter-internal-connections)
 excludes physical wire delay.
+
+### Round wiring and local carry groups
+
+The [streaming engine](../rtl/sha256_compress.sv) wires each fixed
+rotation directly to its parity inputs. Logical shifts tie high lanes to
+zero. The balanced CPU also enables `SHAMA_CPU_SHA_LANES`. Each stage
+feeds both its sum and its one-bit-shifted carry straight into the next
+stage. The round constant arrives at the last stage, giving the ROM time
+to settle alongside the earlier operations. All 64 rounds, input ordering,
+feed-forward arithmetic, status signals and retirement edges are retained.
+
+`SHAMA_CPU_SHA_PORTS` is a separate experiment. It distributes the manual
+and block selects through local repeaters and selects each lane with an
+AO22 gate. It reduced peak fanout on the isolated streaming engine but
+increased the routed size and delay of the selector sample.
+
+| Isolated streaming engine | Folded cells | Template blocks | Gate ticks | Peak data fanout |
+| --- | ---: | ---: | ---: | ---: |
+| Reference | 6,345 | 398,743 | 220 | 67 |
+| Grouped carries | 6,327 | 399,470 | 200 | 67 |
+| Grouped carries and alternate selectors | 6,194 | 397,755 | 202 | 36 |
+
+All three maps have 1,032 registers. The grouped map used 727 additional
+template blocks before routing. The [route probe](../tools/measure_sha_lanes.py)
+checks two registered subcircuits with identical endpoints and 64-cell
+groups. The carry sample includes four adjacent lanes of the five-input
+addition, with their four outgoing carries. The selector sample covers the
+twelve source bits feeding four consecutive Σ1 outputs. Both samples passed
+static setup and hold checks.
+
+| Routed sample | Occupied chunks | Unique blocks | Minimum period in ticks |
+| --- | ---: | ---: | ---: |
+| Carry group, original | 156 | 35,476 | 179 |
+| Carry group, balanced | 119 | 30,948 | 157 |
+| Selector, original | 137 | 37,692 | 123 |
+| Selector, optional | 148 | 40,898 | 140 |
+
+The [wiring checks](../tests/test_sha_lane_layout.py) prove the four fixed
+bit permutations and compare the schedule and visible signals before and
+after 1,600 rising edges. The [stream tests](../tests/test_sha_streaming.py)
+compare each completed round with the parallel implementation and check
+the published digest independently. The routed samples exclude the rest
+of the processor and all world wiring.
+
+```sh
+python -m pytest tests/test_sha_lane_layout.py tests/test_sha_streaming.py
+python tools/measure_sha_lanes.py --route
+```
 
 ## Debug visibility
 

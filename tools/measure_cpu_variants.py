@@ -33,6 +33,9 @@ VARIANTS = {
     "balanced": ("BALANCED",),
     "sliced": ("SLICED",),
     "balanced_sliced": ("BALANCED", "SLICED"),
+    "sha_lanes": ("SHA_LANES",),
+    "sha_ports": ("SHA_PORTS",),
+    "sha_both": ("SHA_LANES", "SHA_PORTS"),
     "instruction": ("BALANCED", "INSTRUCTION_PAIRS"),
     "data": ("BALANCED", "DATA_PAIRS"),
     "both": ("BALANCED", "INSTRUCTION_PAIRS", "DATA_PAIRS"),
@@ -231,7 +234,8 @@ def run(work, variants, *, base=None, stall=4, yosys=None):
             else:
                 expected[case] = observed
             schedule = {"reference": "original", "sliced": "reference",
-                        "balanced_sliced": "balanced"}.get(name)
+                        "balanced_sliced": "balanced", "sha_lanes": "reference",
+                        "sha_ports": "reference", "sha_both": "reference"}.get(name)
             if schedule in runs and metrics != runs[schedule]["workloads"][case]:
                 raise ValueError(f"{name} changed the {schedule} schedule on {case}")
             row["workloads"][case] = metrics
