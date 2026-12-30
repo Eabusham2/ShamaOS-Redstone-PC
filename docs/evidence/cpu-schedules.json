@@ -1,7 +1,7 @@
 {
   "variants": {
     "reference": {
-      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "source_sha256": "05a6dab602ebb4388e884f6aa1426f7e88ad1c695ec8220146179e90a706547f",
       "defines": [],
       "workloads": {
         "independent": {
@@ -111,7 +111,7 @@
       }
     },
     "balanced": {
-      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "source_sha256": "05a6dab602ebb4388e884f6aa1426f7e88ad1c695ec8220146179e90a706547f",
       "defines": [
         "SHAMA_CPU_BALANCED"
       ],
@@ -214,16 +214,16 @@
         }
       },
       "map": {
-        "mapped_cells": 18657,
-        "folded_cells": 17842,
+        "mapped_cells": 18720,
+        "folded_cells": 17931,
         "registers": 2492,
-        "packed_template_blocks": 1042351,
-        "max_gate_ticks": 206,
+        "packed_template_blocks": 1047947,
+        "max_gate_ticks": 210,
         "max_data_fanout": 149
       }
     },
     "both": {
-      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "source_sha256": "05a6dab602ebb4388e884f6aa1426f7e88ad1c695ec8220146179e90a706547f",
       "defines": [
         "SHAMA_CPU_BALANCED",
         "SHAMA_CPU_INSTRUCTION_PAIRS",
@@ -328,16 +328,16 @@
         }
       },
       "map": {
-        "mapped_cells": 19067,
-        "folded_cells": 18234,
+        "mapped_cells": 19126,
+        "folded_cells": 18329,
         "registers": 2583,
-        "packed_template_blocks": 1065853,
-        "max_gate_ticks": 237,
+        "packed_template_blocks": 1071126,
+        "max_gate_ticks": 232,
         "max_data_fanout": 149
       }
     },
     "instruction": {
-      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "source_sha256": "05a6dab602ebb4388e884f6aa1426f7e88ad1c695ec8220146179e90a706547f",
       "defines": [
         "SHAMA_CPU_BALANCED",
         "SHAMA_CPU_INSTRUCTION_PAIRS"
@@ -441,16 +441,16 @@
         }
       },
       "map": {
-        "mapped_cells": 18736,
-        "folded_cells": 17890,
+        "mapped_cells": 18794,
+        "folded_cells": 17992,
         "registers": 2499,
-        "packed_template_blocks": 1045195,
-        "max_gate_ticks": 227,
+        "packed_template_blocks": 1050308,
+        "max_gate_ticks": 228,
         "max_data_fanout": 151
       }
     },
     "data": {
-      "source_sha256": "10b5bde3fc9e3ec6ccbeca37f6391c707d1b2b252933109b1252c88204031516",
+      "source_sha256": "05a6dab602ebb4388e884f6aa1426f7e88ad1c695ec8220146179e90a706547f",
       "defines": [
         "SHAMA_CPU_BALANCED",
         "SHAMA_CPU_DATA_PAIRS"
@@ -554,12 +554,12 @@
         }
       },
       "map": {
-        "mapped_cells": 18987,
-        "folded_cells": 18173,
+        "mapped_cells": 19066,
+        "folded_cells": 18262,
         "registers": 2576,
-        "packed_template_blocks": 1062946,
-        "max_gate_ticks": 212,
-        "max_data_fanout": 148
+        "packed_template_blocks": 1068558,
+        "max_gate_ticks": 217,
+        "max_data_fanout": 150
       }
     }
   },
