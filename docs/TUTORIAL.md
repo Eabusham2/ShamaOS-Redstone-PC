@@ -306,7 +306,11 @@ guides describe the implemented interactions.
 
 ## Release evidence
 
-Routine pushes run a short firmware, placement and routing suite. The
+Routine pushes run a short firmware, placement and routing suite. A commit
+containing `[windows-check]` also runs the generator preflight from Windows
+Command Prompt with Python 3.12 and YoWASP Yosys 0.33. It tests both ABC
+command variants and both physical netlist readers on a small circuit.
+The check leaves the destination absent. The
 extended workflow is available by manual dispatch or a commit containing
 `[full-synth]`. It includes the Windows and Linux host matrix, HDL and
 redstone checks, and partitioned synthesis. See

@@ -13,6 +13,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !contains(github.event.head_commit.message, '[full-synth]') }}
 
 jobs:
+  windows-generator:
+    # Reproduce issue #1 without scheduling a full synthesis or a world build.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-synth]') || contains(github.event.head_commit.message, '[windows-check]')
+    runs-on: windows-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the project and pinned Yosys in a Windows virtual environment
+        shell: cmd
+        run: |
+          python -m venv .venv || exit /b 1
+          .venv\Scripts\python.exe -m pip install -e ".[dev]" "yowasp-yosys==0.33.0.0.post574"
+      - name: Check the generator and both ABC command variants from cmd.exe
+        shell: cmd
+        run: |
+          set "PATH=%CD%\.venv\Scripts;%PATH%"
+          yowasp-yosys -V || exit /b 1
+          python -m shamaos generate --world "build\Empty destination" --check-only --yosys yowasp-yosys || exit /b 1
+          if exist "build\Empty destination" exit /b 1
+          python -m pytest -q -ra tests/test_yosys_portability.py tests/test_sequential_lowering.py tests/test_synthesis.py tests/test_machine_build.py::test_compact_preflight_refuses_a_foreign_level_before_synthesis
+
   test:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-synth]')
     runs-on: ${{ matrix.os }}

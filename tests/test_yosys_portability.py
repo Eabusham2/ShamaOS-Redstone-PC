@@ -1,4 +1,5 @@
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -71,3 +72,25 @@ def test_failed_capability_probe_uses_portable_command(monkeypatch):
     monkeypatch.setattr(synthesis.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 1, "unknown option -Q"))
     assert synthesis._abc_supports_fast("old-yosys") is False
     synthesis._abc_supports_fast.cache_clear()
+
+
+@pytest.mark.parametrize("portable", (True, False), ids=("portable", "detected"))
+def test_real_abc_mapping_and_both_physical_backends(tmp_path, monkeypatch, portable):
+    """Run the mapping script through ABC even when the probe omits -fast."""
+    from shamaos.hardware.partition_planner import Graph, audit_plan, build_plan
+
+    tool = shutil.which("yowasp-yosys") or shutil.which("yosys")
+    if not tool:
+        pytest.skip("Yosys is required to run the real ABC mapping")
+    if portable:
+        monkeypatch.setattr(synthesis, "_abc_supports_fast", lambda _: False)
+    root = Path(__file__).resolve().parents[1]
+    mapped = synthesis.synthesize_json(
+        [root / "rtl/synth_smoke.sv"], top="synth_smoke", yosys=tool, repo_root=root,
+        output_json=tmp_path / "directory with spaces" / "register.json",
+    )
+    flat = synthesis.build_physical_netlist(mapped, top="synth_smoke")
+    graph = Graph.read(mapped, "synth_smoke")
+    assert graph.cell_count == len(flat.cell_types) > 0
+    assert flat.track_count and set(flat.output_ports) == {"q", "y"}
+    assert audit_plan(graph, build_plan(graph))["status"] == "passed"
