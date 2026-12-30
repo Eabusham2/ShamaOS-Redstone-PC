@@ -143,6 +143,8 @@ def _tile(record):
                 "overrides", "clock_delays", "balanced_positions"}
     if "packed_cells" in record.get("physical",{}):
         expected.add("row_offsets")
+        if "lower_bits" in record:
+            expected.add("lower_bits")
     if set(record) != expected:
         raise ValueError("manifest does not preserve every local tile field or complete physical netlist")
     physical = _physical(record["physical"])
@@ -196,9 +198,16 @@ def _tile(record):
     offsets = {bit:_integer(delta) for bit,delta in _indices(record.get("row_offsets",{})).items()}
     if any(bit not in tracks or bit in balanced or bit in delays or delta<=0 for bit,delta in offsets.items()):
         raise ValueError("invalid data row offset")
+    lower = record.get("lower_bits",[])
+    if (type(lower) is not list or any(type(i) is not int for i in lower) or
+            sorted(set(lower))!=lower or ("lower_bits" in record and not lower)):
+        raise ValueError("invalid retained lower data lanes")
     tile = LocalTile(physical, escapes, tracks, _integer(record["track_base_z"]),
                      _integer(record["branch_y"]), _integer(record["trunk_y"]), overrides, delays, balanced,
-                     offsets)
+                     offsets,frozenset(lower))
+    if lower:
+        from shamaos.hardware.leaf_trunks import verify_lower_rows
+        verify_lower_rows(tile)
     for net in physical.nets:
         if net.bit in tracks:
             if any(escapes[e.pos].branch_direction not in (-1, 1) for e in (net.source, *net.sinks)):

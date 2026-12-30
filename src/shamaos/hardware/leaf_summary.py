@@ -37,7 +37,7 @@ def leaf_summary(tile: LocalTile) -> tuple[Box, int]:
     inventory = PackedParentUnion()
     # Long or side-entry stairs belong to the general router. Never retain
     # their variable-length point lists in the bounded normal-escape cache.
-    if any(e.branch_direction != -1 or e.escape_x is not None or e.wall_lead_z is not None
+    if tile.lower_bits or any(e.branch_direction != -1 or e.escape_x is not None or e.wall_lead_z is not None
            or abs(e.branch_x - p.x) > 64 for p, e in tile.escapes.items()):
         inventory.add_tile(tile)
         summary = inventory.finish(minimum_y=-float("inf"), maximum_y=float("inf"))

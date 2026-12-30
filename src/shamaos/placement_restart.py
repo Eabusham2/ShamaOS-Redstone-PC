@@ -189,6 +189,11 @@ def _verify_subtree(context, node, cid, limit):
     modules = node.all_modules()
     for tile in modules.values():
         physical = tile.physical
+        if tile.lower_bits:
+            from .hardware.leaf_trunks import verify_lower_rows
+            verify_lower_rows(tile)
+            if tile.lower_bits.intersection(context.clock_signals):
+                raise ValueError("a retained data plane carries a clock")
         if (physical.cell_types.keys() != physical.cell_origins.keys()
                 or len(set(physical.cell_origins.values())) != len(physical.cell_origins)):
             raise ValueError("retained cell origins mismatch")

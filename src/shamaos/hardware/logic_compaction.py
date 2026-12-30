@@ -489,7 +489,8 @@ def fold_group(context, children, connect):
     if not can_fold and not any(c.ports.keys() & context.clock_port_entities for c in children):
         return connect(children)
     chosen = _choose_group(context, children, connect) if can_fold else connect(children)
-    return _close_clock_gaps(context, chosen)
+    from .leaf_trunks import lower_group
+    return lower_group(context, _close_clock_gaps(context, chosen))
 
 
 def _choose_group(context, children, connect):
@@ -532,4 +533,5 @@ def fold_root_leaf(context, node):
         if candidate is not node and _better_group(context, node, candidate):
             node = candidate
             break
-    return _close_clock_gaps(context, node)
+    from .leaf_trunks import lower_group
+    return lower_group(context, _close_clock_gaps(context, node))

@@ -176,7 +176,9 @@ def clock_row_moves(tiles, clock_bits, clock_ports):
             return ()
         io = key[0] == "egress"
         for net in tile.physical.nets:
-            if net.bit not in tile.tracks:
+            # The lower X plane is independent. A trunk beneath a clock
+            # does not occupy a row on the upper plane.
+            if net.bit not in tile.tracks or net.bit in tile.lower_bits:
                 continue
             endpoints = [tile.escapes[p.pos] for p in (net.source, *net.sinks)]
             xs = [e.branch_x for e in endpoints]
