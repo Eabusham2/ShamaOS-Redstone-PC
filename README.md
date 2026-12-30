@@ -13,6 +13,11 @@ been released. See [implementation status](docs/IMPLEMENTATION_STATUS.md) and th
 
 ## Generate the computer
 
+On Windows, follow the [PowerShell](docs/TUTORIAL.md#windows-powershell)
+or [Command Prompt](docs/TUTORIAL.md#windows-command-prompt-cmdexe)
+setup and [test the reported synthesis errors](docs/TUTORIAL.md#check-the-failures-in-issue-1-without-creating-a-world)
+before starting a full build.
+
 From a source checkout with the [project dependencies and Yosys 0.33](docs/TUTORIAL.md)
 installed, check the configuration and view the fixed-device footprint.
 

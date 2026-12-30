@@ -1,6 +1,7 @@
 """Behavioral truth tables for Yosys scalar synchronous-register lowering."""
 from copy import deepcopy
 from itertools import product
+import json
 
 import pytest
 
@@ -14,6 +15,24 @@ def source_module(kind):
         "ports": {name: {"direction": "output" if name == "Q" else "input", "bits": [bit]} for name, bit in ports.items()},
         "cells": {"ff": {"type": kind, "connections": {name: [bit] for name, bit in ports.items()}}},
     }
+
+
+def test_reported_windows_sdffe_reaches_both_physical_backends(tmp_path):
+    """Issue #1 failed at template lookup after ABC completed."""
+    from shamaos.hardware.partition_planner import Graph, audit_plan, build_plan
+    from shamaos.synthesis import build_physical_netlist
+
+    path = tmp_path / "mapped register.json"
+    path.write_text(json.dumps({"modules": {"register": source_module("$_SDFFE_PP0P_")}}))
+    flat = build_physical_netlist(path, top="register")
+    graph = Graph.read(path, "register")
+    assert audit_plan(graph, build_plan(graph))["status"] == "passed"
+    assert set(flat.input_ports) == {"C", "D", "E", "R"}
+    assert set(flat.output_ports) == {"Q"}
+    assert graph.cell_count == len(flat.cell_types)
+    assert {c["name"]: c["cell_type"] for c in graph.entities[:graph.cell_count]} == flat.cell_types
+    assert list(flat.cell_types.values()).count("$_DFF_P_") == 1
+    assert all(template_for(kind) for kind in flat.cell_types.values())
 
 
 def evaluate_combinational(module, c, d, e, r, q):

@@ -45,6 +45,20 @@ activation on Windows, replace `shamaos` with
 Windows paths. Use one command per line rather than copying Bash backslash
 continuations into PowerShell.
 
+### Windows Command Prompt (cmd.exe)
+
+Run these from the checkout. Calling the environment's Python directly
+avoids both the Unix activation command and any globally installed
+`shamaos.exe` left over from an older release.
+
+```bat
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.venv\Scripts\python.exe -c "import shamaos; print(shamaos.__file__)"
+```
+
+The printed path should point into this checkout's `src\shamaos`.
+
 ## 2. Actual hardware tools
 
 Source builders need Yosys 0.33 for the measured clock layouts and Icarus
@@ -73,6 +87,30 @@ arguments. Enabled and synchronous-reset flip-flops (`DFFE`, `SDFF`, `SDFFE`,
 `SDFFCE`, including polarities/priority) are lowered semantically rather than
 being dropped. [Issue #1](https://github.com/Eabusham2/ShamaOS-Redstone-PC/issues/1)
 provided the Windows/ABC/flip-flop reproduction that motivated these checks.
+
+### Check the failures in issue #1 without creating a world
+
+In Command Prompt, set the first path to the directory containing your
+Yosys 0.33 and Icarus 12 executables. Leave `build\ShamaOS` absent or empty.
+The generator creates the superflat world itself. The default command
+rejects a save created in Minecraft, even a fresh one with no player builds.
+
+```bat
+set "PATH=C:\oss-cad-suite\bin;%PATH%"
+yosys -V
+iverilog -V
+.venv\Scripts\python.exe -m shamaos generate --world "build\ShamaOS" --check-only
+.venv\Scripts\python.exe -m pytest -q -ra tests/test_yosys_portability.py tests/test_sequential_lowering.py tests/test_synthesis_integration.py tests/test_compact_memory_rtl.py
+```
+
+Check for `source_inputs` equal to `passed` and review any skipped tests.
+The tests cover ABC option selection and the exact `$_SDFFE_PP0P_` cell
+from the follow-up report. The compact generator runs ShamaFS on the CPU
+from flash, so the old `u_fs` hardware partition is absent. The preflight
+and small test circuits do not establish that a complete PC can boot in
+Minecraft. See [the remaining checks](IMPLEMENTATION_STATUS.md#current-completion-work).
+
+### Redstone test runner
 
 Build the actual redstone test runner with Rust/Cargo:
 
@@ -222,7 +260,7 @@ world verification. The spawn platform is also above the grass.
 
 Memory stacking is automatic. The default surface allows 30 layers at a
 12-block pitch while reserving the upper routing canopy. A grass surface at
-Y=63 allows 20 memory layers in memory-only profiles. All 79 physical banks remain present. The generator
+Y=63 allows 20 memory layers in memory-only profiles. All 106 physical banks remain present. The generator
 uses more horizontal groups when fewer layers fit. The final group contains
 only its actual banks and retains their original address order. The full upright
 screen is a separate constraint: its top is 365 blocks above grass, so the
@@ -237,12 +275,12 @@ and `world.origin_y` to five blocks above it; keep `memory.stack_layers` and
 `memory.storage_base_y` automatic. Unsafe explicit heights/layer counts fail
 validation. The standalone mechanism fixture remains a small isolated test save.
 
-The generator performs resource/capacity checks before a huge emission. It must
-not silently reduce memory or display resolution to fit available disk. A real
-save with unrelated existing content uses the optional Amulet backend, installed
-with `python -m pip install -e ".[dev,world]"`; keep the game/server closed while
-writing. The native backend is intended for its own generated worlds and does
-not rewrite unknown existing-world metadata as a shortcut.
+The generator checks available resources before writing. It preserves the
+requested memory and display sizes. The optional `world` extra installs
+Amulet for separate tools. It does not change the destination checks of
+`shamaos generate`. The [existing-world installer](RELEASES.md#existing-world-installer)
+requires a verified complete-world package and works on a copy. That package
+is still pending.
 
 The full build includes memory/backbones, clock/controls/debug lamps, latched
 screen, CPU with native SHA, GPU, memory and I/O controllers and external

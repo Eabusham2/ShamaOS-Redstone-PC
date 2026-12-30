@@ -397,6 +397,25 @@ def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, m
     assert not list(tmp_path.iterdir())
 
 
+def test_compact_preflight_refuses_a_foreign_level_before_synthesis(tmp_path, monkeypatch):
+    from shamaos.worldio import WorldWriteError
+
+    # Issue #1 used a superflat save created by the game. Check the ownership
+    # boundary with a sentinel alone, without opening or generating a world.
+    target = tmp_path / "Minecraft saves" / "ShamaOS"
+    target.mkdir(parents=True)
+    level = target / "level.dat"
+    level.write_bytes(b"untouched")
+    config = generator.load_config("configs/default.toml")
+    cli._use_compact_geometry(config)
+    config["generator"]["checkpoint_dir"] = str(tmp_path / "checkpoints")
+    monkeypatch.setattr(machine, "_tool", lambda *_: pytest.fail("started synthesis tools"))
+    with pytest.raises(WorldWriteError, match="empty destination or a closed ShamaOS-generated save"):
+        machine.check_inputs(config, target)
+    assert list(target.iterdir()) == [level] and level.read_bytes() == b"untouched"
+    assert not (tmp_path / "checkpoints").exists()
+
+
 def test_compact_plan_defers_unmeasured_logic_instead_of_claiming_empty_reservations(tmp_path):
     destination = tmp_path / "plan.json"
     assert cli.main(["plan", "--manifest", str(destination)]) == 0
