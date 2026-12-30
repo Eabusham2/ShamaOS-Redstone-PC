@@ -227,6 +227,8 @@ def checked_dataclass(value, exact):
                                  or value.wall_lead_z is not None or value.branch_direction != -1):
         raise ValueError("invalid rising gate approach")
     if exact is PhysicalNetlist:
+        if "cell_poses" not in vars(value):
+            value.cell_poses = {}
         # Older archives had only the original gate shapes. An absent
         # selector means precisely that shape, never the current default.
         for field in ("narrow_gates","narrow_registers","narrow_drivers","packed_cells",
@@ -237,6 +239,7 @@ def checked_dataclass(value, exact):
                 raise ValueError("invalid physical gate layout selection")
         if (value.folded_gates or value.folded_registers) and not value.packed_cells:
             raise ValueError("folded gates require the packed gate layout")
+        value.check_poses()
     if set(vars(value)) != keys:
         raise ValueError(f"only ordinary {exact.__name__} data is supported")
 

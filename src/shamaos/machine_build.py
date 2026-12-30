@@ -361,7 +361,7 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
     if alternatives is not None and name not in _CONTROLLER_GROUPS:
         # A different cut can shorten a shared control path that a denser
         # grouping has to send up to a parent and back down again.
-        variants.append(("local", dict(port_budget=80, stacked_logic=True,
+        variants.append(("local", dict(port_budget=80, stacked_logic=True, native_layout=True,
                                        dense_logic=True, low_profile=True)))
     viable = {}
     for label, options in variants:

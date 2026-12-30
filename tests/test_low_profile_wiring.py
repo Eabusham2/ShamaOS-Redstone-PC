@@ -15,7 +15,7 @@ from test_io_compaction import _registers
 
 
 def _routed(graph, *, low, budget=4, limit=4096, short_landings=None, dense=False,
-            port_budget=8, domain_budget=64, inline=False):
+            port_budget=8, domain_budget=64, inline=False, native=False):
     plan = build_plan(graph, cell_budget=budget, boundary_budget=128, domain_budget=min(limit, domain_budget),
                       arity=4, shared_prefix_budget=limit, prefix_banks=None,
                       ports_at_root=True, facade=True, port_budget=port_budget, dense_groups=dense,
@@ -24,6 +24,7 @@ def _routed(graph, *, low, budget=4, limit=4096, short_landings=None, dense=Fals
     ctx.compact_routes = ctx.group_port_nets = ctx.clock_only_padding = True
     ctx.compact_wiring = ctx.compact_io = True
     ctx.low_profile = low
+    ctx.native_layout = native
     if dense:
         ctx.dense_logic = ctx.dense_leaves = True
     ctx.finalize_tracks = partial(compact_data_branches, clock_bits=set(ctx.clock_signals),

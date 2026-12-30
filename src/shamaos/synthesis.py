@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 import heapq
 import json
@@ -68,6 +68,7 @@ class PhysicalNetlist:
     packed_cells: bool = False
     folded_gates: bool = False
     folded_registers: bool = False
+    cell_poses: dict[str, str] = field(default_factory=dict)
 
     def uses_narrow_cell(self, name):
         kind = normalize_cell_type(self.cell_types[name])
@@ -84,7 +85,18 @@ class PhysicalNetlist:
 
     def cell_template(self, name):
         kind, narrow, packed, folded = self.cell_variant(name)
+        if name in self.cell_poses:
+            from .hardware.logic import oriented_template
+            return oriented_template(kind, narrow, packed, folded, self.cell_poses[name])
         return template_for(kind, narrow=narrow, packed=packed, folded=folded)
+
+    def check_poses(self):
+        if (type(self.cell_poses) is not dict or not self.cell_poses.keys() <= self.cell_types.keys()
+                or any(type(label) is not str for label in self.cell_poses.values())
+                or (self.cell_poses and not self.packed_cells)):
+            raise ValueError("invalid native circuit orientation inventory")
+        for key in self.cell_poses:
+            self.cell_template(key)
 
     @property
     def track_count(self) -> int:

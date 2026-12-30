@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from functools import partial
+from functools import lru_cache, partial
 from typing import Callable, Iterator
 
 from ..model import BlockState, Placement, Vec3
@@ -800,3 +800,75 @@ def template_for(cell_type: str, *, narrow: bool = False, packed: bool = False,
         return TEMPLATES[key]
     except KeyError as exc:
         raise KeyError(f"unsupported physical redstone cell {cell_type!r}") from exc
+
+
+def equivalent_inputs(kind: str) -> tuple[str, ...]:
+    """Pins which can trade physical positions without changing the function."""
+    kind = normalize_cell_type(kind)
+    if kind in REDUCTION_LAYOUTS:
+        count, negative, _ = REDUCTION_LAYOUTS[kind]
+        return tuple(g for g in (REDUCTION_INPUTS[:negative], REDUCTION_INPUTS[negative:count])
+                     if len(g) > 1)
+    if kind in ("AOI4", "OAI4", "AO22"):
+        return "AB", "CD"
+    if kind in ("AND", "OR", "NAND", "NOR", "XOR", "XNOR", "AOI3", "OAI3", "AO21"):
+        return ("AB",)
+    return ()
+
+
+def _pose_point(point, width, depth, mirror, turns):
+    x, z = (width - 1 - point.x if mirror else point.x), point.z
+    for _ in range(turns):
+        x, z, width, depth = -z, x - width + 1, depth, width
+    return Vec3(x, point.y, z)
+
+
+@lru_cache(maxsize=512)
+def _pose_block(state, mirror, turns):
+    # The repeater helper stores Minecraft's block-state orientation. Reflect
+    # the saved facing itself and every directional wire arm together.
+    compass = ("north", "east", "south", "west")
+    def direction(value):
+        if value not in compass:
+            return value
+        i = compass.index(value)
+        return compass[((-i if mirror else i) + turns) % 4]
+    props = {direction(k): direction(v) if k == "facing" else v for k, v in state.properties}
+    return BlockState.of(state.name, **props)
+
+
+def _emit_pattern(origin, component, *, pattern):
+    for p, block in pattern:
+        yield Placement(origin.offset(p.x, p.y, p.z), block, component)
+
+
+@lru_cache(maxsize=1024)
+def oriented_template(kind, narrow, packed, folded, pose, turns=0):
+    """Orient a complete native circuit with a permitted pin permutation.
+
+    F and M select the normal or mirrored body. The remaining letters give
+    physical input locations for each logical pin in alphabetic order.
+    A quarter turn changes the access face, so the single-face leaf router
+    only selects F/M. Rotated templates expose their new physical pins.
+    """
+    source = template_for(kind, narrow=narrow, packed=packed, folded=folded)
+    names = ''.join(sorted(set(source.pins) - {"Y"}))
+    if (type(pose) is not str or not pose or pose[0] not in ("F", "M")
+            or sorted(pose[1:]) != list(names) or "Y" not in source.pins
+            or source.edge_triggered or normalize_cell_type(kind) in ("CLOCK_OR", "CLOCK_GUARD", "WRITE_GUARD")
+            or type(turns) is not int or not 0 <= turns < 4):
+        raise ValueError("invalid native circuit orientation or pin list")
+    renames = dict(zip(names, pose[1:], strict=True))
+    for a, b in renames.items():
+        if a != b and not any(a in group and b in group for group in equivalent_inputs(kind)):
+            raise ValueError("pin exchange changes the gate function")
+    mirror = pose[0] == "M"
+    def move(p):
+        return _pose_point(p, source.width, source.depth, mirror, turns)
+    pins = {name: move(source.pins[renames.get(name, name)]) for name in source.pins}
+    pattern = tuple((move(p.pos), _pose_block(p.block, mirror, turns))
+                    for p in source.emitter(Vec3(0, 0, 0), kind))
+    w, d = (source.depth, source.width) if turns % 2 else (source.width, source.depth)
+    if any(not (0 <= p.x < w and -d < p.z <= 0) for p, _ in pattern):
+        raise ValueError("rotated circuit outside its declared footprint")
+    return replace(source, width=w, depth=d, pins=pins, emitter=partial(_emit_pattern, pattern=pattern))

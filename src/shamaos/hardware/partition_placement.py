@@ -266,6 +266,8 @@ def _fold_row(context, cluster_id, finalize_tracks, baseline, *, storage):
     storage = storage and "DFF" in kinds
     data = bool((kinds & FOLDED_TEMPLATES.keys()) - {"DFF"})
     if not (data or storage):
+        if getattr(context, "native_layout", False):
+            return _face_leaf(context, cluster_id, finalize_tracks, baseline)
         return baseline
     order = sorted(physical.cell_origins, key=lambda name: physical.cell_origins[name].x)
     gap = bool(baseline.packing.get("gate_gap"))
@@ -304,6 +306,31 @@ def _fold_row(context, cluster_id, finalize_tracks, baseline, *, storage):
                              frontier_order=(sequence != order and not reversed_row)
                              or baseline.packing.get("frontier_order", False),
                              reordered=sequence != order or baseline.packing.get("reordered", False))
+        best = trial
+    if getattr(context, "native_layout", False):
+        return _face_leaf(context, cluster_id, finalize_tracks, best, data=data, storage=storage)
+    return best
+
+
+def _face_leaf(context, cluster_id, finalize_tracks, baseline, *, data=False, storage=False):
+    """Keep a pin permutation only after comparing actual data and clock wiring."""
+    tile = baseline.modules["leaf", cluster_id]
+    original = tile.physical
+    if len(original.cell_types) < 2:
+        return baseline
+    order = sorted(original.cell_origins, key=lambda n: original.cell_origins[n].x)
+    from .face_layout import chain_order
+    best = baseline
+    for walk in dict.fromkeys((tuple(order), chain_order(original, order))):
+        trial = _dense_leaf(context, cluster_id, finalize_tracks, best, packed=True,
+                            cell_order=walk, single_gap=True,
+                            wider_apron=baseline.packing.get("wider_apron", False),
+                            folded_gates=data or original.folded_gates,
+                            folded_registers=storage or original.folded_registers, orient=True)
+        if trial is best:
+            continue
+        trial.packing.update({**best.packing, **trial.packing}, oriented_cells=len(
+            trial.modules["leaf", cluster_id].physical.cell_poses))
         best = trial
     return best
 
@@ -379,7 +406,8 @@ def _pack_gate_row(context, cluster_id, finalize_tracks, normal):
 
 def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                 baseline: PlacedCluster, *, packed=False, cell_order=None,
-                single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False) -> PlacedCluster:
+                single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False,
+                orient=False) -> PlacedCluster:
     """Bound both longest and total directed delay on a smaller gate row."""
     from ..placement_footprint import ChunkFootprint
     from .route_timing import delay_reader
@@ -393,7 +421,7 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
                            group_port_nets=getattr(context, "group_port_nets", False),
                            low_profile=True, dense_leaf=True, packed_cells=packed,
                            cell_order=cell_order, single_gap=single_gap, wider_apron=wider_apron,
-                           folded_gates=folded_gates, folded_registers=folded_registers)
+                           folded_gates=folded_gates, folded_registers=folded_registers, orient=orient)
     except ValueError:
         return baseline
     a, b = baseline.bounds.size, trial.bounds.size
@@ -438,7 +466,8 @@ def _dense_leaf(context: _Context, cluster_id: int, finalize_tracks,
 def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_cell_pitch: bool,
                 group_port_nets: bool = False, low_profile: bool = False,
                 dense_leaf: bool = False, packed_cells: bool = False, cell_order=None,
-                single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False) -> PlacedCluster:
+                single_gap=False, wider_apron=False, folded_gates=False, folded_registers=False,
+                orient=False) -> PlacedCluster:
     cluster = context.clusters[cluster_id]
     if cluster["children"]:
         raise PlacementError("a native leaf cannot own child clusters")
@@ -513,6 +542,12 @@ def _place_leaf(context: _Context, cluster_id: int, finalize_tracks, *, compact_
         north_constant_high=tuple(north_constants), narrow_gates=low_profile, narrow_registers=low_profile,
         narrow_drivers=low_profile, packed_cells=packed_cells,
         folded_gates=folded_gates, folded_registers=folded_registers)
+    if orient:
+        from .face_layout import orient_row
+        physical = orient_row(physical, cell_order, gap=1 if single_gap else 2,
+                              clock_bits=context.clock_signals)
+        if not physical.cell_poses:
+            raise PlacementError("no shorter pin arrangement for this row")
     if nets or compact_cell_pitch:
         options = dict(max_cells=context.plan["budgets"]["native_cells_per_leaf"],
                        compact_cell_pitch=compact_cell_pitch, group_port_nets=group_port_nets,

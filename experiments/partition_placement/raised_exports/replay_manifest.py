@@ -85,6 +85,8 @@ def _endpoint(record):
 
 
 def _physical(record):
+    if "cell_poses" not in record:
+        record = {**record, "cell_poses": {}}
     layout = {"narrow_gates", "narrow_registers", "narrow_drivers"}
     expected = {field.name for field in fields(PhysicalNetlist)}
     folded = {"folded_gates", "folded_registers"}
@@ -120,7 +122,9 @@ def _physical(record):
         value[field] = tuple(_vector(point) for point in value[field])
     for field in ("cell_stride", "track_pitch", "routing_branch_y", "routing_trunk_y", "minimum_build_y"):
         _integer(value[field])
-    return PhysicalNetlist(**value)
+    circuit = PhysicalNetlist(**value)
+    circuit.check_poses()
+    return circuit
 
 
 def _state(record):

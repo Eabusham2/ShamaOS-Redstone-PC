@@ -287,7 +287,7 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
                      resume_sha256=None, seeds=None, shorter_row=False, stacked_logic=False,
                      clock_only_padding=False, group_port_nets=False, compact_wiring=False,
                      compact_io=False, surface_y=-61, maximum_y=285, packed_geometry=False,
-                     low_profile=False, dense_logic=False):
+                     low_profile=False, dense_logic=False, native_layout=False):
     """Place one full trusted map. Retain siblings on disk until their parent needs them.
 
     A caller importing prior producer data must authenticate its source,
@@ -300,14 +300,15 @@ def place_saved_plan(*, mapped, mapped_sha256, top, bundle, bundle_sha256, direc
             or not -64 <= surface_y < maximum_y <= 319
             or any(type(flag) is not bool for flag in (shorter_row, stacked_logic, clock_only_padding,
                                                         group_port_nets, compact_wiring, compact_io,
-                                                        packed_geometry, low_profile, dense_logic))):
+                                                        packed_geometry, low_profile, dense_logic, native_layout))
+            or (native_layout and not dense_logic)):
         raise ValueError("invalid checkpoint policy")
     directory = Path(directory).resolve()
     with checkpoint.serial_lease(), _writer_lock(directory):
         return _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
                       checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
                       stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
-                      surface_y, maximum_y, packed_geometry, low_profile or dense_logic, dense_logic)
+                      surface_y, maximum_y, packed_geometry, low_profile or dense_logic, dense_logic, native_layout)
 
 
 def _routing_context(plan, surface_y, maximum_y, *, low_profile, dense_logic, compact_io,
@@ -332,7 +333,7 @@ def _routing_context(plan, surface_y, maximum_y, *, low_profile, dense_logic, co
 def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
            checkpoint_leaves, reserve_bytes, progress, resume_sha256, seeds, shorter_row,
            stacked_logic, clock_only_padding, group_port_nets, compact_wiring, compact_io,
-           surface_y, maximum_y, packed_geometry, low_profile, dense_logic):
+           surface_y, maximum_y, packed_geometry, low_profile, dense_logic, native_layout=False):
     index = directory / "frontier.json"
     if (directory / "complete.json").exists():
         raise FileExistsError("complete result already exists")
@@ -356,6 +357,8 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
         identity["low_profile"] = True
     if dense_logic:
         identity["dense_logic"] = True
+    if native_layout:
+        identity["native_layout"] = True
     _check_space(directory, reserve_bytes)
     if resume_sha256 is not None:
         if seeds is not None:
@@ -387,6 +390,7 @@ def _place(mapped, mapped_sha256, top, bundle, bundle_sha256, directory,
     context = _routing_context(plan, surface_y, maximum_y, low_profile=low_profile,
         dense_logic=dense_logic, compact_io=compact_io, compact_wiring=compact_wiring,
         clock_only_padding=clock_only_padding, group_port_nets=group_port_nets)
+    context.native_layout = native_layout
     clusters = context.clusters
     root = plan["root_cluster"]
     counts, limits = {}, {}
