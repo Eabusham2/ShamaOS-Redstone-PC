@@ -566,6 +566,11 @@ def _connect_attempt(context, cluster_id, children, maximum_y, packing, apron, c
             max_domain_terminals=context.plan["budgets"]["routing_terminals_per_domain"],
             compact_prefixes=context.compact_routes, tiered_prefixes=raised, dense_prefixes=bool(dense),
             direct_runs=dense in ("levels","direct"), stair_sides=stair_sides,
+            # Small adapters have only one or two logic levels. Their
+            # sloping shortcuts save access rows. In deep processors
+            # and mailbox arrays the same ramp can seal an entire tier.
+            protect_levels=context.plan.get("summary",{}).get("hierarchy_depth",0)>2
+                or getattr(context,"stacked_rows",False),
             clock_bits=context.clock_signals, clock_port_entities=context.clock_port_entities,
             **context.prefix_options(cluster_id))
     except ValueError as error:

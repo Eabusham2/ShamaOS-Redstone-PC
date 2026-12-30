@@ -950,6 +950,7 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
                          prefix_banks: int = 1, planned_bank_allocation=None,
                          compact_prefixes: bool = False, tiered_prefixes: bool = False,
                          dense_prefixes: bool = False, direct_runs: bool = True, stair_sides=None,
+                         protect_levels: bool = True,
                          clock_bits=(), clock_port_entities=()) -> tuple[LocalTile,...]:
     """Allocate parent escape prefixes in height order, then route bounded domains.
 
@@ -1009,7 +1010,8 @@ def plan_bounded_domains(physicals: Sequence[PhysicalNetlist], *, branch_y: int,
         from .parent_density import parent_escapes
         escapes, direct = parent_escapes(physicals, access, tuple(obstacle_bounds), branch_y,
             _PrefixReservations(points, obstacles), clock_bits, clock_port_entities, minimum_y,
-            endpoint_bounds, north_lane_limit, bank_ids, direct_runs, stair_sides)
+            endpoint_bounds, north_lane_limit, bank_ids, direct_runs, stair_sides,
+            protect_levels=protect_levels)
     elif len(bank_loads) > 1 or local_columns:
         modes = {point: access[point] for point in points}
         boxes = tuple(obstacle_bounds)

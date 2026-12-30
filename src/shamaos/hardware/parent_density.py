@@ -240,7 +240,8 @@ def _clear_stairs(direct, others, branch_y, *, inset=False, inward=None):
 
 
 def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits, clock_port_entities,
-                   minimum_y, endpoint_bounds, north_lane_limit, bank_ids, direct_runs, stair_sides=None):
+                   minimum_y, endpoint_bounds, north_lane_limit, bank_ids, direct_runs, stair_sides=None,
+                   *, protect_levels=True):
     """Reserve eligible handoffs and place the remaining columns near their peers."""
     from .local_router import _direct_escapes
     direct, targets, banks = {}, {}, {}
@@ -256,7 +257,8 @@ def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits,
                 # cross a whole bank of preassigned stairs. In a large
                 # level layout keep those paths on the routing plane.
                 # The ordinary direct trial still tries them separately.
-                if (pair and (stair_sides is None or len(access)<=128 or pair[0].y==pair[1].y)
+                if (pair and (not protect_levels or stair_sides is None or len(access)<=128
+                              or pair[0].y==pair[1].y)
                         and _reserve(net, *pair, reservations)):
                     direct.update(_direct_escapes(*pair))
                     continue
@@ -280,11 +282,23 @@ def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits,
         else:
             columns[point] = slots.take(point.x, reach, targets[point])
         groups.setdefault(banks[point], []).append(point)
-    for bank in sorted(groups):
-        points = groups[bank]
+    # A lower terminal in one bank must not wall off a higher terminal
+    # in another. The prefix pool and column allocation are shared, but
+    # keep every domain in its own bounded bank for the trunk assignment.
+    # Split the work by elevation before visiting the independent banks.
+    if len(groups)>1:
+        batches = {}
+        for bank,contacts in groups.items():
+            for pin in contacts:
+                batches.setdefault((-pin.y,bank),[]).append(pin)
+    else:
+        batches = groups
+    for batch in sorted(batches):
+        points = batches[batch]
+        horizon = len(groups[batch[1]]) if isinstance(batch,tuple) else len(points)
         escapes.update(_plan_escapes(points, branch_y, access=access, minimum_y=minimum_y,
             endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
-            north_lane_limit=max(128, len(points)) if north_lane_limit is None else north_lane_limit,
+            north_lane_limit=max(128, horizon) if north_lane_limit is None else north_lane_limit,
             reservations=reservations, branch_columns=columns, compact_faces=True, half_pitch=True, close_columns=close))
     return escapes, direct
 
