@@ -50,3 +50,22 @@ def test_shelf_cannot_consume_an_incomplete_root_or_replace_the_producer(tmp_pat
     with pytest.raises(ValueError,match="empty temporary"):
         recenter(dict(top="shama_cpu"),"u_cpu",file,reserve_bytes=0)
     assert file.read_bytes()==b"pinned"
+
+
+def test_folded_controller_must_keep_both_apertures_and_clock_domains():
+    from shamaos.port_shelf import _preserves_timing
+    report = dict(registers=1156,minimum_clock_period_ticks=1919,minimum_hold_margin_ticks=15,
+                  mailboxes=dict(minimum_period_ticks=dict(clk=1540,queue_clk=1923),
+                                 minimum_hold_margin_ticks=5))
+    candidate = deepcopy(report)
+    candidate.update(minimum_clock_period_ticks=1644)
+    candidate["mailboxes"]["minimum_period_ticks"] = dict(clk=1328,queue_clk=1648)
+    assert _preserves_timing(report,candidate)
+    for field in ("clk","queue_clk"):
+        changed = deepcopy(candidate)
+        changed["mailboxes"]["minimum_period_ticks"][field] = 2000
+        assert not _preserves_timing(report,changed)
+        del changed["mailboxes"]["minimum_period_ticks"][field]
+        assert not _preserves_timing(report,changed)
+    candidate["mailboxes"]["minimum_hold_margin_ticks"] -= 1
+    assert not _preserves_timing(report,candidate)

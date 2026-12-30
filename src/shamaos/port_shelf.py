@@ -1,8 +1,8 @@
-"""Move a processor's port subtrees toward the logic they serve.
+"""Move each port group toward the logic it serves.
 
-Start from the real final child geometry. Only the outer routing level
-changes. Its clock tree, directed paths and joint keepouts are constructed
-again and the resulting archive is subject to the ordinary complete seal.
+The optional array layout also reconnects internal logic groups above
+shared wiring planes. Each variant undergoes the ordinary geometry,
+directed signal inventory, matching and timing checks.
 """
 from __future__ import annotations
 
@@ -74,7 +74,42 @@ def centered_root(ctx, root, ceiling, *, clearance=64, apron=64):
     return candidate
 
 
-def _compact(pins, name):
+def _timing(plan,node,name):
+    period = period_for(name)
+    row = analyze_register_timing(plan,node,period_ticks=period)
+    if name=="u_input":
+        from .hardware.input_timing import analyze_input_timing,uses_core_ack
+        row["input_fifo"] = analyze_input_timing(plan,node,core_ack=uses_core_ack(row["registers"]),
+                                               period_ticks=period)
+    elif name=="u_input_capture":
+        from .hardware.capture_timing import analyze_capture_timing
+        row["mailboxes"] = analyze_capture_timing(plan,node)
+    if problem := component_timing_problem(name,row):
+        raise PlacementError("invalid component timing for port compaction: "+problem)
+    return row
+
+
+def _preserves_timing(before,after):
+    if (after["registers"]!=before["registers"]
+            or after["minimum_clock_period_ticks"]>before["minimum_clock_period_ticks"]
+            or after["minimum_hold_margin_ticks"]<before["minimum_hold_margin_ticks"]):
+        return False
+    for key in ("input_fifo","mailboxes"):
+        if key not in before:
+            continue
+        low,high = before[key],after[key]
+        if high["minimum_hold_margin_ticks"]<low["minimum_hold_margin_ticks"]:
+            return False
+        a,b = low["minimum_period_ticks"],high["minimum_period_ticks"]
+        if key=="mailboxes":
+            if a.keys()!=b.keys() or any(b[k]>a[k] for k in a):
+                return False
+        elif b>a:
+            return False
+    return True
+
+
+def _compact(pins, name, *, fold=False):
     graph, plan = restart.load_plan(pins["mapped"],pins["mapped_sha256"],pins["top"],
                                     pins["graph_plan"],pins["graph_plan_sha256"])
     artifact = Path(pins["artifact"])
@@ -83,34 +118,41 @@ def _compact(pins, name):
     # The original source and the rebuilt map must agree even on a cache hit.
     original = BoundedPartition(graph,plan,before,floor,roof)
     original.audit()
-    period = period_for(name)
-    old = analyze_register_timing(plan,before,period_ticks=period)
-    if (problem := component_timing_problem(name,old)):
-        raise ValueError("invalid source for port compaction: "+problem)
+    old = _timing(plan,before,name)
+    # Record the entire original geometry before consuming private children.
+    # Their old clock overrides and their origin can change during a fold.
+    prior = io._measure(before)
     ctx = restart._routing_context(plan,floor,roof,low_profile=True,dense_logic=True,compact_io=True,
                                   compact_wiring=True,clock_only_padding=True,group_port_nets=True)
     ctx.native_layout = ctx.stacked_rows = True
-    trial = centered_root(ctx,before,roof)
-    if trial.unique_blocks >= before.unique_blocks or any(
-            getattr(trial.bounds.size,k)>getattr(before.bounds.size,k) for k in ("x","z")):
-        raise PlacementError("elevating the port groups increased circuit cost")
-    prior, after = io._measure(before), io._measure(trial)
-    if after[0]>prior[0]:
-        raise PlacementError("elevating the port groups increased occupancy")
+    if fold:
+        from .hardware.array_fold import PATTERNS, fold_array
+        pattern = PATTERNS[name]
+        packed = fold_array(ctx,before,roof,pattern)
+        # Keep the capture port strip under the FIFO's incoming wires.
+        # The two circuits need separate clock contacts on the same side.
+        limit = min(roof,floor+304) if name=="u_input_capture" else roof
+        trial = centered_root(ctx,packed,limit,clearance=pattern.front,apron=pattern.apron)
+    else:
+        trial = centered_root(ctx,before,roof)
+    # An individual folded circuit can trade width for depth. Both complete
+    # board dimensions are checked separately when comparing connected boards.
+    after = io._measure(trial)
+    if after[1]>=prior[1] or after[0]>prior[0] or after[2]>prior[2] or (
+            not fold and any(getattr(trial.bounds.size,k)>getattr(before.bounds.size,k) for k in ("x","z"))):
+        raise PlacementError("the connector or array layout increased circuit cost")
     trial.packing.update(previous_occupied_chunks=prior[0], previous_blocks=prior[1])
     result = finish_parent(trial)
-    timing = analyze_register_timing(plan,result,period_ticks=period)
-    if (component_timing_problem(name,timing) or timing["registers"]!=old["registers"]
-            or timing["minimum_clock_period_ticks"]>old["minimum_clock_period_ticks"]
-            or timing["minimum_hold_margin_ticks"]<old["minimum_hold_margin_ticks"]):
+    if not _preserves_timing(old,_timing(plan,result,name)):
         raise PlacementError("elevating the port groups worsened register timing")
     return result
 
 
-def recenter(pins, name, destination, *, reserve_bytes=8<<30):
+def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False):
     """Return new inputs for seal_placement. Never change the producer's files."""
-    if (name,pins["top"]) not in (("u_cpu","shama_cpu"),("u_gpu","shama_gpu")):
-        raise ValueError("only the two measured array processors support this routing recipe")
+    from .hardware.array_fold import PATTERNS
+    if name not in (PATTERNS if fold else ("u_cpu","u_gpu")) or pins["top"]!="shama_"+name[2:]:
+        raise ValueError("unrecognized circuit or routing recipe")
     target = Path(destination).resolve()
     if target.exists() or target in {Path(pins[k]).resolve() for k in ("mapped","graph_plan","artifact")}:
         raise ValueError("port compaction needs its own empty temporary destination")
@@ -121,7 +163,7 @@ def recenter(pins, name, destination, *, reserve_bytes=8<<30):
                    str(pins["graph_plan"]):pins["graph_plan_sha256"],str(pins["artifact"]):pins["expected_sha256"]}
         cp.verify_files(sources)
         try:
-            result = _compact(pins,name)
+            result = _compact(pins,name,fold=fold)
         except ClockCapacityError as error:
             raise PlacementError("new clock contact has no safe matched path") from error
         restart._publish(target,lambda stream:ChunkedWriter(stream,protocol=5).dump(result),reserve_bytes)
