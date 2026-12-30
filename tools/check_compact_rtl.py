@@ -18,13 +18,15 @@ ROOT = Path(__file__).resolve().parents[1]
 DIVIDER = format(17, "032b")
 
 
-def verify_hierarchy(modules):
+def verify_hierarchy(modules, *, register_bank=False):
     soc = modules["shama_soc"]
     if soc.get("parameter_default_values", {}).get("CORE_DIV_BIT") != DIVIDER:
         raise ValueError("the source check requires the physical divider at bit 17")
     implementations = dict((*system_build.PARTITION_SPECS, *system_build.INPUT_HELPERS))
     macros = {name: "shama_stack_bank" for group in system_build.PRIVATE_BANKS.values() for name in group}
     macros["u_panel_pulse"] = "shama_input_latch_bank"
+    if register_bank:
+        macros["u_registers"] = "shama_register_bank"
     cells = dict(soc["cells"])
     for name, expected in (implementations | macros).items():
         cell = cells.get(name)
@@ -49,6 +51,9 @@ def verify_hierarchy(modules):
         raise ValueError("unexpected compact component inventory")
     top = dict(soc, cells=cells)
     system_build.verify_flash_bus(top)
+    if register_bank:
+        from shamaos.register_links import verify_register_links
+        verify_register_links(top)
     if verify_panel_links(top) != InputSchedule(0):
         raise ValueError("source must start with input timer tap 0")
     return {
@@ -67,11 +72,11 @@ def verify_hierarchy(modules):
     }
 
 
-def read_hierarchy(yosys="yosys", *, optimize=False, balanced=False):
+def read_hierarchy(yosys="yosys", *, optimize=False, balanced=False, register_bank=False):
     """Read the connected source graph, without mapping gates or placing blocks."""
     tool = machine_build._tool(yosys)
     sources = system_build._flash_os_sources([ROOT / name for name in system_build.SOC_RTL_FILES],
-                                              ROOT, balanced=balanced)
+                                              ROOT, balanced=balanced, register_bank=register_bank)
     before = machine_build._sources(ROOT)
     with tempfile.TemporaryDirectory(prefix="shamaos-source-") as directory:
         output = Path(directory) / "soc.json"
@@ -85,11 +90,13 @@ def read_hierarchy(yosys="yosys", *, optimize=False, balanced=False):
         if machine_build._sources(ROOT) != before:
             raise ValueError("hardware sources changed during verification")
         modules = json.loads(output.read_bytes())["modules"]
-        report = verify_hierarchy(modules)
+        report = verify_hierarchy(modules,register_bank=register_bank)
     report.update(yosys=tool["version"], source_digest=machine_build._digest(before),
                   warnings=sorted(set(result.stderr.splitlines())))
     if balanced:
         report["architecture"] = "balanced"
+    if register_bank:
+        report["register_file"] = "shared_write"
     return report, modules
 
 

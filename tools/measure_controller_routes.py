@@ -160,7 +160,8 @@ def measure(estimate, *, memory_options=False,jobs=1):
     if estimate["planning_digest"] != digest:
         raise ValueError("refresh the source estimate before measuring the controller routes")
     balanced = estimate["hierarchy"].get("architecture")=="balanced"
-    hierarchy, modules = read_hierarchy(optimize=True, balanced=balanced)
+    hierarchy, modules = read_hierarchy(optimize=True, balanced=balanced,
+        register_bank=estimate["hierarchy"].get("register_file")=="shared_write")
     if hierarchy["source_digest"] != estimate["hierarchy"]["source_digest"]:
         raise ValueError("controller and estimate RTL sources differ")
     device = estimate["device_fixture"]

@@ -72,7 +72,8 @@ def project_mask(forecast,scenario,yosys):
     if forecast["planning_digest"] != planning_digest(ROOT,g):
         raise ValueError("planner changed, regenerate the estimate first")
     balanced = forecast["hierarchy"].get("architecture")=="balanced"
-    current,modules = model.read_hierarchy(yosys,optimize=True,balanced=balanced)
+    current,modules = model.read_hierarchy(yosys,optimize=True,balanced=balanced,
+        register_bank=forecast["hierarchy"].get("register_file")=="shared_write")
     if current["source_digest"] != forecast["hierarchy"]["source_digest"]:
         raise ValueError("RTL changed, regenerate the estimate first")
     signals = []
@@ -81,7 +82,8 @@ def project_mask(forecast,scenario,yosys):
         raise ValueError("widths or signal inventory changed")
     pins = model._pin_columns(g,modules["shama_soc"]["ports"],signals)
     sizes = model._sizes(names,weights,current["external_bits"],1.,1.,(266,278,110),
-                         geometry=g,compact_clock=forecast["compact_clock"])
+                         geometry=g,compact_clock=forecast["compact_clock"],
+                         register_charge=forecast.get("register_charge"))
     for k,d in scenario["modules"].items():
         sizes[k] = model.Estimate(d["x"],d["z"],d["occupied"],d["assumed_height_blocks"])
     placement = {None:(0,0),**scenario["estimated_centers_x_and_fronts_z"]}

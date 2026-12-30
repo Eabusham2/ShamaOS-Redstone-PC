@@ -177,7 +177,7 @@ def _graph(modules, *, signals=None):
                            "CLOCK_PROFILE", "DFF_CLOCK_RECEIPT", "AO21", "AO22", "BUF",
                            "CARRY_JOIN", "OR4", "OR8")):
                 costs[kind] += _weight(cell)
-            elif kind not in ("shama_stack_bank","shama_input_latch_bank") and (descend or instance not in names):
+            elif kind not in ("shama_stack_bank","shama_input_latch_bank","shama_register_bank") and (descend or instance not in names):
                 raise ValueError(f"unmodeled physical instance in compact hierarchy: {kind}")
         return sum(costs.values())
 
@@ -196,8 +196,11 @@ def _graph(modules, *, signals=None):
     links = defaultdict(set)
     drivers = {}
     for name, cell in top["cells"].items():
-        owner = name
-        if name not in names:
+        # The alternate three-port file is part of the CPU in this
+        # projection. Its private harness is charged separately. The full
+        # router keeps the actual 849-pin component distinct throughout.
+        owner = "u_cpu" if name=="u_registers" else name
+        if owner not in names:
             q = cell["connections"].get("Q", ())
             meter = (cell["type"]=="$dff" and q and counters.issuperset(q))
             outer = cell["type"] in ("$dff", "$sdff", "DFF_CLOCK_RECEIPT") and not meter
@@ -223,7 +226,25 @@ def _graph(modules, *, signals=None):
     return names, weights, nets
 
 
-def _sizes(names, weights, pins, scale, aspect, levels, *, geometry=None, compact_clock=False):
+def _register_charge(hierarchy):
+    """Count the full-width register connection fixture once, without scaling it."""
+    if hierarchy.get("register_file")!="shared_write":
+        return None
+    report = json.loads((ROOT/"docs/evidence/register-harness.json").read_bytes())
+    row = report["with_sha_and_r15"]
+    if (report["source"]!=hierarchy["source_digest"] or row["physical_paths"]!=1201
+            or row["interface"]["storage_bits"]!=480 or not row["matched_peer"]["hold_ok"]
+            or not row["matched_peer"]["setup_ok"]):
+        raise ValueError("refresh the complete register interface before estimating its CPU")
+    # Include both the full wire union and the full body, allowing room
+    # even where the two overlap. The routed position may differ.
+    return dict(bank_chunks=row["bank_footprint"]["occupied_horizontal_chunks"],
+                wire_chunks=row["wires"]["exact_chunk_count"],
+                method="Full register-file fixture with SHA, trap taps and a terminal strip inside CPU projection")
+
+
+def _sizes(names, weights, pins, scale, aspect, levels, *, geometry=None, compact_clock=False,
+           register_charge=None):
     unit = FIFO_CELLS / REFERENCE_FIFO_WEIGHT
     values = {None: Estimate(math.ceil(pins/4), 4, 0, 20),
               "u_panel_pulse": PULSE_BANK,
@@ -238,8 +259,12 @@ def _sizes(names, weights, pins, scale, aspect, levels, *, geometry=None, compac
         ratio, fill = CONTROLLER_SHAPE if controller else LOGIC_SHAPE
         ratio *= aspect
         occupied = weight*rate*unit*scale
+        if name=="u_cpu" and register_charge:
+            occupied += register_charge["bank_chunks"] + register_charge["wire_chunks"]
         area = occupied/fill
         height = levels[2] if name == "u_panel_sample" else levels[int(controller)]
+        if name=="u_cpu" and register_charge:
+            height = max(height,279)
         values[name] = Estimate(round(math.sqrt(area*ratio)), round(math.sqrt(area/ratio)),
                                 round(occupied), height)
     if set(values) != set(names):
@@ -702,7 +727,7 @@ def controller_projection(estimate, modules, geometry, controllers):
     pin_orders = _pin_columns(geometry, ports, signals)
     compact = estimate.get("compact_clock",False)
     sizes = _sizes(names, weights, estimate["hierarchy"]["external_bits"], 1., 1., (266, 278, 110),
-                   geometry=geometry, compact_clock=compact)
+                   geometry=geometry, compact_clock=compact,register_charge=estimate.get("register_charge"))
     for name, record in controllers.items():
         row = record["shape"]
         sizes["u_"+name] = Estimate(row["x"], row["z"], row["occupied"], row["max_y"]-row["min_y"]+1)
@@ -723,6 +748,7 @@ def estimate(hierarchy, modules, *, memory=None):
     regular_fabric_resources(geometry, footprints=footprints)
     devices = _devices(footprints)
     compact = hierarchy.get("architecture")=="balanced"
+    register_charge = _register_charge(hierarchy)
     leads = _counter_leads(modules["shama_soc"],compact_clock=compact)
     device_fixture = None
     signals = []
@@ -736,7 +762,7 @@ def estimate(hierarchy, modules, *, memory=None):
     scenarios = {}
     for profile, (scale, ratio, heights) in profiles.items():
         sizes = _sizes(names, weights, hierarchy["external_bits"], scale, ratio, heights, geometry=geometry,
-                       compact_clock=compact)
+                       compact_clock=compact,register_charge=register_charge)
         result = _choose_layout(names, nets, sizes, leads, pin_orders)
         trials, _, kind, _, (logic, _, _) = result
         if device_fixture is None:
@@ -756,7 +782,7 @@ def estimate(hierarchy, modules, *, memory=None):
     if source != planning_digest(ROOT,geometry):
         raise ValueError("geometry or planner changed during estimation")
     return {
-        "planning_digest":source,
+        "planning_digest":source, "register_charge":register_charge,
         "scope": "Source-based planning estimate using approximate logic sizes and contacts.",
         "measured_complete_machine": False, "native_timing_verified": False,
         "units": {"x": "chunks", "z": "chunks", "occupied": "horizontal chunks"},
@@ -788,6 +814,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--yosys", default="yosys")
     parser.add_argument("--profile", choices=("reference","balanced"))
+    parser.add_argument("--register-bank",action="store_true",
+                        help="estimate the alternate shared-write CPU including its full fixture")
     parser.add_argument("--storage", choices=("reference","1","16","32"),
                         help="override fixed geometry with a specific memory candidate")
     parser.add_argument("--report", type=Path, default=Path("build/chunk-estimate.json"))
@@ -797,7 +825,8 @@ def main():
     if args.storage:
         staggered = args.storage!="reference"
         memory = dict(staggered=staggered, decoder_branches=int(args.storage) if staggered else 1)
-    report = estimate(*read_hierarchy(args.yosys, optimize=True, balanced=profile!="reference"), memory=memory)
+    report = estimate(*read_hierarchy(args.yosys, optimize=True, balanced=profile!="reference",
+                                      register_bank=args.register_bank), memory=memory)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2, sort_keys=True)+"\n")
     print(report["scope"])

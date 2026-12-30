@@ -140,6 +140,9 @@ def planning_digest(root, geometry):
     files = [*package.rglob("*.py"),*(package / "hardware/data").glob("*.blocks.xz"),
              *(root / "tools" / f for f in ("estimate_chunks.py","device_floorplan.py","check_compact_rtl.py"))]
     hashes = _sources(root)
+    fixture = root / "docs/evidence/register-harness.json"
+    if fixture.is_file():
+        files.append(fixture)
     for path in files:
         hashes[path.relative_to(root).as_posix()] = sha256(path.read_bytes()).hexdigest()
     payload = dict(geometry=asdict(geometry),files=hashes)
