@@ -321,6 +321,13 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
     circuits = (baseline,*alternatives)
     if moved_layouts and (qualify is None or refine_wiring is None):
         raise ValueError("a moved layout needs wire comparison and timing validation")
+    if len(circuits) == 1 and not moved_layouts and qualify is not None:
+        transport = getattr(baseline.shell.wiring, "panel_report", None)
+        schedule = getattr(baseline.shell.wiring, "panel_schedule", None)
+        if transport and schedule and transport.get("feedback_minimum_ticks",0)>schedule.capture:
+            from .clock_profile import MailboxWindow
+            raise MailboxWindow(transport["feedback_minimum_ticks"])
+
     # Read each component archive once, including the sub-chunk phases
     # of any rigid moves that will be checked against the routed winner.
     variants = [dict(logic.partitions) for logic in (*circuits,*moved_layouts)]

@@ -86,6 +86,15 @@ def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0):
                         critical=max(needs,key=needs.get), native_runtime_verified=False)
 
 
+class MailboxWindow(ValueError):
+    """An already wired panel requires a longer producer interval."""
+    def __init__(self, minimum):
+        if type(minimum) is not int or minimum < 1:
+            raise ValueError("invalid observed mailbox interval")
+        super().__init__(f"input feedback needs {minimum} ticks")
+        self.minimum = minimum
+
+
 def connect_local_clock(bridge, fifo, parts, connect):
     """Bind real receiver periods first. Widen only when routes require it."""
     from .hardware.partition_placement import PlacementError
@@ -103,6 +112,16 @@ def connect_local_clock(bridge, fifo, parts, connect):
             tried.add(schedule)
             try:
                 logic, minimum, bound = connect(schedule)
+            except MailboxWindow as error:
+                if error.minimum <= schedule.capture:
+                    raise ValueError("new capture limit would not change the clock") from error
+                # Changing only the CPU tap cannot repair a capture miss.
+                # Rebind the earliest producer edge before any expensive
+                # projection of this inadmissible geometry.
+                feedback = max(feedback, error.minimum)
+                history.append(dict(core_bit=k, capture_bit=schedule.capture_bit,
+                                    feedback_minimum_ticks=feedback, rejected=str(error)))
+                break
             except PlacementError as error:
                 if k == 17:
                     raise

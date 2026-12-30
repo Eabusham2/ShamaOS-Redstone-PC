@@ -51,6 +51,24 @@ def test_feedback_and_delivery_raise_different_taps_without_a_search_loop():
     assert result[-1]["local_ticks"]["input delivery"]==80000
 
 
+def test_capture_miss_rebinds_the_producer_without_trying_a_slower_consumer():
+    bridge,fifo = _reports()
+    calls = []
+    def connect(schedule):
+        calls.append(schedule)
+        if schedule.capture_bit == 1:
+            raise cp.MailboxWindow(410)
+        return object(), 720, 410
+    result = cp.connect_local_clock(bridge,fifo,placed(),connect)
+    assert calls == [InputSchedule(1,9), InputSchedule(2,9)]
+    assert result[-1]["connection_trials"][0]["feedback_minimum_ticks"] == 410
+    assert result[-1]["initial"] == calls[-1].report()
+    def stuck(schedule):
+        raise cp.MailboxWindow(schedule.capture)
+    with pytest.raises(ValueError,match="would not change"):
+        cp.connect_local_clock(bridge,fifo,placed(),stuck)
+
+
 def test_no_local_period_or_missing_hold_proof_cannot_be_overridden_by_the_lever():
     bridge,fifo=_reports()
     with pytest.raises(ValueError,match="cannot settle"):

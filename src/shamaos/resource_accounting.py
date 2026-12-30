@@ -304,6 +304,8 @@ def _bounded_system_resource_preflight(prepared, storage_report):
     def cells(implementation):
         if callable(getattr(implementation, "native_cell_counts", None)):
             return implementation.native_cell_counts()
+        if hasattr(implementation,"cell_variant"):
+            return native_cell_inventory(Counter(implementation.cell_variant(n) for n in implementation.cell_types))
         types = Counter(implementation.cell_types.values())
         return {"cells": len(implementation.cell_origins), "cell_types": dict(types),
                 "literal_cell_placements": sum(_cell_counts(kind)[0] * count for kind, count in types.items()),
