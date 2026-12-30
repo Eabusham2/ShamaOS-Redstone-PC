@@ -86,8 +86,18 @@ def _escape_points(endpoint: Vec3, escape_z: int, branch_x: int, branch_y: int, 
     elif escape_x is None:
         local=Vec3(endpoint.x,endpoint.y,escape_z)
         direction=1 if escape_z >= endpoint.z else -1
+        ramp = landing
+        tail = []
+        if omit_middle:
+            # _plan_escapes has checked and reserved the flat top interval
+            # using occupancy masks. Keep both turns and the entire climb.
+            steps = abs(landing.y-endpoint.y)
+            run = steps + 2*max(0,(steps-1)//10)
+            sign = 1 if landing.x >= endpoint.x else -1
+            ramp = Vec3(endpoint.x+sign*(run+6), landing.y, escape_z)
+            tail = [landing.offset(dx=-sign*i) for i in range(6,-1,-1)]
         prefix=([endpoint.offset(dz=z) for z in range(0,escape_z-endpoint.z+direction,direction)]
-                + _build_stair_points(local,landing,axis="x"))
+                + _build_stair_points(local,ramp,axis="x") + tail)
     else:
         local=Vec3(escape_x,endpoint.y,endpoint.z)
         corner=Vec3(escape_x,branch_y-4,escape_z)
@@ -412,6 +422,7 @@ def _plan_escapes(
     compact_faces: bool = False,
     half_pitch: bool = False,
     close_columns: bool = False,
+    outward_first: bool = False,
     folded=frozenset(),
 ) -> dict[Vec3,_Escape]:
     if isinstance(north_lane_limit,bool) or not isinstance(north_lane_limit,int) or north_lane_limit<1:
@@ -427,7 +438,7 @@ def _plan_escapes(
     # short escape legs instead of cutting through a higher pin's future leg.
     is_wall=lambda p:(access or {}).get(p) in (("wall-south",),("wall-north",))
     def approach(p):
-        east = is_wall(p) and (branch_columns is None or branch_columns[p] >= p.x)
+        east = (is_wall(p) or outward_first) and (branch_columns is None or branch_columns[p] >= p.x)
         return -p.y,-p.x if east else p.x,p.z
     points=sorted(set(points),key=approach)
     reservations = reservations or _PrefixReservations(points, obstacles)
@@ -596,6 +607,19 @@ def _plan_escapes(
                 span = anchor,lo,hi
             args = start,escape_z,candidate,branch_y,escape_x,wall_lead_z,branch_direction
             early = close_columns and not compact_faces and escape_x is None and wall_lead_z is None
+            if (fixed_face and not early and escape_x is None and wall_lead_z is None
+                    and abs(candidate-p.x)-vertical-2*plateaus >= max(16,_LONG_FLAT_RUN)):
+                sign = 1 if candidate>p.x else -1
+                edge = p.x + sign*(vertical+2*plateaus)
+                anchor = Vec3(edge, branch_y-4, escape_z)
+                lo,hi = min(edge,candidate)+7, max(edge,candidate)-7
+                # The flat segment is above the climbing terminal. It has
+                # no own-body exemption except on the same flat access leg.
+                allowed = own if p.y==anchor.y and p.z==anchor.z else None
+                if (reserved_heads.intersects_x(anchor,lo,hi) or placed.blocking_x(anchor,lo,hi)
+                        or volumes.blocking_x(anchor,lo,hi,own=allowed) or blocked_wires.nearby_x(anchor,lo,hi)):
+                    continue
+                span = anchor,lo,hi
             if early:
                 geometry = _escape_points(*args,early_rise=True)
             else:

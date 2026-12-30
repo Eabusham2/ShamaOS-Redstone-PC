@@ -248,3 +248,29 @@ def test_packed_wall_spans_match_literal_reservations(monkeypatch,sign,conflict)
     packed = trial(256)
     assert packed == trial(4096)
     assert (packed[0].wall_lead_z == middle.z) == (conflict=="clear")
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+@pytest.mark.parametrize("face", ["north", "south"])
+@pytest.mark.parametrize("conflict", ["clear", "head", "occupied", "wire", "below", "volume"])
+def test_long_upper_stair_landings_match_literal_reservations(monkeypatch, sign, face, conflict):
+    p = Vec3(-29, -52, 60)
+    middle = Vec3(p.x+sign*600, 244, p.z+(6 if face=="south" else -6))
+    edge = middle.offset(dz=-1, dy=-2)
+    obstacles = {
+        "occupied":[Placement(middle,SUPPORT,"obstacle")],
+        "wire":[Placement(middle.offset(dz=1,dy=1),DUST,"neighbor")],
+        "below":[Placement(middle.offset(dy=-1),DUST,"unusable")],
+    }.get(conflict, ())
+    boxes = [Box(edge, edge)] if conflict == "volume" else []
+    def trial(threshold):
+        monkeypatch.setattr(external_router, "_LONG_FLAT_RUN", threshold)
+        reserved = external_router._PrefixReservations([p], obstacles)
+        if conflict == "head":
+            reserved.heads.add(middle)
+        exits = external_router._plan_escapes([p], 248, access={p:(face,)},
+            branch_columns={p:p.x+sign*1031}, reservations=reserved, obstacle_bounds=boxes)
+        return (exits[p], reserved.reserved.planes, reserved.blocked_wires.planes, reserved.heads.planes)
+    packed = trial(256)
+    assert packed == trial(4096)
+    assert (packed[0].escape_z == middle.z) == (conflict == "clear")
