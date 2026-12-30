@@ -234,6 +234,28 @@ stops before the full block union, casing, Anvil writer or runtime tests. Its
 manifest explicitly records zero world writes. A successful routing report
 alone cannot qualify a release.
 
+### Comparing physical layouts
+
+The compact command accepts three `--profile` choices.
+
+* `reference` uses the original first viable processor layout and compares
+  all four controller shapes.
+* `compare` keeps up to four distinct timed placements per component. It
+  ranks up to eight combinations including the reference, reconnects each
+  to its actual shell, clock and devices, and writes `layout-comparison.json`
+  in the build directory. This option always stops before world writing.
+* `balanced` uses the same search on the first run. Once a matching search
+  has completed it rechecks the reference and winning assignment using
+  their verified component files. A fresh comparison can be requested with
+  `compare`. Add `--route-only` to stop before saving.
+
+The score assigns 25% each to occupied chunks and enclosing area, and
+50% to elapsed redstone ticks. The candidate layouts share the same mapped
+logic. For the same sequence of core edges their tick ratios equal the
+Normal and Turbo period ratios. Reports label that static basis separately
+from observed workloads. Timing failures and regressions in width, depth,
+occupancy, either core setting or the capture period reject a substitution.
+
 Run the following command only when ready to generate the entire PC. Choose
 an empty destination or a closed disposable save created by this generator.
 The command creates a new superflat save itself when needed.

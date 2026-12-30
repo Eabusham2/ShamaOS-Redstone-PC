@@ -55,6 +55,9 @@ def _parser() -> argparse.ArgumentParser:
     gen.add_argument("--logic-backend", choices=("flat", "bounded"),
                      help="explicit physical logic backend; bounded remains experimental and requires all normal validation gates")
     gen.add_argument("--checkpoint-dir", help="resume the compact bounded computer from a trusted local directory")
+    from .optimization import PROFILES
+    gen.add_argument("--profile", choices=PROFILES,
+                     help="physical layout policy; compare runs the full routing search without writing a save")
     gen.add_argument("--yosys", help="path to the Yosys 0.33 executable for the clock-control layout")
     gen.add_argument("--build-dir", help="directory for wiring reports, geometry checks and default checkpoints")
     stop = gen.add_mutually_exclusive_group()
@@ -220,7 +223,12 @@ def main(argv: list[str] | None = None) -> int:
             settings.pop("checkpoint_dir", None)
         if args.yosys:
             settings["yosys"] = args.yosys
-        if args.route_only:
+        from .optimization import profile_for
+        settings["profile"] = args.profile or settings.get("profile", defaults.get("profile", "reference"))
+        profile = profile_for(settings)
+        if profile != "reference" and "checkpoint_dir" not in settings:
+            raise ValueError("layout profiles require the compact generator with a checkpoint directory")
+        if args.route_only or (profile == "compare" and not args.check_only):
             if "checkpoint_dir" not in settings:
                 raise ValueError("--route-only requires the compact generator with a checkpoint directory")
             destination = Path(args.world).resolve()

@@ -114,6 +114,7 @@ def check_inputs(config, world_path):
     from .flash_os import OS_FILE, RESIDENT_BYTES, render_flash_parameters
     from .flashfs import ShamaFS
     from .worldio import WorldWriteError
+    from .optimization import profile_for
     settings = config["generator"]
     destination = Path(world_path).resolve()
     cache = Path(settings["checkpoint_dir"]).resolve()
@@ -182,7 +183,7 @@ def check_inputs(config, world_path):
             raise ValueError(f"expected a directory at {path}")
         return shutil.disk_usage(path).free
     banks = [key for group in system.PRIVATE_BANKS.values() for key in group]
-    return dict(source_inputs="passed", yosys=tool["version"], rtl_files=len(inputs),
+    return dict(source_inputs="passed", profile=profile_for(settings), yosys=tool["version"], rtl_files=len(inputs),
         supervisor_file=OS_FILE, supervisor_bytes=len(ShamaFS.deserialize(image.image).read_file(OS_FILE)),
         supervisor_ram_bytes=RESIDENT_BYTES,
         parsed_compact_units=units, cpu_word_bits=32, architectural_registers=16,
@@ -336,7 +337,8 @@ def _variants(name):
         yield "original", original
 
 
-def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserve, progress):
+def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserve, progress,
+               alternatives=None, shortlist=None):
     settings = dict(surface_y=surface, maximum_y=roof)
     if top == "shama_stack_bank" and any(name in group for group in system.PRIVATE_BANKS.values()):
         from .hardware.stack_bank import place_stack_bank
@@ -355,7 +357,16 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
     # Release every rejected or superseded candidate while comparing.
     retained = stack.enter_context(ExitStack())
     best, details = None, {}
-    for label, options in _variants(name):
+    variants = list(_variants(name))
+    if alternatives is not None and name not in _CONTROLLER_GROUPS:
+        # A different cut can shorten a shared control path that a denser
+        # grouping has to send up to a parent and back down again.
+        variants.append(("local", dict(port_budget=80, stacked_logic=True,
+                                       dense_logic=True, low_profile=True)))
+    viable = {}
+    for label, options in variants:
+        if shortlist is not None and label not in shortlist:
+            continue
         try:
             pins = place_component(mapped, top, work / name / label, progress=event,
                 reserve_bytes=reserve, packed_geometry=True, **settings, **options)
@@ -367,28 +378,51 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
                                  reuse_geometry=True, period_ticks=period_for(name))
         with ExitStack() as trial:
             trial.callback(part.close)
-            problem = component_timing_problem(name, part.register_timing())
+            timing = part.register_timing()
+            problem = component_timing_problem(name, timing)
             if problem:
                 details[label] = dict(rejected=problem, static_violation=True)
                 progress("layout-rejected", name=name, layout=label, reason=problem)
                 continue
-            if name not in _CONTROLLER_GROUPS:
+            if alternatives is None and name not in _CONTROLLER_GROUPS:
                 retained.enter_context(trial.pop_all())
                 return part
             footprint = ChunkFootprint()
             part.add_footprint(footprint)
             summary = footprint.report()
+            intervals = (timing.get("mailboxes") or {}).get("minimum_period_ticks", {})
+            ticks = max(timing.get("minimum_clock_period_ticks") or 0,
+                        timing.get("minimum_period_ticks") or 0, *intervals.values())
             details[label] = dict(**summary, circuit_blocks=part.circuit_blocks,
+                                  local_ticks=ticks, height=part.bounds.size.y,
                                   static_violation=False, geometry_sha256=pins["expected_sha256"])
             cost = (summary["occupied_horizontal_chunks"], part.circuit_blocks,
                     summary["chunk_width"] * summary["chunk_depth"])
-            if best is None or cost < best[0]:
+            if alternatives is not None:
+                viable[label] = part
+                retained.enter_context(trial.pop_all())
+                if best is None or (name in _CONTROLLER_GROUPS and cost < best[0]):
+                    best = cost, label, part
+            elif best is None or cost < best[0]:
                 retained.close()
                 retained.enter_context(trial.pop_all())
                 best = cost, label, part
     if best is None:
         raise PlacementError(f"no routable layout meeting timing for {name}: {details}")
     _, selected, part = best
+    if alternatives is not None:
+        # Preserve the old policy as the first entry. The same geometry can
+        # result from different cut budgets, especially on small circuits.
+        retained_parts = {}
+        seen = set()
+        for key in dict.fromkeys((selected, *viable)):
+            digest = details[key]["geometry_sha256"]
+            if digest not in seen:
+                retained_parts[key] = (viable[key], details[key])
+                seen.add(digest)
+            else:
+                viable[key].close()
+        alternatives[name] = retained_parts
     restart._save_json(work / name / "selection.json", dict(selected=selected, candidates=details), reserve)
     progress("selected", name=name, layout=selected, **details[selected])
     return part
@@ -554,8 +588,12 @@ def _report(stage, *, name, **fields):
 
 
 @contextmanager
-def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, device_geometry=None):
+def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, device_geometry=None,
+                    profile="reference"):
     """Keep temporary cell indexes alive only while the generator consumes them."""
+    from .optimization import beam, profile_for
+
+    profile_for({"profile": profile})
     directory = Path(directory).resolve()
     with restart._writer_lock(directory), ExitStack() as stack:
         restart._check_space(directory, reserve_bytes)
@@ -591,84 +629,146 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                 shell = extra_shell
                 artifacts.append((extracted["instance"], extracted["top"], extra_child))
                 restart._save_json(work / "shell" / "connections.json", extracted, reserve_bytes)
+            alternatives = None if profile == "reference" else {}
+            # An offline comparison is a search hint, never a verification
+            # result. Rebuild the reference and the winning assignment from
+            # their pinned maps, then reconnect and re-time them both.
+            identity = _digest(dict(origin=vars(base_origin), geometry=repr(device_geometry),
+                                    surface=surface, policy=policy, maps=original_shell.parent.name))
+            hint_path = work / "shell" / ("shortlist-" + identity + ".json")
+            hint = None
+            if profile == "balanced" and hint_path.is_file():
+                record = json.loads(hint_path.read_bytes())
+                if record.get("identity") != identity or record.get("digest") != _digest(record.get("items")):
+                    raise ValueError("layout shortlist does not match its source or options")
+                hint = record["items"]
+            def save_hint(report):
+                if not report["reference_qualified"] or hint is not None:
+                    return
+                items = [report["reference"], report["trials"][report["selected"]]["choices"]]
+                restart._save_json(hint_path, dict(identity=identity, digest=_digest(items), items=items),
+                                   reserve_bytes)
+            prepare.save_hint = save_hint
             parts = {}
             for name, top, mapped in artifacts:
                 progress("placing", name=name)
                 component_work = base / "circuits" / cp.sha(mapped) if mapped is not None else work
                 part = _place_one(name, top, mapped, component_work, scratch, stack, surface=surface,
-                                  roof=PARTITION_ROOF, reserve=reserve_bytes, progress=progress)
+                                  roof=PARTITION_ROOF, reserve=reserve_bytes, progress=progress,
+                                  alternatives=alternatives, shortlist=None if hint is None else
+                                  {row[name] for row in hint if name in row})
                 size = part.bounds.size
                 progress("placed", name=name, width=size.x, height=size.y, depth=size.z)
                 parts[name] = part
-            progress("connecting", name="shell")
-            # The global alignment pass will set the precise horizontal origin
-            # using the completed shell's real ports and device contacts.
-            if buffered:
-                from .input_schedule import bind_panel_clocks, delivery_period
-                from .clock_profile import connect_local_clock, restore_compact_routes
-                from .hardware.input_latch_bank import place_input_latch_bank
-                bridge = parts["u_input_capture"].register_timing()["mailboxes"]
-                fifo = parts["u_input"].register_timing()["input_fifo"]
-                for key in ("u_panel_sample", "u_input_capture", "u_input"):
-                    parts[key] = parts.pop(key)
+            prepare.candidates.clear()
+            prepare.reference.clear()
+            prepare.alternates.clear()
+            for name, variants in (alternatives or {}).items():
+                prepare.candidates[name] = {key: meta for key, (_, meta) in variants.items()}
+                prepare.reference[name] = next(iter(variants))
+            fixed_parts = parts
 
-                def initial(candidate):
-                    parts["u_panel_pulse"] = place_input_latch_bank(period_ticks=candidate.capture,
-                        surface_y=surface,maximum_y=PARTITION_ROOF)
-                    path = work / "shell" / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
-                    bind_panel_clocks(shell, path, candidate)
-                    result = connect_components(parts,path,origin=base_origin,minimum_y=minimum_build_y,
-                                                device_geometry=device_geometry)
-                    if result.shell.wiring.panel_schedule != candidate:
-                        raise ValueError("initial routing did not retain the selected local clocks")
-                    return (result, delivery_period(result),
-                            result.shell.wiring.panel_report["feedback_minimum_ticks"])
+            def finish(labels, owner):
+                # The logic and the retap closure must belong to the same
+                # assembly. In particular the FIFO schedule cannot be reused
+                # from a different input layout.
+                parts = fixed_parts.copy()
+                for name, key in labels.items():
+                    parts[name] = alternatives[name][key][0]
+                assembly = work / "shell"
+                if labels != prepare.reference:
+                    assembly = assembly / _digest(labels)
+                    assembly.mkdir(parents=True, exist_ok=True)
+                progress("connecting", name="shell")
+                # The global alignment pass will set the precise horizontal origin
+                # using the completed shell's real ports and device contacts.
+                if buffered:
+                    from .input_schedule import bind_panel_clocks, delivery_period
+                    from .clock_profile import connect_local_clock, restore_compact_routes
+                    from .hardware.input_latch_bank import place_input_latch_bank
+                    bridge = parts["u_input_capture"].register_timing()["mailboxes"]
+                    fifo = parts["u_input"].register_timing()["input_fifo"]
+                    for key in ("u_panel_sample", "u_input_capture", "u_input"):
+                        parts[key] = parts.pop(key)
 
-                schedule, connected, minimum, bound, local_plan = connect_local_clock(
-                    bridge, fifo, parts, initial)
-                connected.shell.source["local_clock_plan"] = local_plan
-                connected.shell.source["input_schedule"] = dict(schedule.report(),
-                    delivery_minimum_ticks=minimum, feedback_minimum_ticks=bound, raw_controls=26,
-                    directed_clock_sinks=1)
-                restart._save_json(work / "shell" / "input-timing.json",
-                                   connected.shell.source["input_schedule"], reserve_bytes)
+                    def initial(candidate):
+                        parts["u_panel_pulse"] = place_input_latch_bank(period_ticks=candidate.capture,
+                            surface_y=surface,maximum_y=PARTITION_ROOF)
+                        path = assembly / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
+                        bind_panel_clocks(shell, path, candidate)
+                        result = connect_components(parts,path,origin=base_origin,minimum_y=minimum_build_y,
+                                                    device_geometry=device_geometry)
+                        if result.shell.wiring.panel_schedule != candidate:
+                            raise ValueError("initial routing did not retain the selected local clocks")
+                        return (result, delivery_period(result),
+                                result.shell.wiring.panel_report["feedback_minimum_ticks"])
 
-                def retap(candidate):
-                    # Keep all physical child placements and their exact
-                    # order. Refit only the shell and exterior connections.
-                    if candidate.capture_bit != schedule.capture_bit or candidate.core_bit == schedule.core_bit:
-                        raise ValueError("unexpected clock retap request")
-                    progress("retiming", name="shell", core_bit=candidate.core_bit)
-                    path = work / "shell" / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
-                    bind_panel_clocks(shell, path, candidate)
-                    frame = connected.shell.physical
-                    source = connected.shell.source
-                    trial = prepare_bounded_logic(path, shell_top="shama_soc", partitions=dict(connected.partitions),
-                        shell_origin=frame.origin, branch_y=frame.routing_branch_y, trunk_y=frame.routing_trunk_y,
-                        front_clearance=source["front_clearance_blocks"], compact_routes=True,
-                        compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
-                        device_geometry=device_geometry, from_east=source.get("east_sweep",False))
-                    trial = restore_compact_routes(trial)
-                    minimum = delivery_period(trial)
-                    bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]
-                    if (trial.shell.wiring.panel_schedule != candidate or minimum>candidate.queue
-                            or bound>candidate.capture):
-                        raise ValueError("new profile leaves insufficient mailbox time")
-                    trial.shell.source.update(layout=source["layout"], local_clock_plan=local_plan,
-                        input_schedule=dict(candidate.report(), delivery_minimum_ticks=minimum,
-                            feedback_minimum_ticks=bound, raw_controls=26, directed_clock_sinks=1))
-                    if extracted is not None:
-                        trial.shell.source["shell_partition"] = extracted
-                    return trial
+                    schedule, connected, minimum, bound, local_plan = connect_local_clock(
+                        bridge, fifo, parts, initial)
+                    connected.shell.source["local_clock_plan"] = local_plan
+                    connected.shell.source["input_schedule"] = dict(schedule.report(),
+                        delivery_minimum_ticks=minimum, feedback_minimum_ticks=bound, raw_controls=26,
+                        directed_clock_sinks=1)
+                    restart._save_json(assembly / "input-timing.json",
+                                       connected.shell.source["input_schedule"], reserve_bytes)
 
-                prepare.retap = retap
+                    def retap(candidate):
+                        # Keep all physical child placements and their exact
+                        # order. Refit only the shell and exterior connections.
+                        if candidate.capture_bit != schedule.capture_bit or candidate.core_bit == schedule.core_bit:
+                            raise ValueError("unexpected clock retap request")
+                        progress("retiming", name="shell", core_bit=candidate.core_bit)
+                        path = assembly / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
+                        bind_panel_clocks(shell, path, candidate)
+                        frame = connected.shell.physical
+                        source = connected.shell.source
+                        trial = prepare_bounded_logic(path, shell_top="shama_soc", partitions=dict(connected.partitions),
+                            shell_origin=frame.origin, branch_y=frame.routing_branch_y, trunk_y=frame.routing_trunk_y,
+                            front_clearance=source["front_clearance_blocks"], compact_routes=True,
+                            compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
+                            device_geometry=device_geometry, from_east=source.get("east_sweep",False))
+                        trial = restore_compact_routes(trial)
+                        minimum = delivery_period(trial)
+                        bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]
+                        if (trial.shell.wiring.panel_schedule != candidate or minimum>candidate.queue
+                                or bound>candidate.capture):
+                            raise ValueError("new profile leaves insufficient mailbox time")
+                        trial.shell.source.update(layout=source["layout"], local_clock_plan=local_plan,
+                            input_schedule=dict(candidate.report(), delivery_minimum_ticks=minimum,
+                                feedback_minimum_ticks=bound, raw_controls=26, directed_clock_sinks=1))
+                        if extracted is not None:
+                            trial.shell.source["shell_partition"] = extracted
+                        return trial
+
+                    owner.retap = retap
+                else:
+                    connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y,
+                                                   device_geometry=device_geometry)
+                if extracted is not None:
+                    cp.verify_files({str(original_shell): extracted["source_sha256"],
+                                     str(shell): extracted["shell_sha256"],
+                                     str(extra_child): extracted["child_sha256"]})
+                    connected.shell.source["shell_partition"] = extracted
+                return connected
+
+            def make_factory(labels):
+                def build(**_):
+                    return finish(labels, build)
+                return build
+
+            if hint is not None:
+                if (len(hint)!=2 or hint[0] != prepare.reference or hint[1].keys() != prepare.reference.keys()
+                        or any(v not in prepare.candidates[k] for k,v in hint[1].items())):
+                    raise ValueError("stale layout shortlist, rerun with --profile compare")
+                assignments = [] if hint[0] == hint[1] else [hint[1]]
             else:
-                connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y,
-                                               device_geometry=device_geometry)
-            if extracted is not None:
-                cp.verify_files({str(original_shell): extracted["source_sha256"],
-                                 str(shell): extracted["shell_sha256"],
-                                 str(extra_child): extracted["child_sha256"]})
-                connected.shell.source["shell_partition"] = extracted
-            return connected
+                assignments = [dict(keys) for keys in beam(prepare.candidates)[1:]]
+            for labels in assignments:
+                prepare.alternates.append((labels, make_factory(labels)))
+            return finish(prepare.reference, prepare)
+
+        prepare.candidates = {}
+        prepare.reference = {}
+        prepare.alternates = []
+        prepare.profile = profile
         yield prepare

@@ -128,8 +128,8 @@ Each change reconnects both selector inputs and the CPU time counter.
 The generator restores short data and clock routes when they still fit
 and checks setup, hold, memory transactions, private storage, timer
 capture, display latches, input acknowledgment and STEP. A candidate
-replacing a working route may increase a footprint dimension or occupied
-count by at most 1%. If every tap fails, no world can be emitted.
+replacing a working route must fit within its width, depth and occupied
+chunk count. If every tap fails, no world can be emitted.
 [Selection tests](../tests/test_clock_choices.py) cover a failed first tap,
 slower recovery and mismatches between the limiting path and the report.
 

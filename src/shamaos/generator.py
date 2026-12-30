@@ -763,7 +763,11 @@ def write_available_placements(
         paired = (geometry.memory_across and geometry.compact_regular_layout and
                   geometry.display_orientation=="upright" and
                   (geometry.pixel_pitch_x,geometry.pixel_pitch_y)==(3,2))
-        with machine_factory(directory, device_geometry=geometry if paired else None) as factory:
+        from .optimization import profile_for
+        profile = profile_for(options)
+        if profile == "compare" and not options.get("route_only"):
+            raise ValueError("comparison is a routing-only operation")
+        with machine_factory(directory, device_geometry=geometry if paired else None, profile=profile) as factory:
             result = _generate_machine(world_path, config, plan, logic_factory=factory)
         # Keep the caller's subsequent manifest in the exact frame written.
         if result.system_metadata.get("storage_layout_rejection"):
@@ -773,6 +777,26 @@ def write_available_placements(
 
 
 def _connect_devices(config, build_dir, logic_factory):
+    """Rewire the shell and all external contacts for each retained assignment."""
+    from .optimization import compare_routes
+    profile = getattr(logic_factory, "profile", "reference")
+    if profile == "reference":
+        return _route_candidate(config, build_dir, logic_factory)
+
+    def trials():
+        # The first call prepares the component alternatives while mapping
+        # the machine once. Each later call reuses those exact sealed parts.
+        yield logic_factory.reference, lambda: _route_candidate(config, build_dir, logic_factory)
+        for labels, build in logic_factory.alternates:
+            yield labels, lambda build=build: _route_candidate(config, build_dir, build)
+
+    result = compare_routes(logic_factory.reference, trials(), profile=profile, choices=logic_factory.candidates)
+    logic_factory.save_hint(result[2]["optimization"])
+    write_manifest(build_dir / "layout-comparison.json", result[2]["optimization"])
+    return result
+
+
+def _route_candidate(config, build_dir, logic_factory):
     """Try the transverse banks, reusing the same sealed logic for a fallback."""
     from .system_build import DeviceRoutingError, prepare_system
     from .system_compaction import choose_timed_alignment

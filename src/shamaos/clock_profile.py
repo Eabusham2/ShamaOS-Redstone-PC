@@ -387,9 +387,9 @@ def select_routed_profile(original, reconnect):
             after = measured["computer"]
             # Keep a working reference compact. If the original failed
             # timing it cannot be used to veto a safe route on size alone.
-            if not recovery and any(100*after[k] > 101*before[k] for k in
+            if not recovery and any(after[k] > before[k] for k in
                     ("occupied_horizontal_chunks","chunk_width","chunk_depth")):
-                raise ValueError("retimed layout increases a footprint dimension by over one percent")
+                raise ValueError("retimed layout increases the occupied count or a footprint dimension")
         except (ValueError, WorldWriteError) as error:
             trials.append({"core_bit":schedule.core_bit,"rejected":str(error)[:300]})
             continue
