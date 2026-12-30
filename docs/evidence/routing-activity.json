@@ -1,0 +1,126 @@
+{
+  "scope": "Small matched MCHPRS fixtures, excluding initialization. No full-machine inference.",
+  "counters": "Scheduled redstone tick callbacks and distinct placed block states changed between consecutive end-of-tick samples. Intra-tick neighbor calls excluded.",
+  "gates": {
+    "reference": {
+      "end_of_tick_state_changes": 6216,
+      "peak_state_changes": 13,
+      "positions": 1388,
+      "scheduled_events": 1228,
+      "ticks": 8640,
+      "chunks": 12,
+      "longest_wire_ticks": 19
+    },
+    "local": {
+      "end_of_tick_state_changes": 1932,
+      "peak_state_changes": 6,
+      "positions": 430,
+      "scheduled_events": 584,
+      "ticks": 8640,
+      "chunks": 8,
+      "longest_wire_ticks": 2
+    }
+  },
+  "clock": {
+    "50": {
+      "reference": {
+        "end_of_tick_state_changes": 2460,
+        "peak_state_changes": 23,
+        "positions": 820,
+        "scheduled_events": 354,
+        "ticks": 304,
+        "chunks": 26,
+        "matched_arrival_ticks": 84
+      },
+      "shared": {
+        "end_of_tick_state_changes": 2244,
+        "peak_state_changes": 28,
+        "positions": 748,
+        "scheduled_events": 318,
+        "ticks": 304,
+        "chunks": 23,
+        "matched_arrival_ticks": 82
+      }
+    },
+    "135": {
+      "reference": {
+        "end_of_tick_state_changes": 2964,
+        "peak_state_changes": 33,
+        "positions": 988,
+        "scheduled_events": 528,
+        "ticks": 395,
+        "chunks": 32,
+        "matched_arrival_ticks": 175
+      },
+      "shared": {
+        "end_of_tick_state_changes": 2244,
+        "peak_state_changes": 21,
+        "positions": 748,
+        "scheduled_events": 444,
+        "ticks": 395,
+        "chunks": 23,
+        "matched_arrival_ticks": 167
+      }
+    },
+    "200": {
+      "reference": {
+        "end_of_tick_state_changes": 3324,
+        "peak_state_changes": 22,
+        "positions": 1108,
+        "scheduled_events": 648,
+        "ticks": 464,
+        "chunks": 35,
+        "matched_arrival_ticks": 244
+      },
+      "shared": {
+        "end_of_tick_state_changes": 2316,
+        "peak_state_changes": 17,
+        "positions": 772,
+        "scheduled_events": 540,
+        "ticks": 464,
+        "chunks": 23,
+        "matched_arrival_ticks": 232
+      }
+    },
+    "350": {
+      "reference": {
+        "end_of_tick_state_changes": 4260,
+        "peak_state_changes": 33,
+        "positions": 1420,
+        "scheduled_events": 954,
+        "ticks": 624,
+        "chunks": 44,
+        "matched_arrival_ticks": 404
+      },
+      "shared": {
+        "end_of_tick_state_changes": 3252,
+        "peak_state_changes": 22,
+        "positions": 1084,
+        "scheduled_events": 846,
+        "ticks": 624,
+        "chunks": 35,
+        "matched_arrival_ticks": 394
+      }
+    },
+    "500": {
+      "reference": {
+        "end_of_tick_state_changes": 5124,
+        "peak_state_changes": 31,
+        "positions": 1708,
+        "scheduled_events": 1248,
+        "ticks": 784,
+        "chunks": 53,
+        "matched_arrival_ticks": 564
+      },
+      "shared": {
+        "end_of_tick_state_changes": 4116,
+        "peak_state_changes": 27,
+        "positions": 1372,
+        "scheduled_events": 1128,
+        "ticks": 784,
+        "chunks": 44,
+        "matched_arrival_ticks": 552
+      }
+    }
+  }
+}

@@ -60,6 +60,8 @@ struct Case {
     initial_ticks: usize,
     #[serde(default)]
     capture_trace: bool,
+    #[serde(default)]
+    measure_activity: bool,
     steps: Vec<Step>,
 }
 
@@ -189,6 +191,7 @@ impl Runtime {
 
 fn validate_backend(case: &Case, world: &TestWorld) {
     if case.backend == Backend::Compiled {
+        assert!(!case.measure_activity, "activity requires the interpreted tick queue");
         assert!(cfg!(feature = "owned_compiler"), "compiled backend requires a prepared owned engine (--features owned_compiler)");
         for step in &case.steps {
             assert!(step.drive.is_empty(), "compiled backend does not support drive topology changes; use actual lever/button blocks");
@@ -201,6 +204,11 @@ fn validate_backend(case: &Case, world: &TestWorld) {
 }
 
 fn tick(world: &mut TestWorld) {
+    tick_events(world);
+}
+
+fn tick_events(world: &mut TestWorld) -> usize {
+    let mut count = 0;
     world.to_be_ticked.sort_by_key(|entry| (entry.ticks_left, entry.tick_priority));
     for entry in &mut world.to_be_ticked {
         entry.ticks_left = entry.ticks_left.saturating_sub(1);
@@ -208,7 +216,9 @@ fn tick(world: &mut TestWorld) {
     while world.to_be_ticked.first().is_some_and(|entry| entry.ticks_left == 0) {
         let entry = world.to_be_ticked.remove(0);
         mchprs_redstone::tick(world.get_block(entry.pos), world, entry.pos);
+        count += 1;
     }
+    count
 }
 
 fn use_block(world: &mut TestWorld, p: BlockPos) {
@@ -260,11 +270,26 @@ fn main() {
     // State-backed observations keep the ordinary cheap flush-only path.
     let needs_block_entities = case.blocks.iter().any(|placement| matches!(placement.block, Block::Comparator(_)))
         && case.outputs.values().any(|point| world.get_block(pos(*point)).is_solid());
+    // Sample each original position once, even across shared gate contacts.
+    // Driver blocks in the test harness do not belong to the circuit.
+    let mut sampled = Vec::new();
+    if case.measure_activity {
+        let mut points: Vec<_> = case.blocks.iter().map(|b| b.pos).collect();
+        points.sort_unstable();
+        points.dedup();
+        sampled.extend(points.into_iter().map(|p| (pos(p), Block::Air)));
+    }
     case.blocks.clear();
     case.blocks.shrink_to_fit();
     let mut runtime = Runtime::new(&mut world, case.backend);
     for _ in 0..case.initial_ticks { runtime.tick(&mut world); }
     let mut total_ticks = case.initial_ticks;
+    for (p, previous) in &mut sampled {
+        *previous = world.get_block(*p);
+    }
+    let mut events = 0_u64;
+    let mut changes = 0_u64;
+    let mut peak_changes = 0_u64;
     let mut traces: HashMap<String, Vec<bool>> = case.outputs.keys().map(|name| (name.clone(), Vec::new())).collect();
     for (index, step) in case.steps.iter().enumerate() {
         for (name, value) in &step.drive {
@@ -277,7 +302,21 @@ fn main() {
             runtime.use_block(&mut world, pos(*point));
         }
         for offset in 0..step.ticks {
-            runtime.tick(&mut world);
+            if case.measure_activity {
+                events += tick_events(&mut world) as u64;
+                let mut changed = 0_u64;
+                for (p, previous) in &mut sampled {
+                    let current = world.get_block(*p);
+                    if current != *previous {
+                        changed += 1;
+                        *previous = current;
+                    }
+                }
+                changes += changed;
+                peak_changes = peak_changes.max(changed);
+            } else {
+                runtime.tick(&mut world);
+            }
             total_ticks += 1;
             if case.capture_trace || step.continuous {
                 runtime.publish_observations(&mut world, needs_block_entities);
@@ -294,12 +333,20 @@ fn main() {
         }
         verify(&world, &case, &step.expect, index, step.ticks);
     }
-    println!("{}", serde_json::json!({
+    let mut report = serde_json::json!({
         "runtime": "MCHPRS redstone", "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
         "steps": case.steps.len(), "ticks": total_ticks, "status": "passed", "traces": traces,
         "owned_compiler_patch_sha256":if cfg!(feature="owned_compiler") {option_env!("SHAMA_COMPILER_PATCH_SHA256")} else {None},
         "backend": runtime.name(), "has_pending_ticks_after_scenario": runtime.has_pending_ticks(&world),
-    }));
+    });
+    if case.measure_activity {
+        report["activity"] = serde_json::json!({
+            "positions": sampled.len(), "ticks": total_ticks - case.initial_ticks,
+            "scheduled_events": events, "end_of_tick_state_changes": changes,
+            "peak_state_changes": peak_changes,
+        });
+    }
+    println!("{report}");
 }
 
 #[cfg(test)]

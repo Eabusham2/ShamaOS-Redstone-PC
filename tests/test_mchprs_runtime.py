@@ -39,7 +39,8 @@ def coordinates(p):
     return [p.x, p.y, p.z]
 
 
-def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_trace=False, timeout=60, succeeds=True, backend=None, runner=None):
+def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_trace=False, timeout=60,
+             succeeds=True, backend=None, runner=None, measure_activity=False):
     runner = runner or os.environ.get("SHAMA_MCHPRS_RUNNER")
     if not runner or not Path(runner).is_file():
         pytest.skip("actual MCHPRS runner not available; do not claim runtime validation")
@@ -56,6 +57,8 @@ def run_case(placements, inputs, outputs, steps, *, initial_ticks=32, capture_tr
     }
     if backend is not None:
         case["backend"] = backend
+    if measure_activity:
+        case["measure_activity"] = True
     result = subprocess.run([runner], input=json.dumps(case), capture_output=True, text=True, timeout=timeout)
     if not succeeds:
         assert result.returncode != 0, "invalid native interaction was accepted: " + result.stdout
