@@ -438,6 +438,9 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
                 variants.append(("localized", dict(local,localize=True)))
         if compound_map is not None and cp.sha(compound_map)!=cp.sha(mapped):
             variants.append(("compounds", dict(local,port_budget=120)))
+            if shortlist is None or "localized-compounds" in shortlist:
+                if restart.locality_changes_map(compound_map,top,port_budget=120):
+                    variants.append(("localized-compounds",dict(local,port_budget=120,localize=True)))
     viable = {}
     for label, options in variants:
         if shortlist is not None and label not in shortlist:
@@ -446,9 +449,10 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
             # On the two processors this is an emergency spacing fallback.
             # Retain the original selected cut, not every failed fallback.
             continue
-        source = compound_map if label=="compounds" else mapped
+        fused = label in ("compounds","localized-compounds")
+        source = compound_map if fused else mapped
         location = work / name / label
-        if label=="compounds":
+        if fused:
             location = location / cp.sha(source)
         try:
             pins = place_component(source, top, location, progress=event,
