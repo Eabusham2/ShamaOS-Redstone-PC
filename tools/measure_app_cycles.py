@@ -214,16 +214,18 @@ endmodule
 """
 
 
-def measure(*, periodic=False, dashboard=None):
+def measure(*, periodic=False, dashboard=None, balanced=False):
     if dashboard is not None:
         periodic = True
     before = _digest(_sources(ROOT))
     image=build_default_os_image()
     result=dict(rtl_source_digest=before, firmware_sha256=sha256(image.image).hexdigest(),
+                architecture="balanced" if balanced else "reference",
                 scope="Prepared app states in RTL with real adapters, passive memory cells and a short divider",
                 physical_runtime_verified=False, key_samples=[], miner={})
     with tempfile.TemporaryDirectory(prefix="shama-apps-") as work:
-        binary,flash=build_compact_testbench(Path(work),stimulus(image, capture=dashboard is not None),image)
+        binary,flash=build_compact_testbench(Path(work),stimulus(image, capture=dashboard is not None),
+                                             image, balanced=balanced)
         if _digest(_sources(ROOT))!=before:
             raise ValueError("source changed during compilation")
         for job,name in [(3,"editor"),(1,"native"),(2,"software")]:
@@ -236,6 +238,7 @@ def measure(*, periodic=False, dashboard=None):
             if job==1 and dashboard is not None:
                 folder = Path(work)
                 record = dashboard_record(folder, run.stdout, image, before)
+                record["architecture"] = result["architecture"]
                 dashboard.mkdir(exist_ok=True, parents=True)
                 for filename in ("live.hex", "live.png"):
                     (dashboard/filename).write_bytes((folder/filename).read_bytes())
@@ -322,7 +325,8 @@ def dashboard_record(folder, log, image, source_digest):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--periodic",action="store_true",help="Include the next scheduled Miner redraw")
+    parser.add_argument("--balanced",action="store_true",help="use the optimized CPU and GPU")
     parser.add_argument("--live-dashboard", type=Path, help="Capture a native interval and the actual panel rows")
     args=parser.parse_args()
-    report = measure(periodic=args.periodic, dashboard=args.live_dashboard)
+    report = measure(periodic=args.periodic, dashboard=args.live_dashboard, balanced=args.balanced)
     print(json.dumps(report,indent=2))

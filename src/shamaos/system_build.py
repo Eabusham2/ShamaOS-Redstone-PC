@@ -151,18 +151,21 @@ def _private_store_sources(sources, root):
     return _compact_sources(sources, root, root / "rtl/shama_compact_machine.svh")
 
 
-def _flash_os_sources(sources, root, *, compact=True):
+def _flash_os_sources(sources, root, *, compact=True, balanced=False):
     """Select the flash OS before parsing either CPU or shell in all production paths."""
     sources = [source for source in sources if source.stem not in RETIRED_OS_MODULES]
     if compact:
-        return _compact_sources(sources, root, root / "rtl/shama_flash_machine.svh",
+        unit = "shama_balanced_machine.svh" if balanced else "shama_flash_machine.svh"
+        return _compact_sources(sources, root, root / "rtl" / unit,
                                 memory="shama_flash_memory.svh")
+    if balanced:
+        raise ValueError("balanced CPU/GPU need the compact memory and panel interfaces")
     return [root / "rtl/shama_flash_flat.svh" if source == root / "rtl/shama_cpu.sv" else source
             for source in sources if source != root / "rtl/shama_soc.sv"]
 
 
 def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="yosys",
-                         private_stacks=False, private_stores=False):
+                         private_stacks=False, private_stores=False, balanced=False):
     blackboxes = ()
     if private_stores and module_type == "shama_display_bridge":
         return synthesize_json([root / "rtl/shama_compact_display.svh"], top=module_type,
@@ -188,7 +191,7 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
     if private_stores:
         if module_type not in ("shama_gpu", "shama_cpu"):
             raise ValueError("no private memory binding for this partition")
-        sources = _flash_os_sources(sources, root)
+        sources = _flash_os_sources(sources, root, balanced=balanced)
     elif private_stacks:
         if module_type != "shama_cpu":
             raise ValueError("the private stack interface belongs only to the CPU")
@@ -206,7 +209,7 @@ def synthesize_partition(root: Path, module_type: str, output: Path, *, yosys="y
 
 
 def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mapped=None,
-                         private_stacks=False, private_stores=False):
+                         private_stacks=False, private_stores=False, balanced=False):
     """Bind the exact mapped control interface before parameter derivation.
 
     Reading its original parameterized RTL here would allow hierarchy to
@@ -237,7 +240,7 @@ def synthesize_soc_shell(root: Path, output: Path, *, yosys="yosys", clock_mappe
                for name in SOC_RTL_FILES]
     if private_stacks and not private_stores:
         raise ValueError("the complete flash machine requires matching CPU and GPU private stores")
-    sources = _flash_os_sources(sources, root, compact=private_stores)
+    sources = _flash_os_sources(sources, root, compact=private_stores, balanced=balanced)
     macros = (*PARTITION_SPECS, *INPUT_HELPERS) if private_stores else PARTITION_SPECS
     result = synthesize_json(sources, top="shama_soc", output_json=output,
         yosys=yosys, repo_root=root,

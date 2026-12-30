@@ -72,9 +72,10 @@ def _sources(root):
     return {p.relative_to(root).as_posix(): cp.sha(p) for p in sorted(files)}
 
 
-def _check_rtl(root, executable):
+def _check_rtl(root, executable, *, balanced=False):
     """Read the selected compilation units. No hierarchy, mapping or layout."""
-    sources = system._flash_os_sources([root / name for name in system.SOC_RTL_FILES],root)
+    sources = system._flash_os_sources([root / name for name in system.SOC_RTL_FILES],root,
+                                       balanced=balanced)
     # These paths come from the package's fixed source list. They are
     # relative to the checkout so a directory with spaces is unambiguous.
     files = " ".join(f'"{source.relative_to(root).as_posix()}"' for source in sources)
@@ -141,6 +142,8 @@ def check_inputs(config, world_path):
     if contract["errors"]:
         raise ValueError("invalid machine capacity: " + ", ".join(contract["errors"]))
     _check_machine_options(config)
+    profile = profile_for(settings)
+    balanced = profile != "reference"
     if geometry.display_orientation != "upright" or not geometry.memory_binary_rows:
         raise ValueError("the full machine requires the upright screen, physical inputs and synthesized logic")
     if settings.get("bounded_logic"):
@@ -148,6 +151,8 @@ def check_inputs(config, world_path):
     root = system._repo_root()
     inputs = _sources(root)
     required = set(system.SOC_RTL_FILES)
+    if balanced:
+        required.add("rtl/shama_balanced_machine.svh")
     required.update(f"rtl/{top}.sv" for _, top in system.INPUT_HELPERS)
     required.update(("rtl/shama_private_stacks.svh", "rtl/shama_compact_machine.svh", "rtl/shama_compact_memory.svh",
                      "rtl/shama_flash_machine.svh", "rtl/shama_flash_params.svh", "rtl/shama_flash_bus.svh",
@@ -175,7 +180,7 @@ def check_inputs(config, world_path):
             or image.boot_binary):
         raise ValueError("boot firmware, physical cache and mapped RTL parameters disagree")
     tool = _tool(settings.get("yosys", "yosys"))
-    units = _check_rtl(root,tool["path"])
+    units = _check_rtl(root,tool["path"], **({"balanced": True} if balanced else {}))
     def free(path):
         while not path.exists():
             path = path.parent
@@ -183,7 +188,8 @@ def check_inputs(config, world_path):
             raise ValueError(f"expected a directory at {path}")
         return shutil.disk_usage(path).free
     banks = [key for group in system.PRIVATE_BANKS.values() for key in group]
-    return dict(source_inputs="passed", profile=profile_for(settings), yosys=tool["version"], rtl_files=len(inputs),
+    return dict(source_inputs="passed", profile=profile, architecture="balanced" if balanced else "reference",
+        yosys=tool["version"], rtl_files=len(inputs),
         supervisor_file=OS_FILE, supervisor_bytes=len(ShamaFS.deserialize(image.image).read_file(OS_FILE)),
         supervisor_ram_bytes=RESIDENT_BYTES,
         parsed_compact_units=units, cpu_word_bits=32, architectural_registers=16,
@@ -229,13 +235,14 @@ def _compact_gates(top, mapped, *, data=False):
     return counts
 
 
-def map_machine(root, directory, yosys, *, reserve_bytes, progress):
+def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=False):
     """Save each complete synthesis output, including every clock child and its shell."""
     tool = _tool(yosys)
     sources = _sources(root)
     stores = system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys()
     specs = (*system.PARTITION_SPECS, *system.INPUT_HELPERS) if stores else system.PARTITION_SPECS
-    identity = dict(schema=7, tool=tool, sources=sources, specs=specs, private_stores=stores,
+    identity = dict(schema=8, tool=tool, sources=sources, specs=specs, private_stores=stores,
+                    balanced=balanced and stores,
                     mapping=cp.sha(cp.PACKAGE / "synthesis.py"),
                     compactor=cp.sha(cp.PACKAGE / "compact_aig.py"),
                     reductions=cp.sha(cp.PACKAGE / "compact_data.py"),
@@ -278,10 +285,11 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress):
                 if shell:
                     system.synthesize_soc_shell(root, temp, yosys=tool["path"],
                         clock_mapped=directory / "partition-u_clock_control-shama_clock_control.json",
-                        **({"private_stores": True} if stores else {}))
+                        **({"private_stores": True, "balanced": balanced} if stores else {}))
                 elif stores and (name in system.PRIVATE_BANKS or name in system.MEMORY_ADAPTERS
                                  or name in ("u_input", "u_input_capture", "u_display_bridge")):
-                    system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True)
+                    system.synthesize_partition(root, top, temp, yosys=tool["path"], private_stores=True,
+                                                balanced=balanced and name in system.PRIVATE_BANKS)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
                 if reduce_data or top in system.AIG_PARTITION_MODULES:
@@ -589,7 +597,7 @@ def _report(stage, *, name, **fields):
 
 @contextmanager
 def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, device_geometry=None,
-                    profile="reference"):
+                    profile="reference", storage_geometry=None):
     """Keep temporary cell indexes alive only while the generator consumes them."""
     from .optimization import beam, profile_for
 
@@ -605,7 +613,8 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
             settings = dict(bounded_options or {})
             if settings:
                 raise ValueError("the compact machine has its own measured layout policy")
-            artifacts, shell = map_machine(root, directory, yosys, reserve_bytes=reserve_bytes, progress=progress)
+            artifacts, shell = map_machine(root, directory, yosys, reserve_bytes=reserve_bytes,
+                                           progress=progress, balanced=profile != "reference")
             surface = minimum_build_y - 1
             source_pins = {Path(path).relative_to(cp.PACKAGE).as_posix(): value
                            for path, value in cp.BOOT_SOURCES.items()}
@@ -634,7 +643,7 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
             # result. Rebuild the reference and the winning assignment from
             # their pinned maps, then reconnect and re-time them both.
             identity = _digest(dict(origin=vars(base_origin), geometry=repr(device_geometry),
-                                    surface=surface, policy=policy, maps=original_shell.parent.name))
+                                    storage=repr(storage_geometry), surface=surface, policy=policy, maps=original_shell.parent.name))
             hint_path = work / "shell" / ("shortlist-" + identity + ".json")
             hint = None
             if profile == "balanced" and hint_path.is_file():
@@ -668,16 +677,24 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                 prepare.reference[name] = next(iter(variants))
             fixed_parts = parts
 
-            def finish(labels, owner):
+            def finish(labels, owner, storage=storage_geometry):
                 # The logic and the retap closure must belong to the same
                 # assembly. In particular the FIFO schedule cannot be reused
                 # from a different input layout.
                 parts = fixed_parts.copy()
                 for name, key in labels.items():
                     parts[name] = alternatives[name][key][0]
+                paired = storage if device_geometry is not None and storage is not None else device_geometry
+                if storage is not None and storage.memory_staggered:
+                    from .hardware.stack_bank import place_stack_bank
+                    for group in system.PRIVATE_BANKS.values():
+                        for bank in group:
+                            if bank in parts:
+                                parts[bank] = place_stack_bank(surface_y=surface, maximum_y=PARTITION_ROOF,
+                                    staggered=True, decoder_branches=storage.memory_decoder_branches)
                 assembly = work / "shell"
-                if labels != prepare.reference:
-                    assembly = assembly / _digest(labels)
+                if labels != prepare.reference or storage != storage_geometry:
+                    assembly = assembly / _digest([labels, repr(storage)])
                     assembly.mkdir(parents=True, exist_ok=True)
                 progress("connecting", name="shell")
                 # The global alignment pass will set the precise horizontal origin
@@ -697,7 +714,7 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                         path = assembly / f"input-{candidate.capture_bit}-core-{candidate.core_bit}.json"
                         bind_panel_clocks(shell, path, candidate)
                         result = connect_components(parts,path,origin=base_origin,minimum_y=minimum_build_y,
-                                                    device_geometry=device_geometry)
+                                                    device_geometry=paired)
                         if result.shell.wiring.panel_schedule != candidate:
                             raise ValueError("initial routing did not retain the selected local clocks")
                         return (result, delivery_period(result),
@@ -726,7 +743,7 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                             shell_origin=frame.origin, branch_y=frame.routing_branch_y, trunk_y=frame.routing_trunk_y,
                             front_clearance=source["front_clearance_blocks"], compact_routes=True,
                             compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
-                            device_geometry=device_geometry, from_east=source.get("east_sweep",False))
+                            device_geometry=paired, from_east=source.get("east_sweep",False))
                         trial = restore_compact_routes(trial)
                         minimum = delivery_period(trial)
                         bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]
@@ -743,7 +760,7 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                     owner.retap = retap
                 else:
                     connected = connect_components(parts, shell, origin=base_origin, minimum_y=minimum_build_y,
-                                                   device_geometry=device_geometry)
+                                                   device_geometry=paired)
                 if extracted is not None:
                     cp.verify_files({str(original_shell): extracted["source_sha256"],
                                      str(shell): extracted["shell_sha256"],
@@ -751,11 +768,13 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                     connected.shell.source["shell_partition"] = extracted
                 return connected
 
-            def make_factory(labels):
+            def make_factory(labels, geometry=storage_geometry):
                 def build(**_):
-                    return finish(labels, build)
+                    return finish(labels, build, geometry)
                 return build
 
+            if all(bank in parts for group in system.PRIVATE_BANKS.values() for bank in group):
+                prepare.with_storage = make_factory
             if hint is not None:
                 if (len(hint)!=2 or hint[0] != prepare.reference or hint[1].keys() != prepare.reference.keys()
                         or any(v not in prepare.candidates[k] for k,v in hint[1].items())):

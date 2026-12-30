@@ -783,9 +783,12 @@ def write_available_placements(
         profile = profile_for(options)
         if profile == "compare" and not options.get("route_only"):
             raise ValueError("comparison is a routing-only operation")
-        with machine_factory(directory, device_geometry=geometry if paired else None, profile=profile) as factory:
+        with machine_factory(directory, device_geometry=geometry if paired else None,
+                             storage_geometry=geometry, profile=profile) as factory:
             result = _generate_machine(world_path, config, plan, logic_factory=factory)
         # Keep the caller's subsequent manifest in the exact frame written.
+        if "storage_selection" in result.system_metadata:
+            config["memory"].update(result.system_metadata["storage_selection"])
         if result.system_metadata.get("storage_layout_rejection"):
             options["memory_across"] = False
         return result
@@ -808,8 +811,44 @@ def _connect_devices(config, build_dir, logic_factory):
 
     result = compare_routes(logic_factory.reference, trials(), profile=profile, choices=logic_factory.candidates)
     logic_factory.save_hint(result[2]["optimization"])
+    if hasattr(logic_factory, "with_storage"):
+        result = _compare_storage(config, build_dir, logic_factory, result)
     write_manifest(build_dir / "layout-comparison.json", result[2]["optimization"])
     return result
+
+
+def _compare_storage(config, build_dir, factory, reference):
+    """Use exact device footprints and retimed private banks on the best core layout."""
+    from .optimization import compare_routes
+    memory = config["memory"]
+    # Explicit settings pin the physical interface, including experiments
+    # using taller layers or nonstandard memory columns.
+    if (memory.keys() & {"staggered", "decoder_branches", "bit_pitch", "bank_bit_pitch"}
+            or memory.get("stack_layer_pitch", 12) != 12):
+        return reference
+    processor = reference[2]["optimization"]
+    selection = processor["trials"][processor["selected"]]["choices"]
+    baseline = dict(staggered=False, decoder_branches=1)
+
+    def trials():
+        yield baseline, lambda: reference
+        for branches in (1, 16, 32):
+            params = dict(staggered=True, decoder_branches=branches)
+            trial = dict(config, memory=dict(memory, **params))
+            def route(trial=trial):
+                geometry = geometry_from_config(trial)
+                # Rebuild all six private banks, clock delivery and the
+                # regular device routes using the same candidate geometry.
+                return _route_candidate(trial, build_dir, factory.with_storage(selection, geometry))
+            yield params, route
+
+    selected, prepared, fp, timing = compare_routes(baseline, trials(), profile=factory.profile, choices={})
+    comparisons = {**processor, "storage": fp["optimization"]}
+    metadata = {**prepared.metadata, "optimization": comparisons}
+    if selected["memory"].get("staggered"):
+        metadata["storage_selection"] = dict(staggered=True,
+                                             decoder_branches=selected["memory"]["decoder_branches"])
+    return selected, replace(prepared, metadata=metadata), dict(fp, optimization=comparisons), timing
 
 
 def _route_candidate(config, build_dir, logic_factory):

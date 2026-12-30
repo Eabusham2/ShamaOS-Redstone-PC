@@ -39,7 +39,7 @@ def check_pixels(rows):
     return 320*180
 
 
-def check(output):
+def check(output, *, balanced=False):
     stimulus = (ROOT/"tests/rtl/compact_session.sv").read_text().split("    task automatic program_test;")[0]
     stimulus += r"""
     integer fh,j,slot,word_number,base,expected;
@@ -79,7 +79,7 @@ endmodule
     image, code = sprite_image()
     with TemporaryDirectory(prefix="shama-sprites-") as work:
         folder = Path(work)
-        binary, flash = build_compact_testbench(folder, stimulus, image)
+        binary, flash = build_compact_testbench(folder, stimulus, image, balanced=balanced)
         run = subprocess.run(["vvp", binary, f"+flash={flash}"], cwd=folder, capture_output=True,
                              text=True, timeout=900)
         match = re.search(r"PAGES DISPLAY core=(\d+) rows=(\d+)", run.stdout)
@@ -91,6 +91,7 @@ endmodule
     if source != _digest(_sources(ROOT)) or sprite_image() != (image, code):
         raise ValueError("hardware or PAGES.BIN changed during the check")
     report = dict(scope="Desktop launch in compact RTL with a temporary PAGES.BIN, passive storage and divider bit 0.",
+                  architecture="balanced" if balanced else "reference",
                   physical_runtime_verified=False, rtl_source_digest=source, installed_bytes=len(code),
                   installed_sha256=sha256(code).hexdigest(), flash_with_example_sha256=sha256(image.image).hexdigest(),
                   launched_from_desktop=True, home_checked=True, pages=17, checked_sprite_words=17*204,
@@ -106,4 +107,6 @@ endmodule
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    check(parser.parse_args().output)
+    parser.add_argument("--balanced", action="store_true", help="use the optimized CPU and GPU")
+    args = parser.parse_args()
+    check(args.output, balanced=args.balanced)

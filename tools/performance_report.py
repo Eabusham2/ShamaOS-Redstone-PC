@@ -21,6 +21,8 @@ def measurements(directory):
     samples = read("app-cycles.json")
     code = sha256(build_default_os_image().image).hexdigest()
     rtl = _digest(_sources(ROOT))
+    if len({item.get("architecture", "reference") for item in (editing, apps, samples)}) != 1:
+        raise ValueError("incompatible RTL architectures in performance evidence")
     for item in (editing, apps, samples):
         if (item["firmware_sha256"] != code or item["rtl_source_digest"] != rtl
                 or item["physical_runtime_verified"] is not False):

@@ -67,10 +67,11 @@ def verify_hierarchy(modules):
     }
 
 
-def read_hierarchy(yosys="yosys", *, optimize=False):
+def read_hierarchy(yosys="yosys", *, optimize=False, balanced=False):
     """Read the connected source graph, without mapping gates or placing blocks."""
     tool = machine_build._tool(yosys)
-    sources = system_build._flash_os_sources([ROOT / name for name in system_build.SOC_RTL_FILES], ROOT)
+    sources = system_build._flash_os_sources([ROOT / name for name in system_build.SOC_RTL_FILES],
+                                              ROOT, balanced=balanced)
     before = machine_build._sources(ROOT)
     with tempfile.TemporaryDirectory(prefix="shamaos-source-") as directory:
         output = Path(directory) / "soc.json"
@@ -87,14 +88,18 @@ def read_hierarchy(yosys="yosys", *, optimize=False):
         report = verify_hierarchy(modules)
     report.update(yosys=tool["version"], source_digest=machine_build._digest(before),
                   warnings=sorted(set(result.stderr.splitlines())))
+    if balanced:
+        report["architecture"] = "balanced"
     return report, modules
 
 
-def check(yosys="yosys"):
-    return read_hierarchy(yosys)[0]
+def check(yosys="yosys", *, balanced=False):
+    return read_hierarchy(yosys, balanced=balanced)[0]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--yosys", default="yosys")
-    print(json.dumps(check(parser.parse_args().yosys), indent=2, sort_keys=True))
+    parser.add_argument("--balanced",action="store_true",help="check the optimized CPU/GPU integration")
+    args = parser.parse_args()
+    print(json.dumps(check(args.yosys, balanced=args.balanced), indent=2, sort_keys=True))

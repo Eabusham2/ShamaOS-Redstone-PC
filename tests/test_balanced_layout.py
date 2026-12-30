@@ -161,3 +161,59 @@ def test_even_one_extra_chunk_blocks_a_faster_retap():
     assert select_routed_profile(baseline, reconnect) is baseline
     assert any("occupied" in row.get("rejected", "")
                for row in baseline[2]["clock_profile"]["trials"])
+
+
+def test_storage_compares_actual_contacts_and_honors_explicit_user_choices(tmp_path, monkeypatch):
+    from shamaos.system_build import DeviceRoutingError
+
+    config = generator.load_config("configs/default.toml")
+    cli._use_compact_geometry(config)
+    old = _connected("before")
+    base = (config, old[1], dict(old[2], optimization={"selected":0,"trials":[{"choices":{"u_gpu":"dense"}}]}),old[3])
+    attempts = []
+
+    def with_storage(selection, g):
+        assert selection == {"u_gpu":"dense"}
+        assert g.memory_staggered and g.storage_bank.bit_pitch == 3
+        return g.memory_decoder_branches
+
+    def route(trial, build, branches):
+        assert trial["memory"]["decoder_branches"] == branches
+        attempts.append(branches)
+        if branches == 32:
+            raise DeviceRoutingError("no path to bank")
+        _, prepared, footprint, timing = _connected(str(branches), used=70-branches, fails=branches==16)
+        return trial, prepared, footprint, timing
+
+    monkeypatch.setattr(generator, "_route_candidate", route)
+    factory = SimpleNamespace(with_storage=with_storage, profile="compare")
+    selected, prepared, fp, _ = generator._compare_storage(config, tmp_path, factory, base)
+    assert attempts == [1, 16, 32]
+    assert "staggered" not in config["memory"]
+    assert selected["memory"]["decoder_branches"] == 1
+    assert prepared.metadata["storage_selection"] == {"staggered":True, "decoder_branches":1}
+    data = fp["optimization"]["storage"]
+    assert data["selected"] == 1
+    assert data["trials"][2]["rejected"].startswith("unsafe")
+    assert "no path" in data["trials"][3]["rejected"]
+    for setting in ({"staggered":False},{"bit_pitch":4},{"bank_bit_pitch":4},{"stack_layer_pitch":16}):
+        trial = dict(config, memory={**config["memory"], **setting})
+        assert generator._compare_storage(trial, tmp_path, factory, base) is base
+    assert len(attempts)==3
+
+
+def test_balanced_frontends_have_one_shared_definition_on_shell_and_cpu():
+    from pathlib import Path
+    from shamaos import system_build
+    root = Path(__file__).resolve().parents[1]
+    inputs = [root / path for path in system_build.SOC_RTL_FILES]
+    optimized = system_build._flash_os_sources(inputs, root, balanced=True)
+    initial = system_build._flash_os_sources(inputs, root)
+    assert set(initial)-set(optimized) == {root/"rtl/shama_flash_machine.svh"}
+    unit, = set(optimized)-set(initial)
+    assert unit.name == "shama_balanced_machine.svh"
+    for macro in ("SHAMA_CPU_BALANCED", "SHAMA_PACKED_GPU"):
+        assert unit.read_text().count("`define " + macro) == 1
+        assert unit.read_text().count("`undef " + macro) == 1
+    with pytest.raises(ValueError,match="compact memory"):
+        system_build._flash_os_sources(inputs,root,balanced=True,compact=False)
