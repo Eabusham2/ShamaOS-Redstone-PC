@@ -116,7 +116,7 @@ def memory_candidate_report(*, words=1024, banks=1):
                 runtime_verified=False, scope="local tile at aligned X/Z with selectors, returns and decoder")
 
 
-def _bank_budget(fabric):
+def _length_reserve(fabric):
     # Charge four ticks per block on BOTH directions of a complete bank
     # traversal. Include a full stack climb on each leg, the decoder column
     # and room for the row gate, storage and isolated return. This is a
@@ -124,6 +124,95 @@ def _bank_budget(fabric):
     depth, width = fabric.bank.depth, fabric.bank.width
     stack = fabric.layer_pitch * (min(fabric.layers, fabric.bank_count) - 1)
     return 8 * (depth + width + stack + abs(fabric.decoder_x_offset) + 256)
+
+
+def _delay_elements(placements):
+    """Count delay devices including duplicate joins, never silently skip a state."""
+    total = 0
+    for item in placements:
+        kind = item.block.name
+        if kind == "minecraft:repeater":
+            delay = int(dict(item.block.properties)["delay"])
+            if not 1 <= delay <= 4:
+                raise ValueError("invalid repeater in bank timing path")
+            total += delay
+        elif kind in ("minecraft:redstone_torch", "minecraft:redstone_wall_torch", "minecraft:comparator"):
+            total += 1
+        elif kind not in ("minecraft:stone", "minecraft:target", "minecraft:redstone_wire"):
+            raise ValueError("unknown device in bank timing path: " + kind)
+    return total
+
+
+@lru_cache(maxsize=16)
+def _bank_series(bank, decoder_x):
+    """Bound the actual repeating topology of a 1,024-row production bank.
+
+    The two alternating row layouts differ. Charge *both* complete rows,
+    every bit tap and every local control gate in series, even though the
+    paths fork. Full-length address, enable, branch, input and output buses
+    are charged additionally. Each direction can cross only one layer
+    tower. Short last banks and custom pitch fall back to the length bound.
+    """
+    from dataclasses import replace
+    from .hardware.memory import StaggeredMemoryBankSpec, _bank_trunk
+    from .hardware.memory_backbone import StackedMemoryTileSpec, _wire_z, iter_stacked_memory_tile
+    from .hardware.binary_row_decoder import iter_binary_row_decoder
+    from .model import Vec3
+
+    origin = Vec3(0,0,0)
+    tile = StackedMemoryTileSpec(replace(bank,words=2),banks=1,layer_pitch=12)
+    local = _delay_elements(iter_stacked_memory_tile(origin,tile=tile))
+    bits = (bank.words - 1).bit_length()
+    decoder = _delay_elements(iter_binary_row_decoder(origin,tile,decoder_x=decoder_x,address_bits=bits))
+    # The first pair uses few address inversions. Add a wall torch at
+    # every mismatch tap of both rows and the branch head for all addresses.
+    inversion = 3*bits
+    staggered = isinstance(bank,StaggeredMemoryBankSpec)
+    # Include the eight-block input stub and all terminal bridges. The
+    # current address rails are refreshed every 12 or 15 blocks.
+    stride = 15 if staggered else 12
+    address = (bank.depth+8+stride-1)//stride
+    branch = 0
+    if staggered and bank.decoder_branches > 1:
+        branch = (bank.depth//bank.decoder_branches + 15)//15
+    # Layer zero already includes the gate, tower taps and terminal
+    # diodes. The only parts whose lengths grow with depth are these
+    # regular serial spines. Both data directions use the same pattern.
+    data = _delay_elements(_bank_trunk(origin, bank, origin, "data"))
+    enable = _delay_elements(_wire_z(0,3,-16,bank.depth,facing="south",
+                                    component="enable",stride=14 if staggered else 10))
+    return dict(both_rows_all_bits=local, decoder_pair=decoder, extra_inverters=inversion,
+                address_spine=address, branch_spine=branch, write_data=data,
+                read_return=data, read_enable=enable, write_commit=enable)
+
+
+def bank_window(fabric):
+    """Derive a conservative static bound only for the audited geometry."""
+    from .hardware.memory import MemoryBankSpec, StaggeredMemoryBankSpec
+    from .hardware.memory_backbone import StackedMemoryFabricSpec, decoder_offset
+
+    old = _length_reserve(fabric)
+    bank = fabric.bank
+    if (type(fabric) is not StackedMemoryFabricSpec or not fabric.binary_rows
+            or type(bank) not in (MemoryBankSpec,StaggeredMemoryBankSpec)
+            or bank.words!=1024 or bank.word_bits!=32
+            or (type(bank) is MemoryBankSpec and bank!=MemoryBankSpec())
+            or fabric.total_bytes%bank.bytes or fabric.layer_pitch!=12
+            # The packed tile offsets stagger cache and RAM decoders.
+            # _bank_series emits both bridges at their actual lengths.
+            or decoder_offset(bank)-fabric.decoder_x_offset not in (0,16,32,64)):
+        return dict(method="length", reserve_ticks=old, length_ticks=old)
+    stages = dict(_bank_series(bank,fabric.decoder_x_offset))
+    climb = (min(fabric.layers,fabric.bank_count)-1)*fabric.layer_pitch//2
+    stages.update(input_tower=climb,return_tower=climb)
+    ticks = sum(stages.values())
+    if ticks < _local_paths(fabric)["combined_reserve_ticks"] or ticks > old:
+        raise ValueError("bank timing estimate disagrees with the serial path inventory")
+    return dict(method="serial-elements", reserve_ticks=ticks, length_ticks=old, stages=stages)
+
+
+def _bank_budget(fabric):
+    return bank_window(fabric)["reserve_ticks"]
 
 
 def _bound_paths(name, fabric, origin, ports, timing, routes, offsets):
@@ -227,7 +316,8 @@ def _memory_paths(routes, geometry, ports, offsets, reports, period):
     for name, fabric in zip(_BANKS, (*memory_specs(geometry), vram_spec(geometry)), strict=True):
         group = _bound_paths(name, fabric, getattr(origins,name), ports, reports[f"u_{name}"],
                             paths[name], offsets)
-        budget = _bank_budget(fabric)
+        window = bank_window(fabric)
+        budget = window["reserve_ticks"]
         paths_local = _local_paths(fabric)
         if paths_local["combined_reserve_ticks"] > budget:
             raise ValueError(f"{name} memory paths exceed the local timing reserve")
@@ -236,7 +326,7 @@ def _memory_paths(routes, geometry, ports, offsets, reports, period):
                              device_contacts=len(paths[name]), paths=group, margins_ticks=margins,
                              ready_edge=dict(read=3, full_write=4, masked_write=6),
                              commit_edges=dict(full_write=[2, 3], masked_write=[4, 5]),
-                             local_reserve_ticks=budget, local_paths=dict(paths_local),
+                             local_reserve_ticks=budget, local_paths=dict(paths_local), window=window,
                              period_ticks=period, runtime_verified=False,
                              phase_ok=min(margins.values()) >= 0)
     return results

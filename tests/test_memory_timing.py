@@ -112,3 +112,44 @@ def test_missing_reversed_mistimed_and_unknown_bank_signals(monkeypatch, fault):
         return
     with pytest.raises(ValueError):
         mt.memory_timing(prepared,g,reports,period=500000)
+
+
+@pytest.mark.parametrize("branches", [0,1,16,32])
+def test_all_native_storage_windows_include_both_parities_and_complete_spines(branches):
+    from shamaos.cli import _use_compact_geometry
+    from shamaos.hardware.memory_backbone import _wire_z
+    from shamaos.hardware.memory import _bank_trunk
+    cfg = load_config("configs/default.toml")
+    _use_compact_geometry(cfg)
+    if branches:
+        cfg["memory"].update(staggered=True,decoder_branches=branches)
+    g = geometry_from_config(cfg)
+    origin = Vec3(0,0,0)
+    for fabric in (*memory_specs(g),vram_spec(g)):
+        bank = fabric.bank
+        window = mt.bank_window(fabric)
+        assert window["method"]=="serial-elements"
+        stages = window["stages"]
+        assert mt._local_paths(fabric)["combined_reserve_ticks"] < sum(stages.values())
+        assert sum(stages.values()) == mt._bank_budget(fabric) < window["length_ticks"]//10
+        assert stages["write_data"] == stages["read_return"] == mt._delay_elements(
+            _bank_trunk(origin,bank,origin,"test"))
+        assert stages["read_enable"] == stages["write_commit"] == mt._delay_elements(
+            _wire_z(0,0,-16,bank.depth,facing="south",component="test",stride=14 if branches else 10))
+        assert stages["input_tower"] == stages["return_tower"] == 6*(min(fabric.layers,fabric.bank_count)-1)
+        assert stages["extra_inverters"] >= 3*10
+        assert (stages["branch_spine"] > 0) == (branches > 1)
+        # The ordinary and staggered emitters keep the ability to fall
+        # back for a custom height, with no guessed faster clock.
+        other = replace(fabric,layer_pitch=16)
+        assert mt.bank_window(other)["method"]=="length"
+        assert mt._bank_budget(other) == mt._length_reserve(other)
+
+
+def test_unknown_cell_cannot_silently_speed_memory():
+    from shamaos.model import Placement, BlockState
+    from shamaos.hardware.memory import repeater
+    origin = Vec3(0,0,0)
+    assert mt._delay_elements([Placement(origin,repeater("west",delay=4),"test")]) == 4
+    with pytest.raises(ValueError,match="unknown device"):
+        mt._delay_elements([Placement(origin,BlockState.of("minecraft:observer"),"test")])
