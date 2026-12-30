@@ -166,10 +166,52 @@ def current_estimate(geometry, *, profile=None):
                      external_routes=data["external_routes"],whole_pc=central["whole_pc"])
         if not all(type(row[k]) is int and row[k] > 0 for row in items.values() for k in ("x","z","occupied")):
             return None
-        return dict(scope=data["scope"],planning_digest=data["planning_digest"],
-                    layout=central["layout"],components=items,space=central["space"],
-                    measured_complete_machine=False,native_timing_verified=False)
+        result = dict(scope=data["scope"],planning_digest=data["planning_digest"],
+                      layout=central["layout"],components=items,space=central["space"],
+                      measured_complete_machine=False,native_timing_verified=False)
+        replacement = _paired_controller_estimate(root,data)
+        if replacement is not None:
+            result["with_routed_controllers"] = replacement
+        return result
     except (OSError,ValueError,KeyError,TypeError,AttributeError):
         # A standalone installation or edited checkout can still report
         # the fixed geometry and the independent lower bound.
+        return None
+
+
+def _paired_controller_estimate(root,model):
+    """Read a second projection only when its controller fixture still matches."""
+    try:
+        path = root / "docs/evidence/controller-routes.json"
+        probe = json.loads(path.read_bytes())
+        if (probe["complete_placement"] is not False or probe["native_timing_verified"] is not False
+                or probe["planning_digest"]!=model["planning_digest"]
+                or probe["source_digest"]!=model["hierarchy"]["source_digest"]
+                or probe["device_fixture"]!=model["device_fixture"]
+                or probe["tool_sha256"]!=sha256((root/"tools/measure_controller_routes.py").read_bytes()).hexdigest()
+                or set(probe["controllers"])!={"cache","flash","ram","vram"}):
+            return None
+        row = probe["projected_with_measured_controllers"]
+        parts = row["modules"]
+        original = model["scenarios"]["central"]["modules"]
+        if parts.keys()!=original.keys():
+            return None
+        for name,part in parts.items():
+            key = name.removeprefix("u_")
+            if key in probe["controllers"]:
+                measured = probe["controllers"][key]["shape"]
+                if any(part[k]!=measured[k] for k in ("x","z","occupied")):
+                    return None
+            elif part!=original[name]:
+                return None
+        total = row["whole_pc"]
+        if (total["x"]*total["z"]!=row["space"]["bounding_rectangle"]
+                or not 0<total["occupied"]<=total["x"]*total["z"]
+                or sum(v for k,v in row["space"].items() if k.startswith("unused_"))!=
+                   total["x"]*total["z"]-total["occupied"]):
+            return None
+        return dict(whole_pc=total,controller_shapes={k:v["shape"] for k,v in probe["controllers"].items()},
+                    inter_module=row["internal_routes"],space=row["space"],
+                    layout=row["layout"],measured_complete_machine=False,native_timing_verified=False)
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
         return None

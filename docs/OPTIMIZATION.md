@@ -117,7 +117,15 @@ preserves bus indices, and rechecks original pin access, supports and
 electrical clearance. The final color and glass passes keep the circuit
 blocks and the open display face intact.
 
-Long data buses can use an additional X plane four blocks below the Z
+The final pass places ordinary data trunks on both sides of an already
+clock-matched branch layer. Local circuits leave three blocks between the
+wire and the highest gate so torches cannot power a support from below.
+A [16-bit registered shifter](../tests/test_parent_trunks.py) checks
+all shift amounts and replays the physical contacts. The 32-bit shifter
+drops from 441 to 363 chunks, and its static minimum period falls from
+432 to 428 ticks.
+
+Long motherboard buses can use an additional X plane four blocks below the Z
 branches. Explicit descending stairs have a flat lower contact. Clock,
 STEP, reset and input handshakes keep their existing routes. On a 16-line
 [fixture](../tests/test_layered_trunks.py), both three- and four-block
@@ -191,6 +199,29 @@ python -m shamaos generate --world build/ShamaOS --check-only
 python -m shamaos plan --chunks
 python -m pytest -q tests/test_schedule_selection.py tests/test_optimization_measurements.py
 ```
+
+The [measurement tools](../tools) also support isolated reruns. Use
+the pinned interpreted redstone runner in `SHAMA_MCHPRS_RUNNER` for
+the activity, storage and datapath probes. The example outputs below
+go into a separate report folder. The CPU and GPU here are independent
+maps. Only small test circuits and the four adapters are routed.
+
+```sh
+python tools/compare_native_layouts.py --engine --report build/checks/native-layouts.json
+python tools/measure_routing_activity.py --report build/checks/routing-activity.json
+python tools/measure_interfaces.py --report build/checks/interface-maps.json
+python tools/measure_processor_folds.py --balanced --route --report build/checks/processor-folds.json
+python tools/measure_storage_options.py --contacts --report build/checks/storage-options.json
+python tools/measure_controller_routes.py --memory-options --jobs 2 --report build/checks/controller-routes.json
+```
+
+The [app checks](COMPACT_RTL.md#reproduce) and [periodic measurement](PERFORMANCE.md)
+use `--balanced`. Omit that flag for a reference run or use `--journal`
+for the combined control-matrix and sparse-copy experiment. The
+[report updater](../tools/update_rtl_evidence.py) verifies the saved
+screens, result registers, image, source hashes and paired counts before
+publishing the measurements. The [board report tool](../tools/compare_board.py)
+checks the route overlay against its model before writing the offline map.
 
 For an explicit complete placement and wiring search without world
 emission, use `python -m shamaos generate --world build/ShamaOS --profile compare`.

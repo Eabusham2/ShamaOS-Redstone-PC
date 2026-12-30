@@ -111,7 +111,7 @@
       "u_input": 5773.9,
       "u_input_capture": 5631.65
     },
-    "planning_digest": "3144ae6add496210c2e5923aa25fa541ee203842cf98f4f290ebdbdceb484215",
+    "planning_digest": "064978e5559e339ffac8d1a96066044b604ff764d25dbe15fa86f473ce82bce9",
     "register_bits": {
       "u_cpu": 2458,
       "u_display_bridge": 331,
@@ -249,12 +249,12 @@
       },
       "selected": {
         "gate_and_register_blocks": 94990,
-        "minimum_period_ticks": 1997,
-        "occupied_chunks": 1723,
+        "minimum_period_ticks": 1961,
+        "occupied_chunks": 1580,
         "registers": 766,
-        "unique_blocks": 652290,
-        "unused_chunks": 107,
-        "wire_and_port_blocks": 557300
+        "unique_blocks": 630592,
+        "unused_chunks": 116,
+        "wire_and_port_blocks": 535602
       }
     }
   },

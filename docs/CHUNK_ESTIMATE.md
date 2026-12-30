@@ -120,28 +120,33 @@ The totals count each X/Z position once.
 ## Measured circuits
 
 The [13 examples](evidence/native-layouts.json) compare two layouts
-of the same mapped circuits. All 766 registers survive. Occupancy fell
-from 1,756 to 1,723 chunks and wire and port blocks fell from 569,738 to
-557,300. Four extra empty positions appear inside the majority example
-because some wiring no longer covers them. The candidate's total envelope
-did not grow. The generator checks occupancy, dimensions and timing
-independently. A sample's savings are never applied as a percentage to
-the whole PC.
+of the same mapped circuits. All 766 registers survive. The selected
+circuits occupy **1,580 chunks**, down from 1,756. They use 630,592
+blocks instead of 664,344. Wiring and port blocks fell from 569,738 to
+535,602. The sum of unoccupied positions inside their envelopes rose
+from 103 to 116. The 32-bit adder accounts for 12 of the additional
+positions, where shorter wiring left its outer dimensions unchanged.
+
+The interpreted MCHPRS engine checked 544 input cases across all 26
+physical layouts, including every variable shift amount and 32-bit carry
+boundaries. The checks allowed long settling times. The minimum periods
+below come from static timing including the minimum pulse width of each
+register. These isolated results do not establish whole-machine timing.
 
 | Registered circuit | Occupied chunks | Wire and port blocks | Minimum period, ticks | Selected |
 |---|---:|---:|---:|---|
-| `add16` | 139 → 139 | 50,706 → 50,706 | 283 → 283 | dense |
-| `add32` | 253 → 253 | 125,088 → 124,532 | 385 → 382 | local |
-| `add8` | 82 → 82 | 19,070 → 18,720 | 178 → 178 | local |
-| `combined8` | 65 → 65 | 7,502 → 7,502 | 53 → 53 | dense |
+| `add16` | 139 → 139 | 50,706 → 48,634 | 283 → 278 | local |
+| `add32` | 253 → 241 | 125,088 → 120,874 | 385 → 374 | local |
+| `add8` | 82 → 82 | 19,070 → 18,202 | 178 → 175 | local |
+| `combined8` | 65 → 65 | 7,502 → 7,430 | 53 → 53 | local |
 | `enable32` | 115 → 86 | 15,300 → 6,980 | 39 → 24 | local |
-| `maj16` | 86 → 82 | 26,364 → 23,360 | 64 → 56 | local |
+| `maj16` | 86 → 62 | 26,364 → 22,048 | 64 → 53 | local |
 | `pixel16` | 48 → 48 | 13,568 → 13,440 | 35 → 34 | local |
 | `pixel32` | 77 → 77 | 27,618 → 27,618 | 43 → 43 | dense |
-| `sel16` | 124 → 124 | 33,732 → 33,652 | 153 → 153 | local |
+| `sel16` | 124 → 123 | 33,732 → 33,376 | 153 → 152 | local |
 | `select16` | 54 → 54 | 12,288 → 12,288 | 104 → 104 | dense |
-| `shift16` | 191 → 191 | 61,020 → 61,020 | 219 → 219 | dense |
-| `shift32` | 441 → 441 | 169,950 → 169,950 | 432 → 432 | dense |
+| `shift16` | 191 → 159 | 61,020 → 57,742 | 219 → 207 | local |
+| `shift32` | 441 → 363 | 169,950 → 159,438 | 432 → 428 | local |
 | `xor16` | 81 → 81 | 7,532 → 7,532 | 36 → 36 | dense |
 
 The [activity measurements](evidence/routing-activity.json) use identical
@@ -221,15 +226,15 @@ reductions are specific to these circuits.
 ## Reproduction
 
 The first command reads the stored projection. The next three recompute
-the model, isolated adapters and small registered examples. The final
-command rebuilds the map, component CSV and comparison against the pinned
+the model, isolated adapters and small registered examples. Set `SHAMA_MCHPRS_RUNNER` to the interpreted binary from
+`tests/mchprs_runtime` for the electrical checks. The final command rebuilds the map, component CSV and comparison against the pinned
 previous commit. It requires that commit in the local Git history.
 
 ```sh
 python -m shamaos plan --chunks --manifest build/plan.json
 python tools/estimate_chunks.py --report docs/evidence/flash-chunk-estimate.json
-python tools/measure_controller_routes.py --report docs/evidence/controller-routes.json
-python tools/compare_native_layouts.py --report docs/evidence/native-layouts.json
+python tools/measure_controller_routes.py --memory-options --report docs/evidence/controller-routes.json
+python tools/compare_native_layouts.py --engine --report docs/evidence/native-layouts.json
 python tools/compare_board.py
 ```
 

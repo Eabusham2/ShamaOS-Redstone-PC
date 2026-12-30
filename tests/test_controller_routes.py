@@ -119,3 +119,63 @@ def test_measured_controller_shapes_can_still_use_the_clock_shelf():
         assert projected["whole_pc"][k] <= previous["whole_pc"][k]
     assert projected["space"]["bounding_rectangle"] == projected["whole_pc"]["x"]*projected["whole_pc"]["z"]
     assert sum(v for k,v in projected["space"].items() if k!="bounding_rectangle") == projected["space"]["bounding_rectangle"]
+
+
+def test_cli_companion_estimate_requires_a_matching_static_fixture(tmp_path):
+    from copy import deepcopy
+    from shamaos.size_floor import _paired_controller_estimate
+
+    model = load("flash-chunk-estimate.json")
+    record = load("controller-routes.json")
+    result = _paired_controller_estimate(ROOT,model)
+    assert result and not result["measured_complete_machine"] and not result["native_timing_verified"]
+    assert result["whole_pc"]==record["projected_with_measured_controllers"]["whole_pc"]
+    folder = tmp_path/"docs/evidence"
+    folder.mkdir(parents=True)
+    (tmp_path/"tools").mkdir()
+    script = Path("tools/measure_controller_routes.py")
+    (tmp_path/script).write_bytes((ROOT/script).read_bytes())
+    path = folder/"controller-routes.json"
+    def trial(data):
+        path.write_text(json.dumps(data))
+        return _paired_controller_estimate(tmp_path,model)
+    assert trial(record)==result
+    for k in ("complete_placement","native_timing_verified"):
+        assert trial({**record,k:True}) is None
+    for k in ("planning_digest","source_digest","tool_sha256"):
+        assert trial({**record,k:"0"*64}) is None
+    for key in ("u_cpu","u_flash"):
+        bad = deepcopy(record)
+        bad["projected_with_measured_controllers"]["modules"][key]["x"]+=1
+        assert trial(bad) is None
+    broken = deepcopy(record)
+    broken["projected_with_measured_controllers"]["whole_pc"]["occupied"]-=1
+    assert trial(broken) is None
+
+
+def test_equal_capacity_alternatives_reconnect_the_same_contact_inventory():
+    from shamaos.cli import _use_compact_geometry
+    reference = load("controller-routes.json")
+    alternatives = reference["storage_trials"]
+    assert set(alternatives)=={"reference","staggered-1","staggered-16","staggered-32"}
+    assert alternatives["staggered-1"]["bank_phases"]==reference["bank_phases"]
+    assert alternatives["staggered-1"]["device_fixture"]==reference["device_fixture"]
+    for name,row in alternatives.items():
+        config = load_config(ROOT/"configs/default.toml")
+        _use_compact_geometry(config)
+        branches = int(name.split("-")[1]) if name!="reference" else 0
+        config["memory"].update(staggered=bool(branches),decoder_branches=branches or 1)
+        assert row["geometry"]==planning_digest(ROOT,geometry_from_config(config))
+        fixture = row["device_fixture"]
+        assert fixture["connections"]==reference["device_fixture"]["connections"]
+        assert fixture["keepout_chunks"]==reference["device_fixture"]["keepout_chunks"]
+        assert not fixture["full_logic_present"] and not fixture["native_timing_verified"]
+        assert fixture["matched_groups"]==23
+        assert sum(bank["device_contacts"] for bank in row["bank_phases"].values())==638
+        for bank in row["bank_phases"].values():
+            assert bank["phase_ok"] and min(bank["margins_ticks"].values())>=0
+            assert not bank["runtime_verified"]
+    old,new = (alternatives[k]["device_fixture"] for k in ("reference","staggered-1"))
+    assert new["selected"]["steps"]<old["selected"]["steps"]
+    assert new["selected"]["occupied"]<old["selected"]["occupied"]
+    assert new["maximum_wire_ticks"]<=old["maximum_wire_ticks"]

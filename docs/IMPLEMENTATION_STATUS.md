@@ -43,7 +43,7 @@ runs secondary routing on measured height profiles, and compares memory
 layouts after matching the shell clocks, capture feedback and device buses.
 The original controller and counter remain available alongside the
 shorter circuits. The [13 routed examples](CHUNK_ESTIMATE.md#measured-circuits)
-use 652,290 blocks in the selected layouts, down from 664,344. All 766
+use 630,592 blocks in the selected layouts, down from 664,344. All 766
 registers remain present. No selected minimum register period increased.
 The PC forecast keeps the prior density assumptions.
 
@@ -72,7 +72,7 @@ and checks the interfaces of six physical storage banks and the input latch
 bank. A separate test maps the
 outer logic with only their port declarations, partitions the connecting
 gates and checks the complete wiring again after setting the input clock.
-The [device fixture](evidence/memory-comparison.json) covers 1,948
+The [device fixture](evidence/controller-routes.json) covers 1,948
 top-level bits and 2,177 physical device contacts. This includes input
 busy, SHA busy and Turbo. Earlier checkpoints predate one or more of
 these controls and lamps.
@@ -84,8 +84,8 @@ counts and delays against the routed clock inputs. A small in-memory circuit
 exercises both pre-emission rejection and the final placement streams. The
 real PC still needs these checks on its own placement.
 
-At the standard grass height, the fixed devices occupy 28,725 horizontal
-chunks inside a 389 × 121 rectangle. This includes all 106 memory banks
+At the standard grass height, the fixed devices in the balanced plan occupy
+23,323 horizontal chunks inside a 389 × 107 rectangle. This includes all 106 memory banks
 across RAM, cache, VRAM and flash. The six private stores and all other
 logic and system routes are additional. Use `shamaos plan --chunks` for the
 table or the connected `wired-footprint.json` for the full-machine result.

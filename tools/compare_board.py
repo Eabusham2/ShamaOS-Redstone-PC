@@ -158,12 +158,14 @@ def board_row(scenario):
                 wires_outside_envelopes=trial["wires_outside_envelopes"])
 
 
-def comparison(forecast, controllers, samples, old,old_controllers):
-    last = read(EVIDENCE/"memory-comparison.json")
+def comparison(forecast, controllers, samples, old,old_controllers, *, where=EVIDENCE):
+    last = read(where/"memory-comparison.json")
     if last["current"]["planning_digest"] != old["planning_digest"]:
         raise ValueError("mismatched previous planning report")
-    processor = read(EVIDENCE/"processor-folds.json")
-    if not processor["balanced"] or not forecast["compact_clock"]:
+    processor = read(where/"processor-folds.json")
+    interfaces = read(where/"interface-maps.json")
+    if (not processor["balanced"] or not forecast["compact_clock"]
+            or interfaces["source_digest"]!=forecast["hierarchy"]["source_digest"]):
         raise ValueError("use the optimized hardware report")
     if forecast["planning_digest"]!=controllers["planning_digest"] or forecast["device_fixture"]!=controllers["device_fixture"]:
         raise ValueError("unrelated controller projection")
@@ -177,7 +179,7 @@ def comparison(forecast, controllers, samples, old,old_controllers):
         hierarchy=forecast["hierarchy"]["source_digest"], planning_digest=forecast["planning_digest"],
         operator_weight={k:round(forecast["operator_weights"][k],6) for k in last["current"]["operator_weight"]},
         register_bits={**{"u_"+k.removeprefix("shama_"):v["wide"]["registers"] for k,v in processor["processors"].items()},
-                       **{key:read(EVIDENCE/"interface-maps.json")["components"][key]["registers"]
+                       **{key:interfaces["components"][key]["registers"]
                           for key in ("u_input","u_input_capture","u_display_bridge")}})
     workloads = read_workloads(ROOT)
     if current["hierarchy"]!=workloads["source_digest"]:
@@ -201,12 +203,28 @@ def publish(where,yosys):
     old_ctl = json.loads(previous("controller-routes.json"))
     latest,ctl = (read(where/name) for name in ("flash-chunk-estimate.json","controller-routes.json"))
     samples = read(where/"native-layouts.json")
-    report = comparison(latest,ctl,samples,old,old_ctl)
+    report = comparison(latest,ctl,samples,old,old_ctl,where=where)
     this,prior = (row["scenarios"]["central"] for row in (latest,old))
     chart = component_csv(dimensions(old,prior),dimensions(latest,this))
     image = project_mask(latest,this,yosys)
     previous_overlay = re.findall(rb'<image [^>]*href="data:image/png;base64,([^"]+)"',previous("chunk-map.html"))[0]
     data = dict(summary=report,components={},positions={},controllers={},samples=samples["examples"])
+    storage = read(where/"storage-options.json")
+    if storage["source_digest"]!=latest["hierarchy"]["source_digest"]:
+        raise ValueError("refresh storage options before building the board map")
+    data["memory"] = {}
+    for key,row in ctl.get("storage_trials",{}).items():
+        f = row["device_fixture"]
+        bank = storage["fixed_profiles"][key]
+        if f["connections"]!=ctl["device_fixture"]["connections"] or not all(
+                b["phase_ok"] and not b["runtime_verified"] for b in row["bank_phases"].values()):
+            raise ValueError("incomplete contact or timing evidence")
+        data["memory"][key] = dict(
+            banks=bank["primary_bytes"]//4096, fixed=bank["combined"]["occupied_horizontal_chunks"],
+            moves=sum(q["emitted_placements"] for q in bank["devices"].values()),
+            links=f["selected"], longest=f["maximum_wire_ticks"],
+            minimum=max(b["minimum_fixture_ticks"] for b in row["bank_phases"].values()))
+    data["activity"] = read(where/"routing-activity.json")
     for key,f,core,details in (("current",latest,this,ctl),("previous",old,prior,old_ctl)):
         data["positions"][key] = coordinates(f,core)
         data["components"][key] = dimensions(f,core)

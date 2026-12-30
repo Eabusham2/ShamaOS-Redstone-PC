@@ -117,7 +117,41 @@ def phased_paths(routes, logic, geometry, reports):
     return banks
 
 
-def measure(estimate):
+def _adapter(job):
+    name,top,folder,balanced = job
+    mapped = Path(folder)/(name+".json")
+    system_build.synthesize_partition(ROOT,top,mapped,private_stores=True,balanced=balanced)
+    record,timing = measure_adapter(name,mapped)
+    return name,record,timing
+
+
+def _memory_option(job):
+    branches,ports,device,timing = job
+    config = load_config(ROOT/"configs/default.toml")
+    _use_compact_geometry(config)
+    config["memory"].update(staggered=bool(branches),decoder_branches=branches or 1)
+    geometry = geometry_from_config(config)
+    footprints = {}
+    regular_fabric_resources(geometry,footprints=footprints)
+    width,depth = device["keepout_chunks"]
+    routes,logic,sample = routed_fixture(geometry,ports,footprints,contact_y=device["contact_y"],
+                                        width=width,depth=depth)
+    if sample["connections"]!=device["connections"]:
+        raise ValueError("storage candidate changed an interface contact")
+    rows = phased_paths(routes,logic,geometry,timing)
+    return branches,dict(geometry=planning_digest(ROOT,geometry), device_fixture=sample, bank_phases=rows)
+
+
+def _jobs(worker, jobs, count):
+    if count==1:
+        yield from map(worker,jobs)
+        return
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(max_workers=count) as pool:
+        yield from pool.map(worker,jobs)
+
+
+def measure(estimate, *, memory_options=False,jobs=1):
     config = load_config(ROOT / "configs/default.toml")
     _use_compact_geometry(config)
     config["memory"].update(estimate.get("storage_profile", {}))
@@ -139,19 +173,31 @@ def measure(estimate):
         raise ValueError("the live device routes differ from the source estimate")
     results, timing = {}, {}
     with TemporaryDirectory(prefix="shama-adapters-") as folder:
-        for name, top in system_build.MEMORY_ADAPTERS.items():
-            mapped = Path(folder) / (name + ".json")
-            system_build.synthesize_partition(ROOT, top, mapped, private_stores=True, balanced=balanced)
-            record, timing[name] = measure_adapter(name, mapped)
+        tasks = [(name,top,folder,balanced) for name,top in system_build.MEMORY_ADAPTERS.items()]
+        for name,record,times in _jobs(_adapter,tasks,jobs):
+            timing[name] = times
             results[name.removeprefix("u_")] = record
             print(name, record["shape"], file=sys.stderr, flush=True)
     banks = phased_paths(routes, logic, geometry, timing)
+    trials = {}
+    if memory_options:
+        # The four mapped adapters, contact height, processor keepout and
+        # pin sequence remain fixed while the storage cells and decoders vary.
+        current = geometry.memory_decoder_branches if geometry.memory_staggered else 0
+        def label(branches):
+            return "staggered-"+str(branches) if branches else "reference"
+        trials[label(current)] = dict(geometry=digest,device_fixture=fixture,bank_phases=banks)
+        tasks = [(k,modules["shama_soc"]["ports"],device,timing) for k in (0,1,16,32) if k!=current]
+        for k,trial in _jobs(_memory_option,tasks,jobs):
+            trials[label(k)] = trial
+            print(label(k),trial["device_fixture"]["selected"],file=sys.stderr,flush=True)
     projected = controller_projection(estimate, modules, geometry, results)
     if planning_digest(ROOT, geometry) != digest:
         raise ValueError("source changed while measuring controller placement")
     return dict(scope="Isolated dense controllers with programmed device wires and zero shell delays.",
                 planning_digest=digest, source_digest=hierarchy["source_digest"],
                 tool_sha256=sha256(Path(__file__).read_bytes()).hexdigest(),
+                storage_trials=trials,
                 yosys=hierarchy["yosys"], controllers=results, bank_phases=banks, device_fixture=fixture,
                 memory_links=hierarchy["memory_links"], complete_placement=False, native_timing_verified=False,
                 projected_with_measured_controllers=projected)
@@ -161,7 +207,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--estimate", type=Path, default=ROOT / "docs/evidence/flash-chunk-estimate.json")
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--memory-options",action="store_true",help="time all four equal-capacity storage layouts")
+    parser.add_argument("--jobs",type=int,choices=(1,2,3,4),default=1,help="concurrent isolated measurement tasks")
     args = parser.parse_args()
-    output = measure(json.loads(args.estimate.read_bytes()))
+    output = measure(json.loads(args.estimate.read_bytes()),memory_options=args.memory_options,jobs=args.jobs)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf-8")

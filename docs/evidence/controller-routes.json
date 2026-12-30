@@ -531,7 +531,7 @@
   },
   "memory_links": 410,
   "native_timing_verified": false,
-  "planning_digest": "3144ae6add496210c2e5923aa25fa541ee203842cf98f4f290ebdbdceb484215",
+  "planning_digest": "064978e5559e339ffac8d1a96066044b604ff764d25dbe15fa86f473ce82bce9",
   "projected_with_measured_controllers": {
     "area_scale": 1.0,
     "aspect_scale": 1.0,
@@ -1608,6 +1608,1464 @@
   },
   "scope": "Isolated dense controllers with programmed device wires and zero shell delays.",
   "source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
-  "tool_sha256": "cd21268a3f00a27bba426e5d214af3c29495e8be711c5ddbb3725c3e0ab9b41f",
+  "storage_trials": {
+    "reference": {
+      "bank_phases": {
+        "cache": {
+          "banks": 2,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 78,
+          "local_paths": {
+            "address_repeaters": 512,
+            "branch_gate_reserve": 0,
+            "branch_rail_repeaters": 0,
+            "combined_reserve_ticks": 1268,
+            "data_repeaters": 512,
+            "decoder_helix_repeaters": 18,
+            "enable_repeaters": 616,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 6,
+            "return_repeaters": 512
+          },
+          "local_reserve_ticks": 53808,
+          "margins_ticks": {
+            "full_write_address_setup": 89534,
+            "full_write_data_setup": 89465,
+            "full_write_enable_setup": 17883,
+            "read_hold": 727,
+            "read_setup": 88768,
+            "select_before_read": 17843,
+            "write_hold": 17861,
+            "write_pulse": 17872,
+            "write_setup": 17785
+          },
+          "minimum_fixture_ticks": 53895,
+          "paths": {
+            "bank_select": {
+              "earliest": 373,
+              "latest": 379,
+              "paths": 2
+            },
+            "read_enable": {
+              "earliest": 369,
+              "latest": 369,
+              "paths": 1
+            },
+            "row_address": {
+              "earliest": 372,
+              "latest": 398,
+              "paths": 10
+            },
+            "selected_word": {
+              "earliest": 360,
+              "latest": 407,
+              "paths": 32
+            },
+            "write_commit": {
+              "earliest": 380,
+              "latest": 380,
+              "paths": 1
+            },
+            "write_data": {
+              "earliest": 441,
+              "latest": 467,
+              "paths": 32
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 1
+        },
+        "flash": {
+          "banks": 64,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 292,
+          "local_paths": {
+            "address_repeaters": 512,
+            "branch_gate_reserve": 0,
+            "branch_rail_repeaters": 0,
+            "combined_reserve_ticks": 1604,
+            "data_repeaters": 512,
+            "decoder_helix_repeaters": 18,
+            "enable_repeaters": 616,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 174,
+            "return_repeaters": 512
+          },
+          "local_reserve_ticks": 56240,
+          "margins_ticks": {
+            "full_write_address_setup": 86824,
+            "full_write_data_setup": 87024,
+            "full_write_enable_setup": 15364,
+            "read_hold": 812,
+            "read_setup": 86238,
+            "select_before_read": 15220,
+            "write_hold": 15456,
+            "write_pulse": 15440,
+            "write_setup": 15344
+          },
+          "minimum_fixture_ticks": 56460,
+          "paths": {
+            "bank_select": {
+              "earliest": 636,
+              "latest": 741,
+              "paths": 64
+            },
+            "read_enable": {
+              "earliest": 521,
+              "latest": 521,
+              "paths": 3
+            },
+            "row_address": {
+              "earliest": 602,
+              "latest": 651,
+              "paths": 30
+            },
+            "selected_word": {
+              "earliest": 293,
+              "latest": 353,
+              "paths": 96
+            },
+            "write_commit": {
+              "earliest": 445,
+              "latest": 445,
+              "paths": 3
+            },
+            "write_data": {
+              "earliest": 461,
+              "latest": 541,
+              "paths": 96
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 3
+        },
+        "ram": {
+          "banks": 32,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 184,
+          "local_paths": {
+            "address_repeaters": 512,
+            "branch_gate_reserve": 0,
+            "branch_rail_repeaters": 0,
+            "combined_reserve_ticks": 1556,
+            "data_repeaters": 512,
+            "decoder_helix_repeaters": 18,
+            "enable_repeaters": 616,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 150,
+            "return_repeaters": 512
+          },
+          "local_reserve_ticks": 55984,
+          "margins_ticks": {
+            "full_write_address_setup": 87331,
+            "full_write_data_setup": 87540,
+            "full_write_enable_setup": 15694,
+            "read_hold": 949,
+            "read_setup": 86330,
+            "select_before_read": 15653,
+            "write_hold": 15475,
+            "write_pulse": 15696,
+            "write_setup": 15860
+          },
+          "minimum_fixture_ticks": 56205,
+          "paths": {
+            "bank_select": {
+              "earliest": 655,
+              "latest": 703,
+              "paths": 32
+            },
+            "read_enable": {
+              "earliest": 660,
+              "latest": 660,
+              "paths": 2
+            },
+            "row_address": {
+              "earliest": 618,
+              "latest": 667,
+              "paths": 20
+            },
+            "selected_word": {
+              "earliest": 291,
+              "latest": 378,
+              "paths": 64
+            },
+            "write_commit": {
+              "earliest": 658,
+              "latest": 658,
+              "paths": 2
+            },
+            "write_data": {
+              "earliest": 437,
+              "latest": 494,
+              "paths": 64
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 2
+        },
+        "vram": {
+          "banks": 8,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 84,
+          "local_paths": {
+            "address_repeaters": 512,
+            "branch_gate_reserve": 0,
+            "branch_rail_repeaters": 0,
+            "combined_reserve_ticks": 1340,
+            "data_repeaters": 512,
+            "decoder_helix_repeaters": 18,
+            "enable_repeaters": 616,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 42,
+            "return_repeaters": 512
+          },
+          "local_reserve_ticks": 54128,
+          "margins_ticks": {
+            "full_write_address_setup": 89188,
+            "full_write_data_setup": 89146,
+            "full_write_enable_setup": 17541,
+            "read_hold": 889,
+            "read_setup": 88302,
+            "select_before_read": 17519,
+            "write_hold": 17548,
+            "write_pulse": 17552,
+            "write_setup": 17466
+          },
+          "minimum_fixture_ticks": 54214,
+          "paths": {
+            "bank_select": {
+              "earliest": 626,
+              "latest": 668,
+              "paths": 8
+            },
+            "read_enable": {
+              "earliest": 635,
+              "latest": 635,
+              "paths": 1
+            },
+            "row_address": {
+              "earliest": 620,
+              "latest": 620,
+              "paths": 10
+            },
+            "selected_word": {
+              "earliest": 256,
+              "latest": 287,
+              "paths": 32
+            },
+            "write_commit": {
+              "earliest": 624,
+              "latest": 624,
+              "paths": 1
+            },
+            "write_data": {
+              "earliest": 623,
+              "latest": 710,
+              "paths": 32
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 1
+        }
+      },
+      "device_fixture": {
+        "approach_blocks": 16,
+        "connections": {
+          "device_contacts": 2177,
+          "external_nets": 1948,
+          "shell_bits": 1948,
+          "unwired_shell_bits": 0
+        },
+        "contact_y": 291,
+        "direct_columns": 1504,
+        "emitted_route_placements": 13028480,
+        "endpoints": 4125,
+        "folded_memory_stairs": 97,
+        "full_logic_present": false,
+        "keepout_chunks": [
+          2969,
+          2271
+        ],
+        "matched_groups": 23,
+        "maximum_wire_ticks": 595,
+        "native_timing_verified": false,
+        "receiver_paths": 2177,
+        "reference": {
+          "extra": 29835,
+          "occupied": 52289,
+          "steps": 6624917,
+          "x": 510,
+          "z": 193
+        },
+        "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+        "selected": {
+          "extra": 26565,
+          "occupied": 49019,
+          "steps": 6511175,
+          "x": 510,
+          "z": 175
+        },
+        "track_pitch": 3
+      },
+      "geometry": "c07743d8d6f627c0f848fe7be56052da66bcc632275f6a2fef2b39e023cb7646"
+    },
+    "staggered-1": {
+      "bank_phases": {
+        "cache": {
+          "banks": 2,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 78,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 0,
+            "branch_rail_repeaters": 0,
+            "combined_reserve_ticks": 990,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 18,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 6,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 53296,
+          "margins_ticks": {
+            "full_write_address_setup": 90045,
+            "full_write_data_setup": 89980,
+            "full_write_enable_setup": 18378,
+            "read_hold": 700,
+            "read_setup": 89307,
+            "select_before_read": 18371,
+            "write_hold": 18377,
+            "write_pulse": 18384,
+            "write_setup": 18300
+          },
+          "minimum_fixture_ticks": 53380,
+          "paths": {
+            "bank_select": {
+              "earliest": 354,
+              "latest": 360,
+              "paths": 2
+            },
+            "read_enable": {
+              "earliest": 366,
+              "latest": 366,
+              "paths": 1
+            },
+            "row_address": {
+              "earliest": 353,
+              "latest": 379,
+              "paths": 10
+            },
+            "selected_word": {
+              "earliest": 336,
+              "latest": 383,
+              "paths": 32
+            },
+            "write_commit": {
+              "earliest": 360,
+              "latest": 360,
+              "paths": 1
+            },
+            "write_data": {
+              "earliest": 418,
+              "latest": 444,
+              "paths": 32
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 1
+        },
+        "flash": {
+          "banks": 64,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 292,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 0,
+            "branch_rail_repeaters": 0,
+            "combined_reserve_ticks": 1326,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 18,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 174,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 55728,
+          "margins_ticks": {
+            "full_write_address_setup": 87336,
+            "full_write_data_setup": 87538,
+            "full_write_enable_setup": 15796,
+            "read_hold": 867,
+            "read_setup": 86695,
+            "select_before_read": 15812,
+            "write_hold": 15966,
+            "write_pulse": 15952,
+            "write_setup": 15858
+          },
+          "minimum_fixture_ticks": 55884,
+          "paths": {
+            "bank_select": {
+              "earliest": 628,
+              "latest": 733,
+              "paths": 64
+            },
+            "read_enable": {
+              "earliest": 593,
+              "latest": 593,
+              "paths": 3
+            },
+            "row_address": {
+              "earliest": 594,
+              "latest": 643,
+              "paths": 30
+            },
+            "selected_word": {
+              "earliest": 276,
+              "latest": 336,
+              "paths": 96
+            },
+            "write_commit": {
+              "earliest": 437,
+              "latest": 437,
+              "paths": 3
+            },
+            "write_data": {
+              "earliest": 451,
+              "latest": 531,
+              "paths": 96
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 3
+        },
+        "ram": {
+          "banks": 32,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 184,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 0,
+            "branch_rail_repeaters": 0,
+            "combined_reserve_ticks": 1278,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 18,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 150,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 55472,
+          "margins_ticks": {
+            "full_write_address_setup": 87841,
+            "full_write_data_setup": 88054,
+            "full_write_enable_setup": 16201,
+            "read_hold": 910,
+            "read_setup": 86881,
+            "select_before_read": 16168,
+            "write_hold": 15985,
+            "write_pulse": 16208,
+            "write_setup": 16374
+          },
+          "minimum_fixture_ticks": 55695,
+          "paths": {
+            "bank_select": {
+              "earliest": 637,
+              "latest": 685,
+              "paths": 32
+            },
+            "read_enable": {
+              "earliest": 645,
+              "latest": 645,
+              "paths": 2
+            },
+            "row_address": {
+              "earliest": 600,
+              "latest": 649,
+              "paths": 20
+            },
+            "selected_word": {
+              "earliest": 267,
+              "latest": 354,
+              "paths": 64
+            },
+            "write_commit": {
+              "earliest": 638,
+              "latest": 638,
+              "paths": 2
+            },
+            "write_data": {
+              "earliest": 415,
+              "latest": 472,
+              "paths": 64
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 2
+        },
+        "vram": {
+          "banks": 8,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 84,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 0,
+            "branch_rail_repeaters": 0,
+            "combined_reserve_ticks": 1062,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 18,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 42,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 53616,
+          "margins_ticks": {
+            "full_write_address_setup": 89699,
+            "full_write_data_setup": 89661,
+            "full_write_enable_setup": 18055,
+            "read_hold": 847,
+            "read_setup": 88856,
+            "select_before_read": 18028,
+            "write_hold": 18060,
+            "write_pulse": 18064,
+            "write_setup": 17981
+          },
+          "minimum_fixture_ticks": 53699,
+          "paths": {
+            "bank_select": {
+              "earliest": 610,
+              "latest": 652,
+              "paths": 8
+            },
+            "read_enable": {
+              "earliest": 616,
+              "latest": 616,
+              "paths": 1
+            },
+            "row_address": {
+              "earliest": 604,
+              "latest": 604,
+              "paths": 10
+            },
+            "selected_word": {
+              "earliest": 233,
+              "latest": 264,
+              "paths": 32
+            },
+            "write_commit": {
+              "earliest": 607,
+              "latest": 607,
+              "paths": 1
+            },
+            "write_data": {
+              "earliest": 603,
+              "latest": 690,
+              "paths": 32
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 1
+        }
+      },
+      "device_fixture": {
+        "approach_blocks": 16,
+        "connections": {
+          "device_contacts": 2177,
+          "external_nets": 1948,
+          "shell_bits": 1948,
+          "unwired_shell_bits": 0
+        },
+        "contact_y": 291,
+        "direct_columns": 1504,
+        "emitted_route_placements": 12197232,
+        "endpoints": 4125,
+        "folded_memory_stairs": 131,
+        "full_logic_present": false,
+        "keepout_chunks": [
+          2969,
+          2271
+        ],
+        "matched_groups": 23,
+        "maximum_wire_ticks": 577,
+        "native_timing_verified": false,
+        "receiver_paths": 2177,
+        "reference": {
+          "extra": 28365,
+          "occupied": 46602,
+          "steps": 6209204,
+          "x": 509,
+          "z": 179
+        },
+        "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+        "selected": {
+          "extra": 24878,
+          "occupied": 43115,
+          "steps": 6095551,
+          "x": 509,
+          "z": 161
+        },
+        "track_pitch": 3
+      },
+      "geometry": "064978e5559e339ffac8d1a96066044b604ff764d25dbe15fa86f473ce82bce9"
+    },
+    "staggered-16": {
+      "bank_phases": {
+        "cache": {
+          "banks": 2,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 78,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 6,
+            "branch_rail_repeaters": 25,
+            "combined_reserve_ticks": 1021,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 30,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 6,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 53680,
+          "margins_ticks": {
+            "full_write_address_setup": 89662,
+            "full_write_data_setup": 89596,
+            "full_write_enable_setup": 17995,
+            "read_hold": 725,
+            "read_setup": 88898,
+            "select_before_read": 17987,
+            "write_hold": 17992,
+            "write_pulse": 18000,
+            "write_setup": 17916
+          },
+          "minimum_fixture_ticks": 53764,
+          "paths": {
+            "bank_select": {
+              "earliest": 366,
+              "latest": 372,
+              "paths": 2
+            },
+            "read_enable": {
+              "earliest": 378,
+              "latest": 378,
+              "paths": 1
+            },
+            "row_address": {
+              "earliest": 365,
+              "latest": 391,
+              "paths": 10
+            },
+            "selected_word": {
+              "earliest": 349,
+              "latest": 396,
+              "paths": 32
+            },
+            "write_commit": {
+              "earliest": 373,
+              "latest": 373,
+              "paths": 1
+            },
+            "write_data": {
+              "earliest": 431,
+              "latest": 457,
+              "paths": 32
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 1
+        },
+        "flash": {
+          "banks": 64,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 292,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 6,
+            "branch_rail_repeaters": 25,
+            "combined_reserve_ticks": 1357,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 30,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 174,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 55856,
+          "margins_ticks": {
+            "full_write_address_setup": 87208,
+            "full_write_data_setup": 87410,
+            "full_write_enable_setup": 15668,
+            "read_hold": 874,
+            "read_setup": 86560,
+            "select_before_read": 15684,
+            "write_hold": 15838,
+            "write_pulse": 15824,
+            "write_setup": 15730
+          },
+          "minimum_fixture_ticks": 56012,
+          "paths": {
+            "bank_select": {
+              "earliest": 631,
+              "latest": 736,
+              "paths": 64
+            },
+            "read_enable": {
+              "earliest": 596,
+              "latest": 596,
+              "paths": 3
+            },
+            "row_address": {
+              "earliest": 597,
+              "latest": 646,
+              "paths": 30
+            },
+            "selected_word": {
+              "earliest": 280,
+              "latest": 340,
+              "paths": 96
+            },
+            "write_commit": {
+              "earliest": 440,
+              "latest": 440,
+              "paths": 3
+            },
+            "write_data": {
+              "earliest": 454,
+              "latest": 534,
+              "paths": 96
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 3
+        },
+        "ram": {
+          "banks": 32,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 184,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 6,
+            "branch_rail_repeaters": 25,
+            "combined_reserve_ticks": 1309,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 30,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 150,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 55728,
+          "margins_ticks": {
+            "full_write_address_setup": 87587,
+            "full_write_data_setup": 87798,
+            "full_write_enable_setup": 15945,
+            "read_hold": 936,
+            "read_setup": 86599,
+            "select_before_read": 15914,
+            "write_hold": 15729,
+            "write_pulse": 15952,
+            "write_setup": 16118
+          },
+          "minimum_fixture_ticks": 55951,
+          "paths": {
+            "bank_select": {
+              "earliest": 648,
+              "latest": 696,
+              "paths": 32
+            },
+            "read_enable": {
+              "earliest": 658,
+              "latest": 658,
+              "paths": 2
+            },
+            "row_address": {
+              "earliest": 611,
+              "latest": 660,
+              "paths": 20
+            },
+            "selected_word": {
+              "earliest": 280,
+              "latest": 367,
+              "paths": 64
+            },
+            "write_commit": {
+              "earliest": 651,
+              "latest": 651,
+              "paths": 2
+            },
+            "write_data": {
+              "earliest": 428,
+              "latest": 485,
+              "paths": 64
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 2
+        },
+        "vram": {
+          "banks": 8,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 84,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 6,
+            "branch_rail_repeaters": 25,
+            "combined_reserve_ticks": 1093,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 30,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 42,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 53744,
+          "margins_ticks": {
+            "full_write_address_setup": 89571,
+            "full_write_data_setup": 89533,
+            "full_write_enable_setup": 17927,
+            "read_hold": 873,
+            "read_setup": 88702,
+            "select_before_read": 17900,
+            "write_hold": 17932,
+            "write_pulse": 17936,
+            "write_setup": 17853
+          },
+          "minimum_fixture_ticks": 53827,
+          "paths": {
+            "bank_select": {
+              "earliest": 623,
+              "latest": 665,
+              "paths": 8
+            },
+            "read_enable": {
+              "earliest": 629,
+              "latest": 629,
+              "paths": 1
+            },
+            "row_address": {
+              "earliest": 617,
+              "latest": 617,
+              "paths": 10
+            },
+            "selected_word": {
+              "earliest": 246,
+              "latest": 277,
+              "paths": 32
+            },
+            "write_commit": {
+              "earliest": 620,
+              "latest": 620,
+              "paths": 1
+            },
+            "write_data": {
+              "earliest": 616,
+              "latest": 703,
+              "paths": 32
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 1
+        }
+      },
+      "device_fixture": {
+        "approach_blocks": 16,
+        "connections": {
+          "device_contacts": 2177,
+          "external_nets": 1948,
+          "shell_bits": 1948,
+          "unwired_shell_bits": 0
+        },
+        "contact_y": 291,
+        "direct_columns": 1504,
+        "emitted_route_placements": 12667240,
+        "endpoints": 4125,
+        "folded_memory_stairs": 118,
+        "full_logic_present": false,
+        "keepout_chunks": [
+          2969,
+          2271
+        ],
+        "matched_groups": 23,
+        "maximum_wire_ticks": 589,
+        "native_timing_verified": false,
+        "receiver_paths": 2177,
+        "reference": {
+          "extra": 29046,
+          "occupied": 49679,
+          "steps": 6444208,
+          "x": 509,
+          "z": 187
+        },
+        "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+        "selected": {
+          "extra": 25559,
+          "occupied": 46192,
+          "steps": 6330555,
+          "x": 509,
+          "z": 169
+        },
+        "track_pitch": 3
+      },
+      "geometry": "5c20f3881498dde14237626149e37c9dba9875780ca1b1b50866842f5cc995cd"
+    },
+    "staggered-32": {
+      "bank_phases": {
+        "cache": {
+          "banks": 2,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 78,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 6,
+            "branch_rail_repeaters": 12,
+            "combined_reserve_ticks": 1006,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 28,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 6,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 53680,
+          "margins_ticks": {
+            "full_write_address_setup": 89662,
+            "full_write_data_setup": 89596,
+            "full_write_enable_setup": 17995,
+            "read_hold": 725,
+            "read_setup": 88898,
+            "select_before_read": 17987,
+            "write_hold": 17992,
+            "write_pulse": 18000,
+            "write_setup": 17916
+          },
+          "minimum_fixture_ticks": 53764,
+          "paths": {
+            "bank_select": {
+              "earliest": 366,
+              "latest": 372,
+              "paths": 2
+            },
+            "read_enable": {
+              "earliest": 378,
+              "latest": 378,
+              "paths": 1
+            },
+            "row_address": {
+              "earliest": 365,
+              "latest": 391,
+              "paths": 10
+            },
+            "selected_word": {
+              "earliest": 349,
+              "latest": 396,
+              "paths": 32
+            },
+            "write_commit": {
+              "earliest": 373,
+              "latest": 373,
+              "paths": 1
+            },
+            "write_data": {
+              "earliest": 431,
+              "latest": 457,
+              "paths": 32
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 1
+        },
+        "flash": {
+          "banks": 64,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 292,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 6,
+            "branch_rail_repeaters": 12,
+            "combined_reserve_ticks": 1342,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 28,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 174,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 55856,
+          "margins_ticks": {
+            "full_write_address_setup": 87208,
+            "full_write_data_setup": 87410,
+            "full_write_enable_setup": 15668,
+            "read_hold": 874,
+            "read_setup": 86560,
+            "select_before_read": 15684,
+            "write_hold": 15838,
+            "write_pulse": 15824,
+            "write_setup": 15730
+          },
+          "minimum_fixture_ticks": 56012,
+          "paths": {
+            "bank_select": {
+              "earliest": 631,
+              "latest": 736,
+              "paths": 64
+            },
+            "read_enable": {
+              "earliest": 596,
+              "latest": 596,
+              "paths": 3
+            },
+            "row_address": {
+              "earliest": 597,
+              "latest": 646,
+              "paths": 30
+            },
+            "selected_word": {
+              "earliest": 280,
+              "latest": 340,
+              "paths": 96
+            },
+            "write_commit": {
+              "earliest": 440,
+              "latest": 440,
+              "paths": 3
+            },
+            "write_data": {
+              "earliest": 454,
+              "latest": 534,
+              "paths": 96
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 3
+        },
+        "ram": {
+          "banks": 32,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 184,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 6,
+            "branch_rail_repeaters": 12,
+            "combined_reserve_ticks": 1294,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 28,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 150,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 55728,
+          "margins_ticks": {
+            "full_write_address_setup": 87587,
+            "full_write_data_setup": 87798,
+            "full_write_enable_setup": 15945,
+            "read_hold": 936,
+            "read_setup": 86599,
+            "select_before_read": 15914,
+            "write_hold": 15729,
+            "write_pulse": 15952,
+            "write_setup": 16118
+          },
+          "minimum_fixture_ticks": 55951,
+          "paths": {
+            "bank_select": {
+              "earliest": 648,
+              "latest": 696,
+              "paths": 32
+            },
+            "read_enable": {
+              "earliest": 658,
+              "latest": 658,
+              "paths": 2
+            },
+            "row_address": {
+              "earliest": 611,
+              "latest": 660,
+              "paths": 20
+            },
+            "selected_word": {
+              "earliest": 280,
+              "latest": 367,
+              "paths": 64
+            },
+            "write_commit": {
+              "earliest": 651,
+              "latest": 651,
+              "paths": 2
+            },
+            "write_data": {
+              "earliest": 428,
+              "latest": 485,
+              "paths": 64
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 2
+        },
+        "vram": {
+          "banks": 8,
+          "commit_edges": {
+            "full_write": [
+              2,
+              3
+            ],
+            "masked_write": [
+              4,
+              5
+            ]
+          },
+          "device_contacts": 84,
+          "local_paths": {
+            "address_repeaters": 410,
+            "branch_gate_reserve": 6,
+            "branch_rail_repeaters": 12,
+            "combined_reserve_ticks": 1078,
+            "data_repeaters": 410,
+            "decoder_helix_repeaters": 28,
+            "enable_repeaters": 440,
+            "local_gate_reserve": 128,
+            "max_tower_torches_each_way": 42,
+            "return_repeaters": 410
+          },
+          "local_reserve_ticks": 53744,
+          "margins_ticks": {
+            "full_write_address_setup": 89571,
+            "full_write_data_setup": 89533,
+            "full_write_enable_setup": 17927,
+            "read_hold": 873,
+            "read_setup": 88702,
+            "select_before_read": 17900,
+            "write_hold": 17932,
+            "write_pulse": 17936,
+            "write_setup": 17853
+          },
+          "minimum_fixture_ticks": 53827,
+          "paths": {
+            "bank_select": {
+              "earliest": 623,
+              "latest": 665,
+              "paths": 8
+            },
+            "read_enable": {
+              "earliest": 629,
+              "latest": 629,
+              "paths": 1
+            },
+            "row_address": {
+              "earliest": 617,
+              "latest": 617,
+              "paths": 10
+            },
+            "selected_word": {
+              "earliest": 246,
+              "latest": 277,
+              "paths": 32
+            },
+            "write_commit": {
+              "earliest": 620,
+              "latest": 620,
+              "paths": 1
+            },
+            "write_data": {
+              "earliest": 616,
+              "latest": 703,
+              "paths": 32
+            }
+          },
+          "period_ticks": 71680,
+          "phase_ok": true,
+          "ready_edge": {
+            "full_write": 4,
+            "masked_write": 6,
+            "read": 3
+          },
+          "runtime_verified": false,
+          "tile_groups": 1
+        }
+      },
+      "device_fixture": {
+        "approach_blocks": 16,
+        "connections": {
+          "device_contacts": 2177,
+          "external_nets": 1948,
+          "shell_bits": 1948,
+          "unwired_shell_bits": 0
+        },
+        "contact_y": 291,
+        "direct_columns": 1504,
+        "emitted_route_placements": 12667240,
+        "endpoints": 4125,
+        "folded_memory_stairs": 118,
+        "full_logic_present": false,
+        "keepout_chunks": [
+          2969,
+          2271
+        ],
+        "matched_groups": 23,
+        "maximum_wire_ticks": 589,
+        "native_timing_verified": false,
+        "receiver_paths": 2177,
+        "reference": {
+          "extra": 29046,
+          "occupied": 49679,
+          "steps": 6444208,
+          "x": 509,
+          "z": 187
+        },
+        "scope": "Routed regular devices against a solid placeholder with zero shell offsets.",
+        "selected": {
+          "extra": 25559,
+          "occupied": 46192,
+          "steps": 6330555,
+          "x": 509,
+          "z": 169
+        },
+        "track_pitch": 3
+      },
+      "geometry": "23315e85ad7b4768a8ed72c17d96258beee85c746a564806fec95130bb72ea78"
+    }
+  },
+  "tool_sha256": "5f50d4bf569195351ac59158e1b811cbcfeb3a0eee2214d599da918abc9a39d4",
   "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)"
 }

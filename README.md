@@ -40,9 +40,11 @@ of **39,719 occupied chunks** and **1,275 × 243 enclosing chunks**.
 
 The [whole-machine estimate](docs/CHUNK_ESTIMATE.md) is **2,969 × 2,382
 chunks**. The same density model estimates **3,866,065 occupied chunks**,
-down 32,358 from the previous 106-bank design. Explore the
-[interactive map](docs/evidence/chunk-map.html) for the alternative forecast
-using four independently routed controllers and the individual component sizes.
+down 32,358 from the previous 106-bank design. Using four independently
+routed controllers puts the projection at **3,811,615 occupied chunks**,
+down from 3,845,698. Explore the
+[interactive map](docs/evidence/chunk-map.html) for individual component sizes, wiring,
+empty spaces and the 13 paired logic circuits.
 Actual dimensions depend on final placement, timing and routing. See the [device table and method](docs/BOUNDED_BACKEND.md#size-and-timing-reports).
 
 To generate the Java 1.20.4 machine in a new save, run

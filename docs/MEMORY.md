@@ -247,6 +247,24 @@ The resulting union is **23,323 chunks**. Most of the savings come
 from the shorter selection and return wiring. More supports and isolated
 read taps are required inside the staggered rows.
 
+The [adapter comparison](evidence/controller-routes.json) holds the contact
+height, component keepout, pin order and all four routed controllers
+constant while rerouting every device connection. The interval is the
+largest bank requirement with zero shell delay. Every layout matched
+the same 23 bus groups and 638 memory contacts.
+
+| Storage geometry | Fixed device chunks | Wire chunks | Wire steps | Longest wire, ticks | Bank interval, ticks |
+|---|---:|---:|---:|---:|---:|
+| Four-block reference | 28,725 | 49,019 | 6,511,175 | 595 | 56,460 |
+| Staggered, one decoder | 23,323 | 43,115 | 6,095,551 | 577 | 55,884 |
+| Staggered, 16 branches | 26,405 | 46,192 | 6,330,555 | 589 | 56,012 |
+| Staggered, 32 branches | 26,405 | 46,192 | 6,330,555 | 589 | 56,012 |
+
+The single decoder gave the smallest fixture and lowest required interval.
+Branch isolation can reduce switching on unselected addresses. The
+[generator](OPTIMIZATION.md) compares the complete routed candidates before
+accepting any substitution.
+
 The full 320×180 panel now stands upright, with three-block column pitch and
 two-block row pitch. Its **2,371,162 placements / 108 occupied chunks** are
 checked against the actual emitter. The previous horizontal five-by-four panel

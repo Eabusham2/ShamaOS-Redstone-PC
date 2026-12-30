@@ -117,6 +117,9 @@ tr[data-id] td:first-child i{margin-right:10px}
 .layer[aria-pressed=true]{outline:2px solid #092620;z-index:2}
 #bankread{margin:0 23px 19px;padding:13px;border-radius:9px;background:#edf4f0;font-size:14px}
 #bankread strong{display:block;margin-bottom:4px}
+.fold summary{font-size:16px;font-weight:620;padding:16px 22px}
+.fold summary:hover{background:#e2f1eb}.fold p{padding:0 22px 15px}
+.fold tr.chosen{background:#e6f5ef}
 footer{font-size:13px;color:var(--soft);padding:24px 0 40px;flex-wrap:wrap}
 [hidden]{display:none!important}
 @media(max-width:1000px){.grid,.compare{grid-template-columns:1fr}.grid .stack{grid-template-columns:1fr 1fr}.canvas svg{max-height:580px}.top,.side{padding:18px}th,td{padding-inline:15px}header>div,main{width:calc(100% - 38px)}}
@@ -158,6 +161,11 @@ footer{font-size:13px;color:var(--soft);padding:24px 0 40px;flex-wrap:wrap}
 <div class="side" id="substitution"></div>
 <p class="foot">Only the controller figures here use routed geometry. The computer still needs complete routing and electrical qualification.</p></section>
 </div>
+<details id="memoryComparison" class="section card fold">
+<summary>Compare four 424 KiB layouts</summary>
+<p>Each case has 106 banks. The adapter timing test uses the same 1,948 signals and a fixed space for the processors. The most restrictive bank gives the minimum interval here. A complete clock needs all other paths to pass as well.</p>
+<div class="scroll"><table><thead><tr><th>Decoder layout</th><th>Fixed device chunks</th><th>Block placements</th><th>Wire chunks</th><th>Longest wire, ticks</th><th>Bank interval, ticks</th></tr></thead><tbody id="options"></tbody></table></div>
+</details>
 <section class="section card" id="parts">
 <div class="top"><div><h2>Component sizes</h2><p>Horizontal chunks. Rows overlap where circuits share a column.</p></div>
 <div class="filters"><input type="search" placeholder="Filter components" aria-label="Filter components" id="filter"><a download="ShamaOS-chunks.csv" href="data:text/csv;base64,__CSV__">Download CSV ↓</a></div></div>
@@ -167,6 +175,9 @@ footer{font-size:13px;color:var(--soft);padding:24px 0 40px;flex-wrap:wrap}
 <section class="section card" id="circuits"><div class="top"><div><h2>Inside a routed circuit</h2><p>Each square represents a chunk. Both panels use the same scale.</p><div class="legend"><span><i class="dot" style="background:#176454"></i>Gate or register</span><span><i class="dot" style="background:#c95e35"></i>Wiring and ports only</span><span><i class="dot" style="background:#d6dfda"></i>Empty</span></div></div>
 <select id="sample" aria-label="Choose an isolated circuit"></select></div><div id="pair" class="pair"></div>
 <p class="foot" id="paired"></p></section>
+<details id="switching" class="section card fold"><summary>Compare switching in the redstone simulator</summary>
+<p>Both paths receive identical input changes. Scheduled events count the interpreted engine’s redstone callbacks. State changes count each placed block once per tick, excluding initialization and intermediate neighbor notifications.</p>
+<div class="scroll"><table><thead><tr><th>Circuit</th><th>Previous events</th><th>Current events</th><th>Previous state changes</th><th>Current state changes</th></tr></thead><tbody id="activity"></tbody></table></div></details>
 <section class="section card"><div class="top"><div><h2>Same work, measured in core cycles</h2><p>Short-divider RTL runs with the same flash image. A real redstone clock and game tick rate still need verification.</p></div></div>
 <div class="scroll"><table><thead><tr><th>Workload</th><th>Reference</th><th>Optimized</th><th>Change</th></tr></thead><tbody id="timings"></tbody></table></div>
 <p class="foot">Mining includes regular dashboard redraws. The comparison divides each interval by its completed attempt count.</p></section>
@@ -344,7 +355,8 @@ function showExample(){
   }
  }
  $('paired').textContent=(item.selected==='dense'?'The reference layout won. ':'The local layout won. ')+
-   'Wire and port blocks went from '+fmt(a.wire_and_port_blocks)+' to '+fmt(b.wire_and_port_blocks)+'. Minimum clock period went from '+a.minimum_period_ticks+' to '+b.minimum_period_ticks+' redstone ticks. This measurement covers the selected circuit only.';
+   'Wire and port blocks went from '+fmt(a.wire_and_port_blocks)+' to '+fmt(b.wire_and_port_blocks)+'. Modeled minimum period went from '+a.minimum_period_ticks+' to '+b.minimum_period_ticks+' redstone ticks. '+
+   (b.electrical_probe?'Both circuits passed '+b.electrical_probe.vectors+' matching inputs each in MCHPRS with longer clock phases.':'This measurement covers isolated routes only.');
 }
 function timing(){
  const r=data.summary.workload_samples;
@@ -362,6 +374,19 @@ $('reset').onclick=()=>{focus=false;detail();};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){focus=false;detail();}});
 for(const [key,title] of Object.entries(examples))if(data.samples[key])$('sample').add(new Option(title,key));
 $('sample').onchange=showExample;
-table();storage();board();showExample();timing();
+function trials(){
+ const options=Object.entries(data.memory);
+ $('memoryComparison').hidden=!options.length;
+ $('options').innerHTML=options.map(([k,v])=>{
+  const name=k==='reference'?'Reference':'Staggered · '+k.split('-')[1]+(k==='staggered-1'?' branch':' branches');
+  return '<tr class="'+(k==='staggered-1'?'chosen':'')+'"><td>'+name+'</td>'+[v.fixed,v.moves,v.links.occupied,v.longest,v.minimum].map(n=>'<td>'+fmt(n)+'</td>').join('')+'</tr>';
+ }).join('');
+ const examples=[['Eight NAND gates',data.activity.gates],...Object.entries(data.activity.clock).map(([n,v])=>['Clock with '+n+'-tick delay',v])];
+ $('activity').innerHTML=examples.map(([name,r])=>{
+  const a=r.reference,b=r.local||r.shared;
+  return '<tr><td>'+name+'</td>'+[a.scheduled_events,b.scheduled_events,a.end_of_tick_state_changes,b.end_of_tick_state_changes].map(n=>'<td>'+fmt(n)+'</td>').join('')+'</tr>';
+ }).join('');
+}
+table();storage();board();showExample();timing();trials();
 </script>
 </body></html>

@@ -184,6 +184,14 @@ def main(argv: list[str] | None = None) -> int:
                                 "flash":"Flash controller","internal routes":"Between modules",
                                 "external routes":"To devices","whole pc":"Whole PC"}.get(name,name)
                         print(f"{name:<26} {row['x']:>7,} {row['z']:>7,} {row['occupied']:>12,}")
+                    if measured := forecast.get("with_routed_controllers"):
+                        print("\nAlternate estimate using four isolated, routed memory controllers.")
+                        for k,row in measured["controller_shapes"].items():
+                            name = k.upper() if k in ("ram","vram") else k.title()
+                            print(f"{name+' controller':<26} {row['x']:>7,} {row['z']:>7,} {row['occupied']:>12,}")
+                        for name,row in (("Between modules",measured["inter_module"]),
+                                         ("Whole PC",measured["whole_pc"])):
+                            print(f"{name:<26} {row['x']:>7,} {row['z']:>7,} {row['occupied']:>12,}")
                     print("Planning estimates only. Final placement, timing and world size are unverified.")
                 else:
                     print("No saved estimate matches this checkout and geometry.")

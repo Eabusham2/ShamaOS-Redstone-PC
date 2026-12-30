@@ -7,9 +7,11 @@ an accelerated simulation divider. They exclude physical signal propagation,
 server load, chunk residency and client rendering.
 
 [Open the offline clock calculator](evidence/performance.html) to compare
-Normal and Turbo at a selected tap and tick rate. A local
+Normal and Turbo at a selected tap, processor schedule and tick rate. A local
 `wired-timing.json` can also supply the declared tap, limiting path and
-slack. Selecting a tap in the viewer only changes the calculation.
+slack. The viewer selects the matching processor measurements. Timing files
+without the architecture field use the reference schedule. Manual changes
+return the calculator to example mode.
 
 ## Work per operation
 

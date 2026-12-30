@@ -5,13 +5,24 @@ the connecting logic, fixed devices and wires. The model keeps the earlier
 density coefficients so the following small circuit measurements can be
 read independently of the whole-machine forecast.
 
-## Current routing and capacity changes
+## Current routing changes
+
+The [balanced search](OPTIMIZATION.md) compares measured CPU/GPU schedules
+and complete connected physical candidates. It preserves one-bit pin identities
+when merging gates, placing register feedback, moving tiers and assigning
+two levels of data wiring. The [latest maps](evidence/processor-folds.json)
+have 2,458 CPU and 1,646 GPU registers after lowering. The
+[matched circuit tests](evidence/native-layouts.json) cover 766 registers
+across 13 isolated examples in two configurations. The
+[device fixture](evidence/controller-routes.json) binds 1,948 signals to
+2,177 contacts and matches 23 bus groups.
+
+## Earlier 106-bank layout
 
 The [106-bank comparison](evidence/memory-comparison.json) uses `ce55caa`
 as its reference. See [the map](evidence/chunk-map.html) for the 13 isolated
-circuits and four memory controllers. The GPU has 1,668 register bits in
-the optimized source, including five bits for the additional sprite pages.
-The CPU still has 2,469 register bits including SHA.
+circuits and four memory controllers. That GPU had 1,668 register bits before mapping, including five bits
+for the additional sprite pages. Its CPU had 2,469 bits including SHA.
 
 The router keeps only the necessary subgroups behind a shared parent.
 For small groups it tests up to ten combinations of complete leaves.

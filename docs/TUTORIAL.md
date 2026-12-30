@@ -220,7 +220,8 @@ shamaos plan --chunks
 
 The planning table gives X and Z spans in chunks and the number actually
 occupied by each fixed device. The device union counts shared columns once.
-The separate minimum sizes include the controller's two stored clock layouts.
+The lower bound includes the two stored clock templates. The alternate
+whole-PC estimate uses four independently routed memory controllers.
 The complete machine dimensions appear in `wired-footprint.json` after
 logic placement and wiring.
 
