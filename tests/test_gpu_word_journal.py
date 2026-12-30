@@ -84,10 +84,10 @@ endmodule
 """
 
 
-def _timings(tmp_path, slots):
+def _timings(tmp_path, slots, *flags):
     source = (ROOT / "tests/rtl/gpu_raster_latency.sv").read_text()
     prefix = source[:source.index('        measure("full_copy"')]
-    image = _compile(tmp_path, prefix+SAMPLES, "gpu_raster_latency", slots)
+    image = _compile(tmp_path, prefix+SAMPLES, "gpu_raster_latency", slots, *flags)
     result = subprocess.run(["vvp", image], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout[-800:] + result.stderr
     samples, changes = {}, []

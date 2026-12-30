@@ -65,6 +65,14 @@ def test_compact_adapter_cycles_and_every_changed_vram_word(tmp_path):
     assert packed["glyph"] == (92, 7, 7)
     assert packed["split"] == (183, 14, 14)
     assert packed["clean"] == (1, 0, 0)
+    # The packed engine advances the primitive as it issues a point.
+    # Subsequent lanes in an open word consume a single edge apiece.
+    assert packed["blit"] == (665, 72, 8)
+    assert packed["sprite"] == (285, 31, 5)
+    assert packed["word_fill"] == (8, 0, 1)
+    assert packed["edge_fill"] == (456, 10, 15)
+    assert packed["horizontal"] == (431, 10, 10)
+    assert packed["circle"] == (9423, 260, 260)
     for name in ("glyph", "text", "blit", "sprite", "edge_fill", "horizontal", "shallow"):
         assert 2*packed[name][0] <= scalar[name][0], name
     for name in ("circle", "split", "one_word"):
