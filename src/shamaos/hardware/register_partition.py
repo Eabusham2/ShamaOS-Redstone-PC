@@ -32,6 +32,33 @@ def _inventory():
     return profile, tuple(sorted(footprint))
 
 
+@lru_cache(maxsize=1)
+def _approach_blocks():
+    """Keep the complete electrical halo of each exposed approach.
+
+    The entire body remains a solid routing obstacle. Only a terminal's
+    own straight lead may enter the box. Retain all blocks on that lead,
+    their supports and neighboring positions, including vertical neighbors.
+    """
+    bank = _template()
+    box = bank.bounds
+    points = set()
+    for p, (face,) in bank.access_faces().items():
+        if face=="east":
+            length = box.max.x-p.x
+            dx,dz = 1,0
+        else:
+            length = p.z-box.min.z if face=="north" else box.max.z-p.z
+            dx,dz = 0,-1 if face=="north" else 1
+        for i in range(-1,length+2):
+            for s in range(-1,2):
+                x,z = p.x+dx*i+dz*s,p.z+dz*i+dx*s
+                for y in range(p.y-2,p.y+3):
+                    points.add((x,y,z))
+    return tuple(item for item in bank.iter_placements()
+                 if (item.pos.x,item.pos.y,item.pos.z) in points)
+
+
 @dataclass(frozen=True)
 class RegisterPartition(RegisterBank):
     surface_y: int = -61
@@ -65,8 +92,9 @@ class RegisterPartition(RegisterBank):
             for p in self.output_ports[port]:
                 access[p] = ("edge-east",)
         box = self.bounds
-        return RoutingInterfaces(access, tuple(self.iter_placements()), dict.fromkeys(access, box),
-                                 (box,), self.surface_y + 1)
+        x,y,z = self.origin.x,self.origin.y,self.origin.z
+        blocks = tuple(replace(item,pos=item.pos.offset(x,y,z)) for item in _approach_blocks())
+        return RoutingInterfaces(access,blocks,dict.fromkeys(access,box),(box,),self.surface_y+1)
 
     @property
     def south_landing(self):
