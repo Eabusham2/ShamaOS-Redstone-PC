@@ -149,11 +149,14 @@ def publish_pickle(path, value, *, pickler=pickle.Pickler):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, path)
-    descriptor = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+    # Python cannot open a Windows directory through os.open. The cache file
+    # is still synced before atomic replacement; POSIX also syncs its directory.
+    if sys.platform != "win32":
+        descriptor = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
 
 def checked_dataclass(value, exact):

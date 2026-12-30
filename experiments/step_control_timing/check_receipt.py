@@ -155,6 +155,56 @@ def edges(samples):
     return [i for i in range(1, len(samples)) if samples[i] != samples[i - 1]]
 
 
+def qualify_ticket_transport(*, source_clock, source_data, source_q,
+                             remote_clock, remote_data, remote_q):
+    """Check complete C/D transport and each native DFF's pre-edge ticket.
+
+    This does not qualify setup/hold, the return route, or unrelated storage.
+    Both clocks and both data polarities must actually be exercised before
+    pairing edges, so missing or empty traces cannot qualify by truncation.
+    """
+    traces = (source_clock, source_data, source_q, remote_clock, remote_data, remote_q)
+    if (not source_clock or any(len(values) != len(source_clock) for values in traces)
+            or any(type(value) is not bool for values in traces for value in values)):
+        raise ValueError("ticket transport requires complete equally sized boolean traces")
+    if source_clock[0] or remote_clock[0]:
+        raise ValueError("ticket transport requires an observed initial low clock phase")
+    delays, counts = [], []
+    for name, source, receiver in (("C", source_clock, remote_clock),
+                                   ("D", source_data, remote_data)):
+        issued, received = edges(source), edges(receiver)
+        if len(issued) < 4 or len(issued) != len(received):
+            raise ValueError(f"ticket transport {name} needs matching non-vacuous edge counts")
+        if ({source[t] for t in issued} != {False, True}
+                or any(source[a] != receiver[b] for a, b in zip(issued, received))):
+            raise ValueError(f"ticket transport {name} changed edge polarity")
+        measured = {b - a for a, b in zip(issued, received)}
+        if len(measured) != 1 or min(measured) <= 0:
+            raise ValueError(f"ticket transport {name} needs one positive delay for every edge")
+        delay = min(measured)
+        if source[:-delay] != receiver[delay:]:
+            raise ValueError(f"ticket transport {name} changed the complete source waveform")
+        delays.append(delay)
+        counts.append(len(issued))
+    if delays[0] != delays[1]:
+        raise ValueError("ticket transport C and D delays differ")
+
+    issued = [t for t in edges(source_clock) if source_clock[t]]
+    received = [t for t in edges(remote_clock) if remote_clock[t]]
+    if not issued or len(issued) != len(received):
+        raise ValueError("ticket transport needs every issued rising edge at the receiver")
+    tickets = []
+    for a, b in zip(issued, received):
+        ticket = source_data[a]
+        if (a + 7 >= len(source_q) or b + 7 >= len(remote_q)
+                or source_q[a + 7] != ticket or remote_data[b] != ticket
+                or remote_q[b + 7] != ticket):
+            raise ValueError(f"ticket transport changed issued edge identity at {a}/{b}")
+        tickets.append(ticket)
+    return {"delay_rt": delays[0], "clock_edges": counts[0], "data_edges": counts[1],
+            "issued_edges": len(issued), "tickets": tickets}
+
+
 def check(trace):
     assert trace["ticks"] == 98000 and trace["pending_ticks_after_scenario"] == 0
     signals = trace["traces"]

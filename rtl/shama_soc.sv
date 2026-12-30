@@ -75,10 +75,12 @@ module shama_soc #(
 
     logic rst, core_clk;
     wire core_clk_received;
+    wire step_issue_ticket;
+    (* keep *) logic step_delivered_ticket = 1'b0;
     wire [63:0] time_counter;
     shama_clock_control #(.CORE_DIV_BIT(CORE_DIV_BIT)) u_clock_control(
         .clk, .power_switch, .reset_button, .pause_switch, .step_button,
-        .shutdown_ready, .core_clk_received,
+        .shutdown_ready, .step_delivered_ticket, .step_issue_ticket,
         .clock_hold, .core_clk, .rst, .time_counter
     );
 
@@ -388,6 +390,11 @@ module shama_soc #(
     DFF_CLOCK_RECEIPT bus_owner_receipt(
         .C(core_clk), .D(bus_owner_next[0]), .Q(bus_owner[0]), .Y(core_clk_received)
     );
+    // This native DFF is clocked by the edge at the actual owner receiver.
+    // Physical data/C matching must preserve the source issue-register sample.
+    always_ff @(posedge core_clk_received)
+        step_delivered_ticket <= step_issue_ticket;
+
 
     // Immutable bootstrap ROM consists of actual synthesized gates. The fast
     // memory is deliberately reusable/erasable, so it cannot also be the only
@@ -528,32 +535,22 @@ endmodule
 
 `include "shama_native_cells.svh"
 
+// Both real receiving DFFs sample the same next ticket at their actual clocks.
+// The global data and clock routes must preserve that per-edge identity.
 module shama_step_control(
-    input wire step_button, divider_high, core_clk, pause_switch, power_switch, rst,
-    output wire core_gate
+    input wire step_button,divider_high,core_clk_issued,pause_switch,power_switch,rst,
+    input wire delivered_ticket,
+    output wire issue_ticket,core_gate
 );
-    reg request_ticket = 1'b0, delivered_ticket = 1'b0;
-    wire press_clock, granted_ticket;
-    CLOCK_GUARD press(.A(step_button), .B(rst || !pause_switch || !power_switch),
-        .Y(press_clock));
-
-    // A held button creates one edge. Repeated presses before delivery keep
-    // the same pending ticket, as in the original single-request control.
-    always @(posedge press_clock)
-        request_ticket <= !delivered_ticket;
-
-    // The grant follows the request while the divider is low, then holds its
-    // identity for the entire high phase. Keep the native cell's unused pulse
-    // pin on a local net. Only its physically isolated latch tap is routed.
+    reg request_ticket=1'b0;
+    (* keep *) reg issued_ticket=1'b0;
+    wire press_clock,granted_ticket;
+    CLOCK_GUARD press(.A(step_button),
+        .B(rst || !pause_switch || !power_switch || issued_ticket != delivered_ticket),.Y(press_clock));
+    always @(posedge press_clock) request_ticket <= !delivered_ticket;
     (* keep *) wire unused_divided_pulse;
-    CLOCK_GUARD_ACK grant(.A(divider_high), .B(request_ticket),
-        .Q(granted_ticket), .Y(unused_divided_pulse));
-
-    // Only an edge that actually reached the core can acknowledge a grant.
-    // The startup domain sends real reset clocks to cancel a pending request.
-    always @(posedge core_clk)
-        delivered_ticket <= rst ? request_ticket : granted_ticket;
-
-    assign core_gate = rst || !power_switch || !pause_switch ||
-        (granted_ticket != delivered_ticket);
+    CLOCK_GUARD_ACK grant(.A(divider_high),.B(request_ticket),.Q(granted_ticket),.Y(unused_divided_pulse));
+    assign issue_ticket = rst ? request_ticket : granted_ticket;
+    always @(posedge core_clk_issued) issued_ticket <= issue_ticket;
+    assign core_gate=rst || !power_switch || !pause_switch || granted_ticket != issued_ticket;
 endmodule

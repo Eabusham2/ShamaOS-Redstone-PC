@@ -1,13 +1,13 @@
 `include "shama_native_cells.svh"
 
-// The measured clock/reset island. The receiving core-clock return is a
-// separate physical contact; it must retain the actual distribution route.
+// The physical clock/reset island publishes the selected next issue ticket.
+// The returned ticket is sampled at the actual remote bus-owner clock receiver.
 module shama_clock_control #(
     parameter integer CORE_DIV_BIT = 17
 )(
     input wire clk, power_switch, reset_button, pause_switch, step_button,
-    input wire shutdown_ready, core_clk_received,
-    output wire clock_hold, core_clk, rst,
+    input wire shutdown_ready, step_delivered_ticket,
+    output wire clock_hold, core_clk, rst, step_issue_ticket,
     output wire [63:0] time_counter
 );
     wire startup_rst, counter_reset, reset_request, qualified_reset, counter_rst;
@@ -60,6 +60,7 @@ module shama_clock_control #(
     );
     shama_step_control u_step(
         .step_button, .divider_high(core_div_counter[CORE_DIV_BIT]),
-        .core_clk(core_clk_received), .pause_switch, .power_switch, .rst, .core_gate
+        .core_clk_issued(core_clk), .delivered_ticket(step_delivered_ticket),
+        .issue_ticket(step_issue_ticket), .pause_switch, .power_switch, .rst, .core_gate
     );
 endmodule

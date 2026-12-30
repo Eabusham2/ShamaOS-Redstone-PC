@@ -34,17 +34,26 @@ def test_step_receives_actual_startup_edge_and_divider(mappings):
     start = control["cells"]["u_startup"]["connections"]
     step = control["cells"]["u_step"]["connections"]
     island = shell["cells"]["u_clock_control"]["connections"]
-    assert set(step) == {"step_button", "divider_high", "core_clk", "pause_switch", "power_switch", "rst", "core_gate"}
+    assert set(step) == {"step_button", "divider_high", "core_clk_issued", "pause_switch", "power_switch", "rst", "core_gate", "issue_ticket", "delivered_ticket"}
     for pin in ("divider_high", "core_gate", "power_switch"):
         assert step[pin] == start[pin]
     assert step["divider_high"] == control["ports"]["time_counter"]["bits"][17:18]
-    assert step["core_clk"] == control["ports"]["core_clk_received"]["bits"]
+    assert step["core_clk_issued"] == start["core_clk"] == control["ports"]["core_clk"]["bits"]
+    assert step["issue_ticket"] == control["ports"]["step_issue_ticket"]["bits"]
+    assert step["delivered_ticket"] == control["ports"]["step_delivered_ticket"]["bits"]
     receipt = shell["cells"]["bus_owner_receipt"]
     assert receipt["type"] == "DFF_CLOCK_RECEIPT"
     assert receipt["connections"]["C"] == island["core_clk"] == shell["cells"]["u_cpu"]["connections"]["clk"]
-    assert receipt["connections"]["Y"] == island["core_clk_received"] != island["core_clk"]
+    assert receipt["connections"]["Y"] == shell["netnames"]["core_clk_received"]["bits"] != island["core_clk"]
     assert receipt["connections"]["Q"] == shell["netnames"]["bus_owner"]["bits"][:1]
     assert receipt["connections"]["D"] == shell["netnames"]["bus_owner_next"]["bits"][:1]
+    tag, = (cell for cell in shell["cells"].values()
+            if cell["type"] == "DFF" and cell["connections"].get("Q") == island["step_delivered_ticket"])
+    assert tag["connections"] == {"C": receipt["connections"]["Y"],
+                                  "D": island["step_issue_ticket"], "Q": island["step_delivered_ticket"]}
+    assert shell["netnames"]["step_delivered_ticket"]["attributes"]["init"] == "0"
+    assert "core_clk_received" not in island
+    assert sum(len(port["bits"]) for port in control["ports"].values()) == 75
     hold = control["cells"]["reset_hold_join"]["connections"]
     request = control["cells"]["reset_request_join"]["connections"]
     qualifier = control["cells"]["reset_qualifier"]["connections"]
@@ -63,7 +72,10 @@ def test_step_receives_actual_startup_edge_and_divider(mappings):
         assert island[pin] == shell["ports"][pin]["bits"]
 
 
-@pytest.mark.parametrize("fault", ["source-loopback", "wrong-data", "wrong-owner", "separate-cpu-clock"])
+@pytest.mark.parametrize("fault", ["source-loopback", "wrong-data", "wrong-owner", "separate-cpu-clock",
+                                   "wrong-ticket-data", "returned-source-alias", "missing-tag", "duplicate-tag",
+                                   "tag-init-high", "tag-init-alias", "owner-native-parameters",
+                                   "tag-native-parameters"])
 def test_strict_shell_rejects_disconnected_core_clock_receipt(mappings, tmp_path, fault):
     from copy import deepcopy
     from shamaos.bounded_system import _strict_shell
@@ -71,18 +83,56 @@ def test_strict_shell_rejects_disconnected_core_clock_receipt(mappings, tmp_path
     shell = deepcopy(mappings[1])
     pins = shell["cells"]["bus_owner_receipt"]["connections"]
     control = shell["cells"]["u_clock_control"]["connections"]
+    tag_name, = (name for name, cell in shell["cells"].items()
+                 if cell["type"] == "DFF" and cell["connections"].get("Q") == control["step_delivered_ticket"])
+    tag = shell["cells"][tag_name]
     if fault == "source-loopback":
-        control["core_clk_received"] = control["core_clk"]
+        tag["connections"]["C"] = control["core_clk"]
     elif fault == "wrong-data":
         pins["D"] = ["0"]
     elif fault == "wrong-owner":
         pins["Q"] = shell["netnames"]["bus_owner"]["bits"][1:2]
-    else:
+    elif fault == "separate-cpu-clock":
         shell["cells"]["u_cpu"]["connections"]["clk"] = shell["ports"]["clk"]["bits"]
+    elif fault == "wrong-ticket-data":
+        tag["connections"]["D"] = pins["D"]
+    elif fault == "returned-source-alias":
+        control["step_delivered_ticket"] = control["step_issue_ticket"]
+    elif fault == "missing-tag":
+        del shell["cells"][tag_name]
+    elif fault == "duplicate-tag":
+        shell["cells"]["duplicate_tag"] = deepcopy(tag)
+    elif fault == "tag-init-high":
+        shell["netnames"]["step_delivered_ticket"]["attributes"]["init"] = "1"
+    elif fault == "owner-native-parameters":
+        shell["cells"]["bus_owner_receipt"]["parameters"] = {"unsupported": "1"}
+    elif fault == "tag-native-parameters":
+        tag["parameters"] = {"unsupported": "1"}
+    else:
+        shell["netnames"]["bad_tag_initialization"] = {"bits": control["step_delivered_ticket"], "attributes": {"init": "1"}}
     mapped = tmp_path / "shell.json"
     mapped.write_text(json.dumps({"modules": {"shama_soc": shell}}))
-    with pytest.raises(ValueError, match="actual bus-owner register"):
+    with pytest.raises(ValueError, match="actual bus-owner|STEP"):
         _strict_shell(mapped, "shama_soc", {"u_clock_control": None})
+
+
+@pytest.mark.parametrize("fault", ["issued-source-alias", "wrong-source-clock", "wrong-return", "divider-retap"])
+def test_clock_control_rejects_changed_ticket_and_clock_identities(mappings, fault):
+    from copy import deepcopy
+    from shamaos.hardware.clock_control import _binding
+
+    control = deepcopy(mappings[2])
+    step = control["cells"]["u_step"]["connections"]
+    if fault == "issued-source-alias":
+        step["issue_ticket"] = step["core_gate"]
+    elif fault == "wrong-source-clock":
+        step["core_clk_issued"] = control["ports"]["clk"]["bits"]
+    elif fault == "wrong-return":
+        step["delivered_ticket"] = step["issue_ticket"]
+    else:
+        step["divider_high"] = control["ports"]["time_counter"]["bits"][9:10]
+    with pytest.raises(ValueError, match="clock-control"):
+        _binding(control)
 
 
 @pytest.mark.parametrize("backend", ["flat", "bounded"])
@@ -102,9 +152,10 @@ def test_step_placement_retains_measured_wiring(mappings, backend, tmp_path):
         logic = prepare_from_artifacts([("u_step", "shama_step_control", mapped)], cut)
         part = dict(logic.partitions)["u_step"]
     assert isinstance(part, StepPartition)
-    assert part.graph.cell_count == 19
+    assert part.graph.cell_count == 25
     assert part.native_geometry_fingerprint() == STEP_NATIVE_GEOMETRY_SHA256
     assert not part.manifest()["external_clock_return_verified"]
+    assert not part.manifest()["external_tag_transport_verified"]
 
 
 def test_step_receipt_with_actual_startup_rtl(tmp_path):
@@ -116,6 +167,93 @@ def test_step_receipt_with_actual_startup_rtl(tmp_path):
                     str(ROOT / "rtl/shama_soc.sv"), str(ROOT / "tests/rtl/tb_step_receipt.sv")], check=True)
     result = subprocess.run(["vvp", str(binary)], capture_output=True, text=True, timeout=15, check=True)
     assert "STEP receipt PASS" in result.stdout
+
+
+@pytest.mark.parametrize("role", ["request_ticket", "issued_ticket"])
+@pytest.mark.parametrize("fault", ["alias-high", "alias-unknown", "native-parameters"])
+def test_source_step_rejects_conflicting_storage_initialization_and_parameters(mappings, role, fault):
+    from shamaos.bounded_system import _step_registers
+
+    mapped = json.loads(mappings[0].read_bytes())["modules"]["shama_step_control"]
+    bits = mapped["netnames"][role]["bits"]
+    if fault == "native-parameters":
+        register, = (cell for cell in mapped["cells"].values()
+                     if cell["type"] == "DFF" and cell["connections"]["Q"] == bits)
+        register["parameters"] = {"unsupported": "1"}
+    else:
+        mapped["netnames"]["conflicting_storage_alias"] = {
+            "bits": bits, "attributes": {"init": "1" if fault == "alias-high" else "x"}}
+    with pytest.raises(ValueError, match="native"):
+        _step_registers(mapped)
+
+
+def _ticket_transport_samples():
+    def signal(changes):
+        values = [False] * 220
+        for tick, value in changes:
+            values[tick:] = [value] * (220 - tick)
+        return values
+
+    return {
+        "source_clock": signal(((20, True), (40, False), (70, True), (90, False),
+                                (120, True), (140, False), (170, True), (190, False))),
+        "source_data": signal(((10, True), (60, False), (110, True), (160, False))),
+        "source_q": signal(((27, True), (77, False), (127, True), (177, False))),
+        "remote_clock": signal(((35, True), (55, False), (85, True), (105, False),
+                                (135, True), (155, False), (185, True), (205, False))),
+        "remote_data": signal(((25, True), (75, False), (125, True), (175, False))),
+        "remote_q": signal(((42, True), (92, False), (142, True), (192, False))),
+    }
+
+
+def test_ticket_transport_qualifies_complete_pre_edge_waveforms():
+    from experiments.step_control_timing.check_receipt import qualify_ticket_transport
+
+    assert qualify_ticket_transport(**_ticket_transport_samples()) == {
+        "delay_rt": 15, "clock_edges": 8, "data_edges": 4, "issued_edges": 4,
+        "tickets": [True, False, True, False],
+    }
+
+
+def test_ticket_transport_preserves_a_two_tick_data_pulse_between_clocks():
+    from experiments.step_control_timing.check_receipt import qualify_ticket_transport
+
+    samples = _ticket_transport_samples()
+    samples["source_data"][200:202] = [True, True]
+    samples["remote_data"][215:217] = [True, True]
+    assert qualify_ticket_transport(**samples) == {
+        "delay_rt": 15, "clock_edges": 8, "data_edges": 6, "issued_edges": 4,
+        "tickets": [True, False, True, False],
+    }
+
+
+@pytest.mark.parametrize("fault", ["empty", "lost-clock-edge", "clock-polarity", "data-skew",
+                                   "filtered-short-data-pulse", "source-Q", "remote-Q",
+                                   "published-Q-instead-of-D", "truncated-trace"])
+def test_ticket_transport_rejects_vacuous_or_wrong_edge_identity(fault):
+    from experiments.step_control_timing.check_receipt import qualify_ticket_transport
+
+    samples = _ticket_transport_samples()
+    if fault == "empty":
+        samples = {name: [False] * 220 for name in samples}
+    elif fault == "lost-clock-edge":
+        samples["remote_clock"][205:] = [True] * 15
+    elif fault == "clock-polarity":
+        samples["remote_clock"] = [not value for value in samples["remote_clock"]]
+    elif fault == "data-skew":
+        samples["remote_data"] = [False] + samples["remote_data"][:-1]
+    elif fault == "filtered-short-data-pulse":
+        samples["source_data"][200:202] = [True, True]
+    elif fault == "source-Q":
+        samples["source_q"][27] = False
+    elif fault == "remote-Q":
+        samples["remote_q"][42] = False
+    elif fault == "published-Q-instead-of-D":
+        samples["remote_data"] = [False] * 15 + samples["source_q"][:-15]
+    else:
+        samples["remote_data"].pop()
+    with pytest.raises(ValueError, match="ticket transport"):
+        qualify_ticket_transport(**samples)
 
 
 @pytest.mark.parametrize("delivered", [True, False], ids=["connected", "open-clock-branch"])
@@ -137,7 +275,10 @@ def test_saved_mapped_arbiter_returns_only_delivered_clock_edges(mappings, tmp_p
     cell = "bus_owner_receipt"
     cut = mapped_cell_cut(module, [cell], name="arbiter_register")
     bits = {pin: value[0] for pin, value in module["cells"][cell]["connections"].items()}
-    assert {"cell": "u_clock_control", "pin": "core_clk_received", "index": 0} in (
+    control = module["cells"]["u_clock_control"]["connections"]
+    tag_name, = (name for name, item in module["cells"].items()
+                 if item["type"] == "DFF" and item["connections"].get("Q") == control["step_delivered_ticket"])
+    assert {"cell": tag_name, "pin": "C", "index": 0} in (
         cut["cut_boundary"]["outgoing"][str(bits["Y"])]["outside_consumers"])
     path = tmp_path / "arbiter-cut.json"
     path.write_text(json.dumps(cut))
