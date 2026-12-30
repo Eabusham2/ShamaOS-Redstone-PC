@@ -46,9 +46,9 @@ MIDDLE_PATTERNS = {
     "u_input_capture": replace(PATTERNS["u_input_capture"], columns=2, landing=132),
 }
 
-# The display reuses the same folding pipeline, with a dedicated layout
-# for its decoder and latch rows. A generic array fold cannot drive it.
-MIDDLE_ONLY = frozenset({"u_display_bridge"})
+# The display and registered connecting logic each require their own
+# bank and contact layout. A generic four-way array cannot drive them.
+MIDDLE_ONLY = frozenset({"u_display_bridge","u_shell_logic"})
 FOLDABLE = frozenset(PATTERNS) | MIDDLE_ONLY
 REFITTABLE = frozenset(MIDDLE_PATTERNS) | MIDDLE_ONLY
 

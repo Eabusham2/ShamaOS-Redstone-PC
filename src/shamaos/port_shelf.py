@@ -151,7 +151,11 @@ def _compact(pins, name, *, fold=False, middle=False, pin_array=False):
                                   compact_wiring=True,clock_only_padding=True,group_port_nets=True)
     ctx.native_layout = ctx.stacked_rows = True
     display = name == "u_display_bridge" and fold and middle
-    if display:
+    connector = name == "u_shell_logic" and fold and middle
+    if connector:
+        from .hardware.logic_stack import logic_stack,rematch,check_logic_timing
+        trial = logic_stack(ctx,before,roof)
+    elif display:
         from .hardware.bridge_stack import bridge_stack
         trial = bridge_stack(ctx,before,roof)
     elif fold:
@@ -177,9 +181,12 @@ def _compact(pins, name, *, fold=False, middle=False, pin_array=False):
         # offsets. The clock tree is matched and protected at this point.
         trial = finish_parent(trial)
         del original,before
-        if not display:
+        if not (display or connector):
             del packed
-        trial = shorten_groups(ctx,fold_frame(ctx,trial))
+        trial = fold_frame(ctx,trial)
+        if connector:
+            trial = rematch(ctx,trial)
+        trial = shorten_groups(ctx,trial)
     if pin_array:
         trial, after, verified = pin_array_root(ctx, graph, trial, roof, name)
     else:
@@ -189,13 +196,17 @@ def _compact(pins, name, *, fold=False, middle=False, pin_array=False):
         raise PlacementError("the connector or array layout increased circuit cost")
     trial.packing.update(previous_occupied_chunks=prior[0], previous_blocks=prior[1])
     result = trial if middle else finish_parent(trial)
-    if display:
+    if display or connector:
         BoundedPartition(graph,plan,result,floor,roof).audit()
-        if result.bounds.size.y>300 or result.bounds.max.y>239:
+        if connector and (result.bounds.max.y>200 or result.bounds.size.y>261):
+            raise PlacementError("connecting logic reaches the processor output leads")
+        if display and (result.bounds.size.y>300 or result.bounds.max.y>239):
             raise PlacementError("display bridge leaves the low routing shelf")
     timing = verified if pin_array else _timing(plan,result,name)
     if not _preserves_timing(old,timing):
         raise PlacementError("elevating the port groups worsened register timing")
+    if connector:
+        check_logic_timing(old,timing)
     if display:
         from .hardware.bridge_stack import check_bridge_timing
         check_bridge_timing(timing)
@@ -210,7 +221,7 @@ def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle
         raise ValueError("pin arrays require a complete middle-stack placement")
     if (type(fold) is not bool or type(middle) is not bool or
             not valid_folds([name] if fold else [], [name] if middle else [])):
-        raise ValueError("middle stacks require a folded processor, input controller or display bridge")
+        raise ValueError("middle stacks require a folded processor, input controller, connecting logic or display bridge")
     if (not fold and name not in ("u_cpu","u_gpu")) or pins["top"]!="shama_"+name[2:]:
         raise ValueError("unrecognized circuit or routing recipe")
     target = Path(destination).resolve()
