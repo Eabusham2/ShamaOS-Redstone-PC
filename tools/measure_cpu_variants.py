@@ -31,6 +31,8 @@ VARIANTS = {
     "loop": ("LOOP_EXIT",),
     "return": ("RETURN",),
     "balanced": ("BALANCED",),
+    "sliced": ("SLICED",),
+    "balanced_sliced": ("BALANCED", "SLICED"),
     "instruction": ("BALANCED", "INSTRUCTION_PAIRS"),
     "data": ("BALANCED", "DATA_PAIRS"),
     "both": ("BALANCED", "INSTRUCTION_PAIRS", "DATA_PAIRS"),
@@ -148,11 +150,7 @@ def compare(expected, observed, label):
 
 
 def map_core(work, cpu, options, yosys):
-    from shamaos.compact_data import compact_data
-    from shamaos.hardware.logic import normalize_cell_type, template_for
-    from shamaos.hardware.register_timing import _GATE
-    from shamaos.model import Vec3
-    from shamaos.synthesis import _expand_sequential_cells, synthesize_json
+    from shamaos.synthesis import synthesize_json
 
     unit = work / "unit.sv"
     defines = ["SHAMA_FLASH_OS", "SHAMA_COMPACT_ARITHMETIC", "SHAMA_PRIVATE_STACKS",
@@ -161,7 +159,16 @@ def map_core(work, cpu, options, yosys):
                     '`include "shama_flash_params.svh"\n' + cpu.read_text())
     out = synthesize_json([RTL / "sha256_compress.sv", unit], top="shama_cpu",
                           output_json=work / "map.json", mapping_mode="abc-data", yosys=yosys)
-    raw = json.loads(out.read_bytes())["modules"]["shama_cpu"]
+    return mapped_metrics(json.loads(out.read_bytes())["modules"]["shama_cpu"])
+
+
+def mapped_metrics(raw):
+    from shamaos.compact_data import compact_data
+    from shamaos.hardware.logic import normalize_cell_type, template_for
+    from shamaos.hardware.register_timing import _GATE
+    from shamaos.model import Vec3
+    from shamaos.synthesis import _expand_sequential_cells
+
     module, _ = compact_data(raw, wide=True)
     _expand_sequential_cells(module)
     kinds, sinks = Counter(), Counter()
@@ -223,14 +230,19 @@ def run(work, variants, *, base=None, stall=4, yosys=None):
                 compare(expected[case], observed, f"{name} {case}")
             else:
                 expected[case] = observed
-            if name == "reference" and base and metrics != runs["original"]["workloads"][case]:
-                raise ValueError(f"reference no longer preserves the schedule on {case}")
+            schedule = {"reference": "original", "sliced": "reference",
+                        "balanced_sliced": "balanced"}.get(name)
+            if schedule in runs and metrics != runs[schedule]["workloads"][case]:
+                raise ValueError(f"{name} changed the {schedule} schedule on {case}")
             row["workloads"][case] = metrics
         if yosys:
             row["map"] = map_core(directory, unit, options, yosys)
             (directory / "map.json").unlink()
         runs[name] = row
-    report = dict(variants=runs, wait_clocks=stall, compared_events={
+    inputs = ("shama_boot_params.svh", "shama_flash_params.svh", "sha256_compress.sv",
+              "shama_native_cells.svh", "shama_alu_slices.svh")
+    report = dict(variants=runs, wait_clocks=stall, rtl_sha256={
+        name: sha256((RTL/name).read_bytes()).hexdigest() for name in inputs}, compared_events={
         case: len(events) for case, (_, events) in expected.items()},
         scope="Icarus processor only. Template totals and combinational delays exclude placement, "
               "routes, clock distribution, setup and hold. No Minecraft timing or world generation.")

@@ -22,6 +22,17 @@ module WRITE_GUARD(input wire A, B, output wire Y);
 `endif
 endmodule
 
+// A subtract comparator masks the incoming carry. Its two-tick
+// path meets the independent generator before the output repeater.
+`ifdef SYNTHESIS
+(* blackbox *)
+`endif
+module CARRY_JOIN(input wire A, B, C, output wire Y);
+`ifndef SYNTHESIS
+    assign Y = (A & ~B) | C;
+`endif
+endmodule
+
 // Combine a locally enabled bit with an existing product. The C path
 // reaches the output bus on the same tick as A and B.
 `ifdef SYNTHESIS

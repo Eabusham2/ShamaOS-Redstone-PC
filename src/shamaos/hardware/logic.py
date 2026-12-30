@@ -390,6 +390,35 @@ def emit_narrow_write_guard(origin: Vec3, component: str, *, pitch=4) -> Iterato
         yield from _dust(origin,output,z,component)
 
 
+def emit_carry_join(origin: Vec3, component: str, *, packed=False) -> Iterator[Placement]:
+    """Pass the incoming carry A unless B cancels it, then join generator C."""
+    side, generator, output = (3, 5, 7) if packed else (4, 8, 12)
+    # Both comparator inputs receive full strength after one tick.
+    for x in (0, 1):
+        yield from _dust(origin, x, 0, component)
+    yield from _repeater(origin, 1, -1, "north", component)
+    yield _place(origin, 1, 0, -2, SUPPORT, component)
+    yield _place(origin, 1, 1, -2, comparator("north"), component)
+    for z in (0, -1, -2):
+        yield from _dust(origin, side, z, component)
+    for x in range(3, side):
+        yield from _dust(origin, x, -2, component)
+    yield from _repeater(origin, 2, -2, "west", component)
+    # Isolate the generator and match the comparator path at tick two.
+    yield from _dust(origin, generator, 0, component)
+    for z in (-1, -2):
+        yield from _repeater(origin, generator, z, "north", component)
+    for x in (1, generator):
+        yield from _dust(origin, x, -3, component)
+    for x in range(1, generator+1):
+        yield from _dust(origin, x, -4, component)
+    yield from _repeater(origin, generator+1, -4, "east", component)
+    for x in range(generator+2, output):
+        yield from _dust(origin, x, -4, component)
+    for z in range(-4, 1):
+        yield from _dust(origin, output, z, component)
+
+
 def emit_clock_guard(origin: Vec3, component: str) -> Iterator[Placement]:
     """Hold the inhibit input at the clock source's actual high phase."""
     # Two directional copies of A lock B early and unlock it late. The
@@ -511,6 +540,9 @@ TEMPLATES: dict[str, LogicTemplate] = {
         {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(14, 1, 0), "Q": Vec3(11, 1, 0)}, emit_clock_guard_ack),
     "CLOCK_GUARD": LogicTemplate("CLOCK_GUARD", 15, 16,
         {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(14, 1, 0)}, emit_clock_guard),
+    "CARRY_JOIN": LogicTemplate("CARRY_JOIN", 13, 5,
+        {"A": Vec3(0, 1, 0), "B": Vec3(4, 1, 0), "C": Vec3(8, 1, 0), "Y": Vec3(12, 1, 0)},
+        emit_carry_join),
     "WRITE_GUARD": LogicTemplate("WRITE_GUARD", 15, 6,
         {"A": Vec3(0, 1, 0), "B": Vec3(8, 1, 0), "Y": Vec3(14, 1, 0)}, emit_write_guard),
     "DFF": LogicTemplate(
@@ -685,6 +717,8 @@ for _kind, _shape in REDUCTION_LAYOUTS.items():
     PACKED_TEMPLATES[_kind] = _reduction_template(_kind,*_shape,2)
 PACKED_TEMPLATES["DFF"] = _short_template("DFF",{"D":0,"C":3,"Q":5},
                                           partial(_register,clock=3,output=5,back=8))
+PACKED_TEMPLATES["CARRY_JOIN"] = _short_template("CARRY_JOIN", {"A":0,"B":3,"C":5,"Y":7},
+                                               partial(emit_carry_join, packed=True))
 PACKED_TEMPLATES["WRITE_GUARD"] = _short_template("WRITE_GUARD",{"A":0,"B":3,"Y":5},
                                                   partial(emit_narrow_write_guard,pitch=3))
 for _kind in ("MUX","NMUX"):

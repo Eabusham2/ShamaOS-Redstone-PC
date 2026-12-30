@@ -1,5 +1,8 @@
 `include "shama_boot_params.svh"
 `include "shama_native_cells.svh"
+`ifdef SHAMA_CPU_SLICED
+`include "shama_alu_slices.svh"
+`endif
 
 `ifdef SHAMA_FLASH_OS
 `ifdef SHAMA_CPU_BALANCED
@@ -898,8 +901,15 @@ module shama_cpu (
          ((opcode[0] && (opcode[3] || opcode[2])) || (opcode[1] && !opcode[3])));
     wire alu_carry_in=(opcode[7:2]==OP_ADD[7:2] && opcode[0]) ? flag_c : alu_subtract;
     wire [31:0] alu_b=alu_right ^ {32{alu_subtract}};
+`ifdef SHAMA_CPU_SLICED
+    wire [32:0] alu_wide;
+    wire [31:0] slice_and, slice_or, slice_xor;
+    shama_alu_slices alu(.left(alu_left),.right(alu_b),.cin(alu_carry_in),
+        .sum(alu_wide),.bit_and(slice_and),.bit_or(slice_or),.bit_xor(slice_xor));
+`else
     wire [33:0] alu_sum={1'b0,alu_left,1'b1}+{1'b0,alu_b,alu_carry_in};
     wire [32:0] alu_wide=alu_sum[33:1];
+`endif
     wire [31:0] alu_value=alu_wide[31:0];
     wire alu_overflow=!(alu_left[31]^alu_b[31]) && (alu_left[31]^alu_value[31]);
 
@@ -942,9 +952,16 @@ module shama_cpu (
     wire [31:0] loaded = {mem_size==2 ? load_word[31:16] : 16'd0,
                           mem_size!=0 ? load_half[15:8] : 8'd0, load_byte};
     // Every Boolean instruction leaves the adder's B input uninverted.
-    wire [31:0] bit_and = alu_left & alu_b;
-    wire [31:0] bit_or = alu_left | alu_b;
-    wire [31:0] bit_xor = alu_left ^ alu_b;
+    wire [31:0] bit_and, bit_or, bit_xor;
+`ifdef SHAMA_CPU_SLICED
+    assign bit_and = slice_and;
+    assign bit_or = slice_or;
+    assign bit_xor = slice_xor;
+`else
+    assign bit_and = alu_left & alu_b;
+    assign bit_or = alu_left | alu_b;
+    assign bit_xor = alu_left ^ alu_b;
+`endif
     wire [31:0] bit_choice;
     for (genvar lane=0;lane<32;lane++)
         assign bit_choice[lane] = ra_value[lane] ? rb_value[lane] : rd_value[lane];

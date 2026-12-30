@@ -122,6 +122,61 @@ than the current reference.
 | Balanced with data pairs | 18,542 | 2,576 | 1,074,681 | 234 |
 | Balanced with both | 18,590 | 2,583 | 1,075,277 | 240 |
 
+### Carry-cancel ALU option
+
+`SHAMA_CPU_SLICED` selects [four eight-bit sections](../rtl/shama_alu_slices.svh)
+on either schedule. The existing subtraction and carry controls feed the
+sections. Each section reuses the AND and OR terms for Boolean operations,
+parity and lookahead, and computes pair, quartet and byte summaries in
+parallel with its incoming carry. Only the next section needs that byte’s
+carry output. The second step of compact multiplication and division keeps
+its existing adder.
+
+A [native carry gate](../src/shamaos/hardware/logic.py) implements
+`C | (A & ~B)`. A is the incoming carry, B cancels it and C is the local
+generator. Full-strength repeaters drive the subtract comparator. Two
+repeaters delay C to match, and a final repeater restores the joined output
+at tick three. The normal and packed layouts occupy 13 × 5 and 8 × 5 blocks
+in plan. Their inputs have distinct functions and cannot exchange positions.
+
+[ALU tests](../tests/test_alu_slices.py) prove the 33-bit sum and three
+Boolean words for every pair of operands and both carry inputs. The
+in-memory MCHPRS test covers all 64 input transitions on both widths in
+both orientations, including the output waveform and input isolation.
+The pin comparison matched 100,000 clocks on the balanced schedule across
+all 256 opcode bytes.
+
+```sh
+python -m pytest tests/test_alu_slices.py
+python tools/measure_alu_slices.py --pins
+python tools/measure_alu_slices.py --native --budget 55 --budget 64
+python tools/measure_cpu_variants.py --variant sliced --variant balanced --variant balanced_sliced --yosys yosys
+```
+
+Set `SHAMA_MCHPRS_RUNNER` to the project’s redstone test executable for
+the physical gate transition checks. The isolated word includes the sum,
+carry and three Boolean results. Using the same gate mapping as above,
+the sliced version reduces 266 folded cells to 224, packed template blocks
+from 13,516 to 11,128 and gate delay from 57 to 44 ticks.
+
+Routing changes the result. The registered byte probe uses the same
+17 input and 33 output registers on each side. The two smaller gate
+budgets enable mirroring and chain ordering. At 64 cells the router
+retained the original arrangement. A single group used the standard
+layout. Each row passed its own static setup and hold checks.
+
+| Maximum gates per group | Reference chunks | Sliced chunks | Reference minimum period | Sliced minimum period |
+| --- | ---: | ---: | ---: | ---: |
+| 55 | 218 | 256 | 255 ticks | 251 ticks |
+| 64 | 299 | 331 | 267 ticks | 268 ticks |
+| 128 | 413 | 487 | 297 ticks | 376 ticks |
+
+The 55-cell layout saved four ticks while adding 38 occupied chunks.
+At the larger budgets both measures grew. The sliced option stays
+separate from the default and balanced schedules. These layouts cover
+only the registered byte and its connections. They do not establish the
+size or clock of the complete CPU.
+
 Architectural requirements:
 
 - deterministic instruction retirement.
