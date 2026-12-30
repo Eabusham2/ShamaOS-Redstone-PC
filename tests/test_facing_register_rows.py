@@ -1,6 +1,8 @@
 """Prove the upper register gates, their real contacts and their dispatch."""
 from dataclasses import replace
 from itertools import product
+import os
+from pathlib import Path
 import pickle
 
 import pytest
@@ -28,6 +30,7 @@ FUNCTIONS = {
     "ANDNOT": lambda a,b:a and not b, "ORNOT": lambda a,b:a or not b,
     "MUX": lambda a,b,s:b if s else a, "NMUX": lambda a,b,s:not (b if s else a),
 }
+MASKS = ((0,255,0),(0,255,255),(195,60,85),(129,17,128),(170,85,34),(0,0,255))
 
 
 @pytest.mark.parametrize("kind",FUNCTIONS)
@@ -119,25 +122,69 @@ def test_reopened_geometry_keeps_literal_register_counts_and_wire_positions(pair
         sealed.close()
 
 
-def test_two_clock_edges_through_three_simultaneous_operands(paired):
+@pytest.mark.parametrize("glass", (False, True))
+def test_two_clock_edges_through_three_simultaneous_operands(paired, glass):
     part, _ = paired
     start = part.bounds.min
     unit = part.translated(Vec3(32-start.x,16-start.y,32-start.z))
     inputs = {f"{k}{i}":p for k,pins in unit.input_ports.items() for i,p in enumerate(pins)}
     outputs = {f"out{i}":p for i,p in enumerate(unit.output_ports["out"])}
+    blocks, runner = list(unit.iter_placements()), None
+    if glass:
+        from shamaos.hardware.appearance import PARTITION_PALETTE, AppearancePlan, AppearanceRegion
+        from shamaos.hardware.casing import TINT
+        from shamaos.model import Placement
+        from test_component_casing import _run
+        runner = os.environ.get("SHAMA_MCHPRS_CASED_RUNNER")
+        if not runner or not Path(runner).is_file():
+            pytest.skip("requires the interpreted runner with tinted glass")
+        skin = AppearancePlan((AppearanceRegion("u_gpu",unit.bounds,PARTITION_PALETTE["u_gpu"]),))
+        blocks = list(skin.placements(blocks))
+        panels,report = _run(skin,blocks)
+        assert report["added_chunks"] == 0 and TINT in panels.values()
+        blocks.extend(Placement(p,b,"u_gpu") for p,b in panels.items())
+    assert {p.offset(dz=1) for p in inputs.values()}.isdisjoint(p.pos for p in blocks)
     def bus(name,value):
         return {f"{name}{i}":bool(value&(1<<i)) for i in range(8)}
     steps = []
     last = 0
-    for a,b,s in ((0,255,0),(0,255,255),(195,60,85),(129,17,128),(170,85,34),(0,0,255)):
+    for a,b,s in MASKS:
         drive = bus("old_word",a) | bus("incoming",b) | bus("mask",s)
         steps.append(dict(ticks=96,drive=drive,expect=bus("out",last),continuous=True))
         last = (a & ~s) | (b & s)
         for _ in range(2):
-            steps.extend([dict(ticks=13,drive={"clk0":True}),dict(ticks=13,drive={"clk0":False})])
+            steps.extend([dict(ticks=13,drive={"clk0":True}),dict(ticks=12,drive={"clk0":False})])
         steps.append(dict(ticks=96,drive={},expect=bus("out",last)))
-    result = run_case(unit.iter_placements(), inputs, outputs, steps, initial_ticks=256)
+    result = run_case(blocks, inputs, outputs, steps, initial_ticks=256, runner=runner)
     assert not result["has_pending_ticks_after_scenario"]
+
+
+def test_registered_mask_activity_at_equal_clock_and_operand_transitions(paired):
+    from tools.measure_routing_activity import _readback
+
+    def bus(name,value):
+        return {f"{name}{i}":bool(value&(1<<i)) for i in range(8)}
+
+    steps = []
+    last = 0
+    for a,b,s in MASKS:
+        drive = bus("old_word",a) | bus("incoming",b) | bus("mask",s)
+        steps.append(dict(ticks=120,drive=drive,expect=bus("out",last),continuous=True))
+        steps.extend(dict(ticks=120,drive={"clk0":high}) for high in (True,False,True,False))
+        last = (a & ~s) | (b & s)
+        steps[-1]["expect"] = bus("out",last)
+    counts = []
+    for part,chunks in (_routed(paired[0].graph,**OPTIONS), paired):
+        lo = part.bounds.min
+        unit = part.translated(Vec3(32-(lo.x//16)*16,16-lo.y,32-(lo.z//16)*16))
+        inputs = {f"{k}{i}":p for k,pins in unit.input_ports.items() for i,p in enumerate(pins)}
+        outputs = {f"out{i}":p for i,p in enumerate(unit.output_ports["out"])}
+        stats,_ = _readback(unit.iter_placements(),inputs,outputs,steps)
+        assert stats["chunks"] == chunks
+        counts.append(stats)
+    print("registered mask activity", counts)
+    for key in ("scheduled_events","end_of_tick_state_changes","positions","chunks"):
+        assert counts[1][key] < counts[0][key]
 
 
 @pytest.mark.parametrize("sign",(-1,1))

@@ -26,8 +26,13 @@ _RUN = _RISE + 2
 
 
 def is_bridge(tile, net):
+    # A two-pin bridge turns on the gate face. Never reinterpret a
+    # damaged straight run to an exterior port as a different route.
+    if (not tile.physical.packed_cells or not tile.physical.top.startswith("leaf-")
+            or not net.sinks or (len(net.sinks) == 1 and net.source.pos.z != net.sinks[0].pos.z)):
+        return False
     esc = tile.escapes.get(net.source.pos)
-    return (esc is not None and bool(net.sinks) and not esc.branch_direction and esc.branch_x == net.source.pos.x
+    return (esc is not None and not esc.branch_direction and esc.branch_x == net.source.pos.x
             and esc.escape_z != net.source.pos.z and esc.escape_z != net.sinks[0].pos.z)
 
 
