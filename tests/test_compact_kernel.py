@@ -7,6 +7,8 @@ import subprocess
 
 import pytest
 
+from shamaos.machine_spec import CACHE_BYTES, FLASH_BYTES, RAM_BYTES
+
 
 RTL = Path(__file__).resolve().parents[1] / "rtl"
 KERNEL = RTL / "shama_kernel_accel.sv"
@@ -163,9 +165,9 @@ def test_argument_capture_strobes_all_status_digits_and_overlay(tmp_path):
                 data.append(word >> shift)
             assert len(data) == (96 if command == 0x46 else 160)
             status = data if command == 0x46 else data[32:128]
-            assert status == (b"RAM     1234ABCD/00018000 B HEX "
-                              b"FAST    DEADBEEF/00001000 B HEX "
-                              b"FLASH   09876543/00032000 B HEX ")
+            assert status == (f"RAM     1234ABCD/{RAM_BYTES:08X} B HEX "
+                              f"FAST    DEADBEEF/{CACHE_BYTES:08X} B HEX "
+                              f"FLASH   09876543/{FLASH_BYTES:08X} B HEX ").encode("ascii")
             if command == 0x4A:
                 assert data[-32:] == b"CYC 01234567 INST 89ABCDEF CHBGI"
             if command == 0x47 and args[1] == 0:
@@ -193,11 +195,21 @@ def test_live_counters_busy_flags_and_all_pins_match_reference_cycles(tmp_path):
     # Icarus 13 requires rewriting the four original state enum ternaries
     # as equivalent if/else assignments. Compare the state and every output
     # pin on every active clock, even when a bus transaction is stalled.
-    trace = simulate(tmp_path, KERNEL, "+TRACE", "+LIVE")
-    snapshots = [row for row in trace.splitlines() if row.startswith("P ")]
-    assert len(snapshots) == 38159
-    digest = hashlib.sha256("\n".join(snapshots).encode()).hexdigest()
-    assert digest == "6659cf27a29e90e010ec48cf13a631bfe7ef6494e5f56df83944d71655082aab"
+    def pins(source):
+        trace = simulate(tmp_path, source, "+TRACE", "+LIVE")
+        snapshots = [row for row in trace.splitlines() if row.startswith("P ")]
+        assert len(snapshots) == 38159
+        return hashlib.sha256("\n".join(snapshots).encode()).hexdigest()
+
+    # The totals are rendered as actual text strobes. Reproduce the old
+    # trace by changing only its three constants, alongside the 424 KiB PC.
+    legacy = tmp_path / "legacy.sv"
+    text = KERNEL.read_text()
+    for name, kb in (("RAM",96), ("CACHE",4), ("FLASH",200)):
+        text = text.replace(f"`SHAMA_{name}_BYTES", f"32'h{kb*1024:08X}")
+    legacy.write_text(text)
+    assert pins(legacy) == "6659cf27a29e90e010ec48cf13a631bfe7ef6494e5f56df83944d71655082aab"
+    assert pins(KERNEL) == "ad4251f94a33266216ae7f2f0aa900336367492d06fb87dd44027fc2d37fed2c"
 
 
 def test_fixed_text_uses_supported_character_codes():
