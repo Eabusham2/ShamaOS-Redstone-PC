@@ -47,6 +47,8 @@ class Study:
     key: str
     imports: dict = field(default_factory=dict)
     receipts: dict = field(default_factory=dict)
+    library: object | None = None
+    exporter: object | None = None
 
     def load_receipts(self, paths):
         """Accept only complete component inputs from this measurement directory.
@@ -158,7 +160,8 @@ class Study:
         geometry = generator.geometry_from_config(self.config)
         return open_part(name,top,path,geometry,self.mode,lambda n:self.pins(n,dense=dense),
                          scratch,stack,center=center,fold=fold,middle=middle,
-                         narrow_clock=narrow_clock,pin_array=pin_array,reserve=RESERVE)
+                         narrow_clock=narrow_clock,pin_array=pin_array,reserve=RESERVE,
+                         dense=dense,library=self.library,export=self.exporter)
 
     def measure_one(self,name,*,dense=False,center=False,fold=False,middle=False,narrow_clock=False,
                     pin_array=False):
@@ -266,6 +269,9 @@ def main():
     parser.add_argument("--yosys",default="yosys")
     parser.add_argument("--reuse",type=Path,action="append",default=[],help="recheck inputs from an earlier --export")
     parser.add_argument("--export",type=Path,help="record local paths and pins for future full re-audits")
+    direct = parser.add_mutually_exclusive_group()
+    direct.add_argument("--prewired",type=Path,help="reopen a matching, prewired circuit library")
+    direct.add_argument("--export-chips",type=Path,help="export the audited tiles of the selected circuits")
     parser.add_argument("--branches",type=int,choices=(0,1,16,32),help="0 selects the original aligned storage")
     parser.add_argument("--outlets",nargs=4,type=int,metavar=("CACHE_X","CACHE_Z","VRAM_X","VRAM_Z"),
                         help="place the two low stacks at separate minimum X/Z offsets from the machine origin")
@@ -297,6 +303,18 @@ def main():
         study.config["memory"]["outlets"] = (tuple(args.outlets[:2]),tuple(args.outlets[2:]))
         generator.geometry_from_config(study.config)
     study.load_receipts(args.reuse)
+    from shamaos.circuit_library import CircuitLibrary,export_chip,publish_index
+    source = machine._digest(machine._sources(ROOT))
+    if args.prewired:
+        if args.export:
+            parser.error("portable chips do not provide a legacy checkpoint receipt")
+        study.library = CircuitLibrary.open(source,args.prewired)
+    if args.export_chips:
+        entries = {}
+        def collect(name,record,part,options):
+            entries[name] = export_chip(args.export_chips,source,name,record,
+                                         options=options,reserve=RESERVE,sealed=part)
+        study.exporter = collect
     if set(args.center).intersection(args.dense) or set(args.fold).intersection((*args.center,*args.dense)):
         parser.error("choose a single routing recipe per component")
     if set([*(args.parts or ()), *args.dense])-study.maps.keys():
@@ -320,6 +338,8 @@ def main():
                              pin_arrays=args.pin_arrays)
     if args.export:
         study.save_receipts(args.export)
+    if args.export_chips:
+        publish_index(args.export_chips,source,entries,reserve=RESERVE)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     restart._save_json(args.output,result,RESERVE)
 

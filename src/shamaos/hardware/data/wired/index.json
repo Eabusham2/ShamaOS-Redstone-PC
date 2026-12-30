@@ -1,0 +1,72 @@
+{
+  "circuits": {
+    "u_cache": {
+      "bytes": 57315,
+      "identity": "90110b295c9af10977a7fb21d692ffbd225a87b8df466cf24a42ced24b430bbd",
+      "native": "033286f6a0efe607e4076b89d81b1a31360dabe4a906309ea35bb35233204514",
+      "sha256": "9e55d9d760680054d17e31f25e40f31ac31c37875410bd09c5e89eb10ed3960e"
+    },
+    "u_cpu": {
+      "bytes": 6961635,
+      "identity": "464864567ca1c415d5dfd9883397d41ff876f3a3946265b5aa9a69c9b89a807e",
+      "native": "3b761467836620feefaabc81c982ef116df4ab2fc89aaca8d10ed13f786a7fa8",
+      "sha256": "52c90986596f2235e0042013f602ff814f4b3b230c9bd11eef513cc5f1b9cb0b"
+    },
+    "u_display_bridge": {
+      "bytes": 337986,
+      "identity": "9bc9d620b51c20738b8e320eda455759595b53a2e6c0a400c0639d27cdbc213f",
+      "native": "9e37c0d42a1480950bf0b9328fddfd8f6fff26168447082ac14c31dbb07de344",
+      "sha256": "682ad9221ce132a64d464beaf25b29e0db4dae8ab710acf773f9be4282dd493c"
+    },
+    "u_flash": {
+      "bytes": 87166,
+      "identity": "6f0902d099b507bd2aa329f59fe985a4ed8fc31682fb15fe5cfa13adfd403b90",
+      "native": "f73c18225d980b1b66da97da8f573cd1814056c980226e5d650891f57fdf206c",
+      "sha256": "5c3ec6a731de4b38d4617ad669a5424793db6a50df513b0a5af7bba2d5c45588"
+    },
+    "u_gpu": {
+      "bytes": 5163376,
+      "identity": "96ede22887f59dec988c28f551e0f76fd853d5ac726c698e9cd96f62dc1b1954",
+      "native": "933bdf65a6de6b3cad059cdf0451bb83a3f1da530ec90e2d154cddbf7b5aa0a1",
+      "sha256": "4307217ce62f1ea88fcfc47732607c354b78f5058f8aa2f9206c89ec37869af2"
+    },
+    "u_input": {
+      "bytes": 1309992,
+      "identity": "1a8d1c52c86d92b08446001c47ae064f9e9bd666669b1a88cbd98dac332fd8b9",
+      "native": "6f8b4307918719a93c0daf433c2a78c201874e8f3e44893dcc475a25d38147ff",
+      "sha256": "cce1efa72feec0d03cf76c05f6a7c0ba72750ac41842fc8e865d5ab1cca94941"
+    },
+    "u_input_capture": {
+      "bytes": 1079201,
+      "identity": "8d35e5dc3cc7aba30e9e605e409476db4196a90c742b694d19c304ee3ed2671d",
+      "native": "68f4a7937189b9123a095eec0961bd6fbb9eddc3be9984d61515aedf13db5dee",
+      "sha256": "cfbb791ac3f364ffbc5efc5dfc8a84daa5bd3b51866efcd46b44f201fd86bcd3"
+    },
+    "u_panel_sample": {
+      "bytes": 7881,
+      "identity": "7402f76151a868d6f46038c60ae8eb1eb776a197ef9d6786ac67fb0adb655561",
+      "native": "a346ab7f10d7bd6c94d09df7c6f80ff1ef5f1718bfd8e0723a0722471b733d08",
+      "sha256": "ccaf598f0d23aa23e195a9d6736356e575130bc3e49cb4fe70f0efb6ca196e8b"
+    },
+    "u_ram": {
+      "bytes": 76850,
+      "identity": "2ab3d487d3969a9288d5a836a49c7b826169f697cf5bb29cbe2bf5847f5c8131",
+      "native": "eb194a100d96bb6fe612d6c30904d1b23da39b084a08620c4257044a78102dfe",
+      "sha256": "2acf4627262269b8a70a17ea8999227d73aa7c56b31e84d469a47dc492b10b59"
+    },
+    "u_shell_logic": {
+      "bytes": 668195,
+      "identity": "eb065f93b42a12efc9a1f8cfff7f84d9eff586890e2c15c4f1f66a5f02fb1d85",
+      "native": "a45ae63287bda45641aeddf5a1e083ccdffc5db3dafda2da52d2e64dfbc75c52",
+      "sha256": "fab2576103d488226f576a2e44fe15598ec114fd16506eee1100453c15955dd4"
+    },
+    "u_vram": {
+      "bytes": 72291,
+      "identity": "556620b7875d7adf9706034cb6d3c4409d80d179d279bb2f704f432061f6c403",
+      "native": "aa354de4e1fd964ba5bbe03add22c6192377241753f7d16665d73241f00618f2",
+      "sha256": "47f8f82514868418588061dd0952c6d65bbc28bf4c1324fd8298f067ed398d28"
+    }
+  },
+  "schema": 1,
+  "source": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7"
+}

@@ -71,7 +71,8 @@ def map_for(maps,name,mode):
 
 
 def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve,
-              fold=False, middle=False, narrow_clock=False, pin_array=False):
+              fold=False, middle=False, narrow_clock=False, pin_array=False, dense=False,
+              library=None, export=None):
     settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
     if top=="shama_register_bank":
         return place_register_bank(**settings)
@@ -82,16 +83,28 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
         return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
             compact_clock=mode!="reference",narrow_clock=narrow_clock,
             origin=Vec3(0,geometry.surface_y+1,0),**settings)
-    record = pins(name)
-    if center or fold:
-        from .port_shelf import recenter
-        record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve,
-                          fold=fold,middle=middle,pin_array=pin_array)
-    part = cp.seal_placement(**record,cache=Path(scratch)/name,
-                             reuse_geometry=True,period_ticks=period_for(name))
+    options = dict(dense=dense,center=center,fold=fold,middle=middle,pin_array=pin_array)
+    part = None
+    if library is not None and name in library.entries and geometry.surface_y == -61:
+        if export is not None:
+            raise ValueError("chip export requires a fresh source placement")
+        if top in machine._PROCESSOR_MAPS and mode!="reference":
+            path = path.with_suffix(".compounds.json")
+        part = library.restore(name,top,path,cache=Path(scratch)/name,reserve=reserve,
+                               surface=geometry.surface_y,roof=machine.PARTITION_ROOF,**options)
+    if part is None:
+        record = pins(name)
+        if center or fold:
+            from .port_shelf import recenter
+            record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve,
+                              fold=fold,middle=middle,pin_array=pin_array)
+        part = cp.seal_placement(**record,cache=Path(scratch)/name,
+                                 reuse_geometry=True,period_ticks=period_for(name))
     stack.callback(part.close)
     if problem := component_timing_problem(name,part.register_timing()):
         raise PlacementError(f"{name} fails static timing: {problem}")
+    if export is not None:
+        export(name,record,part,options)
     return part
 
 
@@ -226,6 +239,8 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
     if not choice:
         return None
     selected,storage,row = choice
+    from .circuit_library import CircuitLibrary
+    library = CircuitLibrary.open(row["rtl"],optional=True)
     mode = row["schedule"]
     geometry = generator.geometry_from_config(selected)
     with ExitStack() as audit:
@@ -246,7 +261,8 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                 part = open_part(name,top,path,geometry,mode,pins,temp,audit,
                                  center=name in row["center"],fold=name in row.get("fold",()),
                                  middle=name in row.get("middle",()),narrow_clock=row.get("narrow_clock",False),
-                                 pin_array=name in row.get("pin_arrays",()),reserve=reserve)
+                                 pin_array=name in row.get("pin_arrays",()),reserve=reserve,
+                                 dense=name in row["dense"],library=library)
                 size = part.bounds.size
                 parts[name] = part
                 progress("placed",name=name,width=size.x,height=size.y,depth=size.z)
