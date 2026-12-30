@@ -364,10 +364,12 @@ def test_generate_defaults_to_compact_command_and_keeps_flat_override(monkeypatc
     args = ["generate", "--world", str(tmp_path / "world"), "--manifest", str(tmp_path / "out.json")]
     assert cli.main(args) == 0
     assert observed[-1]["logic_backend"] == "bounded"
+    assert observed[-1]["profile"] == "balanced"
     assert observed[-1]["compact_regular_layout"] and observed[-1]["validate_after_write"]
     assert observed[-1]["checkpoint_dir"] == "build/physical/checkpoints"
     assert cli.main(args + ["--logic-backend", "flat"]) == 0
     assert observed[-1]["logic_backend"] == "flat" and "checkpoint_dir" not in observed[-1]
+    assert observed[-1]["profile"] == "reference"
     assert cli.main(args + ["--checkpoint-dir", "other drive", "--yosys", "my yosys"]) == 0
     assert observed[-1]["checkpoint_dir"] == "other drive"
     assert observed[-1]["yosys"] == "my yosys"
@@ -408,7 +410,8 @@ def test_route_only_cli_has_its_own_report_and_never_targets_the_save(tmp_path, 
 def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, monkeypatch, capsys, free, expected):
     monkeypatch.setattr(machine.shutil, "disk_usage", lambda path: SimpleNamespace(free=free))
     monkeypatch.setattr(machine, "_tool", lambda command: {"version": "Yosys 0.33","path":"pinned"})
-    monkeypatch.setattr(machine, "_check_rtl", lambda root,command: 12 if command=="pinned" else 0)
+    monkeypatch.setattr(machine, "_check_rtl", lambda root,command,*,balanced=False:
+                        12 if command=="pinned" and balanced else 0)
     def forbidden(*args, **kw):
         pytest.fail("check-only started a build or touched the destination")
     monkeypatch.setattr(cli, "build_plan", forbidden)
@@ -423,6 +426,7 @@ def test_check_only_is_read_only_and_uses_the_real_firmware_contract(tmp_path, m
     assert ("checkpoint_advice" in report) == bool(expected)
     assert len(report["direct_components"]) == 9 and report["firmware_apps"] == 9
     assert report["parsed_compact_units"] == 12 and report["private_bytes"] == 6144
+    assert report["profile"] == report["architecture"] == "balanced"
     assert report["supervisor_file"] == "os.sys" and 0 < report["supervisor_bytes"] < 65536
     assert report["stack_depth_each"] == report["gpu_commands"] == 256
     assert (report["minimum_block_y"], report["maximum_block_y"]) == (-60, 319)
@@ -503,10 +507,10 @@ def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, m
     assert not {"u_asm_hash","u_asm_value"}.intersection(result["pending_internal_hardware"])
     floor = result["machine_lower_bound"]
     assert not floor["measured_complete_machine"] and floor["clock_control"]["checked_alignments"] == 256
-    assert floor["minimum_chunk_width"] == 1295 and floor["minimum_chunk_depth"] == 266
+    assert floor["minimum_chunk_width"] == 1275 and floor["minimum_chunk_depth"] == 257
     assert floor["minimum_chunk_depth"] == (floor["clock_control"]["minimum_chunk_depth"] +
                                              result["fixed_footprint"]["devices"]["chunk_depth"])
-    assert floor["minimum_occupied_chunks"] == 45_510
+    assert floor["minimum_occupied_chunks"] == 45_121
     assert floor["minimum_occupied_chunks"] == (floor["clock_control"]["least_stored_chunks"] +
                                                   result["fixed_footprint"]["devices"]["occupied_horizontal_chunks"])
     report = result["fixed_footprint"]

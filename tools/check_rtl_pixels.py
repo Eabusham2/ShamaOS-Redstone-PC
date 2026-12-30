@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 
 from shamaos.font5x7 import glyph_rows
@@ -28,6 +29,34 @@ def check_line(rows, y, text, *, start=0):
                 if value != (expected>>(4-dx)) & 1:
                     raise ValueError(f"changed pixel ({x+dx},{y+dy}) in {letter!r} of {text!r}")
     return len(text)*35
+
+
+def monitor_values(rows):
+    """Decode all twelve readings and check their independently rendered bars."""
+    alphabet = {tuple(glyph_rows(ord(ch))):ch for ch in " 0123456789<%"}
+    def char(x,y):
+        cell = tuple(int(f"{(rows[r]>>(4+6*x))&31:05b}"[::-1],2) for r in range(y,y+7))
+        if cell not in alphabet:
+            raise ValueError(f"invalid utilization glyph at column {x} and row {y}")
+        return alphabet[cell]
+
+    results = []
+    for y in (50,60,70,80):
+        readings = []
+        for x in (6,22,38):
+            value = "".join(char(x+i,y) for i in range(4))
+            if value == " <1%":
+                percent = 0
+            else:
+                digits = value[:3].strip()
+                if not digits.isdecimal() or int(digits)>100 or value!=f"{int(digits):3d}%":
+                    raise ValueError("invalid utilization value")
+                percent = int(digits)
+            marks = 8*percent//100
+            check_line(rows,y,value+" "+"#"*marks+"."*(8-marks), start=x)
+            readings.append(value.strip())
+        results.append(readings)
+    return results
 
 
 def allocation_lines(image, usage, saved, ran):
@@ -121,11 +150,22 @@ def verify_session(folder):
                  156:f"FAST    {cache:08X}/{CACHE_BYTES:08X} B HEX",
                  168:f"FLASH   {flash:08X}/{FLASH_BYTES:08X} B HEX"}
         count = sum(check_line(rows,y,value) for y,value in lines.items())
+        if name == "miner":
+            path = folder/"checks.txt"
+            if not path.exists():
+                path = folder/"session.log"
+            pair, = re.findall(r"^COMPARE native=(\d+) software=(\d+)$", path.read_text(), re.M)
+            native, software = map(int,pair)
+            if not 0 < native < software:
+                raise ValueError("invalid measured operation counts")
+            count += check_line(rows,116,f"N{native:08X} S{software:08X} R-")-35
         if name == "monitor":
             # The comparison occupies less than one percent of the Miner
             # interval. The previous Desktop interval has no SHA activity.
-            count += check_line(rows,70," <1%",start=22)
-            count += check_line(rows,80,"  0%",start=22)
+            readings = monitor_values(rows)
+            if readings[2][1] != "<1%" or readings[3][1] != "0%":
+                raise ValueError("incorrect prior SHA utilization")
+            count += 12*13*35
         if name == "paint":
             # The artwork stays lit as the single-pixel cursor moves right.
             if (rows[90] >> 159) & 15 != 6:

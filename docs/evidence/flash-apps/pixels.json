@@ -6,13 +6,13 @@
     "flash_bytes": 168960
   },
   "miner": {
-    "checked_pixels": 10850,
+    "checked_pixels": 11585,
     "ram_bytes": 8460,
     "cache_bytes": 5532,
     "flash_bytes": 168960
   },
   "monitor": {
-    "checked_pixels": 5740,
+    "checked_pixels": 10920,
     "ram_bytes": 3784,
     "cache_bytes": 1800,
     "flash_bytes": 168960

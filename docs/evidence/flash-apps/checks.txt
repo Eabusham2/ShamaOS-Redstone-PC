@@ -1,21 +1,21 @@
-FRAME desktop core=191204 commits=180 app=0 pc=7
-KEY app=3 code=43 cycles=214722 rows=56
-COMPARE native=361 software=78385
-FRAME miner core=669506 commits=430 app=3 pc=61
-FRAME monitor core=997948 commits=811 app=4 pc=113
-FRAME allocations core=1102949 commits=895 app=4 pc=113
-KEY app=5 code=43 cycles=22017 rows=7
-KEY app=5 code=41 cycles=3225 rows=7
-KEY app=5 code=4c cycles=3145 rows=7
-KEY app=5 code=43 cycles=3169 rows=7
-FRAME terminal core=1374249 commits=1311 app=5 pc=27
-KEY app=6 code=0d cycles=101028 rows=180
-KEY app=6 code=36 cycles=25450 rows=7
-KEY app=6 code=2a cycles=14591 rows=14
-KEY app=6 code=37 cycles=7622 rows=7
-KEY app=6 code=0d cycles=13257 rows=14
-FRAME calculator core=1536197 commits=1533 app=6 pc=8
-FRAME settings core=1868351 commits=1971 app=8 pc=66
-FRAME paint core=2154344 commits=2384 app=7 pc=49
+FRAME desktop core=167513 commits=180 app=0 pc=7
+KEY app=3 code=43 cycles=170015 rows=56
+COMPARE native=361 software=78305
+FRAME miner core=526978 commits=430 app=3 pc=61
+FRAME monitor core=780121 commits=811 app=4 pc=113
+FRAME allocations core=838478 commits=895 app=4 pc=113
+KEY app=5 code=43 cycles=21820 rows=7
+KEY app=5 code=41 cycles=2284 rows=7
+KEY app=5 code=4c cycles=2284 rows=7
+KEY app=5 code=43 cycles=2284 rows=7
+FRAME terminal core=1053484 commits=1311 app=5 pc=27
+KEY app=6 code=0d cycles=78253 rows=180
+KEY app=6 code=36 cycles=23505 rows=7
+KEY app=6 code=2a cycles=8802 rows=14
+KEY app=6 code=37 cycles=5655 rows=7
+KEY app=6 code=0d cycles=8233 rows=14
+FRAME calculator core=1177932 commits=1533 app=6 pc=8
+FRAME settings core=1438431 commits=1971 app=8 pc=66
+FRAME paint core=1664622 commits=2384 app=7 pc=49
 APPS PASS miner monitor terminal calculator settings paint
-COMPACT RTL PASS writes cache=24576 ram=30452 flash=645 vram=93371
+COMPACT RTL PASS writes cache=24576 ram=30452 flash=645 vram=69026

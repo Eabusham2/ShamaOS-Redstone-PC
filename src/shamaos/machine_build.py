@@ -158,7 +158,7 @@ def check_inputs(config, world_path):
                      "rtl/shama_flash_machine.svh", "rtl/shama_flash_params.svh", "rtl/shama_flash_bus.svh",
                      "rtl/shama_flash_memory.svh",
                      "rtl/shama_compact_input.svh", "rtl/shama_compact_display.svh",
-                     "rtl/shama_native_cells.svh", "rtl/shama_boot_params.svh"))
+                     "rtl/shama_native_cells.svh", "rtl/shama_input_cells.svh","rtl/shama_boot_params.svh"))
     missing = required - inputs.keys()
     if missing:
         raise ValueError("incomplete source checkout, missing " + ", ".join(sorted(missing)))
@@ -172,6 +172,10 @@ def check_inputs(config, world_path):
         raise ValueError("install the project dependency kahip==3.30 before generating the machine")
     if cp.sha(raw_counter.FOLDED_TEMPLATE) != raw_counter.FOLDED_SHA:
         raise ValueError("the packed counter template has changed")
+    if balanced:
+        from .hardware import clock_control
+        if any(cp.sha(m.COMPACT_TEMPLATE) != m.COMPACT_SHA for m in (clock_control, raw_counter)):
+            raise ValueError("the shorter clock corridors have changed")
     image = build_default_os_image(geometry.flash_bytes)
     if set(image.app_pc_words) != set(APP_IDS) or set(APP_IDS.values()) != set(range(9)):
         raise ValueError("the physical image must contain all nine application entries")
@@ -181,6 +185,12 @@ def check_inputs(config, world_path):
         raise ValueError("boot firmware, physical cache and mapped RTL parameters disagree")
     tool = _tool(settings.get("yosys", "yosys"))
     units = _check_rtl(root,tool["path"], **({"balanced": True} if balanced else {}))
+    comparison = None
+    if balanced:
+        from .workloads import available_workloads
+        workloads, reason = available_workloads(root)
+        comparison = dict(architectures=["reference","balanced"], paired_workloads=workloads is not None,
+                          reason=reason, selection="after complete routing and timing")
     def free(path):
         while not path.exists():
             path = path.parent
@@ -189,6 +199,7 @@ def check_inputs(config, world_path):
         return shutil.disk_usage(path).free
     banks = [key for group in system.PRIVATE_BANKS.values() for key in group]
     return dict(source_inputs="passed", profile=profile, architecture="balanced" if balanced else "reference",
+        processor_comparison=comparison,
         yosys=tool["version"], rtl_files=len(inputs),
         supervisor_file=OS_FILE, supervisor_bytes=len(ShamaFS.deserialize(image.image).read_file(OS_FILE)),
         supervisor_ram_bytes=RESIDENT_BYTES,
@@ -210,7 +221,7 @@ def check_inputs(config, world_path):
 _PROCESSOR_MAPS = frozenset(("shama_cpu", "shama_gpu"))
 
 
-def _compact_gates(top, mapped, *, data=False):
+def _compact_gates(top, mapped, *, data=False, compounds=False):
     """Fold private gates in temporary maps before publishing their digests."""
     if data:
         if top not in _PROCESSOR_MAPS:
@@ -223,7 +234,7 @@ def _compact_gates(top, mapped, *, data=False):
     before = cp.sha(mapped)
     netlist = json.loads(mapped.read_bytes())
     if data:
-        module, counts = fold(netlist["modules"][top], wide=True)
+        module, counts = fold(netlist["modules"][top], wide=True, **({"compounds":True} if compounds else {}))
     else:
         module, counts = fold(netlist["modules"][top])
     if counts["removed_cells"]:
@@ -268,6 +279,8 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=Fal
         reduce_data = stores and top in _PROCESSOR_MAPS
         if reduce_data or top in system.AIG_PARTITION_MODULES:
             outputs.append(path.with_suffix(".folds.json"))
+        if reduce_data and balanced:
+            outputs.extend((path.with_suffix(".compounds.json"),path.with_suffix(".compounds.folds.json")))
         if top == "shama_clock_control":
             outputs.extend(system.clock_control_artifacts(path).values())
         if name in records:
@@ -292,6 +305,13 @@ def map_machine(root, directory, yosys, *, reserve_bytes, progress, balanced=Fal
                                                 balanced=balanced and name in system.PRIVATE_BANKS)
                 else:
                     system.synthesize_partition(root, top, temp, yosys=tool["path"])
+                if reduce_data and balanced:
+                    # Both netlists start from the exact same unmodified ABC
+                    # map. A fusion is not selected until after physical routing.
+                    variant = temp.with_suffix(".compounds.json")
+                    shutil.copyfile(temp,variant)
+                    counts = _compact_gates(top,variant,data=True,compounds=True)
+                    progress("compound-folds",name=name,**counts)
                 if reduce_data or top in system.AIG_PARTITION_MODULES:
                     counts = _compact_gates(top, temp, data=reduce_data)
                     progress("gate-folds", name=name, **counts)
@@ -346,14 +366,30 @@ def _variants(name):
 
 
 def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserve, progress,
-               alternatives=None, shortlist=None):
+               alternatives=None, shortlist=None, compound_map=None):
     settings = dict(surface_y=surface, maximum_y=roof)
     if top == "shama_stack_bank" and any(name in group for group in system.PRIVATE_BANKS.values()):
         from .hardware.stack_bank import place_stack_bank
         return place_stack_bank(**settings)
     if top == "shama_clock_control":
-        return place_clock_control(mapped, system.clock_control_artifacts(mapped),
-                                   origin=Vec3(0, surface+1, 0), folded=True, **settings)
+        def controller(**kwargs):
+            return place_clock_control(mapped, system.clock_control_artifacts(mapped),
+                                       origin=Vec3(0, surface+1, 0), folded=True, **settings, **kwargs)
+        original = controller()
+        if alternatives is not None:
+            from .input_schedule import RAW
+            variants = {"folded":original}
+            if shortlist is None or "corridors" in shortlist:
+                variants["corridors"] = controller(compact_clock=True)
+            candidates = alternatives[name] = {}
+            for label, part in variants.items():
+                mask = ChunkFootprint()
+                part.add_footprint(mask)
+                record = part.manifest()
+                candidates[label] = (part, dict(**mask.report(), circuit_blocks=record["literal_blocks"],
+                    height=part.bounds.size.y, local_ticks=RAW, geometry_sha256=record["layout_sha256"],
+                    raw_clock_only=True))
+        return original
     # The old cache policy reserved a particular domain number in the
     # separate-write-register map. The compact controllers share a register
     # and require clock matching against their own actual domain IDs.
@@ -366,17 +402,28 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
     retained = stack.enter_context(ExitStack())
     best, details = None, {}
     variants = list(_variants(name))
-    if alternatives is not None and name not in _CONTROLLER_GROUPS:
+    if alternatives is not None:
         # A different cut can shorten a shared control path that a denser
         # grouping has to send up to a parent and back down again.
-        variants.append(("local", dict(port_budget=80, stacked_logic=True, native_layout=True,
-                                       dense_logic=True, low_profile=True)))
+        local = dict(port_budget=_CONTROLLER_GROUPS.get(name,80), stacked_logic=True,
+                     native_layout=True, dense_logic=True, low_profile=True)
+        variants.append(("local", local))
+        if compound_map is not None and cp.sha(compound_map)!=cp.sha(mapped):
+            variants.append(("compounds", dict(local,port_budget=120)))
     viable = {}
     for label, options in variants:
         if shortlist is not None and label not in shortlist:
             continue
+        if label=="original" and compound_map is not None and viable and shortlist is None:
+            # On the two processors this is an emergency spacing fallback.
+            # Retain the original selected cut, not every failed fallback.
+            continue
+        source = compound_map if label=="compounds" else mapped
+        location = work / name / label
+        if label=="compounds":
+            location = location / cp.sha(source)
         try:
-            pins = place_component(mapped, top, work / name / label, progress=event,
+            pins = place_component(source, top, location, progress=event,
                 reserve_bytes=reserve, packed_geometry=True, **settings, **options)
         except (PlacementError, ClockCapacityError) as error:
             details[label] = {"rejected": str(error)}
@@ -403,13 +450,14 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
                         timing.get("minimum_period_ticks") or 0, *intervals.values())
             details[label] = dict(**summary, circuit_blocks=part.circuit_blocks,
                                   local_ticks=ticks, height=part.bounds.size.y,
+                                  mapped_sha256=pins["mapped_sha256"],
                                   static_violation=False, geometry_sha256=pins["expected_sha256"])
             cost = (summary["occupied_horizontal_chunks"], part.circuit_blocks,
                     summary["chunk_width"] * summary["chunk_depth"])
             if alternatives is not None:
                 viable[label] = part
                 retained.enter_context(trial.pop_all())
-                if best is None or (name in _CONTROLLER_GROUPS and cost < best[0]):
+                if best is None or (name in _CONTROLLER_GROUPS and label!="local" and cost < best[0]):
                     best = cost, label, part
             elif best is None or cost < best[0]:
                 retained.close()
@@ -430,6 +478,18 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
                 seen.add(digest)
             else:
                 viable[key].close()
+        from .optimization import VARIANT_LIMIT
+        while len(retained_parts)>VARIANT_LIMIT:
+            # Keep the prior controller winner and score remaining placements
+            # with the same balance used for the assignment shortlist.
+            old = details[selected]
+            def cost_ratio(key):
+                row = details[key]
+                return (row["occupied_horizontal_chunks"]/old["occupied_horizontal_chunks"] +
+                        row["chunk_width"]*row["chunk_depth"]/(old["chunk_width"]*old["chunk_depth"]) +
+                        2*row["local_ticks"]/max(1,old["local_ticks"]), row["circuit_blocks"],key)
+            key = max(retained_parts.keys()-{selected},key=cost_ratio)
+            retained_parts.pop(key)[0].close()
         alternatives[name] = retained_parts
     restart._save_json(work / name / "selection.json", dict(selected=selected, candidates=details), reserve)
     progress("selected", name=name, layout=selected, **details[selected])
@@ -582,7 +642,7 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
                 yield candidate
 
     best = compare_layouts(*choices, previous_count=previous_count, qualify=check, cross_rows=True,
-                           refine_wiring=refine, moved_layouts=moves)
+                           refine_wiring=refine, moved_layouts=moves, layered=native_search)
     best.shell.source["layout_candidates"] = [item["layout"] for item in best.shell.source["layout_comparison"]["trials"]]
     best.shell.source["rejected_layouts"] = failed
     return best
@@ -610,12 +670,27 @@ def _report(stage, *, name, **fields):
 @contextmanager
 def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, device_geometry=None,
                     profile="reference", storage_geometry=None):
-    """Keep temporary cell indexes alive only while the generator consumes them."""
-    from .optimization import beam, profile_for
+    """Share the checkpoint lock across architectures, never their live indexes."""
+    from .optimization import profile_for
 
     profile_for({"profile": profile})
     directory = Path(directory).resolve()
     with restart._writer_lock(directory), ExitStack() as stack:
+        def open_policy(mode):
+            return stack.enter_context(_factory(directory, reserve_bytes, progress, device_geometry,
+                                                mode, storage_geometry))
+        active = open_policy(profile)
+        if profile != "reference" and system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys():
+            active.original_schedule = open_policy("reference")
+        yield active
+
+
+@contextmanager
+def _factory(directory, reserve_bytes, progress, device_geometry, profile, storage_geometry):
+    """All mappings of a specific CPU/GPU schedule share its context."""
+    from .optimization import beam
+
+    with ExitStack() as stack:
         restart._check_space(directory, reserve_bytes)
         scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=directory, prefix=".indexes-")))
 
@@ -676,6 +751,9 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                 component_work = base / "circuits" / cp.sha(mapped) if mapped is not None else work
                 part = _place_one(name, top, mapped, component_work, scratch, stack, surface=surface,
                                   roof=PARTITION_ROOF, reserve=reserve_bytes, progress=progress,
+                                  compound_map=(mapped.with_suffix(".compounds.json")
+                                      if alternatives is not None and top in _PROCESSOR_MAPS and
+                                      system.PRIVATE_BANKS.keys() <= dict(system.PARTITION_SPECS).keys() else None),
                                   alternatives=alternatives, shortlist=None if hint is None else
                                   {row[name] for row in hint if name in row})
                 size = part.bounds.size
@@ -756,7 +834,7 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                             front_clearance=source["front_clearance_blocks"], compact_routes=True,
                             compact_links=source["raised_device_ports"], close_tracks=frame.track_pitch==3,
                             device_geometry=paired, from_east=source.get("east_sweep",False))
-                        trial = restore_compact_routes(trial)
+                        trial = restore_compact_routes(trial,layered=profile!="reference")
                         minimum = delivery_period(trial)
                         bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]
                         if (trial.shell.wiring.panel_schedule != candidate or minimum>candidate.queue

@@ -66,12 +66,15 @@ def source_provenance() -> dict[str, object]:
              "src/shamaos/hardware/data/raw_counter.blocks.xz",
              "src/shamaos/hardware/data/folded_counter.blocks.xz",
              "src/shamaos/hardware/data/folded_clock_control.blocks.xz",
-             "src/shamaos/hardware/data/clock_control.blocks.xz"]
+             "src/shamaos/hardware/data/clock_control.blocks.xz",
+             "docs/evidence/processor-reference.json", "docs/evidence/app-cycles.json",
+             "docs/evidence/compact-rtl/session.json", "docs/evidence/flash-apps/session.json"]
     from .system_build import INPUT_HELPERS, SOC_RTL_FILES
     # Include the full placement/clock code and the actual software that
     # will be preloaded. This also covers source trees without Git metadata.
     generation_files = sorted(str(p.relative_to(root).as_posix()) for pattern in
-        ("src/shamaos/**/*.py", "src/shamaos/firmware/**/*.asm", "synth/*.ys", "rtl/*.svh")
+        ("src/shamaos/**/*.py", "src/shamaos/hardware/data/*.blocks.xz",
+         "src/shamaos/firmware/**/*.asm", "synth/*.ys", "synth/*.lib", "rtl/*.svh")
         for p in root.glob(pattern) if p.is_file())
     helpers = [f"rtl/{top}.sv" for _, top in INPUT_HELPERS]
     files = list(dict.fromkeys((*files, *SOC_RTL_FILES, *helpers, *generation_files)))
@@ -798,6 +801,23 @@ def write_available_placements(
 
 
 def _connect_devices(config, build_dir, logic_factory):
+    """Select an entire computer with its clock, private banks and device wires."""
+    if not hasattr(logic_factory, "original_schedule"):
+        return _connect_schedule(config, build_dir, logic_factory)
+    from .workloads import compare_architectures, available_workloads
+    from .system_build import _repo_root
+    samples, reason = available_workloads(_repo_root())
+
+    def trials():
+        for name,factory in (("reference",logic_factory.original_schedule),("balanced",logic_factory)):
+            yield name, lambda factory=factory: _connect_schedule(config, build_dir, factory)
+
+    result = compare_architectures(trials(), samples, reason=reason)
+    write_manifest(build_dir / "layout-comparison.json",result[2]["optimization"])
+    return result
+
+
+def _connect_schedule(config, build_dir, logic_factory):
     """Rewire the shell and all external contacts for each retained assignment."""
     from .optimization import compare_routes
     profile = getattr(logic_factory, "profile", "reference")

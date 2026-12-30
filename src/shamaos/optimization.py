@@ -105,7 +105,8 @@ def _wired_cost(prepared, footprint, timing):
     profile = timing.get("clock_profile")
     period = timing["nominal_core_period_ticks"]
     if profile and (not profile.get("statically_eligible") or profile["turbo_period_ticks"] != period
-                    or profile["normal_period_ticks"] != 2 * period):
+                    or profile["normal_period_ticks"] != 2 * period
+                    or period < profile["minimum_period_ticks"]):
         raise ValueError("inconsistent clock and workload basis")
     # All variants here are placements of the SAME RTL and firmware.
     # For any fixed number of retired core edges the ratio of times is
@@ -125,6 +126,7 @@ def compare_routes(reference, trials, *, profile, choices):
     from .hardware.partition_placement import PlacementError
     from .system_build import DeviceRoutingError
     from .hardware.local_router import ClockCapacityError
+    from .component_metrics import component_metrics
 
     rows = []
     selected = None
@@ -154,7 +156,8 @@ def compare_routes(reference, trials, *, profile, choices):
             baseline, base_capture = cost, capture
         row.update(cost.report(), capture_period_ticks=capture,
                    score=float(cost.relative(baseline)), shell=prepared.logic.shell.source.get("layout"),
-                   memory_across=config["generator"].get("memory_across", False))
+                   memory_across=config["generator"].get("memory_across", False),
+                   component_metrics=component_metrics(config,prepared,footprint,timing))
         losses = cost.regressions(baseline)
         if capture != base_capture and (capture is None or base_capture is None or capture > base_capture):
             losses.append("capture_period")

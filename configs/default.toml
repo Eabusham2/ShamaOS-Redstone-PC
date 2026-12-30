@@ -70,3 +70,4 @@ save_every_blocks = 250000
 [generate]
 logic_backend = "bounded"
 checkpoint_dir = "build/physical/checkpoints"
+profile = "balanced"

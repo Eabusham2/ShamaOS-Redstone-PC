@@ -6,7 +6,8 @@
     180
   ],
   "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
-  "rtl_source_digest": "6ccf1bc2192052320394a389d7d64bbcce8a1da23d97aea1db750765d228a908",
+  "architecture": "balanced",
+  "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
   "supervisor": {
     "execution": "shama-cpu-flash",
     "file": "os.sys",
@@ -27,7 +28,7 @@
     {
       "name": "desktop",
       "app_id": 0,
-      "core_edges": 191204,
+      "core_edges": 167513,
       "row_commits": 180,
       "pc": 7,
       "lit_pixels": 1789,
@@ -36,7 +37,7 @@
     {
       "name": "editor",
       "app_id": 1,
-      "core_edges": 296506,
+      "core_edges": 252881,
       "row_commits": 360,
       "pc": 57,
       "lit_pixels": 1795,
@@ -45,7 +46,7 @@
     {
       "name": "typed",
       "app_id": 1,
-      "core_edges": 382424,
+      "core_edges": 323530,
       "row_commits": 437,
       "pc": 57,
       "lit_pixels": 2035,
@@ -54,7 +55,7 @@
     {
       "name": "reboot",
       "app_id": 0,
-      "core_edges": 717843,
+      "core_edges": 614744,
       "row_commits": 797,
       "pc": 7,
       "lit_pixels": 1792,
@@ -63,7 +64,7 @@
     {
       "name": "files",
       "app_id": 2,
-      "core_edges": 956884,
+      "core_edges": 814200,
       "row_commits": 991,
       "pc": 45,
       "lit_pixels": 2971,
@@ -72,7 +73,7 @@
     {
       "name": "reopened",
       "app_id": 1,
-      "core_edges": 1108001,
+      "core_edges": 943290,
       "row_commits": 1171,
       "pc": 57,
       "lit_pixels": 2038,
@@ -81,7 +82,7 @@
     {
       "name": "source",
       "app_id": 1,
-      "core_edges": 1443679,
+      "core_edges": 1213856,
       "row_commits": 1715,
       "pc": 57,
       "lit_pixels": 2144,
@@ -90,7 +91,7 @@
     {
       "name": "assemble",
       "app_id": 1,
-      "core_edges": 1512897,
+      "core_edges": 1264040,
       "row_commits": 1823,
       "pc": 57,
       "lit_pixels": 1994,
@@ -99,7 +100,7 @@
     {
       "name": "home",
       "app_id": 0,
-      "core_edges": 1712198,
+      "core_edges": 1441946,
       "row_commits": 2003,
       "pc": 7,
       "lit_pixels": 1786,

@@ -143,13 +143,14 @@ def main(argv: list[str] | None = None) -> int:
             print(report["scope"])
             if config.get("generator",{}).get("compact_regular_layout"):
                 from .size_floor import current_estimate, minimum_machine_size
-                floor = minimum_machine_size(report["devices"])
+                mode = config["generator"].get("profile",config.get("generate",{}).get("profile","reference"))
+                floor = minimum_machine_size(report["devices"],compact_clock=mode!="reference")
                 summary["machine_lower_bound"] = floor
                 print(f"Current design needs at least {floor['minimum_chunk_width']:,} × "
                       f"{floor['minimum_chunk_depth']:,} enclosing chunks and "
                       f"{floor['minimum_occupied_chunks']:,} occupied chunks.")
                 print(floor["scope"])
-                forecast = current_estimate(geometry_from_config(config))
+                forecast = current_estimate(geometry_from_config(config),profile=mode)
                 if forecast:
                     summary["planning_estimate"] = forecast
                     print("\nEstimated horizontal chunks. Components and wiring overlap.")
@@ -224,7 +225,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.yosys:
             settings["yosys"] = args.yosys
         from .optimization import profile_for
-        settings["profile"] = args.profile or settings.get("profile", defaults.get("profile", "reference"))
+        preferred = defaults.get("profile","reference") if "checkpoint_dir" in settings else "reference"
+        settings["profile"] = args.profile or settings.get("profile", preferred)
         profile = profile_for(settings)
         if profile != "reference" and "checkpoint_dir" not in settings:
             raise ValueError("layout profiles require the compact generator with a checkpoint directory")

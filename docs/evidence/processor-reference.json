@@ -1,0 +1,368 @@
+{
+  "editor": {
+    "scope": "Source RTL with passive storage models and divider bit 0. No physical layout or game engine.",
+    "physical_runtime_verified": false,
+    "display": [
+      320,
+      180
+    ],
+    "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
+    "architecture": "reference",
+    "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+    "supervisor": {
+      "execution": "shama-cpu-flash",
+      "file": "os.sys",
+      "offset_bytes": 146432,
+      "reset_pc_word": 65536,
+      "trap_pc_word": 65537,
+      "code_bytes": 16088,
+      "table_bytes": 6212,
+      "file_bytes": 22300,
+      "allocated_bytes": 22528,
+      "resident_ram_bytes": 1920,
+      "sha256": "7e584fbc9ec6df5a8f8954de2fd58b430cc22577372bc0c2e6b6becdd15b4bef"
+    },
+    "save_reopen_checked": true,
+    "program_checked": true,
+    "apps_checked": false,
+    "frames": [
+      {
+        "name": "desktop",
+        "app_id": 0,
+        "core_edges": 191204,
+        "row_commits": 180,
+        "pc": 7,
+        "lit_pixels": 1789,
+        "rows_sha256": "c5ff6a027154844a6e5d257c39cb8601c05fff20e9c98d7c639f8da59242dc20"
+      },
+      {
+        "name": "editor",
+        "app_id": 1,
+        "core_edges": 296506,
+        "row_commits": 360,
+        "pc": 57,
+        "lit_pixels": 1795,
+        "rows_sha256": "9ef2491af3cc508a1249b75bed5d164964e281fee26c7b389520965820d39ec6"
+      },
+      {
+        "name": "typed",
+        "app_id": 1,
+        "core_edges": 382424,
+        "row_commits": 437,
+        "pc": 57,
+        "lit_pixels": 2035,
+        "rows_sha256": "df38d2b148eca5d8139b37c4bc7c70e1fbd885c00f8877f0699a626baf8d91b5"
+      },
+      {
+        "name": "reboot",
+        "app_id": 0,
+        "core_edges": 717843,
+        "row_commits": 797,
+        "pc": 7,
+        "lit_pixels": 1792,
+        "rows_sha256": "14dc404923166086662d29e42c8dc3115f58bfa6c464b2c0709a2580fef9dad7"
+      },
+      {
+        "name": "files",
+        "app_id": 2,
+        "core_edges": 956884,
+        "row_commits": 991,
+        "pc": 45,
+        "lit_pixels": 2971,
+        "rows_sha256": "ffa1a335ebb367baf081e2f983d61326fa51f0391996a8a7dca6a031cdda16a4"
+      },
+      {
+        "name": "reopened",
+        "app_id": 1,
+        "core_edges": 1108001,
+        "row_commits": 1171,
+        "pc": 57,
+        "lit_pixels": 2038,
+        "rows_sha256": "a8ca74b50bf786a8ef3c0eb1fad89482fb1fc43fd2d8c03658b2e503fea4f9be"
+      },
+      {
+        "name": "source",
+        "app_id": 1,
+        "core_edges": 1443679,
+        "row_commits": 1715,
+        "pc": 57,
+        "lit_pixels": 2144,
+        "rows_sha256": "a98b073e447c11e274821f0d09e65bff549cb1986eae000eea9ad08843bd0126"
+      },
+      {
+        "name": "assemble",
+        "app_id": 1,
+        "core_edges": 1512897,
+        "row_commits": 1823,
+        "pc": 57,
+        "lit_pixels": 1994,
+        "rows_sha256": "0210bbf7a269874731781e90287fe466bee89bf206f9d64034a27f4b0fb6c1fb"
+      },
+      {
+        "name": "home",
+        "app_id": 0,
+        "core_edges": 1712198,
+        "row_commits": 2003,
+        "pc": 7,
+        "lit_pixels": 1786,
+        "rows_sha256": "669b8a73d3eea7ddd8fb90cc086b52a6d5f38382245467d76709868bc7ad868e"
+      }
+    ]
+  },
+  "apps": {
+    "scope": "Source RTL with passive storage models and divider bit 0. No physical layout or game engine.",
+    "physical_runtime_verified": false,
+    "display": [
+      320,
+      180
+    ],
+    "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
+    "architecture": "reference",
+    "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+    "supervisor": {
+      "execution": "shama-cpu-flash",
+      "file": "os.sys",
+      "offset_bytes": 146432,
+      "reset_pc_word": 65536,
+      "trap_pc_word": 65537,
+      "code_bytes": 16088,
+      "table_bytes": 6212,
+      "file_bytes": 22300,
+      "allocated_bytes": 22528,
+      "resident_ram_bytes": 1920,
+      "sha256": "7e584fbc9ec6df5a8f8954de2fd58b430cc22577372bc0c2e6b6becdd15b4bef"
+    },
+    "save_reopen_checked": false,
+    "program_checked": false,
+    "apps_checked": true,
+    "frames": [
+      {
+        "name": "desktop",
+        "app_id": 0,
+        "core_edges": 191204,
+        "row_commits": 180,
+        "pc": 7,
+        "lit_pixels": 1789,
+        "rows_sha256": "c5ff6a027154844a6e5d257c39cb8601c05fff20e9c98d7c639f8da59242dc20"
+      },
+      {
+        "name": "miner",
+        "app_id": 3,
+        "core_edges": 669506,
+        "row_commits": 430,
+        "pc": 61,
+        "lit_pixels": 6157,
+        "rows_sha256": "80a77e0199e008b707c5ffe38e7edb509149234e423f34f4998b02c93927c59c"
+      },
+      {
+        "name": "monitor",
+        "app_id": 4,
+        "core_edges": 997948,
+        "row_commits": 811,
+        "pc": 113,
+        "lit_pixels": 3331,
+        "rows_sha256": "5949cca845f0d502cd4363b24658c05903b52e07754f0215d8c04d055d730e49"
+      },
+      {
+        "name": "allocations",
+        "app_id": 4,
+        "core_edges": 1102949,
+        "row_commits": 895,
+        "pc": 113,
+        "lit_pixels": 6052,
+        "rows_sha256": "4dd51e1f0df0c0736db4eae5f566590011c31bbddc921ecba3324d8de10c2f79"
+      },
+      {
+        "name": "terminal",
+        "app_id": 5,
+        "core_edges": 1374249,
+        "row_commits": 1311,
+        "pc": 27,
+        "lit_pixels": 1768,
+        "rows_sha256": "531151a05ba4559ffc7fb40b872653aea78d0491b2dedde10d4a59421d31979d"
+      },
+      {
+        "name": "calculator",
+        "app_id": 6,
+        "core_edges": 1536197,
+        "row_commits": 1533,
+        "pc": 8,
+        "lit_pixels": 1875,
+        "rows_sha256": "ab7efbcfc955ff44b6cbc9c79ec0af7db840eea526d48c7952e1740b9a5825e5"
+      },
+      {
+        "name": "settings",
+        "app_id": 8,
+        "core_edges": 1868351,
+        "row_commits": 1971,
+        "pc": 66,
+        "lit_pixels": 1897,
+        "rows_sha256": "0f0eec1d8d21c8bcb9c7fae70696ad41aadf12801333672bb825e77adf563543"
+      },
+      {
+        "name": "paint",
+        "app_id": 7,
+        "core_edges": 2154344,
+        "row_commits": 2384,
+        "pc": 49,
+        "lit_pixels": 1695,
+        "rows_sha256": "f86badb1b58813074a2face51708915ce8b556da9670adfc1f4fd17ee4edb985"
+      }
+    ]
+  },
+  "periodic": {
+    "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+    "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
+    "architecture": "reference",
+    "scope": "Prepared app states in RTL with real adapters, passive memory cells and a short divider",
+    "physical_runtime_verified": false,
+    "key_samples": [
+      {
+        "letter": "A",
+        "core_cycles": 2994,
+        "rows": 10
+      },
+      {
+        "letter": "B",
+        "core_cycles": 3008,
+        "rows": 10
+      },
+      {
+        "letter": "C",
+        "core_cycles": 2936,
+        "rows": 10
+      }
+    ],
+    "miner": {
+      "native": {
+        "first_attempt_cycles": 1170,
+        "interval_cycles": 279696,
+        "attempts": 224,
+        "refresh_cycles": 16724,
+        "refresh_rows": 42,
+        "cycles_per_attempt": 1248.642857142857,
+        "background_cycles": 49535,
+        "started_during_draw": 43,
+        "completed_during_draw": 42,
+        "concurrent_sha_cycles": 8316
+      },
+      "software": {
+        "first_attempt_cycles": 79194,
+        "interval_cycles": 333505,
+        "attempts": 4,
+        "refresh_cycles": 16717,
+        "refresh_rows": 42,
+        "cycles_per_attempt": 83376.25,
+        "background_cycles": 49359,
+        "started_during_draw": 1,
+        "completed_during_draw": 0,
+        "concurrent_sha_cycles": 9270
+      }
+    }
+  },
+  "monitor": [
+    [
+      "4%",
+      "0%",
+      "91%"
+    ],
+    [
+      "37%",
+      "0%",
+      "90%"
+    ],
+    [
+      "26%",
+      "<1%",
+      "56%"
+    ],
+    [
+      "34%",
+      "0%",
+      "91%"
+    ]
+  ],
+  "traces": {
+    "editor": [
+      "FRAME desktop core=191204 commits=180 app=0 pc=7",
+      "FRAME editor core=296506 commits=360 app=1 pc=57",
+      "KEY app=1 code=58 cycles=4031 rows=7",
+      "KEY app=1 code=0d cycles=20526 rows=19",
+      "KEY app=1 code=41 cycles=2994 rows=10",
+      "KEY app=1 code=42 cycles=3008 rows=10",
+      "KEY app=1 code=43 cycles=2936 rows=10",
+      "FRAME typed core=382424 commits=437 app=1 pc=57",
+      "FRAME reboot core=717843 commits=797 app=0 pc=7",
+      "KEY app=2 code=58 cycles=110870 rows=14",
+      "FRAME files core=956884 commits=991 app=2 pc=45",
+      "FRAME reopened core=1108001 commits=1171 app=1 pc=57",
+      "KEY app=1 code=5a cycles=4055 rows=7",
+      "KEY app=1 code=0d cycles=20745 rows=19",
+      "KEY app=1 code=4c cycles=2946 rows=10",
+      "KEY app=1 code=44 cycles=2984 rows=10",
+      "KEY app=1 code=49 cycles=2952 rows=10",
+      "KEY app=1 code=20 cycles=1864 rows=5",
+      "KEY app=1 code=52 cycles=3144 rows=10",
+      "KEY app=1 code=31 cycles=2936 rows=10",
+      "KEY app=1 code=20 cycles=1864 rows=5",
+      "KEY app=1 code=34 cycles=2936 rows=10",
+      "KEY app=1 code=32 cycles=2936 rows=10",
+      "KEY app=1 code=0d cycles=1922 rows=10",
+      "KEY app=1 code=48 cycles=2968 rows=10",
+      "KEY app=1 code=4c cycles=2936 rows=10",
+      "KEY app=1 code=54 cycles=2936 rows=10",
+      "KEY app=1 code=0d cycles=1922 rows=10",
+      "FRAME source core=1443679 commits=1715 app=1 pc=57",
+      "FRAME assemble core=1512897 commits=1823 app=1 pc=57",
+      "PROGRAM PASS Z.ASM=14 Z.BIN=12 R1=42 HLT",
+      "FRAME home core=1712198 commits=2003 app=0 pc=7",
+      "COMPACT RTL PASS writes cache=22528 ram=36428 flash=387 vram=50922"
+    ],
+    "apps": [
+      "FRAME desktop core=191204 commits=180 app=0 pc=7",
+      "KEY app=3 code=43 cycles=214722 rows=56",
+      "COMPARE native=361 software=78385",
+      "FRAME miner core=669506 commits=430 app=3 pc=61",
+      "FRAME monitor core=997948 commits=811 app=4 pc=113",
+      "FRAME allocations core=1102949 commits=895 app=4 pc=113",
+      "KEY app=5 code=43 cycles=22017 rows=7",
+      "KEY app=5 code=41 cycles=3225 rows=7",
+      "KEY app=5 code=4c cycles=3145 rows=7",
+      "KEY app=5 code=43 cycles=3169 rows=7",
+      "FRAME terminal core=1374249 commits=1311 app=5 pc=27",
+      "KEY app=6 code=0d cycles=101028 rows=180",
+      "KEY app=6 code=36 cycles=25450 rows=7",
+      "KEY app=6 code=2a cycles=14591 rows=14",
+      "KEY app=6 code=37 cycles=7622 rows=7",
+      "KEY app=6 code=0d cycles=13257 rows=14",
+      "FRAME calculator core=1536197 commits=1533 app=6 pc=8",
+      "FRAME settings core=1868351 commits=1971 app=8 pc=66",
+      "FRAME paint core=2154344 commits=2384 app=7 pc=49",
+      "APPS PASS miner monitor terminal calculator settings paint",
+      "COMPACT RTL PASS writes cache=24576 ram=30452 flash=645 vram=93371"
+    ]
+  },
+  "differing_pixels": {
+    "editor": {
+      "desktop": 0,
+      "editor": 0,
+      "typed": 0,
+      "reboot": 0,
+      "files": 0,
+      "reopened": 0,
+      "source": 0,
+      "assemble": 0,
+      "home": 0
+    },
+    "apps": {
+      "desktop": 0,
+      "miner": 25,
+      "monitor": 231,
+      "allocations": 0,
+      "terminal": 0,
+      "calculator": 0,
+      "settings": 0,
+      "paint": 0
+    }
+  }
+}

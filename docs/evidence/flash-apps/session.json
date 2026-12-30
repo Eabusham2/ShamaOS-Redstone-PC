@@ -6,7 +6,8 @@
     180
   ],
   "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
-  "rtl_source_digest": "6ccf1bc2192052320394a389d7d64bbcce8a1da23d97aea1db750765d228a908",
+  "architecture": "balanced",
+  "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
   "supervisor": {
     "execution": "shama-cpu-flash",
     "file": "os.sys",
@@ -27,7 +28,7 @@
     {
       "name": "desktop",
       "app_id": 0,
-      "core_edges": 191204,
+      "core_edges": 167513,
       "row_commits": 180,
       "pc": 7,
       "lit_pixels": 1789,
@@ -36,25 +37,25 @@
     {
       "name": "miner",
       "app_id": 3,
-      "core_edges": 669506,
+      "core_edges": 526978,
       "row_commits": 430,
       "pc": 61,
-      "lit_pixels": 6157,
-      "rows_sha256": "80a77e0199e008b707c5ffe38e7edb509149234e423f34f4998b02c93927c59c"
+      "lit_pixels": 6156,
+      "rows_sha256": "c13e8b27a60de817455ab62de8f4f1d8662bc1fd22a2d679cad7dc449c1a1b5e"
     },
     {
       "name": "monitor",
       "app_id": 4,
-      "core_edges": 997948,
+      "core_edges": 780121,
       "row_commits": 811,
       "pc": 113,
-      "lit_pixels": 3331,
-      "rows_sha256": "5949cca845f0d502cd4363b24658c05903b52e07754f0215d8c04d055d730e49"
+      "lit_pixels": 3284,
+      "rows_sha256": "fe5a75fb75ddb772a465141d9eaccc6c36e301bfe71c8fe86ce8143cd5d1a5c9"
     },
     {
       "name": "allocations",
       "app_id": 4,
-      "core_edges": 1102949,
+      "core_edges": 838478,
       "row_commits": 895,
       "pc": 113,
       "lit_pixels": 6052,
@@ -63,7 +64,7 @@
     {
       "name": "terminal",
       "app_id": 5,
-      "core_edges": 1374249,
+      "core_edges": 1053484,
       "row_commits": 1311,
       "pc": 27,
       "lit_pixels": 1768,
@@ -72,7 +73,7 @@
     {
       "name": "calculator",
       "app_id": 6,
-      "core_edges": 1536197,
+      "core_edges": 1177932,
       "row_commits": 1533,
       "pc": 8,
       "lit_pixels": 1875,
@@ -81,7 +82,7 @@
     {
       "name": "settings",
       "app_id": 8,
-      "core_edges": 1868351,
+      "core_edges": 1438431,
       "row_commits": 1971,
       "pc": 66,
       "lit_pixels": 1897,
@@ -90,7 +91,7 @@
     {
       "name": "paint",
       "app_id": 7,
-      "core_edges": 2154344,
+      "core_edges": 1664622,
       "row_commits": 2384,
       "pc": 49,
       "lit_pixels": 1695,

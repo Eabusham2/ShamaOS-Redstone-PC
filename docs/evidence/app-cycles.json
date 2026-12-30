@@ -1,49 +1,50 @@
 {
-  "rtl_source_digest": "6ccf1bc2192052320394a389d7d64bbcce8a1da23d97aea1db750765d228a908",
+  "rtl_source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
   "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
+  "architecture": "balanced",
   "scope": "Prepared app states in RTL with real adapters, passive memory cells and a short divider",
   "physical_runtime_verified": false,
   "key_samples": [
     {
       "letter": "A",
-      "core_cycles": 2994,
+      "core_cycles": 2209,
       "rows": 10
     },
     {
       "letter": "B",
-      "core_cycles": 3008,
+      "core_cycles": 2199,
       "rows": 10
     },
     {
       "letter": "C",
-      "core_cycles": 2936,
+      "core_cycles": 2199,
       "rows": 10
     }
   ],
   "miner": {
     "native": {
-      "first_attempt_cycles": 1170,
-      "interval_cycles": 279696,
-      "attempts": 224,
-      "refresh_cycles": 16724,
+      "first_attempt_cycles": 1156,
+      "interval_cycles": 277816,
+      "attempts": 226,
+      "refresh_cycles": 15660,
       "refresh_rows": 42,
-      "cycles_per_attempt": 1248.642857142857,
-      "background_cycles": 49535,
-      "started_during_draw": 43,
-      "completed_during_draw": 42,
-      "concurrent_sha_cycles": 8316
+      "cycles_per_attempt": 1229.274336283186,
+      "background_cycles": 23636,
+      "started_during_draw": 21,
+      "completed_during_draw": 20,
+      "concurrent_sha_cycles": 4105
     },
     "software": {
-      "first_attempt_cycles": 79194,
-      "interval_cycles": 333505,
+      "first_attempt_cycles": 79090,
+      "interval_cycles": 332075,
       "attempts": 4,
-      "refresh_cycles": 16717,
+      "refresh_cycles": 15703,
       "refresh_rows": 42,
-      "cycles_per_attempt": 83376.25,
-      "background_cycles": 49359,
+      "cycles_per_attempt": 83018.75,
+      "background_cycles": 23460,
       "started_during_draw": 1,
       "completed_during_draw": 0,
-      "concurrent_sha_cycles": 9270
+      "concurrent_sha_cycles": 4569
     }
   }
 }
