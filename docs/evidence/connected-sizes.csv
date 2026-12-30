@@ -1,0 +1,110 @@
+﻿Schedule,Group,Component,X chunks,Z chunks,Occupied chunks,Empty chunks,West chunk,North chunk,Circuit blocks,Native blocks,Wire and interface blocks,Device placements,Wire placements,Registers,Redstone ticks,Timing measure,Key
+reference,processor,CPU + SHA,2538,443,913613,210721,-1146,-1129,266715145,1005824,265709321,,,2458,63041,local minimum,u_cpu
+reference,processor,Call stack,18,99,1758,24,-965,-318,727984,162940,565044,,,,14322,local minimum,u_call_stack
+reference,processor,Data stack,18,99,1758,24,-965,-318,727984,162940,565044,,,,23341,local minimum,u_data_stack
+reference,video,GPU,1486,133,154593,43045,-171,-355,59778140,703746,59074394,,,1625,11808,local minimum,u_gpu
+reference,video,Display bridge,133,24,2112,1080,377,-198,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge
+reference,input,Input queue,426,92,31727,7465,-647,-380,14488735,178213,14310522,,,344,8120,local minimum,u_input
+reference,input,Input capture,287,53,11068,4143,-647,-281,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture
+reference,input,Panel sampler,10,3,30,0,-583,-231,4518,1508,3010,,,26,24,local minimum,u_panel_sample
+reference,input,Input latches,2,2,4,0,-356,-230,1566,1566,0,,,,4480,capture period,u_panel_pulse
+reference,control,Clock controller,1295,145,18616,169159,-646,-556,1958316,62146,1896170,,,,70,raw period,u_clock_control
+reference,control,Bus logic,246,32,6242,1630,85,-203,3153498,100716,3052782,,,352,1708,local minimum,u_shell_logic
+reference,memory,Cache controller,37,8,286,10,-846,-227,118966,10780,108186,,,56,269,local minimum,u_cache
+reference,memory,RAM controller,52,9,429,39,-808,-228,176226,13630,162596,,,60,507,local minimum,u_ram
+reference,memory,Flash controller,46,12,458,94,-755,-231,200888,13774,187114,,,61,397,local minimum,u_flash
+reference,video,VRAM controller,48,10,435,45,-318,-141,163899,12903,150996,,,58,349,local minimum,u_vram
+reference,memory,8 KiB cache,386,20,7713,7,-165,-34,,,,5433960,,,4019,transaction minimum,cache
+reference,memory,128 KiB RAM,387,38,14271,435,-165,-52,,,,76015448,,,4176,transaction minimum,ram
+reference,memory,256 KiB flash,388,53,20057,507,-164,-88,,,,151189476,,,4345,transaction minimum,flash
+reference,video,32 KiB VRAM,386,18,6942,6,-165,-32,,,,19342652,,,3995,transaction minimum,vram
+reference,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,419,latch minimum,screen
+reference,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,4119,input feedback,controls
+reference,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel
+reference,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock
+reference,wires,Motherboard wiring,2517,741,670355,1194742,-1148,-829,,,,,112333618,,7916,longest wire,shell
+reference,wires,Device wiring,510,175,49017,40233,-207,-142,,,,,13051576,,910,longest wire,system_interconnect
+reference,video,GPU command bank 1,18,99,1760,22,-209,-321,727984,162940,565044,,,,7640,local minimum,u_gpu_queue_0
+reference,video,GPU command bank 2,18,99,1760,22,-209,-321,727984,162940,565044,,,,7453,local minimum,u_gpu_queue_1
+reference,video,GPU command bank 3,18,99,1760,22,-192,-321,727984,162940,565044,,,,8399,local minimum,u_gpu_queue_2
+reference,video,GPU command bank 4,18,99,1760,22,-192,-321,727984,162940,565044,,,,8171,local minimum,u_gpu_queue_3
+reference,Union,Processor,2538,910,915371,1394209,-1146,-1129,,,,,,,,,processor
+reference,Union,Video,1633,388,167613,465991,-318,-355,,,,,,,,,video
+reference,Union,Memory,1070,217,29717,202473,-846,-231,,,,,,,,,memory
+reference,Union,Input,687,388,42856,223700,-647,-380,,,,,,,,,input
+reference,Union,Control,1295,554,24884,692546,-646,-556,,,,,,,,,control
+reference,Union,Wires,2517,862,709391,1460263,-1148,-829,,,,,,,,,wires
+reference,Union,Whole Pc,2540,1162,1565906,1385574,-1148,-1129,,,,,,,,,whole_pc
+balanced,processor,CPU + SHA,2739,391,906595,164354,-1145,-1085,262185478,1006819,261178659,,,2492,60649,local minimum,u_cpu
+balanced,processor,Call stack,14,98,1368,4,-964,-334,700104,162940,537164,,,,30590,local minimum,u_call_stack
+balanced,processor,Data stack,14,98,1368,4,-964,-334,700104,162940,537164,,,,16605,local minimum,u_data_stack
+balanced,video,GPU,734,181,101543,31311,-170,-419,41999757,733097,41266660,,,1607,13003,local minimum,u_gpu
+balanced,video,Display bridge,134,25,2156,1194,377,-215,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge
+balanced,input,Input queue,426,92,31505,7687,-647,-396,14488735,178213,14310522,,,344,8120,local minimum,u_input
+balanced,input,Input capture,288,52,11403,3573,-647,-297,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture
+balanced,input,Panel sampler,11,2,22,0,-583,-247,4518,1508,3010,,,26,24,local minimum,u_panel_sample
+balanced,input,Input latches,1,1,1,0,-355,-246,1566,1566,0,,,,4480,capture period,u_panel_pulse
+balanced,control,Clock controller,1275,137,17693,156982,-645,-564,1941154,62146,1879008,,,,70,raw period,u_clock_control
+balanced,control,Bus logic,235,35,6344,1881,86,-222,3183156,100100,3083056,,,352,1915,local minimum,u_shell_logic
+balanced,memory,Cache controller,37,7,252,7,-845,-243,118966,10780,108186,,,56,269,local minimum,u_cache
+balanced,memory,RAM controller,53,9,426,51,-808,-245,176226,13630,162596,,,60,507,local minimum,u_ram
+balanced,memory,Flash controller,46,11,435,71,-755,-247,200888,13774,187114,,,61,397,local minimum,u_flash
+balanced,video,VRAM controller,47,10,453,17,-317,-157,163899,12903,150996,,,58,349,local minimum,u_vram
+balanced,memory,8 KiB cache,386,16,6170,6,-165,-30,,,,5210752,,,3668,transaction minimum,cache
+balanced,memory,128 KiB RAM,387,31,11570,427,-165,-45,,,,72443784,,,3787,transaction minimum,ram
+balanced,memory,256 KiB flash,388,42,16197,99,-164,-74,,,,144046124,,,3795,transaction minimum,flash
+balanced,video,32 KiB VRAM,386,14,5399,5,-165,-28,,,,18449748,,,3287,transaction minimum,vram
+balanced,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,547,latch minimum,screen
+balanced,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,4204,input feedback,controls
+balanced,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel
+balanced,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock
+balanced,wires,Motherboard wiring,2755,739,633302,1402643,-1166,-813,,,,,110909882,,7801,longest wire,shell
+balanced,wires,Device wiring,509,161,43107,38842,-207,-128,,,,,12189156,,1071,longest wire,system_interconnect
+balanced,video,GPU command bank 1,14,99,1369,17,-208,-337,700104,162940,537164,,,,5703,local minimum,u_gpu_queue_0
+balanced,video,GPU command bank 2,14,99,1369,17,-208,-337,700104,162940,537164,,,,5039,local minimum,u_gpu_queue_1
+balanced,video,GPU command bank 3,14,99,1369,17,-195,-337,700104,162940,537164,,,,5397,local minimum,u_gpu_queue_2
+balanced,video,GPU command bank 4,14,99,1369,17,-195,-337,700104,162940,537164,,,,5163,local minimum,u_gpu_queue_3
+balanced,Union,Processor,2739,849,907963,1417448,-1145,-1085,,,,,,,,,processor
+balanced,Union,Video,881,452,112300,285912,-317,-419,,,,,,,,,video
+balanced,Union,Memory,1069,233,24255,224822,-845,-247,,,,,,,,,memory
+balanced,Union,Input,687,404,42956,234592,-647,-396,,,,,,,,,input
+balanced,Union,Control,1275,562,24063,692487,-645,-564,,,,,,,,,control
+balanced,Union,Wires,2755,846,666635,1664095,-1166,-813,,,,,,,,,wires
+balanced,Union,Whole Pc,2760,1118,1462299,1623381,-1166,-1085,,,,,,,,,whole_pc
+registers,processor,CPU + SHA,1685,210,306143,47707,-634,-818,107588985,819576,106769409,,,2012,21209,local minimum,u_cpu
+registers,processor,CPU register bank,10,3,28,2,-364,-184,163864,103278,60586,,,480,24,local minimum,u_registers
+registers,processor,Call stack,14,99,1369,17,655,-420,700104,162940,537164,,,,16702,local minimum,u_call_stack
+registers,processor,Data stack,14,99,1369,17,655,-420,700104,162940,537164,,,,9992,local minimum,u_data_stack
+registers,video,GPU,734,181,101313,31541,-170,-455,41999757,733097,41266660,,,1607,13003,local minimum,u_gpu
+registers,video,Display bridge,134,24,2136,1080,377,-250,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge
+registers,input,Input queue,426,92,31720,7472,-647,-432,14488735,178213,14310522,,,344,8120,local minimum,u_input
+registers,input,Input capture,288,53,11064,4200,-647,-333,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture
+registers,input,Panel sampler,11,3,33,0,-583,-283,4518,1508,3010,,,26,24,local minimum,u_panel_sample
+registers,input,Input latches,1,2,2,0,-648,-282,1566,1566,0,,,,4480,capture period,u_panel_pulse
+registers,control,Clock controller,1275,136,18069,155331,-645,-599,1941154,62146,1879008,,,,70,raw period,u_clock_control
+registers,control,Bus logic,235,34,6305,1685,86,-257,3183156,100100,3083056,,,352,1915,local minimum,u_shell_logic
+registers,memory,Cache controller,37,8,289,7,567,-279,118966,10780,108186,,,56,269,local minimum,u_cache
+registers,memory,RAM controller,52,9,429,39,605,-280,176226,13630,162596,,,60,507,local minimum,u_ram
+registers,memory,Flash controller,46,12,458,94,658,-283,200888,13774,187114,,,61,397,local minimum,u_flash
+registers,video,VRAM controller,48,10,457,23,-233,-222,163899,12903,150996,,,58,349,local minimum,u_vram
+registers,memory,8 KiB cache,386,16,6170,6,-165,-30,,,,5210752,,,3478,transaction minimum,cache
+registers,memory,128 KiB RAM,387,31,11570,427,-165,-45,,,,72443784,,,3980,transaction minimum,ram
+registers,memory,256 KiB flash,388,42,16197,99,-164,-74,,,,144046124,,,4126,transaction minimum,flash
+registers,video,32 KiB VRAM,386,14,5399,5,-165,-28,,,,18449748,,,3352,transaction minimum,vram
+registers,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,385,latch minimum,screen
+registers,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,3136,input feedback,controls
+registers,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel
+registers,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock
+registers,wires,Motherboard wiring,1548,634,619765,361667,-672,-708,,,,,120171870,,4900,longest wire,shell
+registers,wires,Device wiring,509,161,43107,38842,-207,-128,,,,,12189040,,941,longest wire,system_interconnect
+registers,video,GPU command bank 1,14,99,1372,14,-208,-373,700104,162940,537164,,,,5575,local minimum,u_gpu_queue_0
+registers,video,GPU command bank 2,14,99,1372,14,-208,-373,700104,162940,537164,,,,5055,local minimum,u_gpu_queue_1
+registers,video,GPU command bank 3,14,99,1372,14,-195,-373,700104,162940,537164,,,,5177,local minimum,u_gpu_queue_2
+registers,video,GPU command bank 4,14,99,1372,14,-195,-373,700104,162940,537164,,,,5231,local minimum,u_gpu_queue_3
+registers,Union,Processor,1685,637,307540,765805,-634,-818,,,,,,,,,processor
+registers,Union,Video,797,488,112060,276876,-233,-455,,,,,,,,,video
+registers,Union,Memory,869,269,24318,209443,-165,-283,,,,,,,,,memory
+registers,Union,Input,688,440,42844,259876,-648,-432,,,,,,,,,input
+registers,Union,Control,1275,597,24400,736775,-645,-599,,,,,,,,,control
+registers,Union,Wires,1548,741,652938,494130,-672,-708,,,,,,,,,wires
+registers,Union,Whole Pc,1723,851,936061,530212,-672,-818,,,,,,,,,whole_pc

@@ -1,0 +1,2999 @@
+{
+  "designs": [
+    {
+      "board": {
+        "empty": 1385574,
+        "min_x": -1148,
+        "min_z": -1129,
+        "occupied": 1565906,
+        "x": 2540,
+        "z": 1162
+      },
+      "center": [],
+      "clock": {
+        "capture_bit": 5,
+        "capture_period_ticks": 4480,
+        "clock_tree": "phase-matched core branches with independent mailbox capture",
+        "core_bit": 10,
+        "critical": "combinational_handoffs",
+        "electrical_timing_verified": false,
+        "event_slots": 16,
+        "high_ticks": 71680,
+        "local_minimum_ticks": {
+          "cache transactions": 4019,
+          "capture reserve": 17920,
+          "combinational_handoffs": 97656,
+          "direct_register_handoffs": 52327,
+          "flash transactions": 4345,
+          "input acknowledgment": 11113,
+          "input delivery": 1671,
+          "panel latches": 419,
+          "phase_half_ticks": 30800,
+          "ram transactions": 4176,
+          "step_half_ticks": 21000,
+          "timer_half_ticks": 65884,
+          "u_cache": 269,
+          "u_call_stack": 14322,
+          "u_cpu": 63041,
+          "u_data_stack": 23341,
+          "u_display_bridge": 573,
+          "u_flash": 397,
+          "u_gpu": 11808,
+          "u_gpu_queue_0": 7640,
+          "u_gpu_queue_1": 7453,
+          "u_gpu_queue_2": 8399,
+          "u_gpu_queue_3": 8171,
+          "u_input": 8120,
+          "u_input_capture": 1923,
+          "u_ram": 507,
+          "u_shell_logic": 1708,
+          "u_vram": 349,
+          "vram transactions": 3995
+        },
+        "minimum_period_ticks": 97656,
+        "native_runtime_verified": false,
+        "normal_margin_ticks": 189064,
+        "normal_period_ticks": 286720,
+        "queue_clock": "core_clk",
+        "queue_period_ticks": 143360,
+        "raw_period_ticks": 70,
+        "statically_eligible": true,
+        "transition_slots": 32,
+        "trials": [
+          {
+            "core_bit": 9,
+            "rejected": "static timing failure: ['shell-bit-3835']"
+          },
+          {
+            "core_bit": 10,
+            "selected": true
+          }
+        ],
+        "turbo_margin_ticks": 45704,
+        "turbo_period_ticks": 143360
+      },
+      "dense": [],
+      "device_placements": 254373467,
+      "feedback": 361,
+      "firmware": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
+      "groups": {
+        "control": {
+          "empty": 692546,
+          "min_x": -646,
+          "min_z": -556,
+          "occupied": 24884,
+          "x": 1295,
+          "z": 554
+        },
+        "input": {
+          "empty": 223700,
+          "min_x": -647,
+          "min_z": -380,
+          "occupied": 42856,
+          "x": 687,
+          "z": 388
+        },
+        "memory": {
+          "empty": 202473,
+          "min_x": -846,
+          "min_z": -231,
+          "occupied": 29717,
+          "x": 1070,
+          "z": 217
+        },
+        "processor": {
+          "empty": 1394209,
+          "min_x": -1146,
+          "min_z": -1129,
+          "occupied": 915371,
+          "x": 2538,
+          "z": 910
+        },
+        "video": {
+          "empty": 465991,
+          "min_x": -318,
+          "min_z": -355,
+          "occupied": 167613,
+          "x": 1633,
+          "z": 388
+        },
+        "wires": {
+          "empty": 1460263,
+          "min_x": -1148,
+          "min_z": -829,
+          "occupied": 709391,
+          "x": 2517,
+          "z": 862
+        }
+      },
+      "hardware": {
+        "bank_word_bits": 32,
+        "bank_words": 1024,
+        "banks_per_row": 16,
+        "cache_bytes": 8192,
+        "compact_regular_layout": true,
+        "display_height": 180,
+        "display_orientation": "upright",
+        "display_width": 320,
+        "flash_bytes": 262144,
+        "memory_across": true,
+        "memory_base_y": null,
+        "memory_binary_rows": true,
+        "memory_control_ceiling": 307,
+        "memory_decoder_branches": 1,
+        "memory_layer_pitch": 12,
+        "memory_layers": null,
+        "memory_share_small_tile": true,
+        "memory_staggered": false,
+        "origin": {
+          "x": 0,
+          "y": -56,
+          "z": 0
+        },
+        "pixel_pitch_x": 3,
+        "pixel_pitch_y": 2,
+        "ram_bytes": 131072,
+        "surface_y": -61,
+        "vram_bytes": 32768
+      },
+      "layers": {
+        "cache": {
+          "blocks": null,
+          "empty": 7,
+          "group": "memory",
+          "min_x": -165,
+          "min_z": -34,
+          "name": "8 KiB cache",
+          "native": null,
+          "occupied": 7713,
+          "origin": {
+            "x": -2637,
+            "y": -60,
+            "z": -536
+          },
+          "placements": 5433960,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 306
+          },
+          "ticks": 4019,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 386,
+          "z": 20
+        },
+        "clock": {
+          "blocks": null,
+          "empty": 11,
+          "group": "control",
+          "min_x": 37,
+          "min_z": -6,
+          "name": "Oscillator",
+          "native": null,
+          "occupied": 17,
+          "origin": {
+            "x": 600,
+            "y": -56,
+            "z": -86
+          },
+          "placements": 1485,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 97,
+            "y": 11,
+            "z": 43
+          },
+          "ticks": 70,
+          "timing": "raw period",
+          "wire_blocks": null,
+          "x": 7,
+          "z": 4
+        },
+        "controls": {
+          "blocks": null,
+          "empty": 79,
+          "group": "input",
+          "min_x": 26,
+          "min_z": -1,
+          "name": "Keyboard and controller",
+          "native": null,
+          "occupied": 47,
+          "origin": {
+            "x": 422,
+            "y": -60,
+            "z": -8
+          },
+          "placements": 13260,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 205,
+            "y": 44,
+            "z": 135
+          },
+          "ticks": 4119,
+          "timing": "input feedback",
+          "wire_blocks": null,
+          "x": 14,
+          "z": 9
+        },
+        "debug_panel": {
+          "blocks": null,
+          "empty": 0,
+          "group": "control",
+          "min_x": 26,
+          "min_z": -9,
+          "name": "Debug panel",
+          "native": null,
+          "occupied": 9,
+          "origin": {
+            "x": 420,
+            "y": 92,
+            "z": -139
+          },
+          "placements": 6024,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 125,
+            "y": 154,
+            "z": 4
+          },
+          "ticks": null,
+          "timing": "passive output",
+          "wire_blocks": null,
+          "x": 9,
+          "z": 1
+        },
+        "flash": {
+          "blocks": null,
+          "empty": 507,
+          "group": "memory",
+          "min_x": -164,
+          "min_z": -88,
+          "name": "256 KiB flash",
+          "native": null,
+          "occupied": 20057,
+          "origin": {
+            "x": -2621,
+            "y": -60,
+            "z": -1408
+          },
+          "placements": 151189476,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6205,
+            "y": 360,
+            "z": 834
+          },
+          "ticks": 4345,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 388,
+          "z": 53
+        },
+        "ram": {
+          "blocks": null,
+          "empty": 435,
+          "group": "memory",
+          "min_x": -165,
+          "min_z": -52,
+          "name": "128 KiB RAM",
+          "native": null,
+          "occupied": 14271,
+          "origin": {
+            "x": -2637,
+            "y": -8,
+            "z": -832
+          },
+          "placements": 76015448,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6189,
+            "y": 312,
+            "z": 602
+          },
+          "ticks": 4176,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 387,
+          "z": 38
+        },
+        "screen": {
+          "blocks": null,
+          "empty": 60,
+          "group": "video",
+          "min_x": 0,
+          "min_z": 31,
+          "name": "320 × 180 display",
+          "native": null,
+          "occupied": 108,
+          "origin": {
+            "x": 9,
+            "y": -60,
+            "z": 496
+          },
+          "placements": 2371162,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 1320,
+            "y": 365,
+            "z": 18
+          },
+          "ticks": 419,
+          "timing": "latch minimum",
+          "wire_blocks": null,
+          "x": 84,
+          "z": 2
+        },
+        "shell": {
+          "blocks": null,
+          "empty": 1194742,
+          "group": "wires",
+          "min_x": -1148,
+          "min_z": -829,
+          "name": "Motherboard wiring",
+          "native": null,
+          "occupied": 670355,
+          "origin": null,
+          "placements": null,
+          "registers": null,
+          "route_placements": 112333618,
+          "size_blocks": null,
+          "ticks": 7916,
+          "timing": "longest wire",
+          "wire_blocks": null,
+          "x": 2517,
+          "z": 741
+        },
+        "system_interconnect": {
+          "blocks": null,
+          "empty": 40233,
+          "group": "wires",
+          "min_x": -207,
+          "min_z": -142,
+          "name": "Device wiring",
+          "native": null,
+          "occupied": 49017,
+          "origin": null,
+          "placements": null,
+          "registers": null,
+          "route_placements": 13051576,
+          "size_blocks": null,
+          "ticks": 910,
+          "timing": "longest wire",
+          "wire_blocks": null,
+          "x": 510,
+          "z": 175
+        },
+        "u_cache": {
+          "blocks": 118966,
+          "empty": 10,
+          "group": "memory",
+          "min_x": -846,
+          "min_z": -227,
+          "name": "Cache controller",
+          "native": 10780,
+          "occupied": 286,
+          "origin": {
+            "x": -13526,
+            "y": -60,
+            "z": -3625
+          },
+          "placements": null,
+          "registers": 56,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 576,
+            "y": 64,
+            "z": 109
+          },
+          "ticks": 269,
+          "timing": "local minimum",
+          "wire_blocks": 108186,
+          "x": 37,
+          "z": 8
+        },
+        "u_call_stack": {
+          "blocks": 727984,
+          "empty": 24,
+          "group": "processor",
+          "min_x": -965,
+          "min_z": -318,
+          "name": "Call stack",
+          "native": 162940,
+          "occupied": 1758,
+          "origin": {
+            "x": -15426,
+            "y": -60,
+            "z": -5081
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 274,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 14322,
+          "timing": "local minimum",
+          "wire_blocks": 565044,
+          "x": 18,
+          "z": 99
+        },
+        "u_clock_control": {
+          "blocks": 1958316,
+          "empty": 169159,
+          "group": "control",
+          "min_x": -646,
+          "min_z": -556,
+          "name": "Clock controller",
+          "native": 62146,
+          "occupied": 18616,
+          "origin": {
+            "x": -10326,
+            "y": -60,
+            "z": -8890
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 20709,
+            "y": 213,
+            "z": 2314
+          },
+          "ticks": 70,
+          "timing": "raw period",
+          "wire_blocks": 1896170,
+          "x": 1295,
+          "z": 145
+        },
+        "u_cpu": {
+          "blocks": 266715145,
+          "empty": 210721,
+          "group": "processor",
+          "min_x": -1146,
+          "min_z": -1129,
+          "name": "CPU + SHA",
+          "native": 1005824,
+          "occupied": 913613,
+          "origin": {
+            "x": -18326,
+            "y": -60,
+            "z": -18057
+          },
+          "placements": null,
+          "registers": 2458,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 40593,
+            "y": 340,
+            "z": 7068
+          },
+          "ticks": 63041,
+          "timing": "local minimum",
+          "wire_blocks": 265709321,
+          "x": 2538,
+          "z": 443
+        },
+        "u_data_stack": {
+          "blocks": 727984,
+          "empty": 24,
+          "group": "processor",
+          "min_x": -965,
+          "min_z": -318,
+          "name": "Data stack",
+          "native": 162940,
+          "occupied": 1758,
+          "origin": {
+            "x": -15426,
+            "y": 31,
+            "z": -5081
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 274,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 23341,
+          "timing": "local minimum",
+          "wire_blocks": 565044,
+          "x": 18,
+          "z": 99
+        },
+        "u_display_bridge": {
+          "blocks": 1221008,
+          "empty": 1080,
+          "group": "video",
+          "min_x": 377,
+          "min_z": -198,
+          "name": "Display bridge",
+          "native": 69590,
+          "occupied": 2112,
+          "origin": {
+            "x": 6034,
+            "y": -60,
+            "z": -3164
+          },
+          "placements": null,
+          "registers": 331,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 2123,
+            "y": 329,
+            "z": 378
+          },
+          "ticks": 573,
+          "timing": "local minimum",
+          "wire_blocks": 1151418,
+          "x": 133,
+          "z": 24
+        },
+        "u_flash": {
+          "blocks": 200888,
+          "empty": 94,
+          "group": "memory",
+          "min_x": -755,
+          "min_z": -231,
+          "name": "Flash controller",
+          "native": 13774,
+          "occupied": 458,
+          "origin": {
+            "x": -12076,
+            "y": -60,
+            "z": -3685
+          },
+          "placements": null,
+          "registers": 61,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 718,
+            "y": 108,
+            "z": 169
+          },
+          "ticks": 397,
+          "timing": "local minimum",
+          "wire_blocks": 187114,
+          "x": 46,
+          "z": 12
+        },
+        "u_gpu": {
+          "blocks": 59778140,
+          "empty": 43045,
+          "group": "video",
+          "min_x": -171,
+          "min_z": -355,
+          "name": "GPU",
+          "native": 703746,
+          "occupied": 154593,
+          "origin": {
+            "x": -2722,
+            "y": -60,
+            "z": -5680
+          },
+          "placements": null,
+          "registers": 1625,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 23755,
+            "y": 328,
+            "z": 2124
+          },
+          "ticks": 11808,
+          "timing": "local minimum",
+          "wire_blocks": 59074394,
+          "x": 1486,
+          "z": 133
+        },
+        "u_gpu_queue_0": {
+          "blocks": 727984,
+          "empty": 22,
+          "group": "video",
+          "min_x": -209,
+          "min_z": -321,
+          "name": "GPU command bank 1",
+          "native": 162940,
+          "occupied": 1760,
+          "origin": {
+            "x": -3336,
+            "y": -60,
+            "z": -5121
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 274,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 7640,
+          "timing": "local minimum",
+          "wire_blocks": 565044,
+          "x": 18,
+          "z": 99
+        },
+        "u_gpu_queue_1": {
+          "blocks": 727984,
+          "empty": 22,
+          "group": "video",
+          "min_x": -209,
+          "min_z": -321,
+          "name": "GPU command bank 2",
+          "native": 162940,
+          "occupied": 1760,
+          "origin": {
+            "x": -3336,
+            "y": 31,
+            "z": -5121
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 274,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 7453,
+          "timing": "local minimum",
+          "wire_blocks": 565044,
+          "x": 18,
+          "z": 99
+        },
+        "u_gpu_queue_2": {
+          "blocks": 727984,
+          "empty": 22,
+          "group": "video",
+          "min_x": -192,
+          "min_z": -321,
+          "name": "GPU command bank 3",
+          "native": 162940,
+          "occupied": 1760,
+          "origin": {
+            "x": -3058,
+            "y": -60,
+            "z": -5121
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 274,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 8399,
+          "timing": "local minimum",
+          "wire_blocks": 565044,
+          "x": 18,
+          "z": 99
+        },
+        "u_gpu_queue_3": {
+          "blocks": 727984,
+          "empty": 22,
+          "group": "video",
+          "min_x": -192,
+          "min_z": -321,
+          "name": "GPU command bank 4",
+          "native": 162940,
+          "occupied": 1760,
+          "origin": {
+            "x": -3058,
+            "y": 31,
+            "z": -5121
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 274,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 8171,
+          "timing": "local minimum",
+          "wire_blocks": 565044,
+          "x": 18,
+          "z": 99
+        },
+        "u_input": {
+          "blocks": 14488735,
+          "empty": 7465,
+          "group": "input",
+          "min_x": -647,
+          "min_z": -380,
+          "name": "Input queue",
+          "native": 178213,
+          "occupied": 31727,
+          "origin": {
+            "x": -10346,
+            "y": -60,
+            "z": -6067
+          },
+          "placements": null,
+          "registers": 344,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6798,
+            "y": 339,
+            "z": 1451
+          },
+          "ticks": 8120,
+          "timing": "local minimum",
+          "wire_blocks": 14310522,
+          "x": 426,
+          "z": 92
+        },
+        "u_input_capture": {
+          "blocks": 6392782,
+          "empty": 4143,
+          "group": "input",
+          "min_x": -647,
+          "min_z": -281,
+          "name": "Input capture",
+          "native": 178516,
+          "occupied": 11068,
+          "origin": {
+            "x": -10346,
+            "y": -60,
+            "z": -4488
+          },
+          "placements": null,
+          "registers": 1156,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 4579,
+            "y": 310,
+            "z": 828
+          },
+          "ticks": 4480,
+          "timing": "capture period",
+          "wire_blocks": 6214266,
+          "x": 287,
+          "z": 53
+        },
+        "u_panel_pulse": {
+          "blocks": 1566,
+          "empty": 0,
+          "group": "input",
+          "min_x": -356,
+          "min_z": -230,
+          "name": "Input latches",
+          "native": 1566,
+          "occupied": 4,
+          "origin": {
+            "x": -5686,
+            "y": 24,
+            "z": -3668
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 8,
+            "y": 80,
+            "z": 8
+          },
+          "ticks": 4480,
+          "timing": "capture period",
+          "wire_blocks": 0,
+          "x": 2,
+          "z": 2
+        },
+        "u_panel_sample": {
+          "blocks": 4518,
+          "empty": 0,
+          "group": "input",
+          "min_x": -583,
+          "min_z": -231,
+          "name": "Panel sampler",
+          "native": 1508,
+          "occupied": 30,
+          "origin": {
+            "x": -9326,
+            "y": 252,
+            "z": -3685
+          },
+          "placements": null,
+          "registers": 26,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 155,
+            "y": 12,
+            "z": 25
+          },
+          "ticks": 24,
+          "timing": "local minimum",
+          "wire_blocks": 3010,
+          "x": 10,
+          "z": 3
+        },
+        "u_ram": {
+          "blocks": 176226,
+          "empty": 39,
+          "group": "memory",
+          "min_x": -808,
+          "min_z": -228,
+          "name": "RAM controller",
+          "native": 13630,
+          "occupied": 429,
+          "origin": {
+            "x": -12926,
+            "y": -60,
+            "z": -3643
+          },
+          "placements": null,
+          "registers": 60,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 828,
+            "y": 88,
+            "z": 127
+          },
+          "ticks": 507,
+          "timing": "local minimum",
+          "wire_blocks": 162596,
+          "x": 52,
+          "z": 9
+        },
+        "u_shell_logic": {
+          "blocks": 3153498,
+          "empty": 1630,
+          "group": "control",
+          "min_x": 85,
+          "min_z": -203,
+          "name": "Bus logic",
+          "native": 100716,
+          "occupied": 6242,
+          "origin": {
+            "x": 1374,
+            "y": -60,
+            "z": -3247
+          },
+          "placements": null,
+          "registers": 352,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 3918,
+            "y": 286,
+            "z": 511
+          },
+          "ticks": 1708,
+          "timing": "local minimum",
+          "wire_blocks": 3052782,
+          "x": 246,
+          "z": 32
+        },
+        "u_vram": {
+          "blocks": 163899,
+          "empty": 45,
+          "group": "video",
+          "min_x": -318,
+          "min_z": -141,
+          "name": "VRAM controller",
+          "native": 12903,
+          "occupied": 435,
+          "origin": {
+            "x": -5076,
+            "y": -60,
+            "z": -2248
+          },
+          "placements": null,
+          "registers": 58,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 747,
+            "y": 92,
+            "z": 152
+          },
+          "ticks": 349,
+          "timing": "local minimum",
+          "wire_blocks": 150996,
+          "x": 48,
+          "z": 10
+        },
+        "vram": {
+          "blocks": null,
+          "empty": 6,
+          "group": "video",
+          "min_x": -165,
+          "min_z": -32,
+          "name": "32 KiB VRAM",
+          "native": null,
+          "occupied": 6942,
+          "origin": {
+            "x": -2637,
+            "y": 68,
+            "z": -504
+          },
+          "placements": 19342652,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 274
+          },
+          "ticks": 3995,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 386,
+          "z": 18
+        }
+      },
+      "layout": "tight-bus",
+      "layout_filter": [
+        "tight-bus"
+      ],
+      "matched_receivers": 6541,
+      "partition_blocks": 358741591,
+      "regressions": [],
+      "rtl": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7",
+      "schedule": "reference",
+      "sources": "cb28aa42373ebb1d92532887bdbb5ca2ba2e79b3e35673c8329b51c5a743bcce",
+      "split": {
+        "component_union": 1173499,
+        "empty": 1385574,
+        "occupied": 1565906,
+        "only_components": 856515,
+        "only_wires": 392407,
+        "shared": 316984,
+        "wire_union": 709391
+      },
+      "wire_placements": 125385194,
+      "workload_ticks": {
+        "assemble_run_exit": 86617681920,
+        "boot": 27411005440,
+        "editor_input": 1281351680,
+        "miner_native": 4530985697280,
+        "miner_software": 47811276800,
+        "other_apps": 281435750400,
+        "save_reopen": 104018718720
+      }
+    },
+    {
+      "board": {
+        "empty": 1623381,
+        "min_x": -1166,
+        "min_z": -1085,
+        "occupied": 1462299,
+        "x": 2760,
+        "z": 1118
+      },
+      "center": [
+        "u_gpu"
+      ],
+      "clock": {
+        "capture_bit": 5,
+        "capture_period_ticks": 4480,
+        "clock_tree": "phase-matched core branches with independent mailbox capture",
+        "core_bit": 10,
+        "critical": "combinational_handoffs",
+        "electrical_timing_verified": false,
+        "event_slots": 16,
+        "high_ticks": 71680,
+        "local_minimum_ticks": {
+          "cache transactions": 3668,
+          "capture reserve": 17920,
+          "combinational_handoffs": 109572,
+          "direct_register_handoffs": 58528,
+          "flash transactions": 3795,
+          "input acknowledgment": 11599,
+          "input delivery": 1616,
+          "panel latches": 547,
+          "phase_half_ticks": 31062,
+          "ram transactions": 3787,
+          "step_half_ticks": 21256,
+          "timer_half_ticks": 68248,
+          "u_cache": 269,
+          "u_call_stack": 30590,
+          "u_cpu": 60649,
+          "u_data_stack": 16605,
+          "u_display_bridge": 573,
+          "u_flash": 397,
+          "u_gpu": 13003,
+          "u_gpu_queue_0": 5703,
+          "u_gpu_queue_1": 5039,
+          "u_gpu_queue_2": 5397,
+          "u_gpu_queue_3": 5163,
+          "u_input": 8120,
+          "u_input_capture": 1923,
+          "u_ram": 507,
+          "u_shell_logic": 1915,
+          "u_vram": 349,
+          "vram transactions": 3287
+        },
+        "minimum_period_ticks": 109572,
+        "native_runtime_verified": false,
+        "normal_margin_ticks": 177148,
+        "normal_period_ticks": 286720,
+        "queue_clock": "core_clk",
+        "queue_period_ticks": 143360,
+        "raw_period_ticks": 70,
+        "statically_eligible": true,
+        "transition_slots": 32,
+        "trials": [
+          {
+            "core_bit": 9,
+            "rejected": "static timing failure: ['shell-bit-3835']"
+          },
+          {
+            "core_bit": 10,
+            "selected": true
+          }
+        ],
+        "turbo_margin_ticks": 33788,
+        "turbo_period_ticks": 143360
+      },
+      "dense": [],
+      "device_placements": 242542339,
+      "feedback": 276,
+      "firmware": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
+      "groups": {
+        "control": {
+          "empty": 692487,
+          "min_x": -645,
+          "min_z": -564,
+          "occupied": 24063,
+          "x": 1275,
+          "z": 562
+        },
+        "input": {
+          "empty": 234592,
+          "min_x": -647,
+          "min_z": -396,
+          "occupied": 42956,
+          "x": 687,
+          "z": 404
+        },
+        "memory": {
+          "empty": 224822,
+          "min_x": -845,
+          "min_z": -247,
+          "occupied": 24255,
+          "x": 1069,
+          "z": 233
+        },
+        "processor": {
+          "empty": 1417448,
+          "min_x": -1145,
+          "min_z": -1085,
+          "occupied": 907963,
+          "x": 2739,
+          "z": 849
+        },
+        "video": {
+          "empty": 285912,
+          "min_x": -317,
+          "min_z": -419,
+          "occupied": 112300,
+          "x": 881,
+          "z": 452
+        },
+        "wires": {
+          "empty": 1664095,
+          "min_x": -1166,
+          "min_z": -813,
+          "occupied": 666635,
+          "x": 2755,
+          "z": 846
+        }
+      },
+      "hardware": {
+        "bank_word_bits": 32,
+        "bank_words": 1024,
+        "banks_per_row": 16,
+        "cache_bytes": 8192,
+        "compact_regular_layout": true,
+        "display_height": 180,
+        "display_orientation": "upright",
+        "display_width": 320,
+        "flash_bytes": 262144,
+        "memory_across": true,
+        "memory_base_y": null,
+        "memory_binary_rows": true,
+        "memory_control_ceiling": 307,
+        "memory_decoder_branches": 1,
+        "memory_layer_pitch": 12,
+        "memory_layers": null,
+        "memory_share_small_tile": true,
+        "memory_staggered": true,
+        "origin": {
+          "x": 0,
+          "y": -56,
+          "z": 0
+        },
+        "pixel_pitch_x": 3,
+        "pixel_pitch_y": 2,
+        "ram_bytes": 131072,
+        "surface_y": -61,
+        "vram_bytes": 32768
+      },
+      "layers": {
+        "cache": {
+          "blocks": null,
+          "empty": 6,
+          "group": "memory",
+          "min_x": -165,
+          "min_z": -30,
+          "name": "8 KiB cache",
+          "native": null,
+          "occupied": 6170,
+          "origin": {
+            "x": -2637,
+            "y": -60,
+            "z": -476
+          },
+          "placements": 5210752,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 241
+          },
+          "ticks": 3668,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 386,
+          "z": 16
+        },
+        "clock": {
+          "blocks": null,
+          "empty": 11,
+          "group": "control",
+          "min_x": 37,
+          "min_z": -6,
+          "name": "Oscillator",
+          "native": null,
+          "occupied": 17,
+          "origin": {
+            "x": 600,
+            "y": -56,
+            "z": -86
+          },
+          "placements": 1485,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 97,
+            "y": 11,
+            "z": 43
+          },
+          "ticks": 70,
+          "timing": "raw period",
+          "wire_blocks": null,
+          "x": 7,
+          "z": 4
+        },
+        "controls": {
+          "blocks": null,
+          "empty": 79,
+          "group": "input",
+          "min_x": 26,
+          "min_z": -1,
+          "name": "Keyboard and controller",
+          "native": null,
+          "occupied": 47,
+          "origin": {
+            "x": 422,
+            "y": -60,
+            "z": -8
+          },
+          "placements": 13260,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 205,
+            "y": 44,
+            "z": 135
+          },
+          "ticks": 4204,
+          "timing": "input feedback",
+          "wire_blocks": null,
+          "x": 14,
+          "z": 9
+        },
+        "debug_panel": {
+          "blocks": null,
+          "empty": 0,
+          "group": "control",
+          "min_x": 26,
+          "min_z": -9,
+          "name": "Debug panel",
+          "native": null,
+          "occupied": 9,
+          "origin": {
+            "x": 420,
+            "y": 92,
+            "z": -139
+          },
+          "placements": 6024,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 125,
+            "y": 154,
+            "z": 4
+          },
+          "ticks": null,
+          "timing": "passive output",
+          "wire_blocks": null,
+          "x": 9,
+          "z": 1
+        },
+        "flash": {
+          "blocks": null,
+          "empty": 99,
+          "group": "memory",
+          "min_x": -164,
+          "min_z": -74,
+          "name": "256 KiB flash",
+          "native": null,
+          "occupied": 16197,
+          "origin": {
+            "x": -2621,
+            "y": -60,
+            "z": -1180
+          },
+          "placements": 144046124,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6205,
+            "y": 360,
+            "z": 657
+          },
+          "ticks": 3795,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 388,
+          "z": 42
+        },
+        "ram": {
+          "blocks": null,
+          "empty": 427,
+          "group": "memory",
+          "min_x": -165,
+          "min_z": -45,
+          "name": "128 KiB RAM",
+          "native": null,
+          "occupied": 11570,
+          "origin": {
+            "x": -2637,
+            "y": -8,
+            "z": -716
+          },
+          "placements": 72443784,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6189,
+            "y": 312,
+            "z": 481
+          },
+          "ticks": 3787,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 387,
+          "z": 31
+        },
+        "screen": {
+          "blocks": null,
+          "empty": 60,
+          "group": "video",
+          "min_x": 0,
+          "min_z": 31,
+          "name": "320 × 180 display",
+          "native": null,
+          "occupied": 108,
+          "origin": {
+            "x": 9,
+            "y": -60,
+            "z": 496
+          },
+          "placements": 2371162,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 1320,
+            "y": 365,
+            "z": 18
+          },
+          "ticks": 547,
+          "timing": "latch minimum",
+          "wire_blocks": null,
+          "x": 84,
+          "z": 2
+        },
+        "shell": {
+          "blocks": null,
+          "empty": 1402643,
+          "group": "wires",
+          "min_x": -1166,
+          "min_z": -813,
+          "name": "Motherboard wiring",
+          "native": null,
+          "occupied": 633302,
+          "origin": null,
+          "placements": null,
+          "registers": null,
+          "route_placements": 110909882,
+          "size_blocks": null,
+          "ticks": 7801,
+          "timing": "longest wire",
+          "wire_blocks": null,
+          "x": 2755,
+          "z": 739
+        },
+        "system_interconnect": {
+          "blocks": null,
+          "empty": 38842,
+          "group": "wires",
+          "min_x": -207,
+          "min_z": -128,
+          "name": "Device wiring",
+          "native": null,
+          "occupied": 43107,
+          "origin": null,
+          "placements": null,
+          "registers": null,
+          "route_placements": 12189156,
+          "size_blocks": null,
+          "ticks": 1071,
+          "timing": "longest wire",
+          "wire_blocks": null,
+          "x": 509,
+          "z": 161
+        },
+        "u_cache": {
+          "blocks": 118966,
+          "empty": 7,
+          "group": "memory",
+          "min_x": -845,
+          "min_z": -243,
+          "name": "Cache controller",
+          "native": 10780,
+          "occupied": 252,
+          "origin": {
+            "x": -13518,
+            "y": -60,
+            "z": -3888
+          },
+          "placements": null,
+          "registers": 56,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 576,
+            "y": 64,
+            "z": 109
+          },
+          "ticks": 269,
+          "timing": "local minimum",
+          "wire_blocks": 108186,
+          "x": 37,
+          "z": 7
+        },
+        "u_call_stack": {
+          "blocks": 700104,
+          "empty": 4,
+          "group": "processor",
+          "min_x": -964,
+          "min_z": -334,
+          "name": "Call stack",
+          "native": 162940,
+          "occupied": 1368,
+          "origin": {
+            "x": -15418,
+            "y": -60,
+            "z": -5344
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 30590,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 98
+        },
+        "u_clock_control": {
+          "blocks": 1941154,
+          "empty": 156982,
+          "group": "control",
+          "min_x": -645,
+          "min_z": -564,
+          "name": "Clock controller",
+          "native": 62146,
+          "occupied": 17693,
+          "origin": {
+            "x": -10318,
+            "y": -60,
+            "z": -9009
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 20390,
+            "y": 213,
+            "z": 2170
+          },
+          "ticks": 70,
+          "timing": "raw period",
+          "wire_blocks": 1879008,
+          "x": 1275,
+          "z": 137
+        },
+        "u_cpu": {
+          "blocks": 262185478,
+          "empty": 164354,
+          "group": "processor",
+          "min_x": -1145,
+          "min_z": -1085,
+          "name": "CPU + SHA",
+          "native": 1006819,
+          "occupied": 906595,
+          "origin": {
+            "x": -18318,
+            "y": -60,
+            "z": -17353
+          },
+          "placements": null,
+          "registers": 2492,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 43807,
+            "y": 344,
+            "z": 6245
+          },
+          "ticks": 60649,
+          "timing": "local minimum",
+          "wire_blocks": 261178659,
+          "x": 2739,
+          "z": 391
+        },
+        "u_data_stack": {
+          "blocks": 700104,
+          "empty": 4,
+          "group": "processor",
+          "min_x": -964,
+          "min_z": -334,
+          "name": "Data stack",
+          "native": 162940,
+          "occupied": 1368,
+          "origin": {
+            "x": -15418,
+            "y": 31,
+            "z": -5344
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 16605,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 98
+        },
+        "u_display_bridge": {
+          "blocks": 1221008,
+          "empty": 1194,
+          "group": "video",
+          "min_x": 377,
+          "min_z": -215,
+          "name": "Display bridge",
+          "native": 69590,
+          "occupied": 2156,
+          "origin": {
+            "x": 6042,
+            "y": -60,
+            "z": -3427
+          },
+          "placements": null,
+          "registers": 331,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 2123,
+            "y": 329,
+            "z": 378
+          },
+          "ticks": 573,
+          "timing": "local minimum",
+          "wire_blocks": 1151418,
+          "x": 134,
+          "z": 25
+        },
+        "u_flash": {
+          "blocks": 200888,
+          "empty": 71,
+          "group": "memory",
+          "min_x": -755,
+          "min_z": -247,
+          "name": "Flash controller",
+          "native": 13774,
+          "occupied": 435,
+          "origin": {
+            "x": -12068,
+            "y": -60,
+            "z": -3948
+          },
+          "placements": null,
+          "registers": 61,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 718,
+            "y": 108,
+            "z": 169
+          },
+          "ticks": 397,
+          "timing": "local minimum",
+          "wire_blocks": 187114,
+          "x": 46,
+          "z": 11
+        },
+        "u_gpu": {
+          "blocks": 41999757,
+          "empty": 31311,
+          "group": "video",
+          "min_x": -170,
+          "min_z": -419,
+          "name": "GPU",
+          "native": 733097,
+          "occupied": 101543,
+          "origin": {
+            "x": -2714,
+            "y": -60,
+            "z": -6700
+          },
+          "placements": null,
+          "registers": 1607,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 11727,
+            "y": 346,
+            "z": 2881
+          },
+          "ticks": 13003,
+          "timing": "local minimum",
+          "wire_blocks": 41266660,
+          "x": 734,
+          "z": 181
+        },
+        "u_gpu_queue_0": {
+          "blocks": 700104,
+          "empty": 17,
+          "group": "video",
+          "min_x": -208,
+          "min_z": -337,
+          "name": "GPU command bank 1",
+          "native": 162940,
+          "occupied": 1369,
+          "origin": {
+            "x": -3328,
+            "y": -60,
+            "z": -5384
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 5703,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_gpu_queue_1": {
+          "blocks": 700104,
+          "empty": 17,
+          "group": "video",
+          "min_x": -208,
+          "min_z": -337,
+          "name": "GPU command bank 2",
+          "native": 162940,
+          "occupied": 1369,
+          "origin": {
+            "x": -3328,
+            "y": 31,
+            "z": -5384
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 5039,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_gpu_queue_2": {
+          "blocks": 700104,
+          "empty": 17,
+          "group": "video",
+          "min_x": -195,
+          "min_z": -337,
+          "name": "GPU command bank 3",
+          "native": 162940,
+          "occupied": 1369,
+          "origin": {
+            "x": -3115,
+            "y": -60,
+            "z": -5384
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 5397,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_gpu_queue_3": {
+          "blocks": 700104,
+          "empty": 17,
+          "group": "video",
+          "min_x": -195,
+          "min_z": -337,
+          "name": "GPU command bank 4",
+          "native": 162940,
+          "occupied": 1369,
+          "origin": {
+            "x": -3115,
+            "y": 31,
+            "z": -5384
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 5163,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_input": {
+          "blocks": 14488735,
+          "empty": 7687,
+          "group": "input",
+          "min_x": -647,
+          "min_z": -396,
+          "name": "Input queue",
+          "native": 178213,
+          "occupied": 31505,
+          "origin": {
+            "x": -10338,
+            "y": -60,
+            "z": -6330
+          },
+          "placements": null,
+          "registers": 344,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6798,
+            "y": 339,
+            "z": 1451
+          },
+          "ticks": 8120,
+          "timing": "local minimum",
+          "wire_blocks": 14310522,
+          "x": 426,
+          "z": 92
+        },
+        "u_input_capture": {
+          "blocks": 6392782,
+          "empty": 3573,
+          "group": "input",
+          "min_x": -647,
+          "min_z": -297,
+          "name": "Input capture",
+          "native": 178516,
+          "occupied": 11403,
+          "origin": {
+            "x": -10338,
+            "y": -60,
+            "z": -4751
+          },
+          "placements": null,
+          "registers": 1156,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 4579,
+            "y": 310,
+            "z": 828
+          },
+          "ticks": 4480,
+          "timing": "capture period",
+          "wire_blocks": 6214266,
+          "x": 288,
+          "z": 52
+        },
+        "u_panel_pulse": {
+          "blocks": 1566,
+          "empty": 0,
+          "group": "input",
+          "min_x": -355,
+          "min_z": -246,
+          "name": "Input latches",
+          "native": 1566,
+          "occupied": 1,
+          "origin": {
+            "x": -5678,
+            "y": 24,
+            "z": -3931
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 8,
+            "y": 80,
+            "z": 8
+          },
+          "ticks": 4480,
+          "timing": "capture period",
+          "wire_blocks": 0,
+          "x": 1,
+          "z": 1
+        },
+        "u_panel_sample": {
+          "blocks": 4518,
+          "empty": 0,
+          "group": "input",
+          "min_x": -583,
+          "min_z": -247,
+          "name": "Panel sampler",
+          "native": 1508,
+          "occupied": 22,
+          "origin": {
+            "x": -9318,
+            "y": 252,
+            "z": -3948
+          },
+          "placements": null,
+          "registers": 26,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 155,
+            "y": 12,
+            "z": 25
+          },
+          "ticks": 24,
+          "timing": "local minimum",
+          "wire_blocks": 3010,
+          "x": 11,
+          "z": 2
+        },
+        "u_ram": {
+          "blocks": 176226,
+          "empty": 51,
+          "group": "memory",
+          "min_x": -808,
+          "min_z": -245,
+          "name": "RAM controller",
+          "native": 13630,
+          "occupied": 426,
+          "origin": {
+            "x": -12918,
+            "y": -60,
+            "z": -3906
+          },
+          "placements": null,
+          "registers": 60,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 828,
+            "y": 88,
+            "z": 127
+          },
+          "ticks": 507,
+          "timing": "local minimum",
+          "wire_blocks": 162596,
+          "x": 53,
+          "z": 9
+        },
+        "u_shell_logic": {
+          "blocks": 3183156,
+          "empty": 1881,
+          "group": "control",
+          "min_x": 86,
+          "min_z": -222,
+          "name": "Bus logic",
+          "native": 100100,
+          "occupied": 6344,
+          "origin": {
+            "x": 1382,
+            "y": -60,
+            "z": -3540
+          },
+          "placements": null,
+          "registers": 352,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 3744,
+            "y": 288,
+            "z": 541
+          },
+          "ticks": 1915,
+          "timing": "local minimum",
+          "wire_blocks": 3083056,
+          "x": 235,
+          "z": 35
+        },
+        "u_vram": {
+          "blocks": 163899,
+          "empty": 17,
+          "group": "video",
+          "min_x": -317,
+          "min_z": -157,
+          "name": "VRAM controller",
+          "native": 12903,
+          "occupied": 453,
+          "origin": {
+            "x": -5068,
+            "y": -60,
+            "z": -2511
+          },
+          "placements": null,
+          "registers": 58,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 747,
+            "y": 92,
+            "z": 152
+          },
+          "ticks": 349,
+          "timing": "local minimum",
+          "wire_blocks": 150996,
+          "x": 47,
+          "z": 10
+        },
+        "vram": {
+          "blocks": null,
+          "empty": 5,
+          "group": "video",
+          "min_x": -165,
+          "min_z": -28,
+          "name": "32 KiB VRAM",
+          "native": null,
+          "occupied": 5399,
+          "origin": {
+            "x": -2637,
+            "y": 68,
+            "z": -444
+          },
+          "placements": 18449748,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 209
+          },
+          "ticks": 3287,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 386,
+          "z": 14
+        }
+      },
+      "layout": "tight-bus-layered",
+      "layout_filter": [
+        "tight-bus"
+      ],
+      "matched_receivers": 6557,
+      "partition_blocks": 336278757,
+      "regressions": [
+        "width"
+      ],
+      "rtl": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7",
+      "schedule": "balanced",
+      "sources": "cb28aa42373ebb1d92532887bdbb5ca2ba2e79b3e35673c8329b51c5a743bcce",
+      "split": {
+        "component_union": 1106138,
+        "empty": 1623381,
+        "occupied": 1462299,
+        "only_components": 795664,
+        "only_wires": 356161,
+        "shared": 310474,
+        "wire_union": 666635
+      },
+      "wire_placements": 123099038,
+      "workload_ticks": {
+        "assemble_run_exit": 70460866560,
+        "boot": 23953735680,
+        "editor_input": 823316480,
+        "miner_native": 4459803443200,
+        "miner_software": 47466352640,
+        "other_apps": 213082132480,
+        "save_reopen": 88565800960
+      }
+    },
+    {
+      "board": {
+        "empty": 530212,
+        "min_x": -672,
+        "min_z": -818,
+        "occupied": 936061,
+        "x": 1723,
+        "z": 851
+      },
+      "center": [
+        "u_cpu",
+        "u_gpu"
+      ],
+      "clock": {
+        "capture_bit": 5,
+        "capture_period_ticks": 4480,
+        "clock_tree": "phase-matched core branches with independent mailbox capture",
+        "core_bit": 10,
+        "critical": "timer_half_ticks",
+        "electrical_timing_verified": false,
+        "event_slots": 16,
+        "high_ticks": 71680,
+        "local_minimum_ticks": {
+          "cache transactions": 3478,
+          "capture reserve": 17920,
+          "combinational_handoffs": 46755,
+          "direct_register_handoffs": 24395,
+          "flash transactions": 4126,
+          "input acknowledgment": 10991,
+          "input delivery": 1597,
+          "panel latches": 385,
+          "phase_half_ticks": 30142,
+          "ram transactions": 3980,
+          "step_half_ticks": 14620,
+          "timer_half_ticks": 60896,
+          "u_cache": 269,
+          "u_call_stack": 16702,
+          "u_cpu": 21209,
+          "u_data_stack": 9992,
+          "u_display_bridge": 573,
+          "u_flash": 397,
+          "u_gpu": 13003,
+          "u_gpu_queue_0": 5575,
+          "u_gpu_queue_1": 5055,
+          "u_gpu_queue_2": 5177,
+          "u_gpu_queue_3": 5231,
+          "u_input": 8120,
+          "u_input_capture": 1923,
+          "u_ram": 507,
+          "u_registers": 24,
+          "u_shell_logic": 1915,
+          "u_vram": 349,
+          "vram transactions": 3352
+        },
+        "minimum_period_ticks": 60896,
+        "native_runtime_verified": false,
+        "normal_margin_ticks": 225824,
+        "normal_period_ticks": 286720,
+        "queue_clock": "core_clk",
+        "queue_period_ticks": 143360,
+        "raw_period_ticks": 70,
+        "statically_eligible": true,
+        "transition_slots": 32,
+        "trials": [
+          {
+            "core_bit": 8,
+            "rejected": "static timing failure: ['shell-bit-3835']"
+          },
+          {
+            "core_bit": 9,
+            "rejected": "retimed layout increases the occupied count or a footprint dimension"
+          },
+          {
+            "core_bit": 10,
+            "selected": true
+          }
+        ],
+        "turbo_margin_ticks": 82464,
+        "turbo_period_ticks": 143360
+      },
+      "dense": [],
+      "device_placements": 242542339,
+      "feedback": 1344,
+      "firmware": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
+      "groups": {
+        "control": {
+          "empty": 736775,
+          "min_x": -645,
+          "min_z": -599,
+          "occupied": 24400,
+          "x": 1275,
+          "z": 597
+        },
+        "input": {
+          "empty": 259876,
+          "min_x": -648,
+          "min_z": -432,
+          "occupied": 42844,
+          "x": 688,
+          "z": 440
+        },
+        "memory": {
+          "empty": 209443,
+          "min_x": -165,
+          "min_z": -283,
+          "occupied": 24318,
+          "x": 869,
+          "z": 269
+        },
+        "processor": {
+          "empty": 765805,
+          "min_x": -634,
+          "min_z": -818,
+          "occupied": 307540,
+          "x": 1685,
+          "z": 637
+        },
+        "video": {
+          "empty": 276876,
+          "min_x": -233,
+          "min_z": -455,
+          "occupied": 112060,
+          "x": 797,
+          "z": 488
+        },
+        "wires": {
+          "empty": 494130,
+          "min_x": -672,
+          "min_z": -708,
+          "occupied": 652938,
+          "x": 1548,
+          "z": 741
+        }
+      },
+      "hardware": {
+        "bank_word_bits": 32,
+        "bank_words": 1024,
+        "banks_per_row": 16,
+        "cache_bytes": 8192,
+        "compact_regular_layout": true,
+        "display_height": 180,
+        "display_orientation": "upright",
+        "display_width": 320,
+        "flash_bytes": 262144,
+        "memory_across": true,
+        "memory_base_y": null,
+        "memory_binary_rows": true,
+        "memory_control_ceiling": 307,
+        "memory_decoder_branches": 1,
+        "memory_layer_pitch": 12,
+        "memory_layers": null,
+        "memory_share_small_tile": true,
+        "memory_staggered": true,
+        "origin": {
+          "x": 0,
+          "y": -56,
+          "z": 0
+        },
+        "pixel_pitch_x": 3,
+        "pixel_pitch_y": 2,
+        "ram_bytes": 131072,
+        "surface_y": -61,
+        "vram_bytes": 32768
+      },
+      "layers": {
+        "cache": {
+          "blocks": null,
+          "empty": 6,
+          "group": "memory",
+          "min_x": -165,
+          "min_z": -30,
+          "name": "8 KiB cache",
+          "native": null,
+          "occupied": 6170,
+          "origin": {
+            "x": -2637,
+            "y": -60,
+            "z": -476
+          },
+          "placements": 5210752,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 241
+          },
+          "ticks": 3478,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 386,
+          "z": 16
+        },
+        "clock": {
+          "blocks": null,
+          "empty": 11,
+          "group": "control",
+          "min_x": 37,
+          "min_z": -6,
+          "name": "Oscillator",
+          "native": null,
+          "occupied": 17,
+          "origin": {
+            "x": 600,
+            "y": -56,
+            "z": -86
+          },
+          "placements": 1485,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 97,
+            "y": 11,
+            "z": 43
+          },
+          "ticks": 70,
+          "timing": "raw period",
+          "wire_blocks": null,
+          "x": 7,
+          "z": 4
+        },
+        "controls": {
+          "blocks": null,
+          "empty": 79,
+          "group": "input",
+          "min_x": 26,
+          "min_z": -1,
+          "name": "Keyboard and controller",
+          "native": null,
+          "occupied": 47,
+          "origin": {
+            "x": 422,
+            "y": -60,
+            "z": -8
+          },
+          "placements": 13260,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 205,
+            "y": 44,
+            "z": 135
+          },
+          "ticks": 3136,
+          "timing": "input feedback",
+          "wire_blocks": null,
+          "x": 14,
+          "z": 9
+        },
+        "debug_panel": {
+          "blocks": null,
+          "empty": 0,
+          "group": "control",
+          "min_x": 26,
+          "min_z": -9,
+          "name": "Debug panel",
+          "native": null,
+          "occupied": 9,
+          "origin": {
+            "x": 420,
+            "y": 92,
+            "z": -139
+          },
+          "placements": 6024,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 125,
+            "y": 154,
+            "z": 4
+          },
+          "ticks": null,
+          "timing": "passive output",
+          "wire_blocks": null,
+          "x": 9,
+          "z": 1
+        },
+        "flash": {
+          "blocks": null,
+          "empty": 99,
+          "group": "memory",
+          "min_x": -164,
+          "min_z": -74,
+          "name": "256 KiB flash",
+          "native": null,
+          "occupied": 16197,
+          "origin": {
+            "x": -2621,
+            "y": -60,
+            "z": -1180
+          },
+          "placements": 144046124,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6205,
+            "y": 360,
+            "z": 657
+          },
+          "ticks": 4126,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 388,
+          "z": 42
+        },
+        "ram": {
+          "blocks": null,
+          "empty": 427,
+          "group": "memory",
+          "min_x": -165,
+          "min_z": -45,
+          "name": "128 KiB RAM",
+          "native": null,
+          "occupied": 11570,
+          "origin": {
+            "x": -2637,
+            "y": -8,
+            "z": -716
+          },
+          "placements": 72443784,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6189,
+            "y": 312,
+            "z": 481
+          },
+          "ticks": 3980,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 387,
+          "z": 31
+        },
+        "screen": {
+          "blocks": null,
+          "empty": 60,
+          "group": "video",
+          "min_x": 0,
+          "min_z": 31,
+          "name": "320 × 180 display",
+          "native": null,
+          "occupied": 108,
+          "origin": {
+            "x": 9,
+            "y": -60,
+            "z": 496
+          },
+          "placements": 2371162,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 1320,
+            "y": 365,
+            "z": 18
+          },
+          "ticks": 385,
+          "timing": "latch minimum",
+          "wire_blocks": null,
+          "x": 84,
+          "z": 2
+        },
+        "shell": {
+          "blocks": null,
+          "empty": 361667,
+          "group": "wires",
+          "min_x": -672,
+          "min_z": -708,
+          "name": "Motherboard wiring",
+          "native": null,
+          "occupied": 619765,
+          "origin": null,
+          "placements": null,
+          "registers": null,
+          "route_placements": 120171870,
+          "size_blocks": null,
+          "ticks": 4900,
+          "timing": "longest wire",
+          "wire_blocks": null,
+          "x": 1548,
+          "z": 634
+        },
+        "system_interconnect": {
+          "blocks": null,
+          "empty": 38842,
+          "group": "wires",
+          "min_x": -207,
+          "min_z": -128,
+          "name": "Device wiring",
+          "native": null,
+          "occupied": 43107,
+          "origin": null,
+          "placements": null,
+          "registers": null,
+          "route_placements": 12189040,
+          "size_blocks": null,
+          "ticks": 941,
+          "timing": "longest wire",
+          "wire_blocks": null,
+          "x": 509,
+          "z": 161
+        },
+        "u_cache": {
+          "blocks": 118966,
+          "empty": 7,
+          "group": "memory",
+          "min_x": 567,
+          "min_z": -279,
+          "name": "Cache controller",
+          "native": 10780,
+          "occupied": 289,
+          "origin": {
+            "x": 9082,
+            "y": -60,
+            "z": -4458
+          },
+          "placements": null,
+          "registers": 56,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 576,
+            "y": 64,
+            "z": 109
+          },
+          "ticks": 269,
+          "timing": "local minimum",
+          "wire_blocks": 108186,
+          "x": 37,
+          "z": 8
+        },
+        "u_call_stack": {
+          "blocks": 700104,
+          "empty": 17,
+          "group": "processor",
+          "min_x": 655,
+          "min_z": -420,
+          "name": "Call stack",
+          "native": 162940,
+          "occupied": 1369,
+          "origin": {
+            "x": 10492,
+            "y": -60,
+            "z": -6714
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 16702,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_clock_control": {
+          "blocks": 1941154,
+          "empty": 155331,
+          "group": "control",
+          "min_x": -645,
+          "min_z": -599,
+          "name": "Clock controller",
+          "native": 62146,
+          "occupied": 18069,
+          "origin": {
+            "x": -10318,
+            "y": -60,
+            "z": -9579
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 20390,
+            "y": 213,
+            "z": 2170
+          },
+          "ticks": 70,
+          "timing": "raw period",
+          "wire_blocks": 1879008,
+          "x": 1275,
+          "z": 136
+        },
+        "u_cpu": {
+          "blocks": 107588985,
+          "empty": 47707,
+          "group": "processor",
+          "min_x": -634,
+          "min_z": -818,
+          "name": "CPU + SHA",
+          "native": 819576,
+          "occupied": 306143,
+          "origin": {
+            "x": -10138,
+            "y": -60,
+            "z": -13083
+          },
+          "placements": null,
+          "registers": 2012,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 26952,
+            "y": 346,
+            "z": 3345
+          },
+          "ticks": 21209,
+          "timing": "local minimum",
+          "wire_blocks": 106769409,
+          "x": 1685,
+          "z": 210
+        },
+        "u_data_stack": {
+          "blocks": 700104,
+          "empty": 17,
+          "group": "processor",
+          "min_x": 655,
+          "min_z": -420,
+          "name": "Data stack",
+          "native": 162940,
+          "occupied": 1369,
+          "origin": {
+            "x": 10492,
+            "y": 31,
+            "z": -6714
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 9992,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_display_bridge": {
+          "blocks": 1221008,
+          "empty": 1080,
+          "group": "video",
+          "min_x": 377,
+          "min_z": -250,
+          "name": "Display bridge",
+          "native": 69590,
+          "occupied": 2136,
+          "origin": {
+            "x": 6042,
+            "y": -60,
+            "z": -3997
+          },
+          "placements": null,
+          "registers": 331,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 2123,
+            "y": 329,
+            "z": 378
+          },
+          "ticks": 573,
+          "timing": "local minimum",
+          "wire_blocks": 1151418,
+          "x": 134,
+          "z": 24
+        },
+        "u_flash": {
+          "blocks": 200888,
+          "empty": 94,
+          "group": "memory",
+          "min_x": 658,
+          "min_z": -283,
+          "name": "Flash controller",
+          "native": 13774,
+          "occupied": 458,
+          "origin": {
+            "x": 10532,
+            "y": -60,
+            "z": -4518
+          },
+          "placements": null,
+          "registers": 61,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 718,
+            "y": 108,
+            "z": 169
+          },
+          "ticks": 397,
+          "timing": "local minimum",
+          "wire_blocks": 187114,
+          "x": 46,
+          "z": 12
+        },
+        "u_gpu": {
+          "blocks": 41999757,
+          "empty": 31541,
+          "group": "video",
+          "min_x": -170,
+          "min_z": -455,
+          "name": "GPU",
+          "native": 733097,
+          "occupied": 101313,
+          "origin": {
+            "x": -2714,
+            "y": -60,
+            "z": -7270
+          },
+          "placements": null,
+          "registers": 1607,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 11727,
+            "y": 346,
+            "z": 2881
+          },
+          "ticks": 13003,
+          "timing": "local minimum",
+          "wire_blocks": 41266660,
+          "x": 734,
+          "z": 181
+        },
+        "u_gpu_queue_0": {
+          "blocks": 700104,
+          "empty": 14,
+          "group": "video",
+          "min_x": -208,
+          "min_z": -373,
+          "name": "GPU command bank 1",
+          "native": 162940,
+          "occupied": 1372,
+          "origin": {
+            "x": -3328,
+            "y": -60,
+            "z": -5954
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 5575,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_gpu_queue_1": {
+          "blocks": 700104,
+          "empty": 14,
+          "group": "video",
+          "min_x": -208,
+          "min_z": -373,
+          "name": "GPU command bank 2",
+          "native": 162940,
+          "occupied": 1372,
+          "origin": {
+            "x": -3328,
+            "y": 31,
+            "z": -5954
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 5055,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_gpu_queue_2": {
+          "blocks": 700104,
+          "empty": 14,
+          "group": "video",
+          "min_x": -195,
+          "min_z": -373,
+          "name": "GPU command bank 3",
+          "native": 162940,
+          "occupied": 1372,
+          "origin": {
+            "x": -3115,
+            "y": -60,
+            "z": -5954
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 5177,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_gpu_queue_3": {
+          "blocks": 700104,
+          "empty": 14,
+          "group": "video",
+          "min_x": -195,
+          "min_z": -373,
+          "name": "GPU command bank 4",
+          "native": 162940,
+          "occupied": 1372,
+          "origin": {
+            "x": -3115,
+            "y": 31,
+            "z": -5954
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 209,
+            "y": 89,
+            "z": 1565
+          },
+          "ticks": 5231,
+          "timing": "local minimum",
+          "wire_blocks": 537164,
+          "x": 14,
+          "z": 99
+        },
+        "u_input": {
+          "blocks": 14488735,
+          "empty": 7472,
+          "group": "input",
+          "min_x": -647,
+          "min_z": -432,
+          "name": "Input queue",
+          "native": 178213,
+          "occupied": 31720,
+          "origin": {
+            "x": -10338,
+            "y": -60,
+            "z": -6900
+          },
+          "placements": null,
+          "registers": 344,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6798,
+            "y": 339,
+            "z": 1451
+          },
+          "ticks": 8120,
+          "timing": "local minimum",
+          "wire_blocks": 14310522,
+          "x": 426,
+          "z": 92
+        },
+        "u_input_capture": {
+          "blocks": 6392782,
+          "empty": 4200,
+          "group": "input",
+          "min_x": -647,
+          "min_z": -333,
+          "name": "Input capture",
+          "native": 178516,
+          "occupied": 11064,
+          "origin": {
+            "x": -10338,
+            "y": -60,
+            "z": -5321
+          },
+          "placements": null,
+          "registers": 1156,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 4579,
+            "y": 310,
+            "z": 828
+          },
+          "ticks": 4480,
+          "timing": "capture period",
+          "wire_blocks": 6214266,
+          "x": 288,
+          "z": 53
+        },
+        "u_panel_pulse": {
+          "blocks": 1566,
+          "empty": 0,
+          "group": "input",
+          "min_x": -648,
+          "min_z": -282,
+          "name": "Input latches",
+          "native": 1566,
+          "occupied": 2,
+          "origin": {
+            "x": -10362,
+            "y": 24,
+            "z": -4501
+          },
+          "placements": null,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 8,
+            "y": 80,
+            "z": 8
+          },
+          "ticks": 4480,
+          "timing": "capture period",
+          "wire_blocks": 0,
+          "x": 1,
+          "z": 2
+        },
+        "u_panel_sample": {
+          "blocks": 4518,
+          "empty": 0,
+          "group": "input",
+          "min_x": -583,
+          "min_z": -283,
+          "name": "Panel sampler",
+          "native": 1508,
+          "occupied": 33,
+          "origin": {
+            "x": -9318,
+            "y": 252,
+            "z": -4518
+          },
+          "placements": null,
+          "registers": 26,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 155,
+            "y": 12,
+            "z": 25
+          },
+          "ticks": 24,
+          "timing": "local minimum",
+          "wire_blocks": 3010,
+          "x": 11,
+          "z": 3
+        },
+        "u_ram": {
+          "blocks": 176226,
+          "empty": 39,
+          "group": "memory",
+          "min_x": 605,
+          "min_z": -280,
+          "name": "RAM controller",
+          "native": 13630,
+          "occupied": 429,
+          "origin": {
+            "x": 9682,
+            "y": -60,
+            "z": -4476
+          },
+          "placements": null,
+          "registers": 60,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 828,
+            "y": 88,
+            "z": 127
+          },
+          "ticks": 507,
+          "timing": "local minimum",
+          "wire_blocks": 162596,
+          "x": 52,
+          "z": 9
+        },
+        "u_registers": {
+          "blocks": 163864,
+          "empty": 2,
+          "group": "processor",
+          "min_x": -364,
+          "min_z": -184,
+          "name": "CPU register bank",
+          "native": 103278,
+          "occupied": 28,
+          "origin": {
+            "x": -5818,
+            "y": -60,
+            "z": -2944
+          },
+          "placements": null,
+          "registers": 480,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 148,
+            "y": 258,
+            "z": 45
+          },
+          "ticks": 24,
+          "timing": "local minimum",
+          "wire_blocks": 60586,
+          "x": 10,
+          "z": 3
+        },
+        "u_shell_logic": {
+          "blocks": 3183156,
+          "empty": 1685,
+          "group": "control",
+          "min_x": 86,
+          "min_z": -257,
+          "name": "Bus logic",
+          "native": 100100,
+          "occupied": 6305,
+          "origin": {
+            "x": 1382,
+            "y": -60,
+            "z": -4110
+          },
+          "placements": null,
+          "registers": 352,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 3744,
+            "y": 288,
+            "z": 541
+          },
+          "ticks": 1915,
+          "timing": "local minimum",
+          "wire_blocks": 3083056,
+          "x": 235,
+          "z": 34
+        },
+        "u_vram": {
+          "blocks": 163899,
+          "empty": 23,
+          "group": "video",
+          "min_x": -233,
+          "min_z": -222,
+          "name": "VRAM controller",
+          "native": 12903,
+          "occupied": 457,
+          "origin": {
+            "x": -3718,
+            "y": -60,
+            "z": -3551
+          },
+          "placements": null,
+          "registers": 58,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 747,
+            "y": 92,
+            "z": 152
+          },
+          "ticks": 349,
+          "timing": "local minimum",
+          "wire_blocks": 150996,
+          "x": 48,
+          "z": 10
+        },
+        "vram": {
+          "blocks": null,
+          "empty": 5,
+          "group": "video",
+          "min_x": -165,
+          "min_z": -28,
+          "name": "32 KiB VRAM",
+          "native": null,
+          "occupied": 5399,
+          "origin": {
+            "x": -2637,
+            "y": 68,
+            "z": -444
+          },
+          "placements": 18449748,
+          "registers": null,
+          "route_placements": null,
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 209
+          },
+          "ticks": 3352,
+          "timing": "transaction minimum",
+          "wire_blocks": null,
+          "x": 386,
+          "z": 14
+        }
+      },
+      "layout": "tight-bus-center-layered",
+      "layout_filter": [
+        "tight-bus-center"
+      ],
+      "matched_receivers": 6557,
+      "partition_blocks": 181846128,
+      "regressions": [],
+      "rtl": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7",
+      "schedule": "registers",
+      "sources": "cb28aa42373ebb1d92532887bdbb5ca2ba2e79b3e35673c8329b51c5a743bcce",
+      "split": {
+        "component_union": 505763,
+        "empty": 530212,
+        "occupied": 936061,
+        "only_components": 283123,
+        "only_wires": 430298,
+        "shared": 222640,
+        "wire_union": 652938
+      },
+      "wire_placements": 132360910,
+      "workload_ticks": {
+        "assemble_run_exit": 70460866560,
+        "boot": 23953735680,
+        "editor_input": 823316480,
+        "miner_native": 4459803443200,
+        "miner_software": 47466352640,
+        "other_apps": 213082132480,
+        "save_reopen": 88565800960
+      }
+    }
+  ],
+  "in_game_verified": false,
+  "schema": 1,
+  "selected": 2
+}

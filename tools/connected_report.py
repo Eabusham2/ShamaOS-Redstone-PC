@@ -82,7 +82,7 @@ def _cost(table):
 def _local(key, row, timing):
     clock = timing["clock_profile"]
     limits = clock["local_minimum_ticks"]
-    if key == "u_input_capture":
+    if key in ("u_input_capture", "u_panel_pulse"):
         return clock["capture_period_ticks"], "capture period"
     if key in ("u_input","u_panel_sample"):
         return timing["components"][key]["minimum_clock_period_ticks"], "local minimum"
