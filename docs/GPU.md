@@ -123,14 +123,14 @@ font 0 regardless of the application's selection.
 
 ## Buffers, dirty rows, and cursor
 
-Dirty tracking is by **row**. A row records a possible front/back difference
+The GPU always tracks dirty **rows**. A row records a possible front/back difference
 since the last copy. Drawing marks affected rows; clear/scroll marks all rows.
 COPY_BUFFER resets the difference set. SWAP_BUFFER presents the union of pending
 cursor rows and buffer-difference rows. The difference set survives a swap,
 because swapping back must restore the previous image.
 
 For whole-word rows the GPU reuses its scanout row selector to find changed
-rows. It visits each such row in full, independent of the drawing clip. This
+rows. The reference copy visits each such row in full, independent of the drawing clip. This
 preserves both cases where an app wants to keep the displayed image for its
 next edit and where it wants to discard unpresented work. The row lookup
 uses no VRAM transactions. A copy leaves the cursor, notice, pending display
@@ -159,6 +159,76 @@ tests](../tests/test_gpu_sparse.py) compare full frame contents with a
 reference that always copies the complete image. They also cover interrupted
 copies, stalled buses, final rows, both fonts and active overlays. The cycle
 counts describe the logical controller with simulated storage.
+
+### Packed raster option
+
+Defining `SHAMA_PACKED_GPU` enables `PACKED_RASTER` and `WORD_COPY` in
+[`shama_gpu.sv`](../rtl/shama_gpu.sv). Both are compile-time choices.
+The queue, MMIO, display protocol, fonts, staging layout and 17 sprite pages
+stay unchanged.
+
+* A glyph row uses a five-bit mask. The engine skips blank fragments, clips
+  each lane, and splits a row crossing bit 31 into two word updates.
+* BLIT and SPRITE extract the low bit of each of four bytes per source read. An
+  unaligned byte offset selects the first lane. Clipped and transparent
+  pixels still advance the source. A pending update survives transparent
+  pixels and source reads until its destination word or row ends.
+* Partial fills and shallow lines also merge adjacent writes in one word.
+  A complete aligned fill keeps its direct store. A Y step, word boundary
+  or command end closes a run before another operation can observe it.
+* Two four-bit bounds record the first and last word columns touched across
+  all changed rows. Each changed row copies that inclusive range, which
+  can include untouched words. A clean copy returns immediately. Swaps
+  retain the bounds. Copy completion clears them independently of cursor
+  and notice updates. Reset, clear and scroll still force a dense copy.
+  The physical panel always receives complete rows for its parallel locks.
+* Widths with shared words across row boundaries retain single-pixel
+  destination edits, dense copy and indexed or direct single-pixel scanout.
+
+The [paired benchmark](../tests/rtl/gpu_raster_latency.sv) uses a 256-entry
+private queue, the compact VRAM adapter and simulated storage. It counts
+core clocks from dispatch through retirement, **including dispatch**. It
+checks physical write pulses against acknowledgments and compares every
+changed VRAM word after each command. Run
+`python -m pytest -q -s tests/test_gpu_packed.py::test_compact_adapter_cycles_and_every_changed_vram_word`
+to print all samples.
+
+| Command | Reference clocks | Packed clocks | Reference → packed VRAM transfers |
+|---|---:|---:|---:|
+| Full copy | 19,801 | 19,801 | 3,600 → 3,600 |
+| One word changed on row 42 | 292 | 193 | 20 → 2 |
+| Clean copy | 182 | 1 | 0 → 0 |
+| Draw W at X=4 | 258 | 92 | 34 → 14 |
+| Draw W at X=30 | 258 | 183 | 34 → 28 |
+| Draw 12 characters | 3,047 | 1,259 | 402 → 194 |
+| BLIT 32×8 | 4,609 | 1,169 | 768 → 80 |
+| SPRITE 33×3 | 1,244 | 429 | 199 → 36 |
+| Aligned 32×1 fill | 9 | 9 | 1 → 1 |
+| Unaligned 94×5 fill | 4,071 | 1,071 | 625 → 25 |
+| Right-to-left line, 320 pixels | 4,161 | 1,061 | 640 → 20 |
+| Radius 40 circle at (48,82) | 15,983 | 9,683 | 520 → 520 |
+| Radius 4 circle at (−4,−4) | 3 | 3 | 0 → 0 |
+
+Both paths use a parallel ten-bit multiplier. A nonempty image with
+one dimension equal to 1,024 must occupy exactly one page starting
+at byte zero. The GPU checks that case separately. For circles, either
+factor reaching 1,024 implies a zero product.
+
+An additional experimental define, `SHAMA_SERIAL_GPU_PRODUCT`, reuses the
+pixel word for iterative multiplication in packed mode. It saved 69 cells
+on the isolated folded GPU map, at up to nine extra clocks per product.
+The last row in the table took 12 clocks with this option. The ordinary
+packed option keeps the parallel multiplier to avoid that setup cost.
+
+The compact Yosys 0.33 `abc-data` map with GPU gate folding had 13,713
+cells and 1,625 registers for the reference path and 14,104 cells with
+1,646 registers for packed drawing. The indexed predecessor at `e8b133f`
+had 14,047 cells and 1,668 registers. The guarded bridge fell from 1,070
+to 990 mapped cells, retaining all 331 registers. These counts cover
+isolated logic. Physical route timing, occupied chunks and in-game
+throughput require separate measurements.
+
+### Presentation and cursor
 
 PUSH_DIRTY never swaps and does not expose unpresented back-buffer edits. With
 no pending rows it emits no pixels. Tracking is conservative: writing an
@@ -255,9 +325,9 @@ check, run `PYTHONPATH=src python tools/check_sprite_pages.py --output build/spr
 Pixels are packed linearly at bit `Y×320+X`, least-significant bit first. Each
 visible plane uses 7,200 bytes. The packed reservation is **32,064 bytes / 97.8516%**
 of eight physical 4 KiB banks. MMIO resource window offsets are unchanged; these
-are physical VRAM offsets. The display
-bridge uses the actual emitted pixel index, so skipped clean rows do not shift
-later updates to the wrong row. Physical placement/loading/runtime checks are
+are physical VRAM offsets. Each display transfer carries an explicit
+address, so skipped clean rows do not shift later updates to the wrong row.
+Physical placement/loading/runtime checks are
 covered separately by the hardware and validation documents.
 
 Scrolling uses no snapshot buffer. It visits destination words in the direction
@@ -295,14 +365,26 @@ footprint. The visible face is 958×359 blocks and the full circuit bounds are
 (489,−60,512)..(1808,304,529) in the default classic-superflat world.
 
 The internal scanout link transfers a beat when the GPU asserts valid and the
-display bridge asserts ready. The index addresses the beat's first pixel.
+display bridge asserts ready. In the guarded build, the GPU sends its
+eight-bit row and four-bit word column directly. The physical bridge uses
+the row for polarity and the column for slot selection. It has no pixel
+index divider. The standalone indexed bridge accepts the first pixel's
+linear address for compatibility. The [shell check](../src/shamaos/display_timing.py)
+verifies all 47 private scanout wires and all 510 external panel contacts.
 When the row width is divisible by 32, the payload holds one packed VRAM word
 with the leftmost pixel in bit zero. Ten beats fill a production row. Widths
 such as 37 use single-pixel beats because packed VRAM words can span two rows.
-The GPU holds the index and payload stable while the bridge stalls. Words that
+The GPU holds the address and payload stable while the bridge stalls. Words that
 intersect the cursor or warning overlay pass through the shared pixel and font
 logic before transmission. Composition modifies only the fetched copy of the
 front-buffer word.
+
+In the compact word path, scanout shares the sequential VRAM address
+counter and the pixel edit register with drawing. Scanout cannot overlap
+another GPU command. Only a valid beat exposes the register to the
+panel. The [full-frame test](../rtl/tb_display_bridge.sv) covers indexed,
+guarded and packed configurations with the panel holding the final row
+pending and a fence queued behind it.
 
 The consumer also supplies an explicit drained signal. Ready allows the next
 beat; drained confirms that every accepted beat has finished presentation.

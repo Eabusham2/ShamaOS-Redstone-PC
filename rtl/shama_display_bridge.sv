@@ -7,7 +7,12 @@ module shama_display_bridge #(
     input  logic                  clk,
     input  logic                  rst,
     input  logic                  pixel_valid,
+`ifdef SHAMA_GUARDED_PANEL
+    input  wire [((HEIGHT>1)?$clog2(HEIGHT):1)-1:0] pixel_row,
+    input  wire [((WIDTH>SCAN_BITS)?$clog2(WIDTH/SCAN_BITS):1)-1:0] pixel_column,
+`else
     input  logic [((WIDTH*HEIGHT>1)?$clog2(WIDTH*HEIGHT):1)-1:0] pixel_index,
+`endif
     input  logic [SCAN_BITS-1:0]  pixel_data,
     output logic                  pixel_ready,
     output logic                  pixel_drained,
@@ -22,12 +27,19 @@ module shama_display_bridge #(
 );
     logic waiting_commit,pixels_pending;
     // The upright column torch tower alternates polarity with physical Y.
-    // pixel_index addresses the first pixel in the beat, including after a
-    // skipped clean row. The least significant bit is the leftmost pixel.
+    // The least significant bit is the leftmost pixel. The address is
+    // explicit even after a skipped row or a stalled transfer.
     localparam integer ROW_BEATS = WIDTH / SCAN_BITS;
     wire [(ROW_BEATS > 1 ? $clog2(ROW_BEATS) : 1)-1:0] slot;
     wire [ROW_BEATS-1:0] selected_word;
     wire [(HEIGHT > 1 ? $clog2(HEIGHT) : 1)-1:0] address_row;
+`ifdef SHAMA_GUARDED_PANEL
+    // Production uses the GPU counters directly, including for parity.
+    assign address_row = pixel_row;
+    assign slot = pixel_column;
+    for (genvar i=0; i<ROW_BEATS; i=i+1) assign selected_word[i] = slot == i;
+`else
+    // The standalone interface accepts a linear first-pixel address.
     if (WIDTH == 320 && HEIGHT == 180) begin : native_address
         // Divide the ten-bit pair index by five in base four. The leading
         // digit already fits in the remainder. Each subsequent digit d
@@ -59,6 +71,7 @@ module shama_display_bridge #(
         assign address_row = pixel_index / WIDTH;
         for (genvar i=0; i<ROW_BEATS; i=i+1) assign selected_word[i] = slot == i;
     end
+`endif
     localparam bit INVERT_ON_ODD = (HEIGHT % 2 == 0);
     wire row_inverted = UPRIGHT_PANEL && (address_row[0] == INVERT_ON_ODD);
     wire [SCAN_BITS-1:0] encoded = pixel_data ^ {SCAN_BITS{row_inverted}};

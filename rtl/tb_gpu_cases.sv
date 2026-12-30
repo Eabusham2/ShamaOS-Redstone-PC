@@ -25,7 +25,13 @@ module tb_gpu_cases #(
     wire [SCAN_BITS-1:0] disp_data;
     wire capacity_fault;
     reg clear_capacity_fault=0;
+`ifdef SHAMA_GUARDED_PANEL
+    wire [ROW_BITS-1:0] disp_row;
+    wire [(WIDTH>SCAN_BITS?$clog2(WIDTH/SCAN_BITS):1)-1:0] disp_column;
+    wire [15:0] disp_index=disp_row*WIDTH+disp_column*SCAN_BITS;
+`else
     wire [15:0] disp_index;
+`endif
     integer cycle=0;
     wire vram_ready=vram_valid && (cycle%5!=1) && (cycle%5!=2);
     wire disp_ready,disp_drained;
@@ -39,7 +45,12 @@ module tb_gpu_cases #(
     integer drain_delay=0,retire_cycle=0,drain_waits=0;
     generate if(USE_UPRIGHT_BRIDGE) begin: upright
         shama_display_bridge #(.WIDTH(WIDTH),.HEIGHT(HEIGHT)) bridge(
-            .clk,.rst,.pixel_valid(disp_valid),.pixel_index(disp_index[INDEX_BITS-1:0]),
+            .clk,.rst,.pixel_valid(disp_valid),
+`ifdef SHAMA_GUARDED_PANEL
+            .pixel_row(disp_row),.pixel_column(disp_column),
+`else
+            .pixel_index(disp_index[INDEX_BITS-1:0]),
+`endif
             .pixel_data(disp_data),.pixel_ready(bridge_ready),.pixel_drained(disp_drained),.row_data(bridge_data),
             .row_index(bridge_row),.row_commit(bridge_commit),.row_ready
         );
@@ -88,6 +99,11 @@ module tb_gpu_cases #(
                     vram_valid,dut.state,dut.q_count,mmio_addr,mmio_valid);
             if(display_stalled && (!disp_valid || disp_index!==held_disp_index || disp_data!==held_disp_data))
                 $fatal(1,"display request changed while stalled");
+`ifdef SHAMA_GUARDED_PANEL
+            if(disp_valid && (disp_row>=HEIGHT || disp_column>=WIDTH/SCAN_BITS ||
+                             disp_index!==dut.scan_index))
+                $fatal(1,"wrong physical row or column %0d/%0d",disp_row,disp_column);
+`endif
             if(vram_valid) begin
                 if(vram_addr>=FRAME_WORDS*8+1280 && !vram_addr[14])
                     $fatal(1,"GPU escaped its VRAM resource span at %h",vram_addr);

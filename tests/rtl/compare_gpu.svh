@@ -16,14 +16,17 @@
       .vram_addr(ref_addr),.vram_wdata(ref_wdata),.vram_wstrb(ref_wstrb),.disp_valid(ref_disp),
       .disp_index(ref_index),.disp_data(ref_data),.busy(ref_busy),.capacity_fault(ref_fault),
       .queue_row_address(ref_qaddr),.queue_write_data(ref_qdata),.queue_write_commit(ref_commit),.*);
+    // The new bridge carries a row and column. Reconstruct its index
+    // on every valid transfer, including all stalled beats. Idle wires
+    // have no consumer and the compact renderer reuses their registers.
     always @(posedge clk) if(!rst) begin
         if((dut.state==dut.ST_DISPATCH && dut.current!==trusted.current) ||
            (dut.state!=dut.ST_IDLE && dut.cur_op!==trusted.cur_op) ||
            {mmio_ready, mmio_rdata, vram_valid, vram_we, vram_addr, vram_wdata,vram_wstrb,
-            disp_valid,disp_index,disp_data,busy,capacity_fault,
+            disp_valid,(disp_valid ? {disp_index,disp_data} : {(16+SCAN_BITS){1'b0}}),busy,capacity_fault,
             queue_row_address,queue_write_data,queue_write_commit,dut.state,
             dut.buffer_diff_rows,dut.pending_centers} !==
-           {ref_ready,ref_rdata,ref_valid,ref_we,ref_addr,ref_wdata,ref_wstrb,ref_disp,ref_index,ref_data,
+           {ref_ready,ref_rdata,ref_valid,ref_we,ref_addr,ref_wdata,ref_wstrb,ref_disp,(ref_disp ? {ref_index,ref_data} : {(16+SCAN_BITS){1'b0}}),
             ref_busy,ref_fault,ref_qaddr,ref_qdata,ref_commit,trusted.state,
             trusted.buffer_diff_rows,trusted.pending_centers}) begin
           $display("expected addr=%x data=%x out=%x state %d",ref_addr,ref_wdata,ref_data,trusted.state);

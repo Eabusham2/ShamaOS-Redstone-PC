@@ -43,7 +43,7 @@ def test_each_read_gate_joins_same_bit_of_adjacent_slots(tmp_path, source, top, 
 
 
 def test_all_pair_addresses_have_exact_one_hot_remainders(tmp_path):
-    run_bench(tmp_path, "shama_compact_display.svh", "decoder", r"""
+    run_bench(tmp_path, "shama_display_bridge.sv", "decoder", r"""
 module decoder;
     reg [15:0] pixel_index;
     shama_display_bridge dut(.pixel_index(pixel_index));

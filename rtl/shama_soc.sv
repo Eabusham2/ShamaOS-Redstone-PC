@@ -216,7 +216,12 @@ module shama_soc #(
     logic [3:0] gpu_mmio_wstrb;
     logic gpu_disp_valid,gpu_disp_ready,gpu_disp_drained;
     logic [31:0] gpu_disp_data;
+`ifdef SHAMA_GUARDED_PANEL
+    wire [7:0] gpu_disp_row;
+    wire [3:0] gpu_disp_column;
+`else
     logic [15:0] gpu_disp_index;
+`endif
     logic gpu_busy;
     logic gpu_vram_valid,gpu_vram_we,gpu_vram_ready;
     logic [14:0] gpu_vram_addr;
@@ -250,7 +255,12 @@ module shama_soc #(
         .vram_valid(gpu_vram_valid),.vram_we(gpu_vram_we),.vram_addr(gpu_vram_addr),
         .vram_wdata(gpu_vram_wdata),.vram_wstrb(gpu_vram_wstrb),
         .vram_ready(gpu_vram_ready),.vram_rdata(gpu_vram_rdata),
-        .disp_valid(gpu_disp_valid),.disp_index(gpu_disp_index),
+        .disp_valid(gpu_disp_valid),
+`ifdef SHAMA_GUARDED_PANEL
+        .disp_row(gpu_disp_row),.disp_column(gpu_disp_column),
+`else
+        .disp_index(gpu_disp_index),
+`endif
         .disp_data(gpu_disp_data),.disp_ready(gpu_disp_ready),.disp_drained(gpu_disp_drained),.busy(gpu_busy),
         .capacity_fault(gpu_capacity_fault),.clear_capacity_fault(clear_gpu_capacity_fault)
     );
@@ -258,7 +268,11 @@ module shama_soc #(
     shama_display_bridge u_display_bridge(
         .clk(core_clk),.rst,
         .pixel_valid(gpu_disp_valid),
+`ifdef SHAMA_GUARDED_PANEL
+        .pixel_row(gpu_disp_row),.pixel_column(gpu_disp_column),
+`else
         .pixel_index(gpu_disp_index),
+`endif
         .pixel_data(gpu_disp_data),
         .pixel_ready(gpu_disp_ready),
         .pixel_drained(gpu_disp_drained),

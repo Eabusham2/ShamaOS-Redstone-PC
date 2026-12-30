@@ -57,6 +57,7 @@ module gpu_core_area;
     // A failing check must atomically reject the entire transfer, even
     // when the discarded high bits would alias a valid staging address.
     task automatic dispatch(input [7:0] op,input [31:0] src,w,h,input logic fault);
+        integer clocks;
         begin
             dut.command_reg=op;
             dut.arg_reg[0]=src;
@@ -66,7 +67,13 @@ module gpu_core_area;
             dut.arg_reg[4]=h;
             #1;dut.current=dut.submitted;dut.state=dut.ST_DISPATCH;
             dut.capacity_fault=0;
-            tick();
+            tick();clocks=1;
+            while(dut.state==dut.ST_DISPATCH && clocks<10) begin
+                if(vram_valid || capacity_fault) $fatal(1,"DMA escaped span validation");
+                tick();clocks=clocks+1;
+            end
+            if(dut.state==dut.ST_DISPATCH || (!dut.SERIAL_RASTER && clocks!=1))
+                $fatal(1,"span validation stalled");
             if(capacity_fault!==fault || (fault && (vram_valid || dut.state!=dut.ST_IDLE)))
                 $fatal(1,"bad span %d %h %h %h",op,src,w,h);
         end
@@ -123,6 +130,16 @@ module gpu_core_area;
             dispatch(dut.GPU_SPRITE,1025-k,1,k,1);
         end
         dispatch(dut.GPU_BLIT,0,1024,1024,1);
+        dispatch(dut.GPU_BLIT,0,1024,2,1);
+        dispatch(dut.GPU_BLIT,1,1,1024,1);
+        dispatch(dut.GPU_BLIT,0,1,1024,0);
+        dispatch(dut.GPU_BLIT,1024,0,1024,0);
+        dispatch(dut.GPU_BLIT,1024,1024,0,0);
+        dispatch(dut.GPU_BLIT,0,1023,1023,1);
+        for(k=2;k<=512;k=k+1) begin
+            dispatch(dut.GPU_BLIT,1024-(1024/k)*k,k,1024/k,0);
+            dispatch(dut.GPU_SPRITE,1025-(1024/k)*k,1024/k,k,1);
+        end
         dispatch(dut.GPU_BLIT,0,1025,0,1);
         dispatch(dut.GPU_BLIT,0,0,1025,1);
         dispatch(dut.GPU_SPRITE,32'h80000000,0,0,1);
@@ -140,13 +157,16 @@ endmodule
 """
 
 
-def test_all_scroll_lanes_notice_bytes_and_staging_guards(tmp_path):
+@pytest.mark.parametrize("mode", ["reference", "packed", "serial"])
+def test_all_scroll_lanes_notice_bytes_and_staging_guards(tmp_path, mode):
     if not shutil.which("iverilog") or not shutil.which("vvp"):
         pytest.skip("GPU arithmetic needs Icarus Verilog")
     source = tmp_path / "gpu_core_area.sv"
     source.write_text(BENCH)
     binary = tmp_path / "gpu_core.vvp"
     result = subprocess.run(["iverilog", "-g2012", "-s", "gpu_core_area",
+                             *(["-DSHAMA_PACKED_GPU"] if mode!="reference" else []),
+                             *(["-DSHAMA_SERIAL_GPU_PRODUCT"] if mode=="serial" else []),
                              "-o", binary, RTL / "shama_font5x7.sv", RTL / "shama_gpu.sv", source],
                             text=True, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr

@@ -451,15 +451,23 @@ def test_scanout_drains_single_pixel_word_and_unaligned_rows(gpu_binary, tmp_pat
         run(gpu_binary, tmp_path, s, bridge=bridge, drain_delay=31)
 
 
-def test_full_frame_word_scanout_with_real_vram_adapter(tmp_path):
+@pytest.mark.parametrize('mode', ['indexed', 'guarded', 'packed'])
+def test_full_frame_word_scanout_with_real_vram_adapter(tmp_path, mode):
     if not shutil.which('iverilog') or not shutil.which('vvp'):
         pytest.skip('Icarus Verilog required for physical VRAM adapter and scanout RTL')
     rtl = ROOT / 'rtl'
     binary = tmp_path / 'frame-scanout.vvp'
-    sources = ['shama_font5x7.sv', 'shama_gpu.sv', 'shama_memory_adapter.sv',
-               'shama_display_bridge.sv', 'tb_display_bridge.sv']
+    flags = []
+    sources = ['shama_font5x7.sv', 'shama_gpu.sv', 'shama_display_bridge.sv', 'tb_display_bridge.sv']
+    if mode == 'indexed':
+        sources.append('shama_memory_adapter.sv')
+    else:
+        flags = ['-DSHAMA_PRIVATE_GPU_QUEUE', '-DSHAMA_GUARDED_PANEL']
+        if mode == 'packed':
+            flags.append('-DSHAMA_PACKED_GPU')
+        sources.extend(['shama_flash_memory.svh', 'shama_private_stacks.svh', 'tb_private_gpu_queue.sv'])
     build = subprocess.run(['iverilog', '-g2012', '-I', str(rtl), '-s', 'tb_frame_scanout',
-                            '-o', str(binary), *(str(rtl / name) for name in sources)],
+                            *flags, '-o', str(binary), *(str(rtl / name) for name in sources)],
                            capture_output=True, text=True, timeout=30)
     assert build.returncode == 0, build.stderr
     for options in ([], ['+STALL_PANEL'], ['+STALL_FINAL_ROW'], ['+STALL_PANEL', '+STALL_FINAL_ROW']):

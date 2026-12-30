@@ -6,12 +6,33 @@ from .layout import default_origins
 
 
 def verify_display_links(module):
+    """Check the private scanout link and return the external panel pin count."""
     cells = {k.lstrip("\\"): v for k,v in module["cells"].items()}
     bridge = cells["u_display_bridge"]
     ports = bridge["connections"]
+    gpu = cells.get("u_gpu", {})
+    source = gpu.get("connections", {})
+    control = cells["u_clock_control"]["connections"]
     if (bridge["type"].lstrip("\\") != "shama_display_bridge"
-            or ports["clk"] != cells["u_clock_control"]["connections"]["core_clk"]):
-        raise ValueError("display bridge requires the physical core clock")
+            or gpu.get("type", "").lstrip("\\") != "shama_gpu"
+            or any(pins.get("clk") != control["core_clk"] or pins.get("rst") != control["rst"]
+                   for pins in (source, ports))):
+        raise ValueError("GPU and display bridge require the physical core clock and reset")
+    if "disp_index" in source or "pixel_index" in ports:
+        raise ValueError("guarded scanout requires direct row and column addresses")
+    occupied = {bit for binding in module["ports"].values() for bit in binding["bits"]}
+    occupied.update(control["core_clk"] + control["rst"])
+    for pin, width in (("valid", 1), ("row", 8), ("column", 4), ("data", 32),
+                       ("ready", 1), ("drained", 1)):
+        tx, rx = "disp_" + pin, "pixel_" + pin
+        bits = source.get(tx, ())
+        directions = ("input", "output") if pin in ("ready", "drained") else ("output", "input")
+        if (len(bits) != width or bits != ports.get(rx) or len(set(bits)) != width
+                or any(type(i) is not int or i < 0 for i in bits) or occupied.intersection(bits)
+                or gpu.get("port_directions", {}).get(tx, directions[0]) != directions[0]
+                or bridge.get("port_directions", {}).get(rx, directions[1]) != directions[1]):
+            raise ValueError(f"invalid private scanout wiring at {pin}")
+        occupied.update(bits)
     seen = set()
     for pin, width in (("row_select",180), ("row_index",8), ("row_commit",1),
                        ("row_ready",1), ("row_data",320)):

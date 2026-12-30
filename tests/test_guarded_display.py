@@ -15,6 +15,36 @@ from shamaos.layout import default_origins
 from shamaos.model import Vec3
 
 
+def test_scanout_is_a_private_ordered_link_on_the_compact_shell(tmp_path):
+    from copy import deepcopy
+    import json
+    from test_compact_ports import _ports
+
+    shell = json.loads(_ports(tmp_path).read_bytes())["modules"]["shama_soc"]
+    assert timing.verify_display_links(shell) == 510
+    for fault in ("clock", "reset", "row", "column", "data", "valid", "drained", "ready",
+                  "direction", "alias", "public", "index"):
+        broken = deepcopy(shell)
+        gpu = broken["cells"]["u_gpu"]
+        dst = broken["cells"]["u_display_bridge"]["connections"]
+        if fault in ("clock", "reset"):
+            dst["clk" if fault == "clock" else "rst"] = ["0"]
+        elif fault in ("row", "column", "data"):
+            dst["pixel_"+fault].reverse()
+        elif fault in ("valid", "drained", "ready"):
+            dst["pixel_"+fault] = ["1"]
+        elif fault == "direction":
+            gpu.setdefault("port_directions", {})["disp_ready"] = "output"
+        elif fault == "alias":
+            dst["pixel_drained"] = gpu["connections"]["disp_drained"] = dst["pixel_ready"]
+        elif fault == "public":
+            broken["ports"]["leak"] = dict(direction="output", bits=dst["pixel_data"])
+        else:
+            dst["pixel_index"] = dst["pixel_row"]
+        with pytest.raises(ValueError, match="scanout|core clock"):
+            timing.verify_display_links(broken)
+
+
 def test_upright_tower_and_row_refreshers_match_literal_placements():
     origin = Vec3(0,2,0)
     panel = LampPanelSpec(23,9,3,2,"upright")
@@ -86,6 +116,8 @@ BENCH = r"""
 module guarded;
     reg clk=0,rst=1,row_ready=0,pixel_valid=0;
     reg [15:0] pixel_index=0;
+    wire [7:0] pixel_row=pixel_index/320;
+    wire [3:0] pixel_column=(pixel_index/32)%10;
     reg [31:0] pixel_data;
     wire [319:0] row_data;
     wire [179:0] row_select;

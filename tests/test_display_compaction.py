@@ -23,6 +23,8 @@ module guarded_staging #(parameter integer W=320, H=180, parameter bit UPRIGHT=1
     localparam integer R=(H>1)?$clog2(H):1;
     reg clk=0, rst=1, pixel_valid=0, row_ready=0;
     reg [I-1:0] pixel_index=0;
+    wire [R-1:0] pixel_row=pixel_index/W;
+    wire [(W>B?$clog2(W/B):1)-1:0] pixel_column=(pixel_index/B)%(W/B);
     reg [B-1:0] pixel_data=0;
     wire pixel_ready,pixel_drained,row_commit;
     wire [H-1:0] row_select;

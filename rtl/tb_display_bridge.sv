@@ -62,19 +62,41 @@ module tb_frame_scanout;
     wire mmio_ready,busy,vram_valid,vram_we,vram_ready;
     wire [14:0] vram_addr;
     wire [31:0] vram_rdata,vram_wdata;
-    wire [3:0] vram_wstrb,bank_select;
+    wire [3:0] vram_wstrb;
+    wire [7:0] bank_select;
     wire [9:0] row_address;
     wire disp_valid,disp_ready,disp_drained,row_commit;
+`ifdef SHAMA_GUARDED_PANEL
+    wire [7:0] disp_row;
+    wire [3:0] disp_column;
+    wire [15:0] disp_index=disp_row*WIDTH+disp_column*32;
+    wire [HEIGHT-1:0] row_select;
+`else
     wire [15:0] disp_index;
+`endif
     wire [31:0] disp_data;
     wire [WIDTH-1:0] row_data;
     wire [7:0] row_index;
 
     always #5 clk=~clk;
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+    wire [7:0] queue_row_address;
+    wire [127:0] queue_write_data,queue_selected_word;
+    wire queue_write_commit;
+    queue_test_banks banks(.*);
+`endif
     shama_gpu gpu(
+`ifdef SHAMA_PRIVATE_GPU_QUEUE
+        .queue_row_address,.queue_write_data,.queue_write_commit,.queue_selected_word,
+`endif
+`ifdef SHAMA_GUARDED_PANEL
+        .disp_row,.disp_column,
+`else
+        .disp_index,
+`endif
         .clk,.rst,.mmio_valid,.mmio_we(1'b1),.mmio_addr,.mmio_wdata,.mmio_wstrb(4'hf),.mmio_ready,
         .vram_valid,.vram_we,.vram_addr,.vram_wdata,.vram_wstrb,.vram_ready,.vram_rdata,
-        .disp_valid,.disp_index,.disp_data,.disp_ready,.disp_drained,.busy,.clear_capacity_fault(1'b0)
+        .disp_valid,.disp_data,.disp_ready,.disp_drained,.busy,.clear_capacity_fault(1'b0)
     );
 
     // Address-dependent data exposes skipped reads and ordering errors at
@@ -86,13 +108,18 @@ module tb_frame_scanout;
     logic [31:0] selected_word;
     always_comb begin
         case(bank_select)
-            4'b0001: selected_word=frame_word(row_address);
-            4'b0010: selected_word=frame_word(1024+row_address);
+            8'b00000001: selected_word=frame_word(row_address);
+            8'b00000010: selected_word=frame_word(1024+row_address);
             default: selected_word='x;
         endcase
     end
     shama_vram_adapter vram(
-        .clk,.rst,.req_valid(vram_valid),.req_we(vram_we),.req_addr({17'd0,vram_addr}),
+        .clk,.rst,.req_valid(vram_valid),.req_we(vram_we),
+`ifdef SHAMA_GUARDED_PANEL
+        .req_addr(vram_addr[14:2]),
+`else
+        .req_addr({17'd0,vram_addr}),
+`endif
         .req_wdata(vram_wdata),.req_wstrb(vram_wstrb),.req_ready(vram_ready),.req_rdata(vram_rdata),
         .bank_select,.row_address,.selected_word
     );
@@ -103,7 +130,12 @@ module tb_frame_scanout;
     wire row_ready=(!stall_panel || cycles%73>=37) &&
                    (!hold_final_row || row_index!=HEIGHT-1 || release_final_row);
     shama_display_bridge bridge(
-        .clk,.rst,.pixel_valid(disp_valid),.pixel_index(disp_index),.pixel_data(disp_data),
+        .clk,.rst,.pixel_valid(disp_valid),.pixel_data(disp_data),
+`ifdef SHAMA_GUARDED_PANEL
+        .pixel_row(disp_row),.pixel_column(disp_column),.row_select,
+`else
+        .pixel_index(disp_index),
+`endif
         .pixel_ready(disp_ready),.pixel_drained(disp_drained),.row_data,.row_index,.row_commit,.row_ready
     );
 
@@ -118,6 +150,12 @@ module tb_frame_scanout;
         previous_row_ready<=row_ready;
         if(measuring) scan_cycles=scan_cycles+1;
         if(!rst) begin
+`ifdef SHAMA_GUARDED_PANEL
+            if(row_select!==(row_commit ? (180'b1<<row_index) : 180'b0))
+                $fatal(1,"incorrect guarded row strobe");
+            if(disp_valid && (disp_row!==beats/10 || disp_column!==beats%10))
+                $fatal(1,"unexpected direct display address %d/%d",disp_row,disp_column);
+`endif
             if(vram_valid && vram_ready) begin
                 if(vram_we || vram_addr!==4*reads)
                     $fatal(1,"VRAM read %0d used address %h (write=%b)",reads,vram_addr,vram_we);

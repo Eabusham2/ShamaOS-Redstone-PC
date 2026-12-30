@@ -81,11 +81,12 @@ def compare_gpu(folder):
 
     def build(width, height, depth, bridge):
         top = "tb_gpu_cases"
-        args = ("-DSHAMA_PRIVATE_GPU_QUEUE", f"-P{top}.WIDTH={width}", f"-P{top}.HEIGHT={height}",
+        args = ("-DSHAMA_PRIVATE_GPU_QUEUE", "-DSHAMA_GUARDED_PANEL",
+                f"-P{top}.WIDTH={width}", f"-P{top}.HEIGHT={height}",
                 f"-P{top}.QUEUE_DEPTH={depth}", f"-P{top}.USE_UPRIGHT_BRIDGE={int(bridge)}")
         return compile_bench(folder/"gpu.vvp", top, RTL/"shama_private_stacks.svh",
                              RTL/"shama_font5x7.sv", ref_file, RTL/"shama_gpu.sv",
-                             RTL/"shama_compact_display.svh", RTL/"tb_private_gpu_queue.sv",
+                             RTL/"shama_display_bridge.sv", RTL/"tb_private_gpu_queue.sv",
                              test, options=args)
 
     for case in report["pair_test"]["cases"]:

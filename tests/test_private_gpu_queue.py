@@ -30,7 +30,7 @@ def private_gpu(tmp_path_factory):
     shama_gpu #(''', 1))
 
     @lru_cache(None)
-    def build(width, height, depth, bridge=False):
+    def build(width, height, depth, bridge=False, *, packed=False):
         if width:
             top = 'tb_gpu_cases'
             params = [f'-P{top}.WIDTH={width}', f'-P{top}.HEIGHT={height}',
@@ -38,17 +38,24 @@ def private_gpu(tmp_path_factory):
         else:
             top = 'tb_private_gpu_queue'
             params = [f'-P{top}.DEPTH={depth}']
-        path = directory / f'{top}-{width}-{height}-{depth}-{int(bridge)}.vvp'
+        path = directory / f'{top}-{width}-{height}-{depth}-{int(bridge)}-{int(packed)}.vvp'
         result = subprocess.run([
-            'iverilog', '-g2012', '-I', RTL, '-DSHAMA_PRIVATE_GPU_QUEUE',
+            'iverilog', '-g2012', '-I', RTL, '-DSHAMA_PRIVATE_GPU_QUEUE', '-DSHAMA_GUARDED_PANEL',
+            *(['-DSHAMA_PACKED_GPU'] if packed else []),
             '-s', top, *params, '-o', path, RTL / 'shama_private_stacks.svh',
-            RTL / 'shama_font5x7.sv', RTL / 'shama_gpu.sv', RTL / 'shama_compact_display.svh',
+            RTL / 'shama_font5x7.sv', RTL / 'shama_gpu.sv', RTL / 'shama_display_bridge.sv',
             RTL / 'tb_private_gpu_queue.sv', bench,
         ], capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stdout + result.stderr
         return path
 
     return build
+
+
+@pytest.fixture(scope='module')
+def packed_gpu(private_gpu):
+    from functools import partial
+    return partial(private_gpu, packed=True)
 
 
 @pytest.mark.parametrize('depth', [1, 3, 15, 16, 17, 31, 255, 256])
