@@ -1,0 +1,79 @@
+{
+  "results": {
+    "reference": {
+      "word": {
+        "mapped_cells": 267,
+        "folded_cells": 266,
+        "registers": 0,
+        "packed_template_blocks": 13516,
+        "max_gate_ticks": 57,
+        "max_data_fanout": 7
+      },
+      "registered_byte": {
+        "64": {
+          "registers": 50,
+          "occupied_chunks": 299,
+          "bounds_xyz": [
+            501,
+            56,
+            163
+          ],
+          "unique_blocks": 77966,
+          "minimum_period_ticks": 267,
+          "minimum_hold_margin_ticks": 21
+        },
+        "55": {
+          "registers": 50,
+          "occupied_chunks": 218,
+          "bounds_xyz": [
+            463,
+            56,
+            137
+          ],
+          "unique_blocks": 74556,
+          "minimum_period_ticks": 255,
+          "minimum_hold_margin_ticks": 20
+        }
+      }
+    },
+    "sliced": {
+      "word": {
+        "mapped_cells": 224,
+        "folded_cells": 224,
+        "registers": 0,
+        "packed_template_blocks": 11128,
+        "max_gate_ticks": 44,
+        "max_data_fanout": 5
+      },
+      "registered_byte": {
+        "64": {
+          "registers": 50,
+          "occupied_chunks": 331,
+          "bounds_xyz": [
+            540,
+            56,
+            170
+          ],
+          "unique_blocks": 95666,
+          "minimum_period_ticks": 268,
+          "minimum_hold_margin_ticks": 26
+        },
+        "55": {
+          "registers": 50,
+          "occupied_chunks": 256,
+          "bounds_xyz": [
+            449,
+            56,
+            178
+          ],
+          "unique_blocks": 87330,
+          "minimum_period_ticks": 251,
+          "minimum_hold_margin_ticks": 27
+        }
+      }
+    }
+  },
+  "native_layout": true,
+  "scope": "Combinational 32-bit gate costs and optional isolated routed byte. No whole-machine timing, clock qualification or Minecraft world.",
+  "pin_comparison": "CPU matched 100000 clocks across 24 outputs and all 256 opcode bytes"
+}

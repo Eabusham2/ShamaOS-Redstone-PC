@@ -109,10 +109,10 @@ class _CellFootprint(density.ChunkFootprint):
                 for z in range(area["chunk_z_min"],area["chunk_z_max"]+1)]
 
 
-def measure_datapath(path, name, workspace):
+def measure_datapath(path, name, workspace, *, settings=None):
     """Report leftover columns without counting overlapping wiring twice."""
     period = density.period_for("u_cpu")
-    options = dict(density._variants("u_cpu"))["dense"]
+    options = dict(density._variants("u_cpu"))["dense"] if settings is None else dict(settings)
     pins = density.place_component(path,name,workspace,maximum_y=287,packed_geometry=True,**options)
     part = density.seal_placement(**pins,cache=workspace/"index",reuse_geometry=True,period_ticks=period)
     try:
@@ -129,12 +129,20 @@ def measure_datapath(path, name, workspace):
             raise ValueError("a gate or register was lost or overlapped")
         if not 0 < len(mask.cells) <= occupied <= x*z or native > part.circuit_blocks:
             raise ValueError("invalid gate or wire inventory")
+        # Historical reports stored just the longest synchronous data
+        # interval. A new selectable implementation must also respect the
+        # minimum high/low time of the underlying master/slave registers.
+        minimum = timing["minimum_period_ticks"]
+        details = {}
+        if settings is not None:
+            details["data_path_ticks"] = minimum
+            minimum = max(minimum,timing["minimum_clock_period_ticks"])
         return dict(x=x,z=z,height_blocks=part.bounds.size.y,occupied_chunks=occupied,
                     gate_and_register_chunks=len(mask.cells), chunk_rows=mask.key_rows(area),
                     wire_and_port_only_chunks=occupied-len(mask.cells),unused_chunks=x*z-occupied,
                     unique_blocks=part.circuit_blocks,gate_and_register_blocks=native,
                     wire_and_port_blocks=part.circuit_blocks-native,registers=timing["registers"],
-                    minimum_period_ticks=timing["minimum_period_ticks"],
+                    minimum_period_ticks=minimum,**details,
                     minimum_hold_margin_ticks=timing["minimum_hold_margin_ticks"])
     finally:
         part.close()

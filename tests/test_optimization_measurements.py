@@ -1,0 +1,102 @@
+"""Keep size, speed and no-world evidence in their proper scopes."""
+from hashlib import sha256
+import json
+from pathlib import Path
+
+from shamaos.machine_build import _sources, _digest
+from shamaos.hardware.logic import template_for
+from tools.measure_logic_area import DATAPATHS
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT/"docs/evidence"
+
+
+def read(key):
+    return json.loads((DATA/(key+".json")).read_bytes())
+
+
+def test_all_thirteen_datapaths_have_a_paired_mask_and_minimum_clock():
+    records = read("native-layouts")
+    assert not records["full_machine_placed"] and not records["runtime_verified"]
+    assert records["examples"].keys() == DATAPATHS.keys()
+    floor = 2*template_for("DFF").minimum_clock_half_period
+    for name,item in records["examples"].items():
+        assert item["rtl_sha256"] == sha256(f"module {name} {DATAPATHS[name]}\nendmodule\n".encode()).hexdigest()
+        assert len(bytes.fromhex(item["map_sha256"])) == 32
+        for trial in item["samples"].values():
+            assert trial["registers"]==item["registers"]
+            assert trial["minimum_period_ticks"]==max(floor,trial["data_path_ticks"])
+            assert trial["minimum_hold_margin_ticks"]>=0
+            rows = trial["chunk_rows"]
+            assert len(rows)==trial["z"] and all(len(r)==trial["x"] for r in rows)
+            bits = "".join(rows)
+            assert bits.count(".")==trial["unused_chunks"]
+            assert bits.count("W")==trial["wire_and_port_only_chunks"]
+            assert bits.count("G")==trial["gate_and_register_chunks"]
+            assert trial["occupied_chunks"]+bits.count(".")==len(bits)
+            assert trial["unique_blocks"]==trial["wire_and_port_blocks"]+trial["gate_and_register_blocks"]
+        choice = item["samples"][item["selected"]]
+        assert "rejected" not in choice
+        for key in ("x","z","occupied_chunks","minimum_period_ticks","wire_and_port_blocks","unique_blocks"):
+            assert choice[key] <= item["samples"]["dense"][key]
+    for group,totals in records["totals"].items():
+        for field,cost in totals.items():
+            assert cost==sum(i["samples"][i["selected"] if group=="selected" else "dense"][field]
+                             for i in records["examples"].values())
+    assert records["totals"]["dense"]["registers"] == records["totals"]["selected"]["registers"] == 766
+    assert records["totals"]["selected"]["wire_and_port_blocks"] < records["totals"]["dense"]["wire_and_port_blocks"]
+
+
+def test_fold_receipts_do_not_assume_a_smaller_gate_means_less_wire():
+    for which in ("processor-folds-reference","processor-folds"):
+        record = read(which)
+        assert record["balanced"] == (which=="processor-folds")
+        for name,pair in record["processors"].items():
+            a,b,proof = (pair[k] for k in ("wide","compounds","receipt"))
+            assert a["registers"]==b["registers"]
+            assert b["max_gate_ticks"]<=a["max_gate_ticks"]
+            assert b["max_data_fanout"]<=a["max_data_fanout"]
+            assert 0<proof["compound_removed_cells"]==a["folded_cells"]-b["folded_cells"]
+            assert proof["cells_before"]-proof["removed_cells"]==proof["cells_after"]
+            assert proof["compound_assignments"]>=2*proof["compound_folds"]
+        assert any(p["wide"]["unique_blocks"]<p["compounds"]["unique_blocks"] for p in record["probes"].values())
+        for pair in record["probes"].values():
+            assert pair["wide"]["registers"]==pair["compounds"]["registers"]
+            assert pair["compounds"]["minimum_hold_margin_ticks"]>=0
+            assert pair["compounds"]["minimum_period_ticks"]<=pair["wide"]["minimum_period_ticks"]
+
+
+def test_storage_full_capacity_and_timing_scope():
+    m = read("storage-options")
+    assert m["source_digest"] == read("interface-maps")["source_digest"] == _digest(_sources(ROOT))
+    assert not m["world_placed"] and not m["registers"]["connected"] and not m["serial"]["selected"]
+    for profile,cost in m["fixed_profiles"].items():
+        assert cost["primary_bytes"]==424*1024
+        assert {k:v["bytes"] for k,v in cost["devices"].items() if "bytes" in v}=={
+            "cache":8192,"ram":131072,"flash":262144,"vram":32768}
+        if profile!="reference":
+            assert cost["combined"]["occupied_horizontal_chunks"] < m["fixed_profiles"]["reference"]["combined"]["occupied_horizontal_chunks"]
+    for key,bank in m["registers"]["matched_variants"].items():
+        assert bank["prefixes"]["count"] == bank["inputs"]+bank["outputs"]
+        assert bank["word_bits"]==32 and bank["writable_words"]==15
+        assert bank["matched_clock_model"]["checked_lanes"]==1056
+    for table in m["rom"]["tables"].values():
+        for variant in table.values():
+            assert variant["native"]["stable_at_end"]
+    rounds = m["rom"]["tables"]["round_constants"]
+    assert not m["rom"]["selected"] and rounds["binary"]["native"]["worst_ticks"]<rounds["strength"]["native"]["worst_ticks"]
+    assert m["serial"]["serial_ticks_per_miss"]==3584
+
+
+def test_routed_arithmetic_candidates_include_their_tradeoffs():
+    rows = read("sha-lanes")
+    assert rows["source_sha256"]==sha256((ROOT/"rtl/sha256_compress.sv").read_bytes()).hexdigest()
+    for item in ("carry_group","selector"):
+        a,b = rows[item]["reference"],rows[item]["alternative"]
+        assert a["registers"]==b["registers"] and min(a["minimum_hold_margin_ticks"],b["minimum_hold_margin_ticks"])>=0
+        assert (a["occupied_chunks"]>b["occupied_chunks"]) == (item=="carry_group")
+        assert (a["minimum_period_ticks"]>b["minimum_period_ticks"]) == (item=="carry_group")
+    pla = read("pla")["architecture"]
+    assert pla["grouped"]["all_controls"]["folded_cells"] < pla["distributed"]["all_controls"]["folded_cells"]
+    assert pla["grouped"]["registered_fetch"]["occupied_chunks"] > pla["distributed"]["registered_fetch"]["occupied_chunks"]
+    assert "100000 clocks" in read("byte-slices")["pin_comparison"]

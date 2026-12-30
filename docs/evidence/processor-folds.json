@@ -1,0 +1,164 @@
+{
+  "yosys": "Yosys 0.33 (git sha1 2584903a0, clang 21.0.0 -fPIC -Os)",
+  "balanced": true,
+  "processors": {
+    "shama_cpu": {
+      "map_sha256": "18a1b1c387db905d6e4738c93ca53b419812c5ebd6516b81f4c91f18c809abb4",
+      "wide": {
+        "mapped_cells": 18838,
+        "folded_cells": 18004,
+        "registers": 2458,
+        "packed_template_blocks": 1043321,
+        "max_gate_ticks": 236,
+        "max_data_fanout": 150
+      },
+      "compounds": {
+        "mapped_cells": 18838,
+        "folded_cells": 17960,
+        "registers": 2458,
+        "packed_template_blocks": 1042865,
+        "max_gate_ticks": 236,
+        "max_data_fanout": 150
+      },
+      "receipt": {
+        "cells_before": 18838,
+        "verified_assignments": 12020,
+        "reductions_3": 335,
+        "reductions_4": 123,
+        "reductions_5": 27,
+        "reductions_6": 11,
+        "reductions_7": 4,
+        "reductions_8": 18,
+        "cells_after": 17960,
+        "removed_cells": 878,
+        "removed_netnames": 878,
+        "compound_folds": 44,
+        "compound_assignments": 684,
+        "compound_or": 5,
+        "compound_xnor": 5,
+        "compound_ornot": 3,
+        "compound_or6": 1,
+        "compound_or7_inv4": 1,
+        "compound_xor": 1,
+        "compound_nmux": 8,
+        "compound_mux": 8,
+        "compound_or6_inv1": 1,
+        "compound_nor6_inv2": 2,
+        "compound_nand": 1,
+        "compound_and": 2,
+        "compound_or5_inv1": 1,
+        "compound_or3": 1,
+        "compound_oai4": 4,
+        "compound_removed_cells": 44
+      }
+    },
+    "shama_gpu": {
+      "map_sha256": "71aeaac54542bc77579c2c3a5c0e1bd6df6edab80d29ddb489eff786d8ac449e",
+      "wide": {
+        "mapped_cells": 16438,
+        "folded_cells": 14108,
+        "registers": 1646,
+        "packed_template_blocks": 798401,
+        "max_gate_ticks": 283,
+        "max_data_fanout": 156
+      },
+      "compounds": {
+        "mapped_cells": 16438,
+        "folded_cells": 14021,
+        "registers": 1646,
+        "packed_template_blocks": 797467,
+        "max_gate_ticks": 283,
+        "max_data_fanout": 156
+      },
+      "receipt": {
+        "cells_before": 16438,
+        "verified_assignments": 52432,
+        "reductions_3": 510,
+        "reductions_4": 240,
+        "reductions_5": 91,
+        "reductions_6": 32,
+        "reductions_7": 23,
+        "reductions_8": 137,
+        "cells_after": 14021,
+        "removed_cells": 2417,
+        "removed_netnames": 2417,
+        "compound_folds": 77,
+        "compound_assignments": 1544,
+        "compound_aoi4": 9,
+        "compound_oai4": 5,
+        "compound_xor": 4,
+        "compound_xnor": 15,
+        "compound_nmux": 5,
+        "compound_nor": 2,
+        "compound_nor7_inv4": 1,
+        "compound_carry_join": 9,
+        "compound_or": 7,
+        "compound_ornot": 14,
+        "compound_nor8_inv1": 1,
+        "compound_or8": 1,
+        "compound_nor7_inv1": 1,
+        "compound_ao22": 1,
+        "compound_or7_inv3": 2,
+        "compound_removed_cells": 87
+      }
+    }
+  },
+  "mapping": "abc-data",
+  "scope": "Isolated processor maps. Routed measurements cover only registered gate probes.",
+  "probes": {
+    "CARRY_JOIN": {
+      "wide": {
+        "cells": 6,
+        "registers": 4,
+        "occupied_chunks": 17,
+        "unique_blocks": 2364,
+        "minimum_period_ticks": 46,
+        "minimum_hold_margin_ticks": 12
+      },
+      "compounds": {
+        "cells": 5,
+        "registers": 4,
+        "occupied_chunks": 16,
+        "unique_blocks": 2684,
+        "minimum_period_ticks": 31,
+        "minimum_hold_margin_ticks": 12
+      }
+    },
+    "AO22": {
+      "wide": {
+        "cells": 8,
+        "registers": 5,
+        "occupied_chunks": 21,
+        "unique_blocks": 3132,
+        "minimum_period_ticks": 49,
+        "minimum_hold_margin_ticks": 18
+      },
+      "compounds": {
+        "cells": 6,
+        "registers": 5,
+        "occupied_chunks": 21,
+        "unique_blocks": 3482,
+        "minimum_period_ticks": 48,
+        "minimum_hold_margin_ticks": 35
+      }
+    },
+    "NMUX": {
+      "wide": {
+        "cells": 6,
+        "registers": 4,
+        "occupied_chunks": 24,
+        "unique_blocks": 3797,
+        "minimum_period_ticks": 41,
+        "minimum_hold_margin_ticks": 29
+      },
+      "compounds": {
+        "cells": 5,
+        "registers": 4,
+        "occupied_chunks": 16,
+        "unique_blocks": 2622,
+        "minimum_period_ticks": 34,
+        "minimum_hold_margin_ticks": 15
+      }
+    }
+  }
+}

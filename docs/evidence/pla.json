@@ -1,0 +1,50 @@
+{
+  "architecture": {
+    "distributed": {
+      "all_controls": {
+        "mapped_cells": 188,
+        "folded_cells": 170,
+        "registers": 0,
+        "packed_template_blocks": 6276,
+        "max_gate_ticks": 56,
+        "max_data_fanout": 15
+      },
+      "registered_fetch": {
+        "registers": 13,
+        "occupied_chunks": 232,
+        "bounds_xyz": [
+          652,
+          39,
+          95
+        ],
+        "unique_blocks": 44440,
+        "minimum_period_ticks": 283,
+        "minimum_hold_margin_ticks": 47
+      }
+    },
+    "grouped": {
+      "all_controls": {
+        "mapped_cells": 128,
+        "folded_cells": 119,
+        "registers": 0,
+        "packed_template_blocks": 4234,
+        "max_gate_ticks": 37,
+        "max_data_fanout": 12
+      },
+      "registered_fetch": {
+        "registers": 13,
+        "occupied_chunks": 286,
+        "bounds_xyz": [
+          610,
+          36,
+          128
+        ],
+        "unique_blocks": 52746,
+        "minimum_period_ticks": 272,
+        "minimum_hold_margin_ticks": 52
+      }
+    }
+  },
+  "outputs": 34,
+  "scope": "34 combinational controls and optional small registered fetch circuits. No full CPU placement or Minecraft world."
+}

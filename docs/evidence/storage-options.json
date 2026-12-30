@@ -1,0 +1,1526 @@
+{
+  "activated_in_machine": false,
+  "fixed_profiles": {
+    "reference": {
+      "combined": {
+        "chunk_depth": 121,
+        "chunk_width": 389,
+        "chunk_x_max": 223,
+        "chunk_x_min": -165,
+        "chunk_z_max": 32,
+        "chunk_z_min": -88,
+        "minimum_anvil_bytes": 118018048,
+        "occupied_horizontal_chunks": 28725,
+        "occupied_regions": 44
+      },
+      "decoder_branches": 1,
+      "devices": {
+        "cache": {
+          "bytes": 8192,
+          "chunk_depth": 20,
+          "chunk_width": 386,
+          "chunk_x_max": 220,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -34,
+          "decoder_placements": 778360,
+          "emitted_placements": 5433960,
+          "local_control_and_return_placements": 926448,
+          "minimum_anvil_bytes": 31805440,
+          "occupied_horizontal_chunks": 7713,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2637,
+            "y": -60,
+            "z": -536
+          },
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 306
+          },
+          "storage_placements": 3729152
+        },
+        "clock": {
+          "chunk_depth": 4,
+          "chunk_width": 7,
+          "chunk_x_max": 43,
+          "chunk_x_min": 37,
+          "chunk_z_max": -3,
+          "chunk_z_min": -6,
+          "emitted_placements": 1485,
+          "minimum_anvil_bytes": 77824,
+          "occupied_horizontal_chunks": 17,
+          "occupied_regions": 1,
+          "origin": {
+            "x": 600,
+            "y": -56,
+            "z": -86
+          },
+          "size_blocks": {
+            "x": 97,
+            "y": 11,
+            "z": 43
+          }
+        },
+        "controls": {
+          "chunk_depth": 9,
+          "chunk_width": 14,
+          "chunk_x_max": 39,
+          "chunk_x_min": 26,
+          "chunk_z_max": 7,
+          "chunk_z_min": -1,
+          "emitted_placements": 13260,
+          "minimum_anvil_bytes": 217088,
+          "occupied_horizontal_chunks": 47,
+          "occupied_regions": 3,
+          "origin": {
+            "x": 422,
+            "y": -60,
+            "z": -8
+          },
+          "size_blocks": {
+            "x": 205,
+            "y": 44,
+            "z": 135
+          }
+        },
+        "debug_panel": {
+          "chunk_depth": 1,
+          "chunk_width": 9,
+          "chunk_x_max": 34,
+          "chunk_x_min": 26,
+          "chunk_z_max": -9,
+          "chunk_z_min": -9,
+          "emitted_placements": 6024,
+          "minimum_anvil_bytes": 53248,
+          "occupied_horizontal_chunks": 9,
+          "occupied_regions": 2,
+          "origin": {
+            "x": 420,
+            "y": 92,
+            "z": -139
+          },
+          "size_blocks": {
+            "x": 125,
+            "y": 154,
+            "z": 4
+          }
+        },
+        "flash": {
+          "bytes": 262144,
+          "chunk_depth": 53,
+          "chunk_width": 388,
+          "chunk_x_max": 223,
+          "chunk_x_min": -164,
+          "chunk_z_max": -36,
+          "chunk_z_min": -88,
+          "decoder_placements": 2138472,
+          "emitted_placements": 151189476,
+          "local_control_and_return_placements": 29718140,
+          "minimum_anvil_bytes": 82366464,
+          "occupied_horizontal_chunks": 20057,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2621,
+            "y": -60,
+            "z": -1408
+          },
+          "size_blocks": {
+            "x": 6205,
+            "y": 360,
+            "z": 834
+          },
+          "storage_placements": 119332864
+        },
+        "ram": {
+          "bytes": 131072,
+          "chunk_depth": 38,
+          "chunk_width": 387,
+          "chunk_x_max": 221,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -52,
+          "decoder_placements": 1491184,
+          "emitted_placements": 76015448,
+          "local_control_and_return_placements": 14857832,
+          "minimum_anvil_bytes": 58667008,
+          "occupied_horizontal_chunks": 14271,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2637,
+            "y": -8,
+            "z": -832
+          },
+          "size_blocks": {
+            "x": 6189,
+            "y": 312,
+            "z": 602
+          },
+          "storage_placements": 59666432
+        },
+        "screen": {
+          "chunk_depth": 2,
+          "chunk_width": 84,
+          "chunk_x_max": 83,
+          "chunk_x_min": 0,
+          "chunk_z_max": 32,
+          "chunk_z_min": 31,
+          "emitted_placements": 2371162,
+          "minimum_anvil_bytes": 483328,
+          "occupied_horizontal_chunks": 108,
+          "occupied_regions": 5,
+          "origin": {
+            "x": 9,
+            "y": -60,
+            "z": 496
+          },
+          "size_blocks": {
+            "x": 1320,
+            "y": 365,
+            "z": 18
+          }
+        },
+        "vram": {
+          "bytes": 32768,
+          "chunk_depth": 18,
+          "chunk_width": 386,
+          "chunk_x_max": 220,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -32,
+          "decoder_placements": 712824,
+          "emitted_placements": 19342652,
+          "local_control_and_return_placements": 3713220,
+          "minimum_anvil_bytes": 28540928,
+          "occupied_horizontal_chunks": 6942,
+          "occupied_regions": 13,
+          "origin": {
+            "x": -2637,
+            "y": 68,
+            "z": -504
+          },
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 274
+          },
+          "storage_placements": 14916608
+        }
+      },
+      "primary_bytes": 434176,
+      "single_private_bank": {
+        "blocks": 727984,
+        "chunk_depth": 98,
+        "chunk_width": 18,
+        "chunk_x_max": 17,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 6840320,
+        "native_blocks": 162940,
+        "occupied_horizontal_chunks": 1662,
+        "occupied_regions": 4,
+        "size_blocks": {
+          "x": 274,
+          "y": 89,
+          "z": 1565
+        }
+      },
+      "staggered": false
+    },
+    "staggered-1": {
+      "combined": {
+        "chunk_depth": 107,
+        "chunk_width": 389,
+        "chunk_x_max": 223,
+        "chunk_x_min": -165,
+        "chunk_z_max": 32,
+        "chunk_z_min": -74,
+        "minimum_anvil_bytes": 95891456,
+        "occupied_horizontal_chunks": 23323,
+        "occupied_regions": 44
+      },
+      "decoder_branches": 1,
+      "devices": {
+        "cache": {
+          "bytes": 8192,
+          "chunk_depth": 16,
+          "chunk_width": 386,
+          "chunk_x_max": 220,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -30,
+          "decoder_placements": 778360,
+          "emitted_placements": 5210752,
+          "local_control_and_return_placements": 664328,
+          "minimum_anvil_bytes": 25378816,
+          "occupied_horizontal_chunks": 6170,
+          "occupied_regions": 13,
+          "origin": {
+            "x": -2637,
+            "y": -60,
+            "z": -476
+          },
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 241
+          },
+          "storage_placements": 3768064
+        },
+        "clock": {
+          "chunk_depth": 4,
+          "chunk_width": 7,
+          "chunk_x_max": 43,
+          "chunk_x_min": 37,
+          "chunk_z_max": -3,
+          "chunk_z_min": -6,
+          "emitted_placements": 1485,
+          "minimum_anvil_bytes": 77824,
+          "occupied_horizontal_chunks": 17,
+          "occupied_regions": 1,
+          "origin": {
+            "x": 600,
+            "y": -56,
+            "z": -86
+          },
+          "size_blocks": {
+            "x": 97,
+            "y": 11,
+            "z": 43
+          }
+        },
+        "controls": {
+          "chunk_depth": 9,
+          "chunk_width": 14,
+          "chunk_x_max": 39,
+          "chunk_x_min": 26,
+          "chunk_z_max": 7,
+          "chunk_z_min": -1,
+          "emitted_placements": 13260,
+          "minimum_anvil_bytes": 217088,
+          "occupied_horizontal_chunks": 47,
+          "occupied_regions": 3,
+          "origin": {
+            "x": 422,
+            "y": -60,
+            "z": -8
+          },
+          "size_blocks": {
+            "x": 205,
+            "y": 44,
+            "z": 135
+          }
+        },
+        "debug_panel": {
+          "chunk_depth": 1,
+          "chunk_width": 9,
+          "chunk_x_max": 34,
+          "chunk_x_min": 26,
+          "chunk_z_max": -9,
+          "chunk_z_min": -9,
+          "emitted_placements": 6024,
+          "minimum_anvil_bytes": 53248,
+          "occupied_horizontal_chunks": 9,
+          "occupied_regions": 2,
+          "origin": {
+            "x": 420,
+            "y": 92,
+            "z": -139
+          },
+          "size_blocks": {
+            "x": 125,
+            "y": 154,
+            "z": 4
+          }
+        },
+        "flash": {
+          "bytes": 262144,
+          "chunk_depth": 42,
+          "chunk_width": 388,
+          "chunk_x_max": 223,
+          "chunk_x_min": -164,
+          "chunk_z_max": -33,
+          "chunk_z_min": -74,
+          "decoder_placements": 2138472,
+          "emitted_placements": 144046124,
+          "local_control_and_return_placements": 21329604,
+          "minimum_anvil_bytes": 66555904,
+          "occupied_horizontal_chunks": 16197,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2621,
+            "y": -60,
+            "z": -1180
+          },
+          "size_blocks": {
+            "x": 6205,
+            "y": 360,
+            "z": 657
+          },
+          "storage_placements": 120578048
+        },
+        "ram": {
+          "bytes": 131072,
+          "chunk_depth": 31,
+          "chunk_width": 387,
+          "chunk_x_max": 221,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -45,
+          "decoder_placements": 1491184,
+          "emitted_placements": 72443784,
+          "local_control_and_return_placements": 10663576,
+          "minimum_anvil_bytes": 47603712,
+          "occupied_horizontal_chunks": 11570,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2637,
+            "y": -8,
+            "z": -716
+          },
+          "size_blocks": {
+            "x": 6189,
+            "y": 312,
+            "z": 481
+          },
+          "storage_placements": 60289024
+        },
+        "screen": {
+          "chunk_depth": 2,
+          "chunk_width": 84,
+          "chunk_x_max": 83,
+          "chunk_x_min": 0,
+          "chunk_z_max": 32,
+          "chunk_z_min": 31,
+          "emitted_placements": 2371162,
+          "minimum_anvil_bytes": 483328,
+          "occupied_horizontal_chunks": 108,
+          "occupied_regions": 5,
+          "origin": {
+            "x": 9,
+            "y": -60,
+            "z": 496
+          },
+          "size_blocks": {
+            "x": 1320,
+            "y": 365,
+            "z": 18
+          }
+        },
+        "vram": {
+          "bytes": 32768,
+          "chunk_depth": 14,
+          "chunk_width": 386,
+          "chunk_x_max": 220,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -28,
+          "decoder_placements": 712824,
+          "emitted_placements": 18449748,
+          "local_control_and_return_placements": 2664668,
+          "minimum_anvil_bytes": 22220800,
+          "occupied_horizontal_chunks": 5399,
+          "occupied_regions": 13,
+          "origin": {
+            "x": -2637,
+            "y": 68,
+            "z": -444
+          },
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 209
+          },
+          "storage_placements": 15072256
+        }
+      },
+      "primary_bytes": 434176,
+      "single_private_bank": {
+        "blocks": 700104,
+        "chunk_depth": 98,
+        "chunk_width": 14,
+        "chunk_x_max": 13,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 5636096,
+        "native_blocks": 162940,
+        "occupied_horizontal_chunks": 1368,
+        "occupied_regions": 4,
+        "size_blocks": {
+          "x": 209,
+          "y": 89,
+          "z": 1565
+        }
+      },
+      "staggered": true
+    },
+    "staggered-16": {
+      "combined": {
+        "chunk_depth": 115,
+        "chunk_width": 389,
+        "chunk_x_max": 223,
+        "chunk_x_min": -165,
+        "chunk_z_max": 32,
+        "chunk_z_min": -82,
+        "minimum_anvil_bytes": 108515328,
+        "occupied_horizontal_chunks": 26405,
+        "occupied_regions": 44
+      },
+      "decoder_branches": 16,
+      "devices": {
+        "cache": {
+          "bytes": 8192,
+          "chunk_depth": 19,
+          "chunk_width": 386,
+          "chunk_x_max": 220,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -33,
+          "decoder_placements": 829368,
+          "emitted_placements": 5261760,
+          "local_control_and_return_placements": 664328,
+          "minimum_anvil_bytes": 30216192,
+          "occupied_horizontal_chunks": 7325,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2637,
+            "y": -60,
+            "z": -524
+          },
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 289
+          },
+          "storage_placements": 3768064
+        },
+        "clock": {
+          "chunk_depth": 4,
+          "chunk_width": 7,
+          "chunk_x_max": 43,
+          "chunk_x_min": 37,
+          "chunk_z_max": -3,
+          "chunk_z_min": -6,
+          "emitted_placements": 1485,
+          "minimum_anvil_bytes": 77824,
+          "occupied_horizontal_chunks": 17,
+          "occupied_regions": 1,
+          "origin": {
+            "x": 600,
+            "y": -56,
+            "z": -86
+          },
+          "size_blocks": {
+            "x": 97,
+            "y": 11,
+            "z": 43
+          }
+        },
+        "controls": {
+          "chunk_depth": 9,
+          "chunk_width": 14,
+          "chunk_x_max": 39,
+          "chunk_x_min": 26,
+          "chunk_z_max": 7,
+          "chunk_z_min": -1,
+          "emitted_placements": 13260,
+          "minimum_anvil_bytes": 217088,
+          "occupied_horizontal_chunks": 47,
+          "occupied_regions": 3,
+          "origin": {
+            "x": 422,
+            "y": -60,
+            "z": -8
+          },
+          "size_blocks": {
+            "x": 205,
+            "y": 44,
+            "z": 135
+          }
+        },
+        "debug_panel": {
+          "chunk_depth": 1,
+          "chunk_width": 9,
+          "chunk_x_max": 34,
+          "chunk_x_min": 26,
+          "chunk_z_max": -9,
+          "chunk_z_min": -9,
+          "emitted_placements": 6024,
+          "minimum_anvil_bytes": 53248,
+          "occupied_horizontal_chunks": 9,
+          "occupied_regions": 2,
+          "origin": {
+            "x": 420,
+            "y": 92,
+            "z": -139
+          },
+          "size_blocks": {
+            "x": 125,
+            "y": 154,
+            "z": 4
+          }
+        },
+        "flash": {
+          "bytes": 262144,
+          "chunk_depth": 45,
+          "chunk_width": 388,
+          "chunk_x_max": 223,
+          "chunk_x_min": -164,
+          "chunk_z_max": -38,
+          "chunk_z_min": -82,
+          "decoder_placements": 2094888,
+          "emitted_placements": 144002540,
+          "local_control_and_return_placements": 21329604,
+          "minimum_anvil_bytes": 71286784,
+          "occupied_horizontal_chunks": 17352,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2621,
+            "y": -60,
+            "z": -1308
+          },
+          "size_blocks": {
+            "x": 6205,
+            "y": 360,
+            "z": 705
+          },
+          "storage_placements": 120578048
+        },
+        "ram": {
+          "bytes": 131072,
+          "chunk_depth": 36,
+          "chunk_width": 387,
+          "chunk_x_max": 221,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -50,
+          "decoder_placements": 1527664,
+          "emitted_placements": 72480264,
+          "local_control_and_return_placements": 10663576,
+          "minimum_anvil_bytes": 53911552,
+          "occupied_horizontal_chunks": 13110,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2637,
+            "y": -8,
+            "z": -796
+          },
+          "size_blocks": {
+            "x": 6189,
+            "y": 312,
+            "z": 561
+          },
+          "storage_placements": 60289024
+        },
+        "screen": {
+          "chunk_depth": 2,
+          "chunk_width": 84,
+          "chunk_x_max": 83,
+          "chunk_x_min": 0,
+          "chunk_z_max": 32,
+          "chunk_z_min": 31,
+          "emitted_placements": 2371162,
+          "minimum_anvil_bytes": 483328,
+          "occupied_horizontal_chunks": 108,
+          "occupied_regions": 5,
+          "origin": {
+            "x": 9,
+            "y": -60,
+            "z": 496
+          },
+          "size_blocks": {
+            "x": 1320,
+            "y": 365,
+            "z": 18
+          }
+        },
+        "vram": {
+          "bytes": 32768,
+          "chunk_depth": 15,
+          "chunk_width": 386,
+          "chunk_x_max": 220,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -29,
+          "decoder_placements": 698296,
+          "emitted_placements": 18435220,
+          "local_control_and_return_placements": 2664668,
+          "minimum_anvil_bytes": 23797760,
+          "occupied_horizontal_chunks": 5784,
+          "occupied_regions": 13,
+          "origin": {
+            "x": -2637,
+            "y": 68,
+            "z": -460
+          },
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 225
+          },
+          "storage_placements": 15072256
+        }
+      },
+      "primary_bytes": 434176,
+      "single_private_bank": {
+        "blocks": 694536,
+        "chunk_depth": 98,
+        "chunk_width": 15,
+        "chunk_x_max": 14,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 6033408,
+        "native_blocks": 162940,
+        "occupied_horizontal_chunks": 1465,
+        "occupied_regions": 4,
+        "size_blocks": {
+          "x": 225,
+          "y": 89,
+          "z": 1565
+        }
+      },
+      "staggered": true
+    },
+    "staggered-32": {
+      "combined": {
+        "chunk_depth": 115,
+        "chunk_width": 389,
+        "chunk_x_max": 223,
+        "chunk_x_min": -165,
+        "chunk_z_max": 32,
+        "chunk_z_min": -82,
+        "minimum_anvil_bytes": 108515328,
+        "occupied_horizontal_chunks": 26405,
+        "occupied_regions": 44
+      },
+      "decoder_branches": 32,
+      "devices": {
+        "cache": {
+          "bytes": 8192,
+          "chunk_depth": 19,
+          "chunk_width": 386,
+          "chunk_x_max": 220,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -33,
+          "decoder_placements": 777656,
+          "emitted_placements": 5210048,
+          "local_control_and_return_placements": 664328,
+          "minimum_anvil_bytes": 30216192,
+          "occupied_horizontal_chunks": 7325,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2637,
+            "y": -60,
+            "z": -524
+          },
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 289
+          },
+          "storage_placements": 3768064
+        },
+        "clock": {
+          "chunk_depth": 4,
+          "chunk_width": 7,
+          "chunk_x_max": 43,
+          "chunk_x_min": 37,
+          "chunk_z_max": -3,
+          "chunk_z_min": -6,
+          "emitted_placements": 1485,
+          "minimum_anvil_bytes": 77824,
+          "occupied_horizontal_chunks": 17,
+          "occupied_regions": 1,
+          "origin": {
+            "x": 600,
+            "y": -56,
+            "z": -86
+          },
+          "size_blocks": {
+            "x": 97,
+            "y": 11,
+            "z": 43
+          }
+        },
+        "controls": {
+          "chunk_depth": 9,
+          "chunk_width": 14,
+          "chunk_x_max": 39,
+          "chunk_x_min": 26,
+          "chunk_z_max": 7,
+          "chunk_z_min": -1,
+          "emitted_placements": 13260,
+          "minimum_anvil_bytes": 217088,
+          "occupied_horizontal_chunks": 47,
+          "occupied_regions": 3,
+          "origin": {
+            "x": 422,
+            "y": -60,
+            "z": -8
+          },
+          "size_blocks": {
+            "x": 205,
+            "y": 44,
+            "z": 135
+          }
+        },
+        "debug_panel": {
+          "chunk_depth": 1,
+          "chunk_width": 9,
+          "chunk_x_max": 34,
+          "chunk_x_min": 26,
+          "chunk_z_max": -9,
+          "chunk_z_min": -9,
+          "emitted_placements": 6024,
+          "minimum_anvil_bytes": 53248,
+          "occupied_horizontal_chunks": 9,
+          "occupied_regions": 2,
+          "origin": {
+            "x": 420,
+            "y": 92,
+            "z": -139
+          },
+          "size_blocks": {
+            "x": 125,
+            "y": 154,
+            "z": 4
+          }
+        },
+        "flash": {
+          "bytes": 262144,
+          "chunk_depth": 45,
+          "chunk_width": 388,
+          "chunk_x_max": 223,
+          "chunk_x_min": -164,
+          "chunk_z_max": -38,
+          "chunk_z_min": -82,
+          "decoder_placements": 1939752,
+          "emitted_placements": 143847404,
+          "local_control_and_return_placements": 21329604,
+          "minimum_anvil_bytes": 71286784,
+          "occupied_horizontal_chunks": 17352,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2621,
+            "y": -60,
+            "z": -1308
+          },
+          "size_blocks": {
+            "x": 6205,
+            "y": 360,
+            "z": 705
+          },
+          "storage_placements": 120578048
+        },
+        "ram": {
+          "bytes": 131072,
+          "chunk_depth": 36,
+          "chunk_width": 387,
+          "chunk_x_max": 221,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -50,
+          "decoder_placements": 1424240,
+          "emitted_placements": 72376840,
+          "local_control_and_return_placements": 10663576,
+          "minimum_anvil_bytes": 53911552,
+          "occupied_horizontal_chunks": 13110,
+          "occupied_regions": 26,
+          "origin": {
+            "x": -2637,
+            "y": -8,
+            "z": -796
+          },
+          "size_blocks": {
+            "x": 6189,
+            "y": 312,
+            "z": 561
+          },
+          "storage_placements": 60289024
+        },
+        "screen": {
+          "chunk_depth": 2,
+          "chunk_width": 84,
+          "chunk_x_max": 83,
+          "chunk_x_min": 0,
+          "chunk_z_max": 32,
+          "chunk_z_min": 31,
+          "emitted_placements": 2371162,
+          "minimum_anvil_bytes": 483328,
+          "occupied_horizontal_chunks": 108,
+          "occupied_regions": 5,
+          "origin": {
+            "x": 9,
+            "y": -60,
+            "z": 496
+          },
+          "size_blocks": {
+            "x": 1320,
+            "y": 365,
+            "z": 18
+          }
+        },
+        "vram": {
+          "bytes": 32768,
+          "chunk_depth": 15,
+          "chunk_width": 386,
+          "chunk_x_max": 220,
+          "chunk_x_min": -165,
+          "chunk_z_max": -15,
+          "chunk_z_min": -29,
+          "decoder_placements": 646584,
+          "emitted_placements": 18383508,
+          "local_control_and_return_placements": 2664668,
+          "minimum_anvil_bytes": 23797760,
+          "occupied_horizontal_chunks": 5784,
+          "occupied_regions": 13,
+          "origin": {
+            "x": -2637,
+            "y": 68,
+            "z": -460
+          },
+          "size_blocks": {
+            "x": 6173,
+            "y": 113,
+            "z": 225
+          },
+          "storage_placements": 15072256
+        }
+      },
+      "primary_bytes": 434176,
+      "single_private_bank": {
+        "blocks": 685576,
+        "chunk_depth": 98,
+        "chunk_width": 15,
+        "chunk_x_max": 14,
+        "chunk_x_min": 0,
+        "chunk_z_max": 97,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 6033408,
+        "native_blocks": 162940,
+        "occupied_horizontal_chunks": 1465,
+        "occupied_regions": 4,
+        "size_blocks": {
+          "x": 225,
+          "y": 89,
+          "z": 1565
+        }
+      },
+      "staggered": true
+    }
+  },
+  "local_bank": {
+    "banks": 1,
+    "candidates": {
+      "reference": {
+        "decoder_placements": 712824,
+        "depth_blocks": 6173,
+        "height_blocks": 113,
+        "occupied_horizontal_chunks": 6943,
+        "paths": {
+          "address_repeaters": 512,
+          "branch_gate_reserve": 0,
+          "branch_rail_repeaters": 0,
+          "combined_reserve_ticks": 1256,
+          "data_repeaters": 512,
+          "decoder_helix_repeaters": 18,
+          "enable_repeaters": 616,
+          "local_gate_reserve": 128,
+          "max_tower_torches_each_way": 0,
+          "return_repeaters": 512
+        },
+        "selector_return_placements": 461986,
+        "storage_placements": 1864576,
+        "total_placements": 3039386,
+        "width_blocks": 274
+      },
+      "staggered-1": {
+        "decoder_placements": 712824,
+        "depth_blocks": 6173,
+        "height_blocks": 113,
+        "occupied_horizontal_chunks": 5403,
+        "paths": {
+          "address_repeaters": 410,
+          "branch_gate_reserve": 0,
+          "branch_rail_repeaters": 0,
+          "combined_reserve_ticks": 978,
+          "data_repeaters": 410,
+          "decoder_helix_repeaters": 18,
+          "enable_repeaters": 440,
+          "local_gate_reserve": 128,
+          "max_tower_torches_each_way": 0,
+          "return_repeaters": 410
+        },
+        "selector_return_placements": 330938,
+        "storage_placements": 1884032,
+        "total_placements": 2927794,
+        "width_blocks": 209
+      },
+      "staggered-16": {
+        "decoder_placements": 698296,
+        "depth_blocks": 6173,
+        "height_blocks": 113,
+        "occupied_horizontal_chunks": 5789,
+        "paths": {
+          "address_repeaters": 410,
+          "branch_gate_reserve": 6,
+          "branch_rail_repeaters": 25,
+          "combined_reserve_ticks": 1009,
+          "data_repeaters": 410,
+          "decoder_helix_repeaters": 30,
+          "enable_repeaters": 440,
+          "local_gate_reserve": 128,
+          "max_tower_torches_each_way": 0,
+          "return_repeaters": 410
+        },
+        "selector_return_placements": 330938,
+        "storage_placements": 1884032,
+        "total_placements": 2913266,
+        "width_blocks": 225
+      },
+      "staggered-32": {
+        "decoder_placements": 646584,
+        "depth_blocks": 6173,
+        "height_blocks": 113,
+        "occupied_horizontal_chunks": 5789,
+        "paths": {
+          "address_repeaters": 410,
+          "branch_gate_reserve": 6,
+          "branch_rail_repeaters": 12,
+          "combined_reserve_ticks": 994,
+          "data_repeaters": 410,
+          "decoder_helix_repeaters": 28,
+          "enable_repeaters": 440,
+          "local_gate_reserve": 128,
+          "max_tower_torches_each_way": 0,
+          "return_repeaters": 410
+        },
+        "selector_return_placements": 330938,
+        "storage_placements": 1884032,
+        "total_placements": 2861554,
+        "width_blocks": 225
+      }
+    },
+    "physical_bytes": 4096,
+    "runtime_verified": false,
+    "scope": "local tile at aligned X/Z with selectors, returns and decoder",
+    "words": 1024
+  },
+  "pulse_latches": {
+    "blocks": 1566,
+    "chunk_depth": 1,
+    "chunk_width": 1,
+    "chunk_x_max": 0,
+    "chunk_x_min": 0,
+    "chunk_z_max": 0,
+    "chunk_z_min": 0,
+    "minimum_anvil_bytes": 12288,
+    "native_blocks": 1566,
+    "occupied_horizontal_chunks": 1,
+    "occupied_regions": 1,
+    "size_blocks": {
+      "x": 8,
+      "y": 80,
+      "z": 8
+    }
+  },
+  "registers": {
+    "connected": false,
+    "matched_variants": {
+      "incoming": {
+        "clock": {
+          "clock_skew_ticks": 0,
+          "debug_update_ticks": 59,
+          "master_lock_ticks": 52,
+          "slave_unlock_ticks": 54,
+          "slave_update_ticks": 55,
+          "storage_bits": 480
+        },
+        "complete_clock_timing_verified": false,
+        "depth_blocks": 32,
+        "external_route_isolation_verified": false,
+        "groups": {
+          "clock": 10602,
+          "out_a": 4160,
+          "out_b": 4160,
+          "out_d": 4160,
+          "r0": 64,
+          "read_a": 5120,
+          "read_b": 5120,
+          "read_d": 5120,
+          "select_a": 4096,
+          "select_b": 4128,
+          "select_d": 4096,
+          "source": 21184,
+          "storage": 12480
+        },
+        "hardwired_zero": true,
+        "height_blocks": 258,
+        "independent_bypass": true,
+        "inputs": 561,
+        "literal_blocks": 84490,
+        "local_round_shifts": 0,
+        "longest_select_ticks": 136,
+        "matched_clock_model": {
+          "checked_lanes": 1056,
+          "clock_load_ticks": 51,
+          "critical_hold": {
+            "capture_clock_ticks": 51,
+            "earliest_source": "incoming[1][0]",
+            "earliest_ticks": 58,
+            "hold_margin_ticks": 5,
+            "kind": "storage",
+            "latest_source": "incoming[1][0]",
+            "latest_ticks": 58,
+            "missing_hold_ticks": 0,
+            "paths": 1,
+            "setup_margin_ticks": 161,
+            "sink": "R1[0]"
+          },
+          "critical_setup": {
+            "capture_clock_ticks": 51,
+            "earliest_source": "R15[31]",
+            "earliest_ticks": 61,
+            "hold_margin_ticks": 8,
+            "kind": "output",
+            "latest_source": "bypass_a[0]",
+            "latest_ticks": 194,
+            "missing_hold_ticks": 0,
+            "paths": 32,
+            "setup_margin_ticks": 25,
+            "sink": "read_a[31]"
+          },
+          "earliest_bank_q_ticks": 55,
+          "hold_ok": true,
+          "latest_bank_q_ticks": 55,
+          "minimum_hold_margin_ticks": 5,
+          "minimum_period_ticks": 151,
+          "paths": 4032,
+          "period_ticks": 176,
+          "runtime_verified": false,
+          "scope": "Local arc inventory with caller-specified launch and receiver timings.",
+          "setup_ok": true
+        },
+        "occupied_chunks": 16,
+        "outputs": 608,
+        "prefixes": {
+          "count": 1169,
+          "external_trunks_included": false,
+          "max_z_displacement": 3583
+        },
+        "read_ports": 3,
+        "width_blocks": 88,
+        "word_bits": 32,
+        "writable_words": 15
+      },
+      "shared_write": {
+        "clock": {
+          "clock_skew_ticks": 0,
+          "debug_update_ticks": 64,
+          "master_lock_ticks": 57,
+          "slave_unlock_ticks": 59,
+          "slave_update_ticks": 60,
+          "storage_bits": 480
+        },
+        "complete_clock_timing_verified": false,
+        "depth_blocks": 45,
+        "external_route_isolation_verified": false,
+        "groups": {
+          "clock": 15402,
+          "out_a": 8000,
+          "out_b": 8000,
+          "out_d": 8000,
+          "r0": 64,
+          "read_a": 5120,
+          "read_b": 5120,
+          "read_d": 5120,
+          "select_a": 4128,
+          "select_b": 4128,
+          "select_d": 4096,
+          "source": 21184,
+          "storage": 12480,
+          "write": 63022
+        },
+        "hardwired_zero": true,
+        "height_blocks": 258,
+        "independent_bypass": true,
+        "inputs": 241,
+        "literal_blocks": 163864,
+        "local_round_shifts": 6,
+        "longest_select_ticks": 139,
+        "matched_clock_model": {
+          "checked_lanes": 1056,
+          "clock_load_ticks": 56,
+          "critical_hold": {
+            "capture_clock_ticks": 56,
+            "earliest_source": "R1[0]",
+            "earliest_ticks": 64,
+            "hold_margin_ticks": 6,
+            "kind": "output",
+            "latest_source": "R1[0]",
+            "latest_ticks": 64,
+            "missing_hold_ticks": 0,
+            "paths": 1,
+            "setup_margin_ticks": 160,
+            "sink": "debug_registers[32]"
+          },
+          "critical_setup": {
+            "capture_clock_ticks": 56,
+            "earliest_source": "R14[31]",
+            "earliest_ticks": 66,
+            "hold_margin_ticks": 8,
+            "kind": "output",
+            "latest_source": "bypass_a[0]",
+            "latest_ticks": 202,
+            "missing_hold_ticks": 0,
+            "paths": 32,
+            "setup_margin_ticks": 22,
+            "sink": "read_a[31]"
+          },
+          "earliest_bank_q_ticks": 60,
+          "hold_ok": true,
+          "latest_bank_q_ticks": 60,
+          "minimum_hold_margin_ticks": 6,
+          "minimum_period_ticks": 154,
+          "paths": 6048,
+          "period_ticks": 176,
+          "runtime_verified": false,
+          "scope": "Local arc inventory with caller-specified launch and receiver timings.",
+          "setup_ok": true
+        },
+        "occupied_chunks": 29,
+        "outputs": 608,
+        "prefixes": {
+          "count": 849,
+          "external_trunks_included": false,
+          "max_z_displacement": 3474
+        },
+        "read_ports": 3,
+        "width_blocks": 148,
+        "word_bits": 32,
+        "writable_words": 15
+      }
+    },
+    "reason": "Clock matching closes the local model. Real CPU shell routing and timing remain unverified.",
+    "scope": "Isolated templates omit inter-cell wiring. Matched windows assume external DFFs and zero wire delay.",
+    "selected": false,
+    "variants": {
+      "incoming": {
+        "clock": {
+          "clock_skew_ticks": 0,
+          "debug_update_ticks": 99,
+          "master_lock_ticks": 92,
+          "slave_unlock_ticks": 94,
+          "slave_update_ticks": 95,
+          "storage_bits": 480
+        },
+        "complete_clock_timing_verified": false,
+        "depth_blocks": 32,
+        "external_route_isolation_verified": false,
+        "groups": {
+          "clock": 11242,
+          "out_a": 4160,
+          "out_b": 4160,
+          "out_d": 4160,
+          "r0": 64,
+          "read_a": 5120,
+          "read_b": 5120,
+          "read_d": 5120,
+          "select_a": 4096,
+          "select_b": 4096,
+          "select_d": 4096,
+          "source": 21184,
+          "storage": 12480
+        },
+        "hardwired_zero": true,
+        "height_blocks": 258,
+        "independent_bypass": true,
+        "inputs": 561,
+        "isolated_template_blocks": {
+          "cells": {
+            "AO22": 768,
+            "DFF": 480,
+            "OR8": 96
+          },
+          "folded": 92928,
+          "regular": 135360
+        },
+        "literal_blocks": 85098,
+        "local_round_shifts": 0,
+        "longest_select_ticks": 136,
+        "occupied_chunks": 16,
+        "outputs": 608,
+        "read_ports": 3,
+        "width_blocks": 98,
+        "word_bits": 32,
+        "writable_words": 15
+      },
+      "shared_write": {
+        "clock": {
+          "clock_skew_ticks": 0,
+          "debug_update_ticks": 104,
+          "master_lock_ticks": 97,
+          "slave_unlock_ticks": 99,
+          "slave_update_ticks": 100,
+          "storage_bits": 480
+        },
+        "complete_clock_timing_verified": false,
+        "depth_blocks": 45,
+        "external_route_isolation_verified": false,
+        "groups": {
+          "clock": 16042,
+          "out_a": 8000,
+          "out_b": 8000,
+          "out_d": 8000,
+          "r0": 64,
+          "read_a": 5120,
+          "read_b": 5120,
+          "read_d": 5120,
+          "select_a": 4096,
+          "select_b": 4096,
+          "select_d": 4096,
+          "source": 21184,
+          "storage": 12480,
+          "write": 63020
+        },
+        "hardwired_zero": true,
+        "height_blocks": 258,
+        "independent_bypass": true,
+        "inputs": 241,
+        "isolated_template_blocks": {
+          "cells": {
+            "AO21": 256,
+            "AO22": 1248,
+            "DFF": 480,
+            "MUX": 32,
+            "OR8": 96
+          },
+          "folded": 148352,
+          "regular": 205696
+        },
+        "literal_blocks": 164438,
+        "local_round_shifts": 6,
+        "longest_select_ticks": 139,
+        "occupied_chunks": 29,
+        "outputs": 608,
+        "read_ports": 3,
+        "width_blocks": 158,
+        "word_bits": 32,
+        "writable_words": 15
+      }
+    }
+  },
+  "rom": {
+    "connected": false,
+    "native_tested": true,
+    "reason": "Strength-preserving comparator returns and conversion exceed the binary timing reserve.",
+    "scope": "Two new fixed-table emitters. Existing mapped logic and external connections excluded.",
+    "selected": false,
+    "tables": {
+      "font5x7": {
+        "binary": {
+          "address_inputs": 11,
+          "binary_outputs": 5,
+          "decoder_blocks": 772228,
+          "depth_blocks": 6155,
+          "height_blocks": 122,
+          "initial_comparator_strength": null,
+          "local_setup_reserve_ticks": 942,
+          "logical_words": 1024,
+          "native": {
+            "addresses_tested": 15,
+            "backend": "interpreted",
+            "mean_ticks": 325.4,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "sample_ticks": 942,
+            "stable_at_end": true,
+            "transitions": 15,
+            "worst_ticks": 453
+          },
+          "nonair_blocks": 870192,
+          "occupied_chunks": 2695,
+          "parallel_read": true,
+          "payload_blocks": 97964,
+          "return_chain_ticks": 410,
+          "saved_world_verified": false,
+          "select_chain_ticks": 430,
+          "tower_ticks": 6,
+          "uses_container_entities": false,
+          "width_blocks": 102,
+          "writable": false
+        },
+        "strength": {
+          "address_inputs": 11,
+          "binary_outputs": 5,
+          "decoder_blocks": 772228,
+          "depth_blocks": 6217,
+          "height_blocks": 122,
+          "initial_comparator_strength": 0,
+          "local_setup_reserve_ticks": 3634,
+          "logical_words": 1024,
+          "native": {
+            "addresses_tested": 15,
+            "backend": "interpreted",
+            "mean_ticks": 1219.9333333333334,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "sample_ticks": 3634,
+            "stable_at_end": true,
+            "transitions": 15,
+            "worst_ticks": 2427
+          },
+          "nonair_blocks": 845946,
+          "occupied_chunks": 2966,
+          "parallel_read": true,
+          "payload_blocks": 73718,
+          "return_chain_ticks": 3102,
+          "saved_world_verified": false,
+          "select_chain_ticks": 430,
+          "tower_ticks": 6,
+          "uses_container_entities": false,
+          "width_blocks": 116,
+          "writable": false
+        }
+      },
+      "round_constants": {
+        "binary": {
+          "address_inputs": 6,
+          "binary_outputs": 32,
+          "decoder_blocks": 29768,
+          "depth_blocks": 395,
+          "height_blocks": 64,
+          "initial_comparator_strength": null,
+          "local_setup_reserve_ticks": 188,
+          "logical_words": 64,
+          "native": {
+            "addresses_tested": 64,
+            "backend": "interpreted",
+            "mean_ticks": 75.1875,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "sample_ticks": 188,
+            "stable_at_end": true,
+            "transitions": 64,
+            "worst_ticks": 85
+          },
+          "nonair_blocks": 75432,
+          "occupied_chunks": 175,
+          "parallel_read": true,
+          "payload_blocks": 45664,
+          "return_chain_ticks": 26,
+          "saved_world_verified": false,
+          "select_chain_ticks": 36,
+          "tower_ticks": 30,
+          "uses_container_entities": false,
+          "width_blocks": 102,
+          "writable": false
+        },
+        "strength": {
+          "address_inputs": 6,
+          "binary_outputs": 32,
+          "decoder_blocks": 29768,
+          "depth_blocks": 457,
+          "height_blocks": 64,
+          "initial_comparator_strength": 0,
+          "local_setup_reserve_ticks": 384,
+          "logical_words": 64,
+          "native": {
+            "addresses_tested": 64,
+            "backend": "interpreted",
+            "mean_ticks": 193.359375,
+            "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+            "sample_ticks": 384,
+            "stable_at_end": true,
+            "transitions": 64,
+            "worst_ticks": 282
+          },
+          "nonair_blocks": 64590,
+          "occupied_chunks": 203,
+          "parallel_read": true,
+          "payload_blocks": 34822,
+          "return_chain_ticks": 222,
+          "saved_world_verified": false,
+          "select_chain_ticks": 36,
+          "tower_ticks": 30,
+          "uses_container_entities": false,
+          "width_blocks": 116,
+          "writable": false
+        }
+      }
+    }
+  },
+  "scope": "Storage and isolated devices only. Chunk projections use their common origin.",
+  "serial": {
+    "backing_bytes": 4096,
+    "backing_lines": 512,
+    "cache_payload_blocks": 41864,
+    "cache_tag_valid_rank_bits": 104,
+    "cache_ways": 8,
+    "connected": false,
+    "immediate_parallel_miss": false,
+    "known_payload_blocks": 760712,
+    "line_bytes": 8,
+    "line_inputs": [
+      "sample",
+      "advance",
+      "clear",
+      "set"
+    ],
+    "line_nonair_blocks": 1404,
+    "line_size": [
+      147,
+      2,
+      9
+    ],
+    "missing_costs": [
+      "line-select wiring",
+      "clock control",
+      "serial conversion",
+      "tags and LRU logic"
+    ],
+    "payload_cache_bytes": 64,
+    "phase_ticks": 14,
+    "phases_per_shift": 4,
+    "reason": "A miss or write shifts 64 bits before the canonical line position is restored.",
+    "scope": "Physical line and payload cache, traffic model only for replacement and transfers.",
+    "selected": false,
+    "serial_outputs": 1,
+    "serial_ticks_per_miss": 3584,
+    "tag_bits_per_line": 9,
+    "traffic": {
+      "resident": {
+        "hits": 24,
+        "line_transfers": 8,
+        "misses": 8,
+        "serial_ticks": 28672,
+        "shifts": 512
+      },
+      "sequential": {
+        "hits": 16,
+        "line_transfers": 16,
+        "misses": 16,
+        "serial_ticks": 57344,
+        "shifts": 1024
+      },
+      "thrashing": {
+        "hits": 0,
+        "line_transfers": 32,
+        "misses": 32,
+        "serial_ticks": 114688,
+        "shifts": 2048
+      },
+      "write_through": {
+        "hits": 31,
+        "line_transfers": 32,
+        "misses": 1,
+        "serial_ticks": 114688,
+        "shifts": 2048
+      }
+    }
+  },
+  "source_digest": "c90c1990ecdafc8e692e1ab3290a6093189a552a18296dbbfc4f38148a556c02",
+  "world_placed": false
+}
