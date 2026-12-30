@@ -213,6 +213,17 @@ def test_compact_generator_stops_unsafe_runs_before_streaming_the_checked_wires(
 
         monkeypatch.setattr(generator, "write_placement_stages", consume)
         with monkeypatch.context() as patch:
+            patch.setattr(system, "finalize_prepared_system",
+                          lambda *a, **k: pytest.fail("route-only started a block union"))
+            no_save = {**config, "generator": {**config["generator"], "route_only": True}}
+            result = generator._generate_machine(target, no_save, BuildPlan(), logic_factory=factory)
+            assert not result.system_metadata["world_written"]
+            assert result.system_metadata["wired_timing"]["static_violations"] == []
+            assert result.system_metadata["wired_footprint"]["computer"]["occupied_horizontal_chunks"] > 0
+            assert not received and not target.exists() and not result.written_blocks
+            assert not result.stage_counts and result.world_validation == {"status": "not-run"}
+            assert (build / "wired-footprint.json").is_file() and (build / "wired-timing.json").is_file()
+        with monkeypatch.context() as patch:
             timing = machine_timing.machine_timing
             patch.setattr(machine_timing, "machine_timing", lambda *a, **k:
                           dict(timing(*a, **k), static_violations=["u_pipeline"]))
@@ -368,6 +379,29 @@ def test_component_cache_must_be_outside_the_world(tmp_path):
     with pytest.raises(generator.WorldWriteError, match="separate directories"):
         generator.write_available_placements(tmp_path / "world", config, None)
     assert not (tmp_path / "world").exists()
+
+
+def test_route_only_cli_has_its_own_report_and_never_targets_the_save(tmp_path, monkeypatch):
+    destination = tmp_path / "save"
+    report = tmp_path / "routed.json"
+    args = ["generate", "--world", str(destination), "--route-only"]
+    with pytest.raises(SystemExit):
+        cli.main(args + ["--check-only"])
+    with pytest.raises(ValueError, match="compact generator"):
+        cli.main(args + ["--logic-backend", "flat"])
+    with pytest.raises(ValueError, match="outside"):
+        cli.main(args + ["--manifest", str(destination / "manifest.json")])
+    def route(path, config, plan):
+        assert config["generator"]["route_only"]
+        return generator.GenerationResult(0, {"world_written": False}, {}, {"status": "not-run"})
+    monkeypatch.setattr(cli, "write_available_placements", route)
+    monkeypatch.setattr(cli, "build_plan", lambda cfg: object())
+    monkeypatch.setattr(cli, "manifest", lambda cfg, plan: {})
+    assert cli.main(args + ["--manifest", str(report)]) == 0
+    data = json.loads(report.read_text())
+    assert data["physical_generation_status"] == "routed-static-checks-only"
+    assert data["world_written"] is False and data["written_placements"] == 0
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize("free,expected", [(8 << 30, 0), ((8 << 30)-1, 1)])

@@ -224,6 +224,16 @@ The separate minimum sizes include the controller's two stored clock layouts.
 The complete machine dimensions appear in `wired-footprint.json` after
 logic placement and wiring.
 
+For a complete routing and static timing pass with no save, use
+`shamaos generate --world build/ShamaOS --route-only --manifest build/routed.json`.
+This requires the bounded backend. It can be expensive because it maps and
+places every component. Use `--check-only` for the lightweight check.
+Keep the manifest, build directory and checkpoints outside the destination.
+The route-only command writes the footprint, timing and placement reports but
+stops before the full block union, casing, Anvil writer or runtime tests. Its
+manifest explicitly records zero world writes. A successful routing report
+alone cannot qualify a release.
+
 Run the following command only when ready to generate the entire PC. Choose
 an empty destination or a closed disposable save created by this generator.
 The command creates a new superflat save itself when needed.

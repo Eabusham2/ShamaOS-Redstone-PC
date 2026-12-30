@@ -57,8 +57,11 @@ def _parser() -> argparse.ArgumentParser:
     gen.add_argument("--checkpoint-dir", help="resume the compact bounded computer from a trusted local directory")
     gen.add_argument("--yosys", help="path to the Yosys 0.33 executable for the clock-control layout")
     gen.add_argument("--build-dir", help="directory for wiring reports, geometry checks and default checkpoints")
-    gen.add_argument("--check-only", action="store_true",
-                     help="check compact build inputs without synthesis, placement or world creation")
+    stop = gen.add_mutually_exclusive_group()
+    stop.add_argument("--check-only", action="store_true",
+                      help="check compact build inputs without synthesis, placement or world creation")
+    stop.add_argument("--route-only", action="store_true",
+                      help="place and time the complete compact circuit without creating a Minecraft save")
 
     create = sub.add_parser("create-world", help="create a Java 1.20.4 grass superflat world with protected ground")
     create.add_argument("--world", required=True)
@@ -193,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "generate":
         config = resolve_world_surface(load_config(args.config), args.world)
         settings = config.setdefault("generator", {})
+        # Only a command-line request can suppress the requested save.
+        settings.pop("route_only", None)
         defaults = config.get("generate", {})
         backend = args.logic_backend or ("bounded" if args.checkpoint_dir else
             settings.get("logic_backend", defaults.get("logic_backend", "flat")))
@@ -215,6 +220,14 @@ def main(argv: list[str] | None = None) -> int:
             settings.pop("checkpoint_dir", None)
         if args.yosys:
             settings["yosys"] = args.yosys
+        if args.route_only:
+            if "checkpoint_dir" not in settings:
+                raise ValueError("--route-only requires the compact generator with a checkpoint directory")
+            destination = Path(args.world).resolve()
+            output = Path(args.manifest).resolve()
+            if output == destination or destination in output.parents:
+                raise ValueError("keep the routing manifest outside the world destination")
+            settings["route_only"] = True
         if args.check_only:
             if "checkpoint_dir" not in settings:
                 raise ValueError("--check-only requires the compact generator with a checkpoint directory")
@@ -232,6 +245,14 @@ def main(argv: list[str] | None = None) -> int:
         plan = build_plan(config)
         result = write_available_placements(args.world, config, plan)
         m = manifest(config, plan)
+        if settings.get("route_only"):
+            m.update(physical_generation_status="routed-static-checks-only",
+                     system_build=result.system_metadata, written_placements=0, world_written=False,
+                     stage_counts={}, world_validation=result.world_validation,
+                     runtime_validation={"status": "not-run"})
+            write_manifest(args.manifest, m)
+            print("Routing complete. No save written. Disk readback and runtime validation remain outstanding.")
+            return 0
         m["physical_generation_status"] = (
             "generated-topology-readback-verified"
             if result.world_validation.get("status") == "passed"

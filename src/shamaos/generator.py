@@ -751,6 +751,8 @@ def write_available_placements(
     named SoC ports to every physical fabric.
     """
     options = config.get("generator", {})
+    if options.get("route_only") and not options.get("checkpoint_dir"):
+        raise ValueError("routing without a save requires compact placement checkpoints")
     if options.get("checkpoint_dir") is not None:
         from .machine_build import check_inputs, machine_factory
         if options.get("logic_backend") != "bounded":
@@ -840,11 +842,14 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
     )
     if config["world"]["minecraft_version"] != "1.20.4" or config["world"]["data_version"] != 3700 or config["world"]["dimension"] != "minecraft:overworld":
         raise WorldWriteError("native generation requires Java 1.20.4 / DataVersion 3700 / overworld")
+    route_only = config.get("generator", {}).get("route_only", False)
+    if route_only and logic_factory is None:
+        raise ValueError("route-only requires a compact placement factory")
     preflight = generation_preflight(config, world_path=world_path)
     write_manifest(build_dir / "generation-preflight.json", preflight)
     if preflight["capacity_contract"]["status"] != "passed":
         raise WorldWriteError("full generation violates the literal capacity contract: " + "; ".join(preflight["capacity_contract"]["errors"]))
-    if not preflight["storage_minimum_fits_available_disk"]:
+    if not route_only and not preflight["storage_minimum_fits_available_disk"]:
         raise WorldWriteError("insufficient disk even for the storage-only Anvil lower bound; see generation-preflight.json")
     selected, prepared, footprint, timing = _connect_devices(config, build_dir, logic_factory)
     if selected is not config:
@@ -852,9 +857,12 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
         plan.components[:] = build_plan(config).components
         preflight = generation_preflight(config, world_path=world_path)
         write_manifest(build_dir / "generation-preflight.json", preflight)
-        if preflight["capacity_contract"]["status"] != "passed" or not preflight["storage_minimum_fits_available_disk"]:
+        if (preflight["capacity_contract"]["status"] != "passed"
+                or (not route_only and not preflight["storage_minimum_fits_available_disk"])):
             raise WorldWriteError("alternate storage layout fails capacity or disk preflight")
     options = config.get("generator", {})
+    if route_only and (getattr(prepared, "fabric_routes", None) is None or not timing or not footprint):
+        raise WorldWriteError("route-only needs complete device wiring, footprint and static timing")
     if getattr(prepared, "fabric_routes", None) is not None:
         bind_component_bounds(plan, prepared.logic)
         write_manifest(build_dir / "wired-footprint.json", footprint)
@@ -867,6 +875,12 @@ def _generate_machine(world_path, config, plan, *, logic_factory=None):
         total = footprint["computer"]
         print(f"[footprint] {total['occupied_horizontal_chunks']:,} occupied chunks, "
               f"{total['chunk_width']:,} x {total['chunk_depth']:,} enclosing chunks", flush=True)
+        if route_only:
+            # The measured X/Z union and actual static paths are available
+            # here. Exact block readback and native execution are later gates.
+            return GenerationResult(written_blocks=0, stage_counts={}, world_validation={"status": "not-run"},
+                system_metadata={**prepared.metadata, "generation_preflight": preflight,
+                                 "world_written": False, "runtime_validation": {"status": "not-run"}})
         disk = Path(world_path).resolve()
         while not disk.exists():
             disk = disk.parent
