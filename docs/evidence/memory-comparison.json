@@ -51,7 +51,7 @@
       "u_input": 6284.7,
       "u_input_capture": 6103.45
     },
-    "planning_digest": "7f36ef077ebdd826c2a82b221852cfa1cbfefd67c5db335c3db5a636e4b4ea87",
+    "planning_digest": "a87c51266c7a03e572acfb4ce46d28bbd563ac20a96d3c115d716a6e10f45441",
     "register_bits": {
       "u_cpu": 2469,
       "u_display_bridge": 331,
@@ -160,7 +160,7 @@
   },
   "firmware_sha256": "2fa0337098a666ea03a68517da5b8aec98ee6081afbf8cb038f713930d6491ea",
   "full_placement": false,
-  "hardware_revision": "5e5b9795fe21b4988cf179fbe0ae5c31bfbd8609",
+  "hardware_revision": "fb8afa022307231ad7f5bdb317efcdd5950c69f8",
   "in_game_verified": false,
   "matched_layouts": {
     "counts": {
