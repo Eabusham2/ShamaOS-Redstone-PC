@@ -1,11 +1,36 @@
 import re
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
 import shamaos.synthesis as synthesis
+
+
+def test_windows_checkout_uses_the_same_source_keys_and_script_paths(monkeypatch):
+    """Reproduce the Windows preflight bug even on the Linux push runner."""
+    from shamaos import machine_build
+
+    class WindowsPath(PureWindowsPath):
+        def rglob(self, pattern):
+            assert self.name == "rtl" and pattern == "*"
+            yield self / "shama_soc.sv"
+            yield self / "tb_soc.sv"
+
+        def resolve(self):
+            return self
+
+    root = WindowsPath(r"D:\ShamaOS PC")
+    monkeypatch.setattr(machine_build.cp, "sha", lambda p: p.name)
+    assert machine_build._sources(root) == {
+        "rtl/shama_soc.sv": "shama_soc.sv",
+        "synth/redstone.ys": "redstone.ys",
+        "synth/redstone_aig.ys": "redstone_aig.ys",
+        "synth/redstone.lib": "redstone.lib",
+    }
+    monkeypatch.setattr(synthesis, "Path", WindowsPath)
+    assert synthesis._quote_yosys(root / "rtl" / "shama_soc.sv") == '"D:/ShamaOS PC/rtl/shama_soc.sv"'
 
 
 @pytest.mark.parametrize("help_text,expected", [("    -fast\n      fast mapping\n", True), ("    -g type\n", False)])

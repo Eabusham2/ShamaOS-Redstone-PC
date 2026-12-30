@@ -39,7 +39,7 @@ jobs:
           yowasp-yosys -V || exit /b 1
           python -m shamaos generate --world "build\Empty destination" --check-only --yosys yowasp-yosys || exit /b 1
           if exist "build\Empty destination" exit /b 1
-          python -m pytest -q -ra tests/test_yosys_portability.py tests/test_sequential_lowering.py tests/test_synthesis.py tests/test_machine_build.py::test_compact_preflight_refuses_a_foreign_level_before_synthesis
+          python -m pytest -q -ra tests/test_yosys_portability.py tests/test_sequential_lowering.py tests/test_synthesis.py tests/test_machine_build.py::test_compact_preflight_refuses_a_foreign_level_before_synthesis tests/test_machine_build.py::test_mapping_source_keys_ignore_benches_and_include_cell_library
 
   test:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-synth]')

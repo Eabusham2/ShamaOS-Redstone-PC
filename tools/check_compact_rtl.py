@@ -74,9 +74,9 @@ def read_hierarchy(yosys="yosys", *, optimize=False):
     before = machine_build._sources(ROOT)
     with tempfile.TemporaryDirectory(prefix="shamaos-source-") as directory:
         output = Path(directory) / "soc.json"
-        command = "read_verilog -sv -defer -I rtl " + " ".join(str(p.relative_to(ROOT)) for p in sources)
+        command = "read_verilog -sv -defer -I rtl " + " ".join(p.relative_to(ROOT).as_posix() for p in sources)
         cleanup = "opt -fast" if optimize else "opt_clean"
-        command += f'; hierarchy -check -top shama_soc; proc; {cleanup}; check -assert; write_json "{output}"'
+        command += f'; hierarchy -check -top shama_soc; proc; {cleanup}; check -assert; write_json "{output.as_posix()}"'
         result = subprocess.run([tool["path"], "-Qq", "-p", command], cwd=ROOT, timeout=300,
                                 capture_output=True, text=True)
         if result.returncode:

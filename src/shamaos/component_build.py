@@ -88,7 +88,8 @@ def place_component(mapped: Path, top: str, directory: Path, *, progress=None, r
             raise ValueError("component build files must remain in their working directory")
         checkpoint.verify_loaded_sources()
         checkpoint.verify_files(checkpoint.BOOT_SOURCES)
-        sources = {str(Path(p).relative_to(checkpoint.PACKAGE)): v for p, v in checkpoint.BOOT_SOURCES.items()}
+        sources = {Path(p).relative_to(checkpoint.PACKAGE).as_posix(): v
+                   for p, v in checkpoint.BOOT_SOURCES.items()}
         mapped_digest = checkpoint.sha(mapped)
         producer = checkpoint.emitter_source_pins()
         identity = dict(schema="shama-component-v1", top=top, map_sha256=mapped_digest,

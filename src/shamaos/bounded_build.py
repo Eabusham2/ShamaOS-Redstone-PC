@@ -54,7 +54,7 @@ def _file_sha(path: Path) -> str:
 def _source_hashes() -> dict[str, str]:
     paths = [Path(__file__), *(Path(module.__file__) for module in _SOURCE_MODULES)]
     root = Path(__file__).resolve().parent
-    return {str(path.resolve().relative_to(root)): _file_sha(path) for path in paths}
+    return {path.resolve().relative_to(root).as_posix(): _file_sha(path) for path in paths}
 
 
 def _check_mapping(path: Path, expected: str) -> str:

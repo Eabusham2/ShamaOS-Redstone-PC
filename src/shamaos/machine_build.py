@@ -67,7 +67,9 @@ def _sources(root):
     files = [p for p in (root / "rtl").rglob("*") if p.suffix in (".v", ".sv", ".svh", ".vh")
              and not p.name.startswith("tb_")]
     files.extend(root / "synth" / n for n in ("redstone.ys", "redstone_aig.ys", "redstone.lib"))
-    return {str(p.relative_to(root)): cp.sha(p) for p in sorted(files)}
+    # SOC_RTL_FILES and the extra preflight inputs use repository paths.
+    # Windows backslashes would make every required RTL file look absent.
+    return {p.relative_to(root).as_posix(): cp.sha(p) for p in sorted(files)}
 
 
 def _check_rtl(root, executable):
@@ -567,7 +569,8 @@ def machine_factory(directory, *, reserve_bytes=8 << 30, progress=_report, devic
                 raise ValueError("the compact machine has its own measured layout policy")
             artifacts, shell = map_machine(root, directory, yosys, reserve_bytes=reserve_bytes, progress=progress)
             surface = minimum_build_y - 1
-            source_pins = {str(Path(path).relative_to(cp.PACKAGE)): value for path, value in cp.BOOT_SOURCES.items()}
+            source_pins = {Path(path).relative_to(cp.PACKAGE).as_posix(): value
+                           for path, value in cp.BOOT_SOURCES.items()}
             policy = _digest(dict(source=source_pins, surface=surface, roof=PARTITION_ROOF))
             base = directory / "components" / policy
             # The shell is always pinned to the entire set of maps. Child

@@ -27,6 +27,13 @@ tests](../tests/test_sequential_lowering.py) exercise the reported
 register's synchronous reset priority. The current flash design also removes
 the standalone filesystem circuit from the production partitions.
 
+The [Windows preflight](https://github.com/Eabusham2/ShamaOS-Redstone-PC/actions/runs/52681420660)
+exposed a path mismatch. The checkout had all 25 required RTL sources, but
+Windows separated path components with backslashes and the required list used
+forward slashes. The generator now uses repository-style paths in its source
+inventory and in Yosys scripts. The Windows check exercises an editable install,
+an empty destination with spaces and real ABC mapping of a small register circuit.
+
 The [failing push run](https://github.com/Eabusham2/ShamaOS-Redstone-PC/actions/runs/52422535588)
 had a separate Icarus 12 problem. Evaluating `$bits(byte_address)` in a
 parameter override produced a two-bit child port. All 15 flash cases and both

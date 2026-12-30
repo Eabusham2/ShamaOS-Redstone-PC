@@ -216,7 +216,9 @@ class MacroInstance:
 
 
 def _quote_yosys(path: str | Path) -> str:
-    return '"' + str(Path(path).resolve()).replace('\\', '\\\\').replace('"', '\\"') + '"'
+    # Both native Yosys and YoWASP accept forward slashes on Windows.
+    # Keep escaping literal backslashes that are part of POSIX filenames.
+    return '"' + Path(path).resolve().as_posix().replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
 @lru_cache(maxsize=16)
@@ -334,7 +336,7 @@ def synthesize_json(
 
     try:
         proc = subprocess.run(
-            [yosys, "-q", "-s", str(script_path)],
+            [yosys, "-q", "-s", script_path.as_posix()],
             cwd=root,
             text=True,
             stdout=subprocess.PIPE,
