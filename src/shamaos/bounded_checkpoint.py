@@ -306,8 +306,12 @@ def geometry_reader(size, path=None):
     if path is not None:
         from .geometry_archive import ChunkedReader, MAGIC
         with Path(path).open("rb") as source:
-            if source.read(len(MAGIC)) == MAGIC:
-                return ChunkedReader
+            signature = source.read(len(MAGIC))
+        if signature == MAGIC:
+            return ChunkedReader
+        if signature == b"SHAMA-TEMPLATE\x00\x01":
+            from .direct_tiles import TemplateReader
+            return TemplateReader
     if size >= _LARGE_GEOMETRY_BYTES:
         from .geometry_reader import GeometryReader as CompactReader
         return CompactReader
