@@ -166,10 +166,11 @@ def main(argv: list[str] | None = None) -> int:
             print(report["scope"])
             if config.get("generator",{}).get("compact_regular_layout"):
                 from .size_floor import current_estimate, minimum_machine_size
-                floor = minimum_machine_size(report["devices"],compact_clock=mode!="reference")
-                summary["machine_lower_bound"] = floor
                 from .board_recipe import measured_board
                 measured_layout = measured_board(geometry_from_config(config), mode)
+                floor = minimum_machine_size(report["devices"],compact_clock=mode!="reference",
+                         narrow_clock=bool(measured_layout and measured_layout.get("narrow_clock")))
+                summary["machine_lower_bound"] = floor
                 if not measured_layout:
                     print(f"This planning candidate needs at least {floor['minimum_chunk_width']:,} × "
                           f"{floor['minimum_chunk_depth']:,} enclosing chunks and "

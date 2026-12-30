@@ -50,6 +50,30 @@
       "stream_sha256": "7e2bf5269a500deec44e4a8dbcd910240f8023b77cae967176d8ba413c2e55b9",
       "template_sha256": "969d47d63eb833d4206cc9be7bf34e0a61b13b6894d09b1a624256e28ed37ca8",
       "trace_sha256": "5f4aaa806aa1f7cd120cc9617e70eec9b546ec6cbbe5b4f16f8efecea506f37c"
+    },
+    "narrow": {
+      "assertions": 256,
+      "blocks": 392648,
+      "clock_pulses": 4,
+      "samples": 14562,
+      "scenario_sha256": "417beafabdd8b8295bf6a692828d0cd342c7a1a9f3fd476edd1e5a6730d6f629",
+      "settled": true,
+      "signals": 128,
+      "static": {
+        "latency_ticks": 14313,
+        "layout": "02934188f5b618f2fee3bfcdb09e874832209fb66c1d3ff6652e175cbfd15c76",
+        "longest_dust_run": 13,
+        "output_ticks": 4,
+        "register_ticks": 7,
+        "registers": 64,
+        "runtime_verified": false,
+        "skew_ticks": 0,
+        "source_to_clock_ticks": 14302,
+        "traced_positions": 192996
+      },
+      "stream_sha256": "b1a71ab7e7c7525ad11184461b09e2fa01a5f2e0aba9da033727f23a491cb3ed",
+      "template_sha256": "02934188f5b618f2fee3bfcdb09e874832209fb66c1d3ff6652e175cbfd15c76",
+      "trace_sha256": "5f4aaa806aa1f7cd120cc9617e70eec9b546ec6cbbe5b4f16f8efecea506f37c"
     }
   },
   "scope": "Clock distribution and output registers with driven data pins",

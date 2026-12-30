@@ -47,10 +47,13 @@ def _stored_clock(control, counter):
     rows = {}
     limits = None
     digest = sha256(counter).hexdigest()
-    compact = digest == raw_counter.COMPACT_SHA
+    narrow = digest == raw_counter.NARROW_SHA
+    compact = narrow or digest == raw_counter.COMPACT_SHA
     folded = compact or digest == raw_counter.FOLDED_SHA
     for packed,source in ((control,clock_control),(counter,raw_counter)):
         required = source.COMPACT_SHA if compact else source.FOLDED_SHA if folded else source.TEMPLATE_SHA
+        if narrow and source is raw_counter:
+            required=raw_counter.NARROW_SHA
         if sha256(packed).hexdigest() != required:
             raise ValueError("unrecognized clock data for size floor")
         with lzma.open(BytesIO(packed),"rb") as stream:
@@ -62,7 +65,7 @@ def _stored_clock(control, counter):
                 if folded:
                     # The control tower keeps its own frame. Only the east
                     # and north limits of the counter change.
-                    dx, dz = clock_control._counter_offset(compact)
+                    dx, dz = clock_control._counter_offset(compact,narrow)
                     east -= dx
                     north += dz
                     limits["child_origins"]["u_raw_counter"][2] += dz
@@ -101,23 +104,27 @@ def _stored_clock(control, counter):
                 checked_alignments=256)
 
 
-def clock_size(*, compact_clock=False):
+def clock_size(*, compact_clock=False,narrow_clock=False):
     from .hardware import clock_control,raw_counter
+    if narrow_clock:
+        if not compact_clock:
+            raise ValueError("narrow clock needs compact clock")
+        return dict(_stored_clock(clock_control.COMPACT_TEMPLATE.read_bytes(),raw_counter.NARROW_TEMPLATE.read_bytes()))
     prefix = "COMPACT_TEMPLATE" if compact_clock else "FOLDED_TEMPLATE"
     return dict(_stored_clock(*(getattr(m,prefix).read_bytes() for m in (clock_control, raw_counter))))
 
 
-def clock_shift(translation, *, compact_clock=False):
+def clock_shift(translation, *, compact_clock=False,narrow_clock=False):
     """Closest minimum, leaving the console clearance at least as large."""
-    counts = clock_size(compact_clock=compact_clock)["counts"]
+    counts = clock_size(compact_clock=compact_clock,narrow_clock=narrow_clock)["counts"]
     _,_,_,x,z = min((counts[(translation.x+dx)%16][(translation.z+dz)%16],
                      abs(dx)-dz,abs(dz),dx,dz) for dx in range(-8,8) for dz in range(-15,1))
     return x,z
 
 
-def minimum_machine_size(devices, *, compact_clock=False):
+def minimum_machine_size(devices, *, compact_clock=False, narrow_clock=False):
     """A lower bound for the compact command with the pinned clock island."""
-    clock = clock_size(compact_clock=compact_clock)
+    clock = clock_size(compact_clock=compact_clock,narrow_clock=narrow_clock)
     clock.pop("counts")
     # The device clearance preserves a chunk boundary between the logic
     # envelope and fixed devices. No clock column can count twice.

@@ -514,10 +514,11 @@ def test_fixed_footprint_and_final_projection_share_the_real_devices(tmp_path, m
     floor = result["machine_lower_bound"]
     assert not floor["measured_complete_machine"] and floor["clock_control"]["checked_alignments"] == 256
     assert result["planning_profile"]["profile"]=="balanced" and result["planning_profile"]["staggered"]
-    assert floor["minimum_chunk_width"] == 1275 and floor["minimum_chunk_depth"] == 243
+    narrow = result.get("connected_measurement",{}).get("narrow_clock",False)
+    assert floor["minimum_chunk_width"] == (480 if narrow else 1275) and floor["minimum_chunk_depth"] == 243
     assert floor["minimum_chunk_depth"] == (floor["clock_control"]["minimum_chunk_depth"] +
                                              result["fixed_footprint"]["devices"]["chunk_depth"])
-    assert floor["minimum_occupied_chunks"] == 39_719
+    assert floor["minimum_occupied_chunks"] == (33_882 if narrow else 39_719)
     assert floor["minimum_occupied_chunks"] == (floor["clock_control"]["least_stored_chunks"] +
                                                   result["fixed_footprint"]["devices"]["occupied_horizontal_chunks"])
     report = result["fixed_footprint"]

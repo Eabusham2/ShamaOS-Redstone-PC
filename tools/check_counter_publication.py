@@ -18,7 +18,7 @@ from tempfile import TemporaryDirectory
 
 from shamaos.hardware.clock_control import place_clock_control
 from shamaos.hardware.counter_publication import _pins, _network, _walk, _key, _X, _Y, publication
-from shamaos.hardware.logic import template_for
+from shamaos.hardware.logic import _pose_block, template_for
 from shamaos.hardware.pulse import rotate_point, rotate_block
 from shamaos.model import Vec3
 from shamaos.system_build import clock_control_artifacts, synthesize_partition
@@ -49,12 +49,15 @@ def extract(control):
     selected.update(p-_Y for p in seen)
     for i,row in enumerate(header["auxiliary"][21:],21):
         origin = Vec3(*row["origin"])
+        mirrored = row.get("mirror",False)
         for op in template_for(row["type"]).emitter(Vec3(0,0,0),"clock"):
             delta = rotate_point(op.pos,row["rotation"])
-            p = origin.offset(delta.x,delta.y,delta.z)
+            p = origin.offset(-delta.x if mirrored else delta.x,delta.y,delta.z)
             index = _key(p.x,p.y,p.z)
             state = header["palette"][blocks[index]]
             expected = rotate_block(op.block,row["rotation"])
+            if mirrored:
+                expected = _pose_block(expected,True,0)
             if state!=dict(name=expected.name,properties=dict(expected.properties)):
                 raise ValueError("publication cell does not match the pinned physical template")
             selected.add(index)
@@ -132,8 +135,8 @@ def verify(traces,proof,length):
             raise ValueError(f"publication pulse or value mismatch at bit {bit}")
 
 
-def measure(path,runner,folder,compact):
-    control = place_clock_control(path,clock_control_artifacts(path),folded=True,compact_clock=compact)
+def measure(path,runner,folder,compact,*,narrow=False):
+    control = place_clock_control(path,clock_control_artifacts(path),folded=True,compact_clock=compact,narrow_clock=narrow)
     proof = publication(control)
     pins,palette,blocks = extract(control)
     count = len(blocks)
@@ -163,6 +166,7 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runner",type=Path,required=True)
     parser.add_argument("--report",type=Path,required=True)
+    parser.add_argument("--narrow",action="store_true",help="also replay the folded three-plane layout")
     args = parser.parse_args()
     with TemporaryDirectory() as temp:
         directory = Path(temp)
@@ -170,6 +174,10 @@ if __name__=="__main__":
         synthesize_partition(ROOT,"shama_clock_control",source)
         records = {k:measure(source,args.runner.resolve(),directory,v)
                    for k,v in (("folded",False),("compact",True))}
+        if args.narrow:
+            records["narrow"]=measure(source,args.runner.resolve(),directory,True,narrow=True)
+            if records["narrow"]["trace_sha256"]!=records["compact"]["trace_sha256"]:
+                raise ValueError("three-tier counter changed a publication waveform")
     report = dict(scope="Clock distribution and output registers with driven data pins",
                   engine=REVISION,backend="interpreted",world_generated=False,
                   complete_machine_runtime_verified=False,layouts=records)

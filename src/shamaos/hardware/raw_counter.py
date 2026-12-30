@@ -176,6 +176,13 @@ COMPACT_SHA = "59fe1955e386bb44cc864245f40aa57c26a2c225338d9d609665a041a59fd02a"
 COMPACT_DEPTH_SAVED = FOLDED_DEPTH_SAVED + 64
 COMPACT_WIDTH_SAVED = FOLDED_WIDTH_SAVED + 319
 COMPACT_LITERAL_BLOCKS = FOLDED_LITERAL_BLOCKS - 17034
+# An additional three-tier layout retains the compact STEP and receipt
+# frame. Width savings, like COMPACT_WIDTH_SAVED, use the original east edge.
+NARROW_TEMPLATE = TEMPLATE.with_name("narrow_counter.blocks.xz")
+NARROW_SHA = "02934188f5b618f2fee3bfcdb09e874832209fb66c1d3ff6652e175cbfd15c76"
+NARROW_WIDTH_SAVED = 16234
+NARROW_LITERAL_BLOCKS = 1663218
+NARROW_TOP = 137
 RECORD = Struct("<hhhH")
 RECEIPT_CLOCK = Vec3(-42,-59,412)
 RECEIPT_VALID = Vec3(-32,-59,412)
@@ -190,7 +197,11 @@ RELEASE_GEOMETRY_SHA256 = "6862df7f4b29ac6fbb5e3d5a7b05615ab39adf403c1bbb7c936a0
 LITERAL_BLOCKS = 2088968
 
 
-def _layout(folded, compact_clock):
+def _layout(folded, compact_clock, narrow_clock=False):
+    if narrow_clock:
+        if not (folded and compact_clock):
+            raise ValueError("narrow clock requires the compact folded controller")
+        return NARROW_TEMPLATE, NARROW_SHA
     if compact_clock:
         if not folded:
             raise ValueError("compact clock requires the folded counter")
@@ -278,21 +289,24 @@ class RawCounterPartition:
     maximum_y: int
     folded: bool = False
     compact_clock: bool = False
+    narrow_clock: bool = False
     top = "shama_raw_counter"
 
     @property
     def literal_blocks(self):
+        if self.narrow_clock:
+            return NARROW_LITERAL_BLOCKS
         if self.compact_clock:
             return COMPACT_LITERAL_BLOCKS
         return FOLDED_LITERAL_BLOCKS if self.folded else LITERAL_BLOCKS
 
     @classmethod
-    def from_mapped(cls, mapped, *, origin, surface_y, maximum_y, folded=False, compact_clock=False):
+    def from_mapped(cls, mapped, *, origin, surface_y, maximum_y, folded=False, compact_clock=False, narrow_clock=False):
         source = Path(mapped).resolve()
         source_identity = _identity(source)
         module, description = load_mapped_module(source, cls.top)
         roles = _counter_cells(module)
-        template, digest = _layout(folded, compact_clock)
+        template, digest = _layout(folded, compact_clock, narrow_clock)
         layout = template.read_bytes()
         if sha256(layout).hexdigest() != digest:
             raise ValueError("raw counter layout differs from its recorded placement")
@@ -308,7 +322,7 @@ class RawCounterPartition:
         paths = {bit for cell in module["cells"].values()
                  for pins in cell["connections"].values() for bit in pins if type(bit) is int}
         result = cls(source, description["container_sha256"], source_identity, layout, header,
-                     roles, types, len(paths), translation, surface_y, maximum_y, folded, compact_clock)
+                     roles, types, len(paths), translation, surface_y, maximum_y, folded, compact_clock, narrow_clock)
         result.audit()
         return result
 
@@ -317,7 +331,7 @@ class RawCounterPartition:
 
     @property
     def bounds(self):
-        return Box(self.point(self.metadata["min"]), self.point((self.metadata["max"][0],37,self.metadata["max"][2])))
+        return Box(self.point(self.metadata["min"]), self.point((self.metadata["max"][0], NARROW_TOP if getattr(self,"narrow_clock",False) else 37, self.metadata["max"][2])))
 
     @property
     def origin(self):
@@ -345,7 +359,7 @@ class RawCounterPartition:
         return updated
 
     def audit(self):
-        if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock)[1]:
+        if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock, self.narrow_clock)[1]:
             raise ValueError("raw counter layout differs from its recorded placement")
         if (_identity(self.mapped) != self.source_identity
                 or sha256(self.mapped.read_bytes()).hexdigest() != self.source_digest
@@ -368,9 +382,17 @@ class RawCounterPartition:
                 raise ValueError("inconsistent folded counter receipt")
             if self.compact_clock:
                 extra = self.metadata.get("compaction", {})
+                upper = [20195,37,4617]
+                if self.narrow_clock:
+                    stacked = self.metadata.get("stacking", {})
+                    if (stacked.get("source_sha256") != COMPACT_SHA
+                            or stacked.get("blocks_saved") != COMPACT_LITERAL_BLOCKS-NARROW_LITERAL_BLOCKS
+                            or stacked.get("bridge_count") != 6):
+                        raise ValueError("inconsistent three-tier counter binding")
+                    upper = [23706-NARROW_WIDTH_SAVED,NARROW_TOP,4617]
                 if (extra.get("source_sha256") != FOLDED_SHA
                         or extra.get("blocks_saved") != FOLDED_LITERAL_BLOCKS-COMPACT_LITERAL_BLOCKS
-                        or self.metadata["min"] != [-124,-60,3717] or self.metadata["max"] != [20195,37,4617]):
+                        or self.metadata["min"] != [-124,-60,3717] or self.metadata["max"] != upper):
                     raise ValueError("inconsistent compact counter receipt")
                 # No role or external contact may be silently relocated by
                 # changing the metadata after binding the compressed stream.
@@ -423,7 +445,8 @@ class RawCounterPartition:
                 "net_count":self.net_count,"routing_tracks":16*self.metadata["digit_router_tracks"],
                 "strategy":"native-zero-initialized-binary-counter",
                 "bounds":asdict(self.bounds),"literal_blocks":self.literal_blocks,
-                "mapped_source_sha256":self.source_digest,"layout_sha256":_layout(self.folded,self.compact_clock)[1],
+                "mapped_source_sha256":self.source_digest,"layout_sha256":_layout(self.folded,self.compact_clock,self.narrow_clock)[1],
+                **({"counter_levels":self.metadata["stacking"]} if self.narrow_clock else {}),
                 **({"compact_routes":self.metadata["compaction"]} if self.compact_clock else {}),
                 **({"folded_routes":self.metadata["folded"], "folded_native_runtime_verified":False}
                    if self.folded else {"receipt_native_geometry_sha256":RECEIPT_GEOMETRY_SHA256}),
@@ -445,17 +468,19 @@ class RawCounterPartition:
         local = set()
         kinds = Counter()
         literal_cells = 0
-        def count_cell(kind, origin, rotation=0):
+        mirrors = self.metadata.get("stacking", {}).get("mirrored_digits", ())
+        reflected = {cell for role,cell in self.role_to_cell.items() if role.partition(".")[0] in mirrors}
+        def count_cell(kind, origin, rotation=0, mirror=False):
             nonlocal literal_cells
             kinds[kind] += 1
             for block in template_for(kind).emitter(Vec3(0,0,0),"counter-cell"):
                 point = rotate_point(block.pos,rotation) if rotation else block.pos
-                local.add(origin.offset(point.x,point.y,point.z))
+                local.add(origin.offset(-point.x if mirror else point.x,point.y,point.z))
                 literal_cells += 1
         for name,origin in self.cell_origins.items():
-            count_cell(self.cell_types[name],origin)
+            count_cell(self.cell_types[name],origin,mirror=name in reflected)
         for item in self.metadata["auxiliary"][1:]:
-            count_cell(item["type"],self.point(item["origin"]),item["rotation"])
+            count_cell(item["type"],self.point(item["origin"]),item["rotation"],item.get("mirror",False))
         return local, kinds, literal_cells
 
     def native_cell_counts(self):

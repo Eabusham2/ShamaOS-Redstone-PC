@@ -56,7 +56,11 @@ def _layout(folded, compact_clock):
     return (FOLDED_TEMPLATE, FOLDED_SHA) if folded else (TEMPLATE, TEMPLATE_SHA)
 
 
-def _counter_offset(compact_clock):
+def _counter_offset(compact_clock,narrow_clock=False):
+    if narrow_clock:
+        if not compact_clock:
+            raise ValueError("narrow clock requires the compact wrapper")
+        return raw_counter.NARROW_WIDTH_SAVED, raw_counter.COMPACT_DEPTH_SAVED
     if compact_clock:
         return raw_counter.COMPACT_WIDTH_SAVED, raw_counter.COMPACT_DEPTH_SAVED
     return raw_counter.FOLDED_WIDTH_SAVED, raw_counter.FOLDED_DEPTH_SAVED
@@ -232,6 +236,8 @@ def check_compact_step(folded, compact):
 def _counter_profile(layout):
     """The high reset receipt stays west of the low, repeated counter cells."""
     digest = sha256(layout).hexdigest()
+    if digest == raw_counter.NARROW_SHA:
+        return raw_counter.NARROW_TOP, max(p.x for p in raw_counter.RECEIPT_PORTS.values())
     if digest in (raw_counter.FOLDED_SHA,raw_counter.COMPACT_SHA):
         # Only the western receipt rises above the flat counter.
         return 1, max(p.x for p in raw_counter.RECEIPT_PORTS.values())
@@ -414,6 +420,7 @@ class ClockControlPartition:
     counter_shelf: bool = False
     folded: bool = False
     compact_clock: bool = False
+    narrow_clock: bool = False
     top = TOP
 
     @property
@@ -427,7 +434,7 @@ class ClockControlPartition:
     def bounds(self):
         lower, upper = self.point(self.metadata["min"]), self.point(self.metadata["max"])
         if self.folded:
-            dx, dz = _counter_offset(getattr(self,"compact_clock",False))
+            dx, dz = _counter_offset(getattr(self,"compact_clock",False),getattr(self,"narrow_clock",False))
             lower = lower.offset(dz=dz)
             upper = upper.offset(dx=-dx)
         return Box(lower, upper)
@@ -586,10 +593,11 @@ class ClockControlPartition:
             expected = self.point(self.metadata["child_origins"][name])
             if name == "u_raw_counter":
                 if (child.folded != self.folded or child.compact_clock != self.compact_clock
+                        or child.narrow_clock != self.narrow_clock
                         or child.translation != self.translation):
                     raise ValueError("different clock and counter coordinate frames")
                 if self.folded:
-                    expected = expected.offset(dz=_counter_offset(self.compact_clock)[1])
+                    expected = expected.offset(dz=_counter_offset(self.compact_clock,self.narrow_clock)[1])
             if self.folded and child.bounds.max.z+1 >= self.translation.z+self.metadata["corridors"]["cuts"][0]["start"]:
                 raise ValueError("clock-control child crosses the folded wire corridor")
             if child.bounds.min != expected:
@@ -716,6 +724,8 @@ class ClockControlPartition:
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
                 "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock)[1],
+                **({"narrow_clock":True,"counter_layout_sha256":raw_counter.NARROW_SHA}
+                   if self.narrow_clock else {}),
                 **({"compact_clock":True,"compact_clock_routes":self.metadata["compaction"]}
                    if self.compact_clock else {}),
                 "literal_blocks": sum(child_blocks.values())+self.metadata["assigned"]+speed_selector.NET_BLOCKS,
@@ -775,9 +785,11 @@ class ClockControlPartition:
 
 
 def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285,
-                        folded=False, compact_clock=False):
+                        folded=False, compact_clock=False, narrow_clock=False):
     from ..bounded_system import place_startup_control, place_step_control
 
+    if narrow_clock:
+        folded = compact_clock = True
     if set(children) != set(CHILD_TOPS):
         raise ValueError("clock-control needs all four mapped child artifacts")
     source = Path(mapped).resolve()
@@ -799,7 +811,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
             or metadata.get("step_native_geometry_sha256")
             != "8473f19ef769772302a1b1e6cd96e35524715104eb4ea4151ada2285a86b7e31"):
         raise ValueError("clock-control layout requires the qualified format-2 source/receipt ticket island at divider bit 17")
-    counter_shift = _counter_offset(compact_clock)[1] if folded else 0
+    counter_shift = _counter_offset(compact_clock,narrow_clock)[1] if folded else 0
     lower = Vec3(*metadata["min"]).offset(dz=counter_shift)
     origin = origin or lower
     delta = Vec3(origin.x-lower.x, origin.y-lower.y, origin.z-lower.z)
@@ -809,7 +821,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
         if name == "u_raw_counter":
             point = point.offset(dz=counter_shift)
             child = RawCounterPartition.from_mapped(children[name], origin=point, surface_y=surface_y,
-                                                    maximum_y=maximum_y, folded=folded, compact_clock=compact_clock)
+                                                    maximum_y=maximum_y, folded=folded, compact_clock=compact_clock, narrow_clock=narrow_clock)
         elif name == "u_counter_release":
             child = place_counter_release(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y)
         else:
@@ -822,6 +834,6 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
         placed.append((name, child))
     result = ClockControlPartition(source, description["container_sha256"], source_identity,
                                    tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count,
-                                   folded=folded, compact_clock=compact_clock)
+                                   folded=folded, compact_clock=compact_clock, narrow_clock=narrow_clock)
     result.audit()
     return result
