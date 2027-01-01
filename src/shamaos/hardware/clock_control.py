@@ -1126,7 +1126,8 @@ def check_clock_rate(control, raw_period_ticks):
     from .shell_clock import _check_step_source
 
     half = oscillator_half_period(raw_period_ticks)
-    if type(control) is not ClockControlPartition or control.raw_period_ticks!=raw_period_ticks:
+    from .plate_clock import PlateClock, PLATE_SHA
+    if type(control) not in (ClockControlPartition,PlateClock) or control.raw_period_ticks!=raw_period_ticks:
         raise ValueError("oscillator and physical controller rates differ")
     control.audit()
     _check_step_source(control)
@@ -1144,5 +1145,6 @@ def check_clock_rate(control, raw_period_ticks):
     if stamp!=expected:
         raise ValueError("raw oscillator changed after timing review")
     return dict(raw_period_ticks=raw_period_ticks, half_period_ticks=half, oscillator_sha256=stamp,
-                startup_sha256=dict(control.children)["u_startup"].expected_native_geometry_sha256,
+                startup_sha256=(PLATE_SHA if type(control) is PlateClock else
+                                dict(control.children)["u_startup"].expected_native_geometry_sha256),
                 complete_machine_runtime_verified=False)

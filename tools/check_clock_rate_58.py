@@ -148,6 +148,11 @@ def _scenario(control,stream,lead,width):
     outputs.update(probes)
     period = control.raw_period_ticks
     stream_case(stream,dict(scope=f"{period}-tick controller and physical replies"),palette,blocks)
+    return dict(inputs=inputs,outputs=outputs,steps=_stimuli(period,lead,width),
+                initial_ticks=1800,capture_trace=True),probes,len(blocks)
+
+
+def _stimuli(period,lead,width):
     if type(lead) is not int or lead<0 or type(width) is not int or width not in (94,119):
         raise ValueError("expected a measured nonnegative power lead and a 94- or 119-tick reset")
     events = {}
@@ -175,7 +180,7 @@ def _scenario(control,stream,lead,width):
     event(30500+shift+width,reset_button=False)
     times = sorted(events)
     steps = [dict(ticks=e-t,drive=events[t]) for t,e in zip(times,times[1:]+[times[-1]+17000],strict=True)]
-    return dict(inputs=inputs,outputs=outputs,steps=steps,initial_ticks=1800,capture_trace=True),probes,len(blocks)
+    return steps
 
 
 def _changes(trace):
@@ -206,14 +211,19 @@ def register_receipt(traces,name):
     return dict(captures=len(edges),minimum_setup=setup,minimum_hold=hold,minimum_phase=phase)
 
 
-def _check(traces,probes,lead,width,period=PROFILE_58):
+def _check(traces,probes,lead,width,period=PROFILE_58,*,plate=False):
+    # The stacked guard adds one input diode and takes that tick back
+    # on both branches. Assert the shifted midpoint AND both exact arrivals.
+    offset = int(plate)
+    if type(plate) is not bool or plate and period!=PROFILE_56:
+        raise ValueError("the stacked guard needs the 56-tick control rows")
     regs = {name:register_receipt(traces,name) for name in sorted({n.rsplit("_",1)[0] for n in probes})}
     for source,sink,delay,edges in (
             ("main.clk","u_raw_counter.clk",258,1720),
             ("main.clk","u_counter_release.raw",540,1720),
             ("main.clk","u_startup.clk",615,1720),
-            ("selector","u_step.divider_high",460,10),
-            ("selector","u_startup.divider_high",463,10),
+            ("selector","u_step.divider_high",460-offset,10),
+            ("selector","u_startup.divider_high",463-offset,10),
             ("u_raw_counter.cleared_valid","u_counter_release.cleared_valid",287,4),
             ("u_raw_counter.cleared_ticket","u_counter_release.cleared_ticket",289,1),
             ("u_counter_release.request_ticket","u_raw_counter.request_ticket",650,1),
@@ -225,7 +235,7 @@ def _check(traces,probes,lead,width,period=PROFILE_58):
         if (edges is not None and len(before)!=edges) or after!=[t+delay for t in before]:
             raise ValueError(f"unexpected transition at {sink}")
     shift = max(0,lead-1600)
-    selector = [17005+shift+i*1850+t for i in range(1,6) for t in (0,800)]
+    selector = [17005+offset+shift+i*1850+t for i in range(1,6) for t in (0,800)]
     if _changes(traces["selector"])!=selector:
         raise ValueError("Normal/Turbo switch changed an admitted phase")
     rises = _changes(traces["main.core_clk"])

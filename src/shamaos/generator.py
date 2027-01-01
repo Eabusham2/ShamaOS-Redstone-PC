@@ -416,11 +416,12 @@ def bind_component_bounds(plan, logic):
     from .hardware.stack_bank import StackBank
     from .hardware.command_banks import QueueBank
     from .hardware.clock_control import ClockControlPartition
+    from .hardware.plate_clock import PlateClock
     from .bounded_checkpoint import FileBackedPartition
     resolved = BuildPlan([c for c in plan.components if c.kind != "synthesized-logic"])
     for name, part in logic.partitions:
         resolved.add(ComponentPlan(name, part.bounds, "synthesized-logic",
-            collision_boxes=part.collision_boxes if (type(part) in (StackBank,QueueBank,ClockControlPartition)
+            collision_boxes=part.collision_boxes if (type(part) in (StackBank,QueueBank,ClockControlPartition,PlateClock)
                 or type(part) is FileBackedPartition and part.use_contours) else (),
             metadata={"mapped_top": part.top, "geometry_source": "routed-component",
                       "native_cells": len(part.cell_types)}))

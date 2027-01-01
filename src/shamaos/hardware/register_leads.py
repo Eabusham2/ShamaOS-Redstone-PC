@@ -82,6 +82,10 @@ class RegisterShellTile(LocalTile):
             yield from data_runs.trunk(blocks,taps[0],sinks) if quick else blocks
 
 
+class _BlockedStair(ValueError):
+    """Only the final incline is obstructed. The two flat leads are clear."""
+
+
 def _reserve(escape, level, pool, volumes, own):
     """Use the common electrical, solid, headroom and component reservations."""
     p, x, z = escape.endpoint, escape.branch_x, escape.escape_z
@@ -102,13 +106,13 @@ def _reserve(escape, level, pool, volumes, own):
     path = _escape_points(foot,z,x,level)
     heads = _climb_headroom(path)
     if any(q in pool.reserved or q in pool.terminals for q in heads):
-        raise ValueError(f"register stair obstruction above {p} at {next(q for q in heads if q in pool.reserved or q in pool.terminals)} going to {x},{z}")
+        raise _BlockedStair(f"register stair obstruction above {p} at {next(q for q in heads if q in pool.reserved or q in pool.terminals)} going to {x},{z}")
     for q in path:
         if (q in pool.heads or q in pool.placed or guard.nearby(q)
                 or volumes.blocking(q,own=None,endpoint=p)
                 or pool.placed.get(q.offset(dy=-1)) not in (None, SUPPORT)
                 or (q.offset(dy=2) in heads and q.offset(dy=1) in pool.placed)):
-            raise ValueError(f"register stair obstruction at {q} from {p} to {x}, {z}")
+            raise _BlockedStair(f"register stair obstruction at {q} from {p} to {x}, {z}")
     for index in (guard,pool.reserved):
         index.update_z(p, *sorted((p.z,z)))
         index.update_x(corner,lo,hi)
@@ -117,12 +121,13 @@ def _reserve(escape, level, pool, volumes, own):
     pool.branch_x.add(x)
 
 
-def compact_register_prefixes(bank, level, pool, boxes):
+def compact_register_prefixes(bank, level, pool, boxes, *, reuse=False):
     routed = bank.access_faces()
     access = routed
     if hasattr(bank, "lead_layout"):
         access = bank.lead_layout()
-        pool.branch_x.update(bank.front_turn_gaps(pool, level))
+        if not reuse:
+            pool.branch_x.update(bank.front_turn_gaps(pool, level))
     pins = set(access)
     center = bank.origin.x + 60
     volumes = _VolumeIndex(boxes)
@@ -143,6 +148,10 @@ def compact_register_prefixes(bank, level, pool, boxes):
                 order = counts[sign,face,p.y]
                 counts[sign,face,p.y]+=1
                 z = (bank.bounds.max.z+8+3*order if face=="south" else bank.bounds.min.z-8-3*order-8*((p.y-bank.origin.y)%8==3)-16*((p.y-bank.origin.y)%8==5))
+            if reuse and p not in routed:
+                # Retain the pin order and inspection lane in Z. A tap
+                # ending at its own lamp needs no private landing in X.
+                continue
             x = p.x + sign*(_reach(p,level)+8)
             if last is not None:
                 x=sign*max(sign*x,sign*last+2)
@@ -157,7 +166,21 @@ def compact_register_prefixes(bank, level, pool, boxes):
             route = RegisterEscape(p,z,x)
             pool.blocked_wires.discard(p)
             try:
-                _reserve(route, level,pool,volumes,bank.bounds)
+                # Reusing columns changes the space between stacked
+                # stairs. A failed incline commits no reservations, so
+                # slide its foot out to the next isolated landing.
+                for attempt in range(128):
+                    try:
+                        _reserve(route,level,pool,volumes,bank.bounds)
+                        break
+                    except _BlockedStair:
+                        if not reuse or attempt==127:
+                            raise
+                        x += 2*sign
+                        while any(x+d in pool.branch_x for d in (-1,0,1)):
+                            x += 2*sign
+                        last = x
+                        route = RegisterEscape(p,z,x)
             finally:
                 pool.blocked_wires.add(p)
             result[p]=route

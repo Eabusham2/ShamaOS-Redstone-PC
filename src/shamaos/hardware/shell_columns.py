@@ -111,6 +111,7 @@ class Approach:
     debug_rows: frozenset = frozenset()
     low_contacts: frozenset = frozenset()
     reset_contacts: frozenset = frozenset()
+    transverse_stacks: bool = False
 
 
 def processor_approach(parts,origin,*,layered=False,nets=()):
@@ -134,10 +135,16 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
                       for pins in group.values() for p in pins if p.x<=edge)
     west = frozenset(clock.output_ports["core_clk"]) if tiers or bank.bounds.max.x<cpu.min.x else frozenset()
     stacks = frozenset()
-    if getattr(clock,"stack_bay",False):
+    transverse = False
+    if getattr(clock,"stack_bay",False) or getattr(clock,"plate_clock",False):
         stacks = frozenset(p for k in ("u_call_stack","u_data_stack")
                            for ports in (parts[k].input_ports,parts[k].output_ports)
                            for pins in ports.values() for p in pins)
+        from .command_banks import QueueBank
+        turned = {isinstance(parts[k],QueueBank) for k in ("u_call_stack","u_data_stack")}
+        if len(turned)!=1:
+            raise ValueError("both private stacks must share the same orientation")
+        transverse = turned.pop()
         if len(stacks)!=146 or not short_rises:
             raise ValueError("incomplete clock bay contacts")
     rows,debug = frozenset(),frozenset()
@@ -168,9 +175,10 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
         if not low or len(reset)!=3:
             raise ValueError("central control placement needs the complete input reset row")
     return Approach(first,west,front,pairs,rear,ordered,tiers,
-                    high_first=getattr(clock,"tall_clock",False),short_rises=short_rises,
+                    high_first=(getattr(clock,"tall_clock",False) or getattr(clock,"plate_clock",False)),
+                    short_rises=short_rises,
                     stack_contacts=stacks,row_outputs=rows,debug_rows=debug,
-                    low_contacts=low,reset_contacts=reset)
+                    low_contacts=low,reset_contacts=reset,transverse_stacks=transverse)
 
 
 def align_columns(columns,level,front):
@@ -295,7 +303,21 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         fixed_columns = nearest_columns(priority,branch_y,pool.branch_x,pitch=pitch,west=approach.west)
         exits.update(_plan_escapes(priority,branch_y,branch_columns=fixed_columns,
             half_pitch=True,compact_faces=True,outward_first=True,close_columns=True,**options))
-    if approach.stack_contacts:
+    if approach.transverse_stacks:
+        # These two banks sit directly in front of the processor. The
+        # access leads leave the side faces and rise to the south, away
+        # from the CPU. Reserve the highest comb of pins first.
+        from .memory_edges import side_exits
+        todo = set(approach.stack_contacts)
+        if (len(todo)!=146 or not todo<=set(points) or not todo.isdisjoint(exits)
+                or any(access[p] not in (("edge-west",),("edge-east",)) for p in todo)):
+            raise ValueError("transverse stacks require all 146 independent contacts")
+        owners = {endpoint_bounds[p] for p in todo}
+        fold = max(p.z+_reach(p,branch_y) for p in todo)+1
+        for box in sorted(owners,key=lambda b:(-b.min.y,b.min.x,b.min.z)):
+            contacts = {p for p in todo if endpoint_bounds[p]==box}
+            exits.update(side_exits(contacts,branch_y,fold,**options))
+    elif approach.stack_contacts:
         # The clock and the two interleaved stack banks share the
         # same narrow opening. Protect the clock's side-facing reset
         # before assigning the remaining addresses and data together.
@@ -314,7 +336,8 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
     if register_bank is not None:
         from .register_bank_boundary import plan_register_prefixes
         bound = plan_register_prefixes(register_bank, branch_y=branch_y, pool=pool, boxes=boxes,
-                                       parallel=approach.tiers is not None,compact=approach.short_rises)
+                                       parallel=approach.tiers is not None,compact=approach.short_rises,
+                                       reuse=approach.transverse_stacks)
         if not bound.keys() <= set(points) or not bound.keys().isdisjoint(exits):
             raise ValueError("CPU register bank has unconnected or repeated pins")
         exits.update(bound)
@@ -377,7 +400,8 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         if approach.rear is not None:
             high = [p for p in free if p.z==approach.rear and p.y>branch_y-64]
             rear = height_buses(high,columns,access,branch_y,endpoint_bounds,boxes,pool,
-                                minimum_y,maximum_y,first_z=approach.rear,tiers=approach.tiers)
+                                minimum_y,maximum_y,first_z=approach.rear,tiers=approach.tiers,
+                                short_rises=approach.transverse_stacks)
             free = [p for p in free if p not in rear]
             exits.update(rear)
         stacked = height_buses(free,columns,access,branch_y,endpoint_bounds,boxes,pool,

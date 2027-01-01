@@ -115,6 +115,8 @@ class _ProcessorBand:
     storage_span: int | None = None
     cache_z: int = -2250
     ram_z: int = -2260
+    # Lower north-west corner of the two transverse stack planes.
+    processor_stacks: tuple[int,int] | None = None
 
     def against_cpu(self, edge):
         """Move both sides of a storage bay from the actual processor edge."""
@@ -123,7 +125,8 @@ class _ProcessorBand:
         gpu = edge-self.storage_span
         x,y,_,pitch = self.queue
         return replace(self, gpu_z=gpu, queue=(x,y,gpu+6,pitch),
-                       clock=(self.clock[0],edge-175),cache_z=edge-400,ram_z=edge-410,
+                       clock=self.clock if self.processor_stacks else (self.clock[0],edge-175),
+                       cache_z=edge-400,ram_z=edge-410,
                        video=(self.video[0],gpu+180,self.video[2]),flash_z=edge+self.flash_z)
 
 
@@ -144,7 +147,15 @@ _CROSSING = replace(_PARALLEL,clock=(-8200,-1925),panel=(6648,6040),
 _HUB = replace(_CROSSING,logic=(-3612,416),sampler=(5310,5535,-1230),central_control=True)
 
 
+# Keep the two processor fronts on the original contact sides. A pair
+# of low, staggered stack planes sits six blocks off the CPU under the
+# higher operand buses. Clock control is just beyond its eastern end.
+_SHELVES = replace(_HUB, cpu_x=-6921, gpu_x=-3041, latch_y=116,
+                   clock=(2580,812), processor_stacks=(1560,-74),
+                   input_z=1120, capture_z=1116, front=1155)
+
 _PROCESSOR_BANDS = {
+    "tight-bus-graphics-shelves": _SHELVES,
     "tight-bus-core": _ProcessorBand((-5480,735),(-350,640),310,991,952,930),
     "tight-bus-core-short": _ProcessorBand((-5220,727),(-350,542),278,971,910,867,(-280,160)),
     "tight-bus-core-east": _ProcessorBand((-5520,760),(-520,750),348,1070,1040,1030,east=True),
@@ -249,7 +260,11 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         start_z = 245 if getattr(parts["u_clock_control"],"return_clock",False) else 574
         for i,key in enumerate(("call_stack","data_stack")):
             depth = parts["u_"+key].bounds.size.z
-            place(key,cx+start+16*i,cz-clock.z+start_z+depth,lower+step*i)
+            if band.processor_stacks:
+                x,z = band.processor_stacks
+                place(key,x,z+depth-1+16*i,16*i)
+            else:
+                place(key,cx+start+16*i,cz-clock.z+start_z+depth,lower+step*i)
         gpu = place("gpu",band.gpu_x,band.gpu_z)
         if band.queue:
             qx,y,qz,rise = band.queue
@@ -470,13 +485,20 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
 
 
 def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
+    from .hardware.plate_clock import PlateClock
     if (set(parts) - {"u_registers"} != _REQUIRED
-            or type(parts["u_clock_control"]) is not ClockControlPartition):
+            or type(parts["u_clock_control"]) not in (ClockControlPartition,PlateClock)):
         return
     base = dict(parts)
-    base["u_clock_control"] = replace(parts["u_clock_control"], share_counter_space=True)
-    designs = [("tight-bus", {})]
-    if "u_registers" in parts:
+    plate = type(parts["u_clock_control"]) is PlateClock
+    if plate:
+        if "u_registers" not in parts:
+            return
+        designs = [(k,dict(elevated=k)) for k,v in _PROCESSOR_BANDS.items() if v.processor_stacks]
+    else:
+        base["u_clock_control"] = replace(parts["u_clock_control"], share_counter_space=True)
+        designs = [("tight-bus", {})]
+    if not plate and "u_registers" in parts:
         cpu = parts["u_cpu"]
         raised = all(p.y >= minimum_y+300 for bank in (cpu.input_ports,cpu.output_ports)
                      for pins in bank.values() for p in pins)
@@ -502,6 +524,8 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
             continue
         active = base
         inner = _PROCESSOR_BANDS.get(label)
+        if inner and bool(inner.processor_stacks)!=plate:
+            continue
         if inner or label in _ONBOARD and _ONBOARD[label].side:
             from .hardware.side_ports import SidePorts
             active = dict(base,u_input=SidePorts(base["u_input"],1),
@@ -513,8 +537,12 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
                 if not isinstance(latch,InputLatchBank):
                     continue
                 active["u_panel_pulse"] = replace(latch,pitch=COMPACT_PITCH)
-            active["u_clock_control"] = replace(base["u_clock_control"],stack_bay=True,
-                                                east_stack_bay=inner.east)
+            if inner.processor_stacks:
+                from .hardware.command_banks import QueueBank
+                active.update({key:QueueBank(base[key]) for key in ("u_call_stack","u_data_stack")})
+            else:
+                active["u_clock_control"] = replace(base["u_clock_control"],stack_bay=True,
+                                                    east_stack_bay=inner.east)
             if inner.queue:
                 from .hardware.command_banks import QUEUES,QueueBank
                 active.update({key:QueueBank(base[key]) for key in QUEUES})

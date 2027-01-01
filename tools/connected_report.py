@@ -298,6 +298,7 @@ def summarize(record, *, root=ROOT):
                 fold=record.get("fold",[]),
                 middle=record.get("middle",[]),narrow_clock=record.get("narrow_clock",False),
                 return_clock=record.get("return_clock",False),raised_clock=record.get("raised_clock",False),
+                plate_clock=record.get("plate_clock",False),
                 tall_clock=record.get("tall_clock",False),pin_arrays=record.get("pin_arrays",[]),
                 processor_rows=record.get("processor_rows",[]),interior_rows=record.get("interior_rows",[]),
                 stacks=storage_columns(record["hardware"]),

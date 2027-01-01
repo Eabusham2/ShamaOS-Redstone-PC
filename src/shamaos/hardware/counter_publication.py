@@ -175,6 +175,12 @@ def _trace(blob,roles):
 def publication(control):
     """Only the live, audited counter can supply a matched time base."""
     from .clock_control import ClockControlPartition
+    from .plate_clock import PlateClock
+    if type(control) is PlateClock:
+        control.audit()
+        if control.counter.output_ports["value"] != control.output_ports["time_counter"]:
+            raise ValueError("binary timer publication order changed")
+        return control.counter.publication()
     if type(control) is not ClockControlPartition or not control.folded:
         return None
     control.audit()

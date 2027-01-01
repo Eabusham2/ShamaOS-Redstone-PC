@@ -1,0 +1,202 @@
+{
+  "backend": "interpreted",
+  "blocks": 234281,
+  "captures": 5437,
+  "complete_machine_runtime_verified": false,
+  "contacts": 139,
+  "controller": {
+    "complete_machine_runtime_verified": false,
+    "half_period_ticks": 28,
+    "oscillator_sha256": "bd498ba75263cb90d0abd316edf83f024181451b1e5f07c34d7d1b01d0810bdf",
+    "raw_period_ticks": 56,
+    "startup_sha256": "925ca1dcd4eee6f6e8d6e870606f49f074fe57f1040e530759ad62ee70486adf"
+  },
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "power_lead_ticks": 1000,
+  "publication": {
+    "bits": 64,
+    "final_word": 207,
+    "skew_ticks": 0,
+    "ticket": [
+      35815
+    ],
+    "valid": [
+      5206,
+      11030,
+      35334,
+      41774
+    ],
+    "words": 860
+  },
+  "raw_period": 56,
+  "registers": {
+    "gate/ticket": {
+      "captures": 860,
+      "minimum_hold": 43,
+      "minimum_phase": 28,
+      "minimum_setup": 13
+    },
+    "gate/valid": {
+      "captures": 860,
+      "minimum_hold": 20,
+      "minimum_phase": 28,
+      "minimum_setup": 17
+    },
+    "u_counter_release/c16": {
+      "captures": 1,
+      "minimum_hold": 48,
+      "minimum_phase": 168,
+      "minimum_setup": 31121
+    },
+    "u_counter_release/c7": {
+      "captures": 211,
+      "minimum_hold": 11,
+      "minimum_phase": 28,
+      "minimum_setup": 45
+    },
+    "u_counter_release/c9": {
+      "captures": 860,
+      "minimum_hold": 32,
+      "minimum_phase": 28,
+      "minimum_setup": 9
+    },
+    "u_startup/c18": {
+      "captures": 860,
+      "minimum_hold": 12,
+      "minimum_phase": 28,
+      "minimum_setup": 34
+    },
+    "u_startup/c20": {
+      "captures": 32,
+      "minimum_hold": 46,
+      "minimum_phase": 28,
+      "minimum_setup": 10
+    },
+    "u_startup/c28": {
+      "captures": 860,
+      "minimum_hold": 24,
+      "minimum_phase": 28,
+      "minimum_setup": 18
+    },
+    "u_startup/c7": {
+      "captures": 860,
+      "minimum_hold": 16170,
+      "minimum_phase": 28,
+      "minimum_setup": 1022
+    },
+    "u_step/c11": {
+      "captures": 1,
+      "minimum_hold": 4214,
+      "minimum_phase": 119,
+      "minimum_setup": 22135
+    },
+    "u_step/c16": {
+      "captures": 32,
+      "minimum_hold": 45,
+      "minimum_phase": 28,
+      "minimum_setup": 1805
+    }
+  },
+  "reset_width": 94,
+  "samples": 66132,
+  "scenario": "efc93b39f5be124d2ff05e5e759ddcf6b259f4b69abcf600f93f8954500667dd",
+  "scope": "Generated controller with external switch, raw clock, divider and receipt drives",
+  "settled": true,
+  "signals": {
+    "main.core_clk": [
+      2020,
+      2048,
+      2076,
+      2104,
+      2132,
+      2160,
+      2188,
+      2216,
+      2244,
+      2272,
+      2300,
+      2328,
+      2356,
+      2384,
+      2412,
+      2440,
+      2468,
+      2496,
+      2524,
+      2552,
+      19726,
+      20526,
+      21576,
+      22376,
+      23426,
+      24226,
+      25276,
+      26076,
+      31084,
+      31112,
+      31140,
+      31168,
+      31196,
+      31224,
+      31252,
+      31280,
+      31308,
+      31336,
+      31364,
+      31392,
+      31420,
+      31448,
+      31476,
+      31504,
+      31532,
+      31560,
+      31588,
+      31616,
+      31644,
+      31672,
+      31700,
+      31728,
+      31756,
+      31784,
+      31812,
+      31840,
+      31868,
+      31896,
+      31924,
+      31952,
+      31980,
+      32008,
+      32036,
+      32064
+    ],
+    "main.rst": [
+      6272,
+      30530,
+      37016
+    ],
+    "main.step_issue_ticket": [
+      22376,
+      37887,
+      37901
+    ],
+    "selector": [
+      18856,
+      19656,
+      20706,
+      21506,
+      22556,
+      23356,
+      24406,
+      25206,
+      26256,
+      27056
+    ]
+  },
+  "stream": "4cfa2446161ffac14ddba251dd97e0bbe380a7b30f499acecbf65e1035e6996a",
+  "stretched_reset": [
+    30501,
+    31267
+  ],
+  "trace": "ffe9b74f85e34ab43d19c3ff69ab3647f9a6be2195bf9bca9d3356a23f2a4f5d",
+  "world_generated": false
+}

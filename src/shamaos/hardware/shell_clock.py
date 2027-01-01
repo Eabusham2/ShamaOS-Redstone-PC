@@ -429,6 +429,16 @@ def _check_step_source(controller):
     from .clock_control import (TEMPLATE, TEMPLATE_SHA, FOLDED_SHA, FOLDED_TEMPLATE,
                                 COMPACT_SHA, check_step_corridors, check_compact_step)
 
+    from .plate_clock import PLATE_SHA, PlateClock
+    if type(controller) is PlateClock:
+        # Auditing the shelves reconstructs all 148 transfer times from
+        # emitted conductors, including both physical STEP offsets.
+        controller.audit()
+        report = controller.manifest()
+        if (report["layout_sha256"] != PLATE_SHA or
+                report["step_receipt"] != dict(issued_clock_offset=609,issue_data_offset=146)):
+            raise ValueError("changed STEP phase on the binary clock")
+        return
     layout = controller.manifest()["layout_sha256"]
     if getattr(controller, "raised_clock", False):
         from .clock import PROFILE_56
