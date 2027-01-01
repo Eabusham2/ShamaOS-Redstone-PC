@@ -126,6 +126,8 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
                             # processors with the same motherboard replay.
                             record = refresh(record,name,Path(scratch)/(name+"-tiers.pickle"),
                                              reserve_bytes=reserve,tiered=True)
+                            record = refresh(record,name,Path(scratch)/(name+"-buses.pickle"),
+                                             reserve_bytes=reserve,planar=True)
                     except PlacementError:
                         # Retain the previous audited placement. A replay
                         # still has to match the selected board's receipt.

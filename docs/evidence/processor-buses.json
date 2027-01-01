@@ -1,0 +1,1140 @@
+{
+  "u_cpu": {
+    "base_chip": {
+      "bytes": 6967684,
+      "identity": "339cdbcb49d6d9dd9b3a6ab726b8e010e14593396fcdc3b53d149407bdfe84c6",
+      "native": "3b761467836620feefaabc81c982ef116df4ab2fc89aaca8d10ed13f786a7fa8",
+      "sha256": "34a508aaa7b9c4bd18eb9cf30a699661ee4c10b4ed9b4fb1ec99b16b63a95436"
+    },
+    "board_verified": false,
+    "directed_paths": {
+      "converted_leaves": 251,
+      "equal": 29993,
+      "faster": 9615,
+      "leaves": 277,
+      "new_buses": 4146,
+      "original_tracks": 12134,
+      "trimmed_tracks": 752
+    },
+    "matched_inventory": true,
+    "period": 18350080,
+    "ports": 1388,
+    "registers": 2012,
+    "replacement": {
+      "bytes": 6939126,
+      "identity": "339cdbcb49d6d9dd9b3a6ab726b8e010e14593396fcdc3b53d149407bdfe84c6",
+      "native": "3b761467836620feefaabc81c982ef116df4ab2fc89aaca8d10ed13f786a7fa8",
+      "sha256": "cf887b0291c2cfe786c00d996925172413096f6c7e68d6388cdaefb0bcb14389"
+    },
+    "selection": "release",
+    "source": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7",
+    "transfer_timing_replayed": true,
+    "transfers": {
+      "best": [
+        -175,
+        "rf_read_d",
+        1,
+        "rf_write_data",
+        18,
+        3853,
+        3678
+      ],
+      "equal": 1382,
+      "faster": 19756,
+      "groups": [
+        {
+          "after": 4221,
+          "before": 4262,
+          "count": 32,
+          "slower": 0,
+          "source": "call_selected_word",
+          "target": "debug_stall"
+        },
+        {
+          "after": 4681,
+          "before": 4691,
+          "count": 960,
+          "slower": 0,
+          "source": "call_selected_word",
+          "target": "mem_addr"
+        },
+        {
+          "after": 4141,
+          "before": 4182,
+          "count": 32,
+          "slower": 0,
+          "source": "call_selected_word",
+          "target": "mem_valid"
+        },
+        {
+          "after": 1671,
+          "before": 1679,
+          "count": 22,
+          "slower": 0,
+          "source": "controller_latched",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 5438,
+          "before": 5515,
+          "count": 8,
+          "slower": 0,
+          "source": "event_code",
+          "target": "debug_stall"
+        },
+        {
+          "after": 5898,
+          "before": 5944,
+          "count": 240,
+          "slower": 0,
+          "source": "event_code",
+          "target": "mem_addr"
+        },
+        {
+          "after": 5358,
+          "before": 5435,
+          "count": 8,
+          "slower": 0,
+          "source": "event_code",
+          "target": "mem_valid"
+        },
+        {
+          "after": 3340,
+          "before": 3367,
+          "count": 8,
+          "slower": 0,
+          "source": "event_code",
+          "target": "rf_from_bus"
+        },
+        {
+          "after": 3338,
+          "before": 3365,
+          "count": 8,
+          "slower": 0,
+          "source": "event_code",
+          "target": "rf_keep"
+        },
+        {
+          "after": 2646,
+          "before": 2673,
+          "count": 104,
+          "slower": 0,
+          "source": "event_code",
+          "target": "rf_trap_data"
+        },
+        {
+          "after": 3029,
+          "before": 3056,
+          "count": 8,
+          "slower": 0,
+          "source": "event_code",
+          "target": "rf_trap_write"
+        },
+        {
+          "after": 4043,
+          "before": 4059,
+          "count": 208,
+          "slower": 0,
+          "source": "event_code",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 4311,
+          "before": 4381,
+          "count": 1,
+          "slower": 0,
+          "source": "event_valid",
+          "target": "debug_stall"
+        },
+        {
+          "after": 4771,
+          "before": 4810,
+          "count": 30,
+          "slower": 0,
+          "source": "event_valid",
+          "target": "mem_addr"
+        },
+        {
+          "after": 4231,
+          "before": 4301,
+          "count": 1,
+          "slower": 0,
+          "source": "event_valid",
+          "target": "mem_valid"
+        },
+        {
+          "after": 2213,
+          "before": 2233,
+          "count": 1,
+          "slower": 0,
+          "source": "event_valid",
+          "target": "rf_from_bus"
+        },
+        {
+          "after": 2211,
+          "before": 2231,
+          "count": 1,
+          "slower": 0,
+          "source": "event_valid",
+          "target": "rf_keep"
+        },
+        {
+          "after": 1519,
+          "before": 1539,
+          "count": 13,
+          "slower": 0,
+          "source": "event_valid",
+          "target": "rf_trap_data"
+        },
+        {
+          "after": 1902,
+          "before": 1922,
+          "count": 1,
+          "slower": 0,
+          "source": "event_valid",
+          "target": "rf_trap_write"
+        },
+        {
+          "after": 2916,
+          "before": 2925,
+          "count": 26,
+          "slower": 0,
+          "source": "event_valid",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 2654,
+          "before": 2667,
+          "count": 1,
+          "slower": 0,
+          "source": "external_hold",
+          "target": "debug_stall"
+        },
+        {
+          "after": 3239,
+          "before": 3239,
+          "count": 30,
+          "slower": 0,
+          "source": "external_hold",
+          "target": "mem_addr"
+        },
+        {
+          "after": 2574,
+          "before": 2587,
+          "count": 1,
+          "slower": 0,
+          "source": "external_hold",
+          "target": "mem_valid"
+        },
+        {
+          "after": 2225,
+          "before": 2225,
+          "count": 15,
+          "slower": 0,
+          "source": "external_hold",
+          "target": "rf_from_bus"
+        },
+        {
+          "after": 2223,
+          "before": 2223,
+          "count": 15,
+          "slower": 0,
+          "source": "external_hold",
+          "target": "rf_keep"
+        },
+        {
+          "after": 1950,
+          "before": 1950,
+          "count": 1,
+          "slower": 0,
+          "source": "external_hold",
+          "target": "rf_round_write"
+        },
+        {
+          "after": 1914,
+          "before": 1914,
+          "count": 1,
+          "slower": 0,
+          "source": "external_hold",
+          "target": "rf_trap_write"
+        },
+        {
+          "after": 4142,
+          "before": 4206,
+          "count": 1,
+          "slower": 0,
+          "source": "flash_notice",
+          "target": "debug_stall"
+        },
+        {
+          "after": 4602,
+          "before": 4635,
+          "count": 30,
+          "slower": 0,
+          "source": "flash_notice",
+          "target": "mem_addr"
+        },
+        {
+          "after": 4062,
+          "before": 4126,
+          "count": 1,
+          "slower": 0,
+          "source": "flash_notice",
+          "target": "mem_valid"
+        },
+        {
+          "after": 2044,
+          "before": 2058,
+          "count": 1,
+          "slower": 0,
+          "source": "flash_notice",
+          "target": "rf_from_bus"
+        },
+        {
+          "after": 2042,
+          "before": 2056,
+          "count": 1,
+          "slower": 0,
+          "source": "flash_notice",
+          "target": "rf_keep"
+        },
+        {
+          "after": 1350,
+          "before": 1364,
+          "count": 13,
+          "slower": 0,
+          "source": "flash_notice",
+          "target": "rf_trap_data"
+        },
+        {
+          "after": 1733,
+          "before": 1747,
+          "count": 1,
+          "slower": 0,
+          "source": "flash_notice",
+          "target": "rf_trap_write"
+        },
+        {
+          "after": 4115,
+          "before": 4170,
+          "count": 1,
+          "slower": 0,
+          "source": "gpu_capacity_fault",
+          "target": "debug_stall"
+        },
+        {
+          "after": 4575,
+          "before": 4599,
+          "count": 30,
+          "slower": 0,
+          "source": "gpu_capacity_fault",
+          "target": "mem_addr"
+        },
+        {
+          "after": 4035,
+          "before": 4090,
+          "count": 1,
+          "slower": 0,
+          "source": "gpu_capacity_fault",
+          "target": "mem_valid"
+        },
+        {
+          "after": 2017,
+          "before": 2022,
+          "count": 1,
+          "slower": 0,
+          "source": "gpu_capacity_fault",
+          "target": "rf_from_bus"
+        },
+        {
+          "after": 2015,
+          "before": 2020,
+          "count": 1,
+          "slower": 0,
+          "source": "gpu_capacity_fault",
+          "target": "rf_keep"
+        },
+        {
+          "after": 1323,
+          "before": 1328,
+          "count": 13,
+          "slower": 0,
+          "source": "gpu_capacity_fault",
+          "target": "rf_trap_data"
+        },
+        {
+          "after": 1706,
+          "before": 1711,
+          "count": 1,
+          "slower": 0,
+          "source": "gpu_capacity_fault",
+          "target": "rf_trap_write"
+        },
+        {
+          "after": 434,
+          "before": 434,
+          "count": 2,
+          "slower": 0,
+          "source": "input_overflow",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 1382,
+          "before": 1390,
+          "count": 8,
+          "slower": 0,
+          "source": "input_queued_count",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 1359,
+          "before": 1367,
+          "count": 16,
+          "slower": 0,
+          "source": "key_code",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 347,
+          "before": 361,
+          "count": 2,
+          "slower": 0,
+          "source": "keyboard_shift",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 3641,
+          "before": 3641,
+          "count": 528,
+          "slower": 0,
+          "source": "mem_rdata",
+          "target": "mem_wdata"
+        },
+        {
+          "after": 5172,
+          "before": 5193,
+          "count": 1024,
+          "slower": 0,
+          "source": "mem_rdata",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 847,
+          "before": 847,
+          "count": 1,
+          "slower": 0,
+          "source": "mem_ready",
+          "target": "debug_stall"
+        },
+        {
+          "after": 1552,
+          "before": 1562,
+          "count": 15,
+          "slower": 0,
+          "source": "mem_ready",
+          "target": "rf_from_bus"
+        },
+        {
+          "after": 1555,
+          "before": 1563,
+          "count": 15,
+          "slower": 0,
+          "source": "mem_ready",
+          "target": "rf_keep"
+        },
+        {
+          "after": 2177,
+          "before": 2186,
+          "count": 32,
+          "slower": 0,
+          "source": "mem_ready",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 659,
+          "before": 659,
+          "count": 256,
+          "slower": 0,
+          "source": "rf_operands",
+          "target": "debug_sha_state"
+        },
+        {
+          "after": 3767,
+          "before": 3788,
+          "count": 5470,
+          "slower": 0,
+          "source": "rf_operands",
+          "target": "rf_round_a"
+        },
+        {
+          "after": 2942,
+          "before": 2979,
+          "count": 4055,
+          "slower": 0,
+          "source": "rf_operands",
+          "target": "rf_round_e"
+        },
+        {
+          "after": 5688,
+          "before": 5747,
+          "count": 32,
+          "slower": 0,
+          "source": "rf_read_a",
+          "target": "debug_stall"
+        },
+        {
+          "after": 6148,
+          "before": 6176,
+          "count": 960,
+          "slower": 0,
+          "source": "rf_read_a",
+          "target": "mem_addr"
+        },
+        {
+          "after": 5608,
+          "before": 5667,
+          "count": 32,
+          "slower": 0,
+          "source": "rf_read_a",
+          "target": "mem_valid"
+        },
+        {
+          "after": 3886,
+          "before": 3886,
+          "count": 528,
+          "slower": 0,
+          "source": "rf_read_a",
+          "target": "mem_wdata"
+        },
+        {
+          "after": 5417,
+          "before": 5438,
+          "count": 1024,
+          "slower": 0,
+          "source": "rf_read_a",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 5476,
+          "before": 5525,
+          "count": 32,
+          "slower": 0,
+          "source": "rf_read_b",
+          "target": "debug_stall"
+        },
+        {
+          "after": 5936,
+          "before": 5954,
+          "count": 960,
+          "slower": 0,
+          "source": "rf_read_b",
+          "target": "mem_addr"
+        },
+        {
+          "after": 5396,
+          "before": 5445,
+          "count": 32,
+          "slower": 0,
+          "source": "rf_read_b",
+          "target": "mem_valid"
+        },
+        {
+          "after": 3815,
+          "before": 3815,
+          "count": 528,
+          "slower": 0,
+          "source": "rf_read_b",
+          "target": "mem_wdata"
+        },
+        {
+          "after": 5346,
+          "before": 5367,
+          "count": 1024,
+          "slower": 0,
+          "source": "rf_read_b",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 5694,
+          "before": 5750,
+          "count": 32,
+          "slower": 0,
+          "source": "rf_read_d",
+          "target": "debug_stall"
+        },
+        {
+          "after": 6154,
+          "before": 6179,
+          "count": 960,
+          "slower": 0,
+          "source": "rf_read_d",
+          "target": "mem_addr"
+        },
+        {
+          "after": 5614,
+          "before": 5670,
+          "count": 32,
+          "slower": 0,
+          "source": "rf_read_d",
+          "target": "mem_valid"
+        },
+        {
+          "after": 3823,
+          "before": 3823,
+          "count": 528,
+          "slower": 0,
+          "source": "rf_read_d",
+          "target": "mem_wdata"
+        },
+        {
+          "after": 5354,
+          "before": 5375,
+          "count": 1024,
+          "slower": 0,
+          "source": "rf_read_d",
+          "target": "rf_write_data"
+        },
+        {
+          "after": 535,
+          "before": 535,
+          "count": 1,
+          "slower": 0,
+          "source": "rst",
+          "target": "call_write_commit"
+        },
+        {
+          "after": 586,
+          "before": 586,
+          "count": 1,
+          "slower": 0,
+          "source": "rst",
+          "target": "data_write_commit"
+        },
+        {
+          "after": 2430,
+          "before": 2460,
+          "count": 1,
+          "slower": 0,
+          "source": "rst",
+          "target": "debug_stall"
+        },
+        {
+          "after": 3015,
+          "before": 3032,
+          "count": 30,
+          "slower": 0,
+          "source": "rst",
+          "target": "mem_addr"
+        },
+        {
+          "after": 2350,
+          "before": 2380,
+          "count": 1,
+          "slower": 0,
+          "source": "rst",
+          "target": "mem_valid"
+        },
+        {
+          "after": 3240,
+          "before": 3257,
+          "count": 15,
+          "slower": 0,
+          "source": "rst",
+          "target": "rf_from_bus"
+        },
+        {
+          "after": 3243,
+          "before": 3260,
+          "count": 15,
+          "slower": 0,
+          "source": "rst",
+          "target": "rf_keep"
+        },
+        {
+          "after": 2662,
+          "before": 2679,
+          "count": 1,
+          "slower": 0,
+          "source": "rst",
+          "target": "rf_round_write"
+        },
+        {
+          "after": 2626,
+          "before": 2643,
+          "count": 1,
+          "slower": 0,
+          "source": "rst",
+          "target": "rf_trap_write"
+        },
+        {
+          "after": 4116,
+          "before": 4180,
+          "count": 1,
+          "slower": 0,
+          "source": "shutdown_request",
+          "target": "debug_stall"
+        },
+        {
+          "after": 4576,
+          "before": 4609,
+          "count": 30,
+          "slower": 0,
+          "source": "shutdown_request",
+          "target": "mem_addr"
+        },
+        {
+          "after": 4036,
+          "before": 4100,
+          "count": 1,
+          "slower": 0,
+          "source": "shutdown_request",
+          "target": "mem_valid"
+        },
+        {
+          "after": 2018,
+          "before": 2032,
+          "count": 1,
+          "slower": 0,
+          "source": "shutdown_request",
+          "target": "rf_from_bus"
+        },
+        {
+          "after": 2016,
+          "before": 2030,
+          "count": 1,
+          "slower": 0,
+          "source": "shutdown_request",
+          "target": "rf_keep"
+        },
+        {
+          "after": 1324,
+          "before": 1338,
+          "count": 13,
+          "slower": 0,
+          "source": "shutdown_request",
+          "target": "rf_trap_data"
+        },
+        {
+          "after": 1707,
+          "before": 1721,
+          "count": 1,
+          "slower": 0,
+          "source": "shutdown_request",
+          "target": "rf_trap_write"
+        }
+      ],
+      "pairs": 21138,
+      "worst": [
+        0,
+        "rst",
+        0,
+        "data_write_commit",
+        0,
+        586,
+        586
+      ]
+    },
+    "unchanged_schema": true,
+    "verified": {
+      "arcs": {
+        "converted_leaves": 251,
+        "count": 39608,
+        "equal": 29993,
+        "faster": 9615,
+        "leaves": 277,
+        "new_buses": 4146,
+        "original_tracks": 12134,
+        "slower": 0,
+        "trimmed_tracks": 752
+      },
+      "baseline": "41d36676220d10149c1f324fed94a16749bad34f3137986a16df512a0f6b0006",
+      "blocks": 41769259,
+      "board_qualified": false,
+      "bounds": {
+        "max": {
+          "x": 12198,
+          "y": 285,
+          "z": 1523
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "clock": "{('clk', 0): (1449, 2012)}",
+      "endpoint_pairs_sha256": "4e68b38f287f3dc37e90d322cc1de763e2c945215aab8ba9f4e4cab04e214ad5",
+      "footprint": {
+        "chunk_depth": 96,
+        "chunk_width": 763,
+        "chunk_x_max": 762,
+        "chunk_x_min": 0,
+        "chunk_z_max": 95,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 270671872,
+        "occupied_horizontal_chunks": 65938,
+        "occupied_regions": 72
+      },
+      "geometry": "b00590abc0f060e353bbe69545c60c41f63c95ec71472e3498f93d5db284bda4",
+      "graph_plan": "acbc553302496cf5b59b45e622edf2074cde7c1e7a1e60a4bebc96fa1b41177f",
+      "hold_margin_ticks": 22,
+      "local_minimum_ticks": 8485,
+      "map": "47b32a7f3af8a100df87fb35695a1870314d1fc0c4e1b87505b83c3a3014cb87",
+      "native_blocks": 819576,
+      "original_groups": 3,
+      "ports": 1388,
+      "projections": {
+        "input_to_output": {
+          "count": 463,
+          "faster": 248,
+          "max_after": 6154,
+          "max_before": 6179,
+          "slower": 0
+        },
+        "input_to_register": {
+          "count": 651,
+          "faster": 582,
+          "max_after": 6688,
+          "max_before": 6713,
+          "slower": 0
+        },
+        "register_to_output": {
+          "count": 734,
+          "faster": 432,
+          "max_after": 7943,
+          "max_before": 7992,
+          "slower": 0
+        }
+      },
+      "registers": 2012,
+      "size": {
+        "x": 12199,
+        "y": 346,
+        "z": 1524
+      },
+      "world_generated": false
+    },
+    "world_generated": false
+  },
+  "u_gpu": {
+    "base_chip": {
+      "bytes": 5160318,
+      "identity": "5924db8d47cf22ec0dd04c3c04742a7f76ce4226645774451162780918c878f2",
+      "native": "933bdf65a6de6b3cad059cdf0451bb83a3f1da530ec90e2d154cddbf7b5aa0a1",
+      "sha256": "650618edc3b9a226d3a00064ac2ad30b58136395ac3343e1d8b17acc963a3cad"
+    },
+    "board_verified": false,
+    "directed_paths": {
+      "converted_leaves": 239,
+      "equal": 25688,
+      "faster": 10301,
+      "leaves": 256,
+      "new_buses": 4143,
+      "original_tracks": 11137,
+      "trimmed_tracks": 921
+    },
+    "matched_inventory": true,
+    "period": 18350080,
+    "ports": 486,
+    "registers": 1607,
+    "replacement": {
+      "bytes": 5131456,
+      "identity": "5924db8d47cf22ec0dd04c3c04742a7f76ce4226645774451162780918c878f2",
+      "native": "933bdf65a6de6b3cad059cdf0451bb83a3f1da530ec90e2d154cddbf7b5aa0a1",
+      "sha256": "09065073fbc909d8c48df3322b66417e2ed6763ee61e50849d5bebce463e5ffb"
+    },
+    "selection": "release",
+    "source": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7",
+    "transfer_timing_replayed": true,
+    "transfers": {
+      "best": [
+        -83,
+        "mmio_addr",
+        8,
+        "mmio_rdata",
+        31,
+        1609,
+        1526
+      ],
+      "equal": 115,
+      "faster": 1051,
+      "groups": [
+        {
+          "after": 2029,
+          "before": 2058,
+          "count": 384,
+          "slower": 0,
+          "source": "mmio_addr",
+          "target": "mmio_rdata"
+        },
+        {
+          "after": 1078,
+          "before": 1104,
+          "count": 12,
+          "slower": 0,
+          "source": "mmio_addr",
+          "target": "mmio_ready"
+        },
+        {
+          "after": 1384,
+          "before": 1425,
+          "count": 156,
+          "slower": 0,
+          "source": "mmio_addr",
+          "target": "vram_addr"
+        },
+        {
+          "after": 1272,
+          "before": 1298,
+          "count": 12,
+          "slower": 0,
+          "source": "mmio_addr",
+          "target": "vram_valid"
+        },
+        {
+          "after": 1449,
+          "before": 1475,
+          "count": 384,
+          "slower": 0,
+          "source": "mmio_addr",
+          "target": "vram_wdata"
+        },
+        {
+          "after": 1247,
+          "before": 1273,
+          "count": 12,
+          "slower": 0,
+          "source": "mmio_addr",
+          "target": "vram_we"
+        },
+        {
+          "after": 1361,
+          "before": 1387,
+          "count": 48,
+          "slower": 0,
+          "source": "mmio_addr",
+          "target": "vram_wstrb"
+        },
+        {
+          "after": 1582,
+          "before": 1585,
+          "count": 32,
+          "slower": 0,
+          "source": "mmio_valid",
+          "target": "mmio_rdata"
+        },
+        {
+          "after": 956,
+          "before": 956,
+          "count": 1,
+          "slower": 0,
+          "source": "mmio_valid",
+          "target": "mmio_ready"
+        },
+        {
+          "after": 937,
+          "before": 952,
+          "count": 13,
+          "slower": 0,
+          "source": "mmio_valid",
+          "target": "vram_addr"
+        },
+        {
+          "after": 825,
+          "before": 825,
+          "count": 1,
+          "slower": 0,
+          "source": "mmio_valid",
+          "target": "vram_valid"
+        },
+        {
+          "after": 1002,
+          "before": 1002,
+          "count": 32,
+          "slower": 0,
+          "source": "mmio_valid",
+          "target": "vram_wdata"
+        },
+        {
+          "after": 800,
+          "before": 800,
+          "count": 1,
+          "slower": 0,
+          "source": "mmio_valid",
+          "target": "vram_we"
+        },
+        {
+          "after": 914,
+          "before": 914,
+          "count": 4,
+          "slower": 0,
+          "source": "mmio_valid",
+          "target": "vram_wstrb"
+        },
+        {
+          "after": 487,
+          "before": 487,
+          "count": 32,
+          "slower": 0,
+          "source": "mmio_wdata",
+          "target": "vram_wdata"
+        },
+        {
+          "after": 920,
+          "before": 921,
+          "count": 1,
+          "slower": 0,
+          "source": "mmio_we",
+          "target": "mmio_ready"
+        },
+        {
+          "after": 182,
+          "before": 182,
+          "count": 1,
+          "slower": 0,
+          "source": "mmio_we",
+          "target": "vram_we"
+        },
+        {
+          "after": 803,
+          "before": 803,
+          "count": 1,
+          "slower": 0,
+          "source": "mmio_wstrb",
+          "target": "mmio_ready"
+        },
+        {
+          "after": 374,
+          "before": 374,
+          "count": 4,
+          "slower": 0,
+          "source": "mmio_wstrb",
+          "target": "vram_wstrb"
+        },
+        {
+          "after": 926,
+          "before": 926,
+          "count": 1,
+          "slower": 0,
+          "source": "rst",
+          "target": "mmio_ready"
+        },
+        {
+          "after": 792,
+          "before": 792,
+          "count": 1,
+          "slower": 0,
+          "source": "rst",
+          "target": "queue_write_commit"
+        },
+        {
+          "after": 810,
+          "before": 811,
+          "count": 32,
+          "slower": 0,
+          "source": "vram_rdata",
+          "target": "mmio_rdata"
+        },
+        {
+          "after": 550,
+          "before": 550,
+          "count": 1,
+          "slower": 0,
+          "source": "vram_ready",
+          "target": "mmio_ready"
+        }
+      ],
+      "pairs": 1166,
+      "worst": [
+        0,
+        "vram_ready",
+        0,
+        "mmio_ready",
+        0,
+        550,
+        550
+      ]
+    },
+    "unchanged_schema": true,
+    "verified": {
+      "arcs": {
+        "converted_leaves": 239,
+        "count": 35989,
+        "equal": 25688,
+        "faster": 10301,
+        "leaves": 256,
+        "new_buses": 4143,
+        "original_tracks": 11137,
+        "slower": 0,
+        "trimmed_tracks": 921
+      },
+      "baseline": "9c3bab2605b3f9e00344f0a06557450b6b74f3a5c1ce41432a236abab69b588b",
+      "blocks": 28873617,
+      "board_qualified": false,
+      "bounds": {
+        "max": {
+          "x": 9809,
+          "y": 285,
+          "z": 1301
+        },
+        "min": {
+          "x": 0,
+          "y": -60,
+          "z": 0
+        }
+      },
+      "clock": "{('clk', 0): (1047, 1607)}",
+      "endpoint_pairs_sha256": "394da0fc51be0aa290a4aaf90b5ac37ea42a55d826184558d024e2feaad04cb7",
+      "footprint": {
+        "chunk_depth": 82,
+        "chunk_width": 614,
+        "chunk_x_max": 613,
+        "chunk_x_min": 0,
+        "chunk_z_max": 81,
+        "chunk_z_min": 0,
+        "minimum_anvil_bytes": 180264960,
+        "occupied_horizontal_chunks": 43892,
+        "occupied_regions": 59
+      },
+      "geometry": "94d8748a03f89a412cf265c7ad467b3dce58daa1a049a5790ead4835998c7e04",
+      "graph_plan": "fe319968e8c634105c92f271e8d016cbb74e9eb34ef080665026ad34503e8f34",
+      "hold_margin_ticks": 22,
+      "local_minimum_ticks": 8348,
+      "map": "158b690acc50cbe4acd715d9306c79dd01dbd807f8a7b8a60afa117a4ba92ca4",
+      "native_blocks": 733097,
+      "original_groups": 2,
+      "ports": 486,
+      "projections": {
+        "input_to_output": {
+          "count": 85,
+          "faster": 84,
+          "max_after": 2029,
+          "max_before": 2058,
+          "slower": 0
+        },
+        "input_to_register": {
+          "count": 212,
+          "faster": 117,
+          "max_after": 2791,
+          "max_before": 2806,
+          "slower": 0
+        },
+        "register_to_output": {
+          "count": 268,
+          "faster": 182,
+          "max_after": 3343,
+          "max_before": 3366,
+          "slower": 0
+        }
+      },
+      "registers": 1607,
+      "size": {
+        "x": 9810,
+        "y": 346,
+        "z": 1302
+      },
+      "world_generated": false
+    },
+    "world_generated": false
+  }
+}
