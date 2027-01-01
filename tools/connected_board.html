@@ -113,6 +113,15 @@ code{font-family:ui-monospace,"SFMono-Regular",monospace}
 #wireStats .line{grid-template-columns:minmax(160px,2fr) minmax(40px,3fr) minmax(84px,1fr)}
 #wireStats .bar{background:#bd562d}
 #wireStats .line span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#proximity .edge-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:9px;margin-top:16px}
+#proximity .distance{display:grid;gap:6px;text-align:left;padding:11px;border:1px solid var(--line);border-radius:6px}
+.distance span{font-size:12px;color:var(--mid)}
+.distance b{font-size:17px}
+#profileView{display:block;width:100%;height:auto;min-width:720px}
+#profileView text{font-family:system-ui,sans-serif}
+#proximity .section-wrap{margin-top:18px;overflow:auto}
+#proximity h3{margin:22px 0 8px}
+#proximity .note{max-width:110ch}
 @media(max-width:460px){#wireStats .line{grid-template-columns:minmax(113px,2fr) minmax(32px,1fr) 80px;gap:6px}}
 @media(max-width:1050px){.physical{grid-template-columns:1fr}#storage{grid-template-columns:minmax(247px,1fr) 1fr;align-items:center;border-left:none}#stackDetail{min-height:0}.rack{grid-column:2;grid-row:1/4;margin:0;height:185px}.stackkeys{grid-column:1}.stackkeys button{justify-content:center}}
 @media(max-width:540px){#plot{min-height:clamp(206px,58vw,278px)}#storage{padding:14px;display:flex;flex-direction:column;gap:10px;align-items:stretch}#storage h3{font-size:16px}.rack{height:205px;order:1}#stackDetail{order:2}.choice button{white-space:nowrap}#variants{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#variants button{font-size:12px;padding:5px}}
@@ -134,6 +143,15 @@ code{font-family:ui-monospace,"SFMono-Regular",monospace}
 </aside></div>
 <div class="status"><span id="selection" aria-live="polite">Whole computer</span><span id="plotHint">Drag to pan · Scroll to zoom · Click a chunk to see every layer</span></div>
 <div class="chips" id="legend"></div><div id="selectionDetail"></div>
+</section>
+<section class="box detail" id="proximity" hidden>
+<h2>Processor connections</h2>
+<p class="note">The distances count blocks between the nearest faces of each pair of component bounds. The table below gives the delays along the actual memory wires.</p>
+<div class="edge-grid" id="edgeGrid"></div>
+<div class="section-wrap" id="sectionWrap"><svg id="profileView" viewBox="0 0 1050 218" role="img" aria-label="Side elevation of CPU, memory and GPU"></svg></div>
+<p class="note" id="profileHint"></p>
+<h3>Matched memory signals</h3><p class="note">Redstone ticks from each controller to its banks, including wired returns. A complete read or write also includes clocked stages and work inside the bank.</p>
+<div class="table-wrap"><table><thead><tr><th>Memory</th><th>Address</th><th>Read enable</th><th>Data return</th><th>Write data</th><th>Commit</th></tr></thead><tbody id="memoryWires"></tbody></table></div>
 </section>
 <section id="parts" class="box detail">
 <div class="flex"><div><h2>Component measurements</h2><p class="note">Each layer has its own footprint. Overlapping chunks count once in the board total.</p></div>
@@ -198,6 +216,56 @@ function wiringSummary(){
  el('wireFoot').textContent=fmt(s.stacked_leads)+' stacked approaches and '+fmt(s.joined_columns)+' opposing pairs on the motherboard.'+(d?' '+fmt(d.direct)+' device signals share the column of their own destination.':'')+(current.bus_probe?' Isolated redstone test passed on '+fmt(current.bus_probe.signals)+' memory and controller wires.':'');
 }
 function pct(n){return n.toFixed(1)+'%'}
+function connections(){
+ const pairs=current.separation||[], w=current.memory_links;
+ const group=el('proximity');
+ group.hidden=!pairs.length||!w;
+ if(group.hidden)return;
+ const label=key=>memory[key]?.[0]||(key.startsWith('u_gpu_queue')?'Command queue':(key==='u_cpu'?'CPU':active()[key].name));
+ el('edgeGrid').innerHTML=pairs.map(q=>'<button class="distance" data-part="'+q.store+'"><span>'+label(q.processor)+' ↔ '+label(q.store)+'</span><b>'+fmt(q.clear_blocks)+' blocks</b></button>').join('');
+ const fields=['address','read_enable','selected_word','write_data','write_commit'];
+ el('memoryWires').innerHTML=['cache','ram','flash','vram'].map(k=>'<tr><td><button data-part="'+k+'"><i class="dot" style="background:'+color(k)+'"></i>'+active()[k].name+'</button></td>'+
+  fields.map(f=>'<td>'+fmt(w[k+'_'+f]?.matched_ticks)+'</td>').join('')+'</tr>').join('');
+ const stacked=current.hardware.graphics_socket;
+ el('sectionWrap').hidden=el('profileHint').hidden=!stacked;
+ if(!stacked)return;
+ const a=active(),z0=a.u_gpu.origin.z,zEnd=a.u_cpu.origin.z+a.u_cpu.size_blocks.z;
+ const z=p=>56+977*(p-z0)/(zEnd-z0),y=p=>183-(p+60)*.42;
+ let svg='';
+ function text(x,v,t,fill='#486061',size=12,align='middle'){
+  svg+='<text x="'+x+'" y="'+v+'" fill="'+fill+'" font-size="'+size+'" font-weight="600" text-anchor="'+align+'">'+t+'</text>';
+ }
+ for(const i of [-60,0,100,200,319]){
+  text(44,y(i)+4,'Y '+i,'#627675',11,'end');
+  svg+='<path stroke="#dce6e1" d="M56 '+y(i)+'H1033"/>';
+ }
+ function slab(name,key,start,width,low,height,shade=color(key)){
+  const x=z(start),w=z(start+width)-x,top=y(low+height),h=y(low)-top;
+  svg+='<rect x="'+x+'" y="'+top+'" width="'+w+'" height="'+h+'" fill="'+shade+'"><title>'+name+' · Z '+fmt(start)+' to '+fmt(start+width-1)+' · Y '+fmt(low)+' to '+fmt(low+height-1)+'</title></rect>';
+  if(h>38&&w>75)text(x+w/2,top+h/2+4,name,'white',w>200?18:13);
+  else if(!key.startsWith('u_gpu_queue')){
+   const below=low<0;
+   text(x+w/2,below?205:top-7,name,shade,11);
+  }
+ }
+ for(const key of ['u_gpu','u_cpu','vram','flash','ram','cache']){
+  const t=a[key];
+  slab(label(key),key,t.origin.z,t.size_blocks.z,t.origin.y,t.size_blocks.y);
+ }
+ for(let i=0;i<4;i++){
+  const key='u_gpu_queue_'+i,t=a[key];
+  slab('Command bank '+(i+1),key,t.origin.z,t.size_blocks.z,t.origin.y,t.size_blocks.y,'#42879a');
+ }
+ const q=a.u_gpu_queue_3,cx=z(q.origin.z+q.size_blocks.z/2);
+ svg+='<path stroke="#336275" fill="none" d="M'+cx+' '+y(q.origin.y+q.size_blocks.y)+'V37h50"/>';
+ text(cx+56,41,'4 command banks','#336275',12,'start');
+ el('profileView').innerHTML=svg;
+ el('profileHint').textContent='Side view along Z. Rectangles show component bounds, including their decoders. The four command banks overlap in this view because their address columns are staggered. Vertical scale is enlarged.';
+}
+el('proximity').onclick=e=>{
+ const b=e.target.closest('[data-part]');
+ if(b){select(b.dataset.part,null,true);el('map').scrollIntoView({block:'nearest'})}
+};
 function compared(a,b){
  if(!b)return 'New layer';
  const rate=100*(a/b-1);
@@ -222,7 +290,7 @@ function update(){
  }).join('');
  el('latches').textContent=fmt(current.matched_receivers)+' clocked receivers. Input sampling takes '+fmt(t.capture_period_ticks)+' ticks, with '+fmt(current.feedback)+' ticks of feedback setup margin.';
  el('foot').textContent='All figures describe the connected redstone circuitry in the generator. Timing is a static bound. The program estimates combine simulated CPU cycles with the physical clock period. No Minecraft save, in-game speed or live electrical result is claimed. Layout '+current.layout+' · RTL '+current.rtl.slice(0,12);
- legend(); details(); table(); wiringSummary();
+ legend(); details(); table(); wiringSummary(); connections();
 }
 function legend(){
  el('legend').innerHTML=Object.entries(groups).map(([k,g])=>'<button data-group="'+k+'" aria-pressed="'+(k===filter)+'"><i class="dot" style="background:'+colors[k]+'"></i>'+g+'</button>').join('');

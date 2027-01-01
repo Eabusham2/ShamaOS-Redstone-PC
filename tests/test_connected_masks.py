@@ -46,3 +46,13 @@ def test_shared_wire_columns_are_charged_once_and_replayed():
     split["occupied"] = 6
     with pytest.raises(ValueError,match="breakdown"):
         masks.read_layers(report)
+
+
+def test_device_separation_counts_only_intervening_planes():
+    from tools.connected_report import processor_edges
+    def part(x,y,z):
+        return dict(origin=dict(x=x,y=y,z=z),size_blocks=dict(x=200,y=50,z=100))
+    rows = processor_edges(dict(u_cpu=part(0,-60,-100),cache=part(5,-50,-205),
+                                ram=part(4,-10,-200),flash=part(-211,0,-302)))
+    assert [v["clear_blocks"] for v in rows]==[5,0,123]
+    assert rows[-1]["axes"]==dict(x=11,y=10,z=102)

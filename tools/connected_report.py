@@ -105,6 +105,24 @@ def bounds(layer):
                 empty=layer["chunk_width"]*layer["chunk_depth"]-layer["occupied_horizontal_chunks"])
 
 
+def processor_edges(parts):
+    """Measure clear block planes, independently of the routed propagation delays."""
+    result = []
+    for processor,store in (("u_cpu","cache"),("u_cpu","ram"),("u_gpu","vram"),
+                            ("u_cpu","flash"),("u_gpu","u_gpu_queue_0")):
+        if processor not in parts or store not in parts:
+            continue
+        a,b = parts[processor],parts[store]
+        if not all(v.get("origin") and v.get("size_blocks") for v in (a,b)):
+            continue
+        gaps = {}
+        for axis in "xyz":
+            x,y = a["origin"][axis],b["origin"][axis]
+            gaps[axis] = max(0,x-y-b["size_blocks"][axis],y-x-a["size_blocks"][axis])
+        result.append(dict(processor=processor,store=store,clear_blocks=sum(gaps.values()),axes=gaps))
+    return result
+
+
 def empty_chunks(layers, board):
     """Partition genuinely unoccupied X/Z positions without summing overlaps."""
     bodies,occupied = ChunkFootprint(),ChunkFootprint()
@@ -127,6 +145,20 @@ def _label(record):
     if mode!="registers":
         return {"reference":"Reference","balanced":"Balanced"}[mode]
     label = record["layout"]
+    if label.startswith("tight-bus-graphics"):
+        key = record["layout_filter"][0].removeprefix("tight-bus-graphics").strip("-")
+        name = {"":"Queue above VRAM","flat":"Offset queue","close":"Adjacent I/O",
+                "core":"Central control","row":"Aligned rows","return":"Short clock",
+                "inset":"Inset controls","flush":"Close controls","stack":"Aligned graphics",
+                "stack-east":"East graphics","parallel":"Paired lanes",
+                "parallel-east":"Paired lanes east"}.get(key,key.replace("-"," ").title())
+        if record.get("return_clock"):
+            return f"{name} · {record['timing']['nominal_raw_period_ticks']} RT"
+        return name
+    if label.startswith("tight-bus-storage"):
+        return "Central storage"
+    if label.startswith("tight-bus-core"):
+        return "Local RAM"
     if label.startswith("tight-bus-local-side"):
         return "Rotated · "+str(record["timing"]["nominal_raw_period_ticks"])+" RT"
     if label.startswith("tight-bus-local-stacked"):
@@ -247,12 +279,17 @@ def summarize(record, *, root=ROOT):
                 mask.merge(layers[name])
         groups[label] = bounds(mask.report())
     return dict(schedule=mode,layout=record["layout"],label=_label(record),clock=clock,
+                separation=processor_edges(parts),
+                handoffs=timing["combinational_handoffs"]["domains"],
+                memory_links={k:v for k,v in timing["device_buses"].items()
+                              if k.partition("_")[0] in ("ram","cache","flash","vram")},
                 empty_positions=empty_chunks(layers,bounds(fp["computer"])),
                 devices=record["devices"],device_links=devices,bus_probe=record.get("bus_probe"),
                 oscillator=timing.get("oscillator"),power_paths=timing.get("power_paths"),
                 links=links,publication=timing["selector_paths"].get("publication"),
                 fold=record.get("fold",[]),
                 middle=record.get("middle",[]),narrow_clock=record.get("narrow_clock",False),
+                return_clock=record.get("return_clock",False),
                 tall_clock=record.get("tall_clock",False),pin_arrays=record.get("pin_arrays",[]),
                 processor_rows=record.get("processor_rows",[]),interior_rows=record.get("interior_rows",[]),
                 stacks=storage_columns(record["hardware"]),
@@ -340,6 +377,24 @@ def overview(summary):
             lines.append(f"| {row['name']} | {row['x']:,} × {row['z']:,} | {row['occupied']:,} "
                          f"| {row['empty']:,} | {timing} | {row['timing']} |")
     lines += ["","## Wiring and storage",""]
+    if best.get("separation"):
+        lines += ["These distances count intervening blocks between the component bounds along X, Y "
+                  "and Z. A wire can travel farther to reach its actual contact. The timing table above "
+                  "includes internal circuits and the matched delivery paths.","",
+                  "| Neighbors | Blocks between bounds |","|---|---:|"]
+        for e in best["separation"]:
+            lines.append(f"| {NAMES[e['processor']]} and {NAMES[e['store']]} | {e['clear_blocks']:,} |")
+        lines += [""]
+    if best.get("memory_links"):
+        lines += ["Matched controller-to-bank repeater delays in redstone ticks include both local and "
+                  "exterior wiring. Each column measures one phase of a memory transaction.","",
+                  "| Memory | Address | Read enable | Data return | Write data | Commit |",
+                  "|---|---:|---:|---:|---:|---:|"]
+        for key in ("cache","ram","flash","vram"):
+            fields = ("address","read_enable","selected_word","write_data","write_commit")
+            delays = [best["memory_links"][key+"_"+field]["matched_ticks"] for field in fields]
+            lines.append("| "+NAMES[key]+" | "+" | ".join(f"{n:,}" for n in delays)+" |")
+        lines += [""]
     direct,device = best["links"],best["device_links"]
     if direct and device:
         lines += [f"Motherboard wiring spans {direct['steps']:,} horizontal steps on {direct['nets']:,} nets. "
