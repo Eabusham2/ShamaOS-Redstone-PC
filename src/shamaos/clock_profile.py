@@ -186,6 +186,13 @@ def restore_compact_routes(logic, *, layered=False):
         stacked = stack_data_trunks(candidate,shell.routing)
         if stacked is not candidate:
             suffixes.append((label+"-layered",stacked))
+        if shell.source.get("height_buses"):
+            from .hardware.shell_reflow import retune_shell
+            fixed = {"u_cache","u_vram"} if getattr(shell,"local_banks",None) else ()
+            arranged = retune_shell(candidate,shell.routing,maximum_y=shell.maximum_y,
+                                    preserve_macros=fixed)
+            if arranged is not candidate:
+                suffixes.append((label+"-reflow",arranged))
 
     baseline = size(initial)
     rejected = []

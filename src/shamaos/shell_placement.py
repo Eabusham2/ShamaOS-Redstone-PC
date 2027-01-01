@@ -521,6 +521,7 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
                         consider(replace(moved, shell=replace(shell, source=source, wiring=wiring)), bare)
         if layered and cross_rows:
             from .hardware.layered_trunks import stack_data_trunks
+            from .hardware.shell_reflow import retune_shell
             # Hold the chosen placement and its programmed clocks fixed.
             # Only a new wire projection on this exact body may replace it.
             circuit = circuits[selected]
@@ -530,6 +531,14 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
                 source = dict(shell.source,layout=shell.source["layout"]+"-layered")
                 consider(replace(circuit,shell=replace(shell,source=source,wiring=wiring)),
                          winning_mask,incumbent=selected)
+            if shell.source.get("height_buses"):
+                fixed = {"u_cache","u_vram"} if getattr(shell,"local_banks",None) else ()
+                wiring = retune_shell(shell.wiring,shell.routing,maximum_y=shell.maximum_y,
+                                      preserve_macros=fixed)
+                if wiring is not shell.wiring:
+                    source = dict(shell.source,layout=shell.source["layout"]+"-reflow")
+                    consider(replace(circuit,shell=replace(shell,source=source,wiring=wiring)),
+                             winning_mask,incumbent=selected)
     if previous_count is not None:
         circuits[selected].shell.source["layout_comparison"] = dict(
             prior=measures[original]["layout"], selected=measures[selected]["layout"], trials=measures,
