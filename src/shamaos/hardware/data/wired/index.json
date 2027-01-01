@@ -13,10 +13,10 @@
       "sha256": "1230efda82f064b3201a18779e820798d1da3f8fda5e0b677b766e8b7d8b1afc"
     },
     "u_display_bridge": {
-      "bytes": 337986,
+      "bytes": 338096,
       "identity": "9bc9d620b51c20738b8e320eda455759595b53a2e6c0a400c0639d27cdbc213f",
       "native": "9e37c0d42a1480950bf0b9328fddfd8f6fff26168447082ac14c31dbb07de344",
-      "sha256": "682ad9221ce132a64d464beaf25b29e0db4dae8ab710acf773f9be4282dd493c"
+      "sha256": "bf078ebb213429f37a979db236212d83dab2d769db56848ab6aed96237a15173"
     },
     "u_flash": {
       "bytes": 87166,
@@ -31,16 +31,16 @@
       "sha256": "acff9aec27f1582ef4ea3a446d0310c58cc9e43f32b2915da789745630c89c14"
     },
     "u_input": {
-      "bytes": 1309992,
+      "bytes": 1311669,
       "identity": "1a8d1c52c86d92b08446001c47ae064f9e9bd666669b1a88cbd98dac332fd8b9",
       "native": "6f8b4307918719a93c0daf433c2a78c201874e8f3e44893dcc475a25d38147ff",
-      "sha256": "cce1efa72feec0d03cf76c05f6a7c0ba72750ac41842fc8e865d5ab1cca94941"
+      "sha256": "b89b9a7040bb2a95328ab29292aaa377d883392896b724e52f4e9582ec1c81c9"
     },
     "u_input_capture": {
-      "bytes": 1079201,
+      "bytes": 1080786,
       "identity": "8d35e5dc3cc7aba30e9e605e409476db4196a90c742b694d19c304ee3ed2671d",
       "native": "68f4a7937189b9123a095eec0961bd6fbb9eddc3be9984d61515aedf13db5dee",
-      "sha256": "cfbb791ac3f364ffbc5efc5dfc8a84daa5bd3b51866efcd46b44f201fd86bcd3"
+      "sha256": "8dcf3ed7dc2e3f121e11efdcd4766d8599ed4f98c82d754bf9a866df515ebf54"
     },
     "u_panel_sample": {
       "bytes": 7881,
@@ -55,10 +55,10 @@
       "sha256": "2acf4627262269b8a70a17ea8999227d73aa7c56b31e84d469a47dc492b10b59"
     },
     "u_shell_logic": {
-      "bytes": 668195,
+      "bytes": 668667,
       "identity": "eb065f93b42a12efc9a1f8cfff7f84d9eff586890e2c15c4f1f66a5f02fb1d85",
       "native": "a45ae63287bda45641aeddf5a1e083ccdffc5db3dafda2da52d2e64dfbc75c52",
-      "sha256": "fab2576103d488226f576a2e44fe15598ec114fd16506eee1100453c15955dd4"
+      "sha256": "d69b36a03f125bd3531eb75db15159fe548f8d1617ede2c75bc1ddda7db787d1"
     },
     "u_vram": {
       "bytes": 72291,

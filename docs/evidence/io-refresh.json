@@ -1,0 +1,369 @@
+{
+  "scope": "Unrotated, isolated components. Connected timing and placement are reported separately.",
+  "summary": {
+    "u_display_bridge": {
+      "after": {
+        "blocks": 1024770,
+        "chunk": [
+          95,
+          17
+        ],
+        "empty": 393,
+        "minimum_period_ticks": 480,
+        "occupied": 1222,
+        "size": [
+          1500,
+          287,
+          268
+        ],
+        "wire_steps": 480168
+      },
+      "before": {
+        "blocks": 1053574,
+        "chunk": [
+          95,
+          18
+        ],
+        "empty": 394,
+        "minimum_period_ticks": 486,
+        "occupied": 1316,
+        "size": [
+          1500,
+          287,
+          288
+        ],
+        "wire_steps": 494570
+      },
+      "faster": 1858,
+      "mapped": 3137,
+      "minimum_hold_ticks": 34,
+      "registers": 331,
+      "slower": 0,
+      "summed_ticks_saved": 4298
+    },
+    "u_input": {
+      "after": {
+        "blocks": 8957771,
+        "chunk": [
+          238,
+          55
+        ],
+        "empty": 2940,
+        "minimum_period_ticks": 4927,
+        "occupied": 10150,
+        "size": [
+          3794,
+          346,
+          858
+        ],
+        "wire_steps": 4398543
+      },
+      "before": {
+        "blocks": 9549651,
+        "chunk": [
+          242,
+          69
+        ],
+        "empty": 4784,
+        "minimum_period_ticks": 5228,
+        "occupied": 11914,
+        "size": [
+          3872,
+          346,
+          1081
+        ],
+        "wire_steps": 4694483
+      },
+      "faster": 4334,
+      "mapped": 8856,
+      "minimum_hold_ticks": 23,
+      "registers": 344,
+      "slower": 0,
+      "summed_ticks_saved": 108862
+    },
+    "u_input_capture": {
+      "after": {
+        "blocks": 4499466,
+        "chunk": [
+          178,
+          33
+        ],
+        "empty": 1546,
+        "minimum_period_ticks": 1196,
+        "occupied": 4328,
+        "size": [
+          2842,
+          302,
+          504
+        ],
+        "wire_steps": 2169685
+      },
+      "before": {
+        "blocks": 4690424,
+        "chunk": [
+          182,
+          42
+        ],
+        "empty": 2335,
+        "minimum_period_ticks": 1244,
+        "occupied": 5309,
+        "size": [
+          2909,
+          302,
+          658
+        ],
+        "wire_steps": 2265164
+      },
+      "faster": 4506,
+      "mapped": 9295,
+      "minimum_hold_ticks": 15,
+      "registers": 1156,
+      "slower": 0,
+      "summed_ticks_saved": 108607
+    },
+    "u_shell_logic": {
+      "after": {
+        "blocks": 2661088,
+        "chunk": [
+          201,
+          21
+        ],
+        "empty": 990,
+        "minimum_period_ticks": 1560,
+        "occupied": 3231,
+        "size": [
+          3206,
+          260,
+          325
+        ],
+        "wire_steps": 1286180
+      },
+      "before": {
+        "blocks": 2721032,
+        "chunk": [
+          201,
+          23
+        ],
+        "empty": 1058,
+        "minimum_period_ticks": 1594,
+        "occupied": 3565,
+        "size": [
+          3206,
+          260,
+          358
+        ],
+        "wire_steps": 1316152
+      },
+      "faster": 2257,
+      "mapped": 5435,
+      "minimum_hold_ticks": 23,
+      "registers": 352,
+      "slower": 0,
+      "summed_ticks_saved": 8159
+    }
+  },
+  "windows": {
+    "assembled_board_timing_checked": false,
+    "capture_minima": {
+      "clk": 843,
+      "queue_clk": 1200
+    },
+    "fifo_minimum_ticks": 4931,
+    "lamps": {
+      "after": {
+        "period_ticks": 480,
+        "phase_ok": true,
+        "pixels": 57600,
+        "reserve_ticks": 4,
+        "runtime_verified": false,
+        "worst": {
+          "data_hold": {
+            "column": 0,
+            "margin_ticks": 94,
+            "row": 116
+          },
+          "data_setup": {
+            "column": 293,
+            "margin_ticks": 259,
+            "row": 42
+          },
+          "decode_settle": {
+            "column": null,
+            "margin_ticks": 294,
+            "row": 177
+          }
+        }
+      },
+      "before": {
+        "period_ticks": 486,
+        "phase_ok": true,
+        "pixels": 57600,
+        "reserve_ticks": 4,
+        "runtime_verified": false,
+        "worst": {
+          "data_hold": {
+            "column": 0,
+            "margin_ticks": 94,
+            "row": 164
+          },
+          "data_setup": {
+            "column": 293,
+            "margin_ticks": 263,
+            "row": 42
+          },
+          "decode_settle": {
+            "column": null,
+            "margin_ticks": 296,
+            "row": 177
+          }
+        }
+      }
+    },
+    "local_input_schedule_exists": true,
+    "register_skew_ticks": 0,
+    "shell_projections_ok": true
+  },
+  "wire-results": {
+    "u_display_bridge": {
+      "after": {
+        "branch_steps": 252770,
+        "direct_steps": 72120,
+        "domain_steps": 127688,
+        "leaf_steps": 252474,
+        "nets": 3257,
+        "port_steps": 100006,
+        "tiles": 54,
+        "total_steps": 480168,
+        "trunk_steps": 155278
+      },
+      "before": {
+        "branch_steps": 257464,
+        "direct_steps": 81828,
+        "domain_steps": 131115,
+        "leaf_steps": 252474,
+        "nets": 3257,
+        "port_steps": 110981,
+        "tiles": 54,
+        "total_steps": 494570,
+        "trunk_steps": 155278
+      },
+      "delta": {
+        "branch_steps": 4694,
+        "direct_steps": 9708,
+        "domain_steps": 3427,
+        "leaf_steps": 0,
+        "nets": 0,
+        "port_steps": 10975,
+        "tiles": 0,
+        "total_steps": 14402,
+        "trunk_steps": 0
+      }
+    },
+    "u_input": {
+      "after": {
+        "branch_steps": 2158001,
+        "direct_steps": 443797,
+        "domain_steps": 3351384,
+        "leaf_steps": 1044991,
+        "nets": 11024,
+        "port_steps": 2168,
+        "tiles": 154,
+        "total_steps": 4398543,
+        "trunk_steps": 1796745
+      },
+      "before": {
+        "branch_steps": 2306107,
+        "direct_steps": 585726,
+        "domain_steps": 3644282,
+        "leaf_steps": 1044991,
+        "nets": 11024,
+        "port_steps": 5210,
+        "tiles": 154,
+        "total_steps": 4694483,
+        "trunk_steps": 1802650
+      },
+      "delta": {
+        "branch_steps": 148106,
+        "direct_steps": 141929,
+        "domain_steps": 292898,
+        "leaf_steps": 0,
+        "nets": 0,
+        "port_steps": 3042,
+        "tiles": 0,
+        "total_steps": 295940,
+        "trunk_steps": 5905
+      }
+    },
+    "u_input_capture": {
+      "after": {
+        "branch_steps": 1258291,
+        "direct_steps": 181427,
+        "domain_steps": 1416984,
+        "leaf_steps": 751306,
+        "nets": 8580,
+        "port_steps": 1395,
+        "tiles": 123,
+        "total_steps": 2169685,
+        "trunk_steps": 729967
+      },
+      "before": {
+        "branch_steps": 1310762,
+        "direct_steps": 215221,
+        "domain_steps": 1511354,
+        "leaf_steps": 751306,
+        "nets": 8580,
+        "port_steps": 2504,
+        "tiles": 123,
+        "total_steps": 2265164,
+        "trunk_steps": 739181
+      },
+      "delta": {
+        "branch_steps": 52471,
+        "direct_steps": 33794,
+        "domain_steps": 94370,
+        "leaf_steps": 0,
+        "nets": 0,
+        "port_steps": 1109,
+        "tiles": 0,
+        "total_steps": 95479,
+        "trunk_steps": 9214
+      }
+    },
+    "u_shell_logic": {
+      "after": {
+        "branch_steps": 555101,
+        "direct_steps": 135677,
+        "domain_steps": 678731,
+        "leaf_steps": 520518,
+        "nets": 5977,
+        "port_steps": 86931,
+        "tiles": 95,
+        "total_steps": 1286180,
+        "trunk_steps": 595402
+      },
+      "before": {
+        "branch_steps": 570353,
+        "direct_steps": 150397,
+        "domain_steps": 698151,
+        "leaf_steps": 520518,
+        "nets": 5977,
+        "port_steps": 97483,
+        "tiles": 95,
+        "total_steps": 1316152,
+        "trunk_steps": 595402
+      },
+      "delta": {
+        "branch_steps": 15252,
+        "direct_steps": 14720,
+        "domain_steps": 19420,
+        "leaf_steps": 0,
+        "nets": 0,
+        "port_steps": 10552,
+        "tiles": 0,
+        "total_steps": 29972,
+        "trunk_steps": 0
+      }
+    }
+  },
+  "world_generated": false
+}

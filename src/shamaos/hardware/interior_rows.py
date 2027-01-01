@@ -49,29 +49,35 @@ def _components(slots):
         yield group
 
 
-def _ramps(ctx, node, rear):
+def _ramps(ctx, node, rear, *, mixed=False):
     """Pack earlier rows first, respecting the approach and lower-plane limits."""
     heights = {t.branch_y for t in node.modules.values()}
     if len(heights) != 1:
         return node
     y = heights.pop()
-    floor = rear+6
+    floor = rear+(3 if mixed else 6)
     arms = []
     for k,t in node.modules.items():
-        if not _channels(t):
+        egress = mixed and k[0] == "egress"
+        if egress:
+            if t.lower_bits or any(e.early_rise or e.escape_x is not None or e.wall_lead_z is not None
+                                   for e in t.escapes.values()):
+                return node
+        elif not _channels(t):
             return node
+        clocks = ctx.clock_port_entities if egress else ctx.clock_signals
         for net in t.physical.nets:
             if net.bit not in t.tracks:
                 continue
             z = t.track_z(net.bit)
             if net.bit in t.lower_bits:
                 floor = max(floor, z+14)
-            clock = net.bit in ctx.clock_signals or net.bit in t.clock_delays
+            clock = net.bit in clocks or net.bit in t.clock_delays
             for end in (net.source, *net.sinks):
                 if end.pos.z != rear:
                     continue
                 e = t.escapes[end.pos]
-                if e.early_rise or e.escape_z < floor:
+                if e.early_rise or (e.branch_direction != -1 if mixed else e.escape_z < floor):
                     return node
                 arms.append((e.escape_z, end.pos, e, k, z+12, clock))
     active, heads, nearby = {}, {}, {}
@@ -92,7 +98,11 @@ def _ramps(ctx, node, rear):
                             heads.get((p.x, p.y), unused)+1-p.z)
             for p in air:
                 start = max(start, active.get((p.x, p.y), unused)+1-p.z)
-            if start > z:
+            # Mixed rows can already be tighter than the conservative
+            # profile. Leave the existing turn and check the literal union.
+            if mixed:
+                start = min(z, start)
+            elif start > z:
                 return node
             row.append((z if clock else start, key, pin, e, path, air))
         for group in _components(row):
@@ -143,12 +153,13 @@ def _clearance(node, rear):
     return max(0, min(limit, front-rear-north-south-5))
 
 
-def _slide(tile, front, distance):
+def _slide(tile, front, distance, *, cut=None, advance=False):
     """Cut a uniform strip from the flat legs of every exported signal."""
-    if not distance:
+    if not distance and cut is None:
         return tile
     def shift(p):
-        return p.offset(dz=-distance) if p.z == front else p
+        moving = p.z == front if cut is None else p.z > cut
+        return p.offset(dz=-distance) if moving else p
 
     def move(pin):
         return replace(pin, pos=shift(pin.pos))
@@ -167,7 +178,14 @@ def _slide(tile, front, distance):
         else:
             for end in (net.source, *net.sinks):
                 e, q = tile.escapes[end.pos], shift(end.pos)
-                escapes[q] = e if q == end.pos else replace(e, endpoint=q, escape_z=e.escape_z-distance)
+                z = e.escape_z-distance
+                if cut is not None and q != end.pos and end.pos.z == front:
+                    # Trade up to three blocks of flat approach for room
+                    # between the opposing stair banks. Keep both landings.
+                    if advance:
+                        z = min(q.z-3, z+min(3, distance))
+                    z = max(z, tile.track_z(net.bit)+(14 if net.bit in tile.lower_bits else 12))
+                escapes[q] = e if q == end.pos else replace(e, endpoint=q, escape_z=z)
     physical = replace(phy, nets=tuple(nets), input_ports=bank(phy.input_ports),
                        output_ports=bank(phy.output_ports), origin=shift(phy.origin))
     revised = replace(tile, physical=physical, escapes=escapes)

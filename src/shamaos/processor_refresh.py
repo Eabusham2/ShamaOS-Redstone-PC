@@ -1,4 +1,4 @@
-"""Compile shorter handoffs into a private prewired CPU or GPU placement.
+"""Compile shorter handoffs into a private prewired processor or I/O placement.
 
 Input and output use existing bounded placement receipts. The caller chooses
 a fresh destination and can pass the returned pins to circuit_library.export_chip.
@@ -12,7 +12,7 @@ from pathlib import Path
 from . import bounded_checkpoint as cp, placement_restart as restart
 from .bounded_system import BoundedPartition
 from .geometry_archive import ChunkedWriter
-from .hardware import nested_tracks, processor_gap, stair_handoffs, terminal_handoffs
+from .hardware import io_rows, nested_tracks, processor_gap, stair_handoffs, terminal_handoffs
 from .hardware.deferred_translation import _move_owned
 from .hardware.local_router import ClockCapacityError
 from .hardware.partition_placement import PlacementError
@@ -31,11 +31,15 @@ def _measure(part):
     return part.placed.unique_blocks, chunks, empty
 
 
-def _route(ctx, root):
+def _route(ctx, root, name):
+    if name in io_rows.LAYOUTS:
+        root = io_rows.interiors(ctx, root)
     candidate = terminal_handoffs.shift_handoffs(ctx, root)
     candidate = stair_handoffs.reflect(ctx, candidate)
     candidate = stair_handoffs.lift(ctx, candidate)
     candidate = nested_tracks.nest(ctx, candidate)
+    if name in io_rows.LAYOUTS:
+        return io_rows.connect(ctx, candidate)
     result = processor_gap.close(ctx, candidate)
     if result.bounds.min.z:
         _move_owned(result, Vec3(0, 0, -result.bounds.min.z), {})
@@ -43,10 +47,14 @@ def _route(ctx, root):
 
 
 def optimize(ctx, graph, root, ceiling, name):
-    """Consume an audited private processor. Check all mapped paths in plan order."""
-    if (name not in ("u_cpu", "u_gpu") or root.cluster_id != ctx.plan["root_cluster"]
-            or not ctx.compact_routes or not ctx.low_profile or not root.packing.get("interior_rows")):
+    """Consume one audited private placement. Check all paths in mapped order."""
+    if name in io_rows.LAYOUTS:
+        if root.packing.get("horizontal_layout") != io_rows.LAYOUTS[name]:
+            raise PlacementError("expected a complete fitted I/O placement")
+    elif name not in ("u_cpu", "u_gpu") or not root.packing.get("interior_rows"):
         raise PlacementError("expected a complete processor with fitted interior rows")
+    if root.cluster_id != ctx.plan["root_cluster"] or not ctx.compact_routes or not ctx.low_profile:
+        raise PlacementError("expected a complete compact placement")
     placed = BoundedPartition(graph, ctx.plan, root, ctx.minimum_y-1, ceiling)
     placed.audit()
     old = _measure(placed)
@@ -59,12 +67,12 @@ def optimize(ctx, graph, root, ceiling, name):
     # order. Record complete path times across the two halves
     # of a movable contact.
     budget = array("Q", (a.ticks for a in iter_route_delays(ctx.plan, root)))
-    candidate = _route(ctx, root)
+    candidate = _route(ctx, root, name)
     replay = BoundedPartition(graph, ctx.plan, candidate, ctx.minimum_y-1, ceiling)
     replay.audit()
     restart._verify_subtree(ctx, candidate, candidate.cluster_id, ceiling)
     delta = candidate.bounds.max.z-bounds.max.z
-    if (replay.native_cell_counts() != native or
+    if ((name in io_rows.LAYOUTS and delta) or replay.native_cell_counts() != native or
             candidate.exposed_ports != {k:p.offset(dz=delta) for k,p in pins.items()}):
         raise PlacementError("processor refresh moved an external lane or replaced a cell")
     new = _measure(replay)
@@ -80,13 +88,21 @@ def optimize(ctx, graph, root, ceiling, name):
             or clocks.keys() != arrivals.keys() or any(arrivals[k][1] != count or arrivals[k][0] > delay
                                                      for k,(delay,count) in clocks.items())):
         raise PlacementError("processor refresh lost a clock load or timing margin")
+    # A faster signal can shorten a storage window. Recheck the same
+    # device-specific constraints as the original port placement.
+    if name == "u_display_bridge":
+        from .hardware.bridge_stack import check_bridge_timing
+        check_bridge_timing(after)
+    elif name == "u_shell_logic":
+        from .hardware.logic_stack import check_logic_timing
+        check_logic_timing(before, after)
     return candidate
 
 
 def refresh(pins, name, destination, *, reserve_bytes=8 << 30):
     """Return the same chip inputs with the geometry and digest replaced."""
-    if name not in ("u_cpu", "u_gpu") or pins["top"] != "shama_"+name[2:]:
-        raise ValueError("processor refresh requires a CPU or GPU receipt")
+    if (name not in ("u_cpu", "u_gpu", *io_rows.LAYOUTS) or pins.get("top") != "shama_"+name[2:]):
+        raise ValueError("refresh requires a matching CPU or GPU, input, capture, bridge or shell receipt")
     output = Path(destination).resolve()
     if output.exists() or output in {Path(pins[k]).resolve() for k in ("mapped", "graph_plan", "artifact")}:
         raise ValueError("processor refresh needs a new destination")
