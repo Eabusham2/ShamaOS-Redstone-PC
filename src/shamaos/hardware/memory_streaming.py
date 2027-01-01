@@ -30,6 +30,7 @@ def iter_memory_bank_ordered(
     spec: MemoryBankSpec = MemoryBankSpec(),
     initial: bytes | None = None,
     component: str = "memory-bank",
+    column_decoder: bool = False,
 ) -> Iterator[Placement]:
     """Emit the unchanged bank by ascending word/Z slab instead of long columns.
 
@@ -37,6 +38,10 @@ def iter_memory_bank_ordered(
     row-cell generator. Its allocation cost is included in benchmarks; it
     does not add physical placements. This keeps one source of cell logic.
     """
+    trunk = _bank_trunk
+    if column_decoder:
+        from .column_memory import column_trunk
+        trunk = column_trunk
     reference = iter_memory_bank(origin, spec=spec, initial=initial, component=component)
     first = next(reference)  # Run the authoritative geometry/image validation.
     rows = islice(chain((first,), reference), _trunk_placements(spec), None)
@@ -45,7 +50,7 @@ def iter_memory_bank_ordered(
     columns = []
     for data, read in zip(ports.data_in, ports.data_out):
         for point in (data, read):
-            columns.append(_bank_trunk(origin, spec, point, component))
+            columns.append(trunk(origin, spec, point, component))
     next_z = origin.z - 2
     for word in range(spec.words):
         last_z = origin.z + word * spec.word_pitch + 5

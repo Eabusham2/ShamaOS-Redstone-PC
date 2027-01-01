@@ -95,14 +95,18 @@ def storage_bank_spec(manifest, name):
         stagger = section.get("staggered", False)
         pitch, step = section.get("bit_pitch", 4), section.get("word_pitch", 6)
         branches = section.get("decoder_branches", 1)
+        columns = section.get("column_decoder", False)
+        if type(columns) is not bool or columns and (
+                not stagger or branches!=1 or section.get("layer_pitch")!=12):
+            raise WorldWriteError(f"Invalid {name} column decoder geometry.")
         if (type(stagger) is not bool or type(pitch) is not int or type(step) is not int
                 or type(branches) is not int or pitch != (3 if stagger else 4) or step != 6
                 or branches not in ((1, 16, 32) if stagger else (1,))):
             raise WorldWriteError(f"Invalid {name} storage cell geometry.")
-        shapes.add((stagger, branches))
+        shapes.add((stagger, branches, columns))
     if len(shapes) > 1:
         raise WorldWriteError(f"Inconsistent {name} storage cell geometry.")
-    stagger, branches = next(iter(shapes), (False, 1))
+    stagger, branches, _ = next(iter(shapes), (False, 1, False))
     return StaggeredMemoryBankSpec(decoder_branches=branches) if stagger else MemoryBankSpec()
 
 

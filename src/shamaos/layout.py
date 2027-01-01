@@ -127,11 +127,15 @@ class OutletGeometry(MachineGeometry):
     processor_flash: bool = False
     graphics_socket: bool = False
     register_panel: bool = False
+    column_decoder: bool = False
 
     def __post_init__(self):
         super().__post_init__()
         if type(self.register_panel) is not bool or self.register_panel and not self.graphics_socket:
             raise ValueError('the local register panel needs the integrated graphics layout')
+        if type(self.column_decoder) is not bool or self.column_decoder and not (
+                self.processor_flash and self.memory_decoder_branches == 1):
+            raise ValueError("column_decoder needs processor flash and a single binary row decoder")
         from .storage_stacks import validate_outlets
         validate_outlets(self)
 
@@ -141,11 +145,12 @@ def _geometry_fields(g):
 
 
 def with_memory_outlets(g: MachineGeometry, *, cache, vram, stacked=False, processor_ram=False,
-                        processor_flash=False,graphics_socket=False,register_panel=False) -> OutletGeometry:
+                        processor_flash=False,graphics_socket=False,register_panel=False,column_decoder=False) -> OutletGeometry:
     """Use (minimum X, minimum Z) offsets from g.origin for the two low stacks."""
     return OutletGeometry(**_geometry_fields(g), memory_outlets=(cache, vram),stacked_outlets=stacked,
                           processor_ram=processor_ram,processor_flash=processor_flash,
-                          graphics_socket=graphics_socket,register_panel=register_panel)
+                          graphics_socket=graphics_socket,register_panel=register_panel,
+                          column_decoder=column_decoder)
 
 
 def geometry_from_hardware(hardware: dict) -> MachineGeometry:
@@ -523,6 +528,11 @@ def shared_memory_tile(g: MachineGeometry) -> dict[str, tuple[int, int]]:
     base = decoder_offset(g.storage_bank)
     if isinstance(g, OutletGeometry):
         from .storage_stacks import ram_rise
+        if g.column_decoder:
+            # The ten-bit lower address helices rise past the RAM floor.
+            # Keep those columns west of the upper bank-control towers.
+            return {"flash":(0,-36), "ram":(8*g.memory_layer_pitch+4,-36),
+                    "cache":(0,-56), "vram":(0,-56)}
         if g.processor_ram:
             # Align both sixteen-bank RAM columns. One sits above the
             # display store, the other above the executable cache. The
@@ -573,6 +583,11 @@ def _stacked_fabric(g: MachineGeometry, total_bytes: int, *, decoder_x_offset: i
         layers = split_layers(g, total_bytes)
     elif shared_end_stacks(g) and total_bytes == g.ram_bytes:
         layers = 26
+    if getattr(g,"column_decoder",False):
+        from .hardware.column_memory import ColumnFabric
+        return ColumnFabric(total_bytes=total_bytes,bank=bank,layers=layers,
+                            banks_per_row=min(g.banks_per_row,max(1,math.ceil(banks/layers))),
+                            decoder_x_offset=decoder_x_offset,across=g.memory_across)
     fabric = StackedMemoryFabricSpec(total_bytes=total_bytes, bank=bank,
                                   banks_per_row=min(g.banks_per_row, max(1, math.ceil(banks / max(1, layers)))),
                                   layers=layers, layer_pitch=g.memory_layer_pitch, binary_rows=g.memory_binary_rows,

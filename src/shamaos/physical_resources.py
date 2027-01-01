@@ -94,10 +94,14 @@ def _control_placement_count(tile: StackedMemoryTileSpec) -> int:
 
 
 @lru_cache(maxsize=64)
-def _control_prefix_chunks(bank: MemoryBankSpec, x_mod: int, z_mod: int) -> frozenset[tuple[int, int]]:
+def _control_prefix_chunks(bank: MemoryBankSpec, x_mod: int, z_mod: int, column_decoder=False) -> frozenset[tuple[int, int]]:
     # All vertical layers repeat the same X/Z local controls. Add their
     # separate output columns and any partial-bank extension below.
-    tile = StackedMemoryTileSpec(bank=bank, banks=1, layer_pitch=12)
+    if column_decoder:
+        from .hardware.column_memory import ColumnTile
+        tile = ColumnTile(bank)
+    else:
+        tile = StackedMemoryTileSpec(bank=bank, banks=1, layer_pitch=12)
     return frozenset((placement.pos.x // 16, placement.pos.z // 16)
                      for placement in iter_stacked_memory_tile(Vec3(x_mod, 0, z_mod), tile=tile,
                                                                 include_storage=False, include_read_return=False))
@@ -105,7 +109,7 @@ def _control_prefix_chunks(bank: MemoryBankSpec, x_mod: int, z_mod: int) -> froz
 
 def tile_control_chunks(origin: Vec3, tile: StackedMemoryTileSpec) -> frozenset[tuple[int, int]]:
     chunks = {(origin.x // 16 + x, origin.z // 16 + z)
-              for x, z in _control_prefix_chunks(tile.common_bank, origin.x & 15, origin.z & 15)}
+              for x, z in _control_prefix_chunks(tile.common_bank, origin.x & 15, origin.z & 15, tile.column_decoder)}
     for actual_bank in range(tile.banks):
         for actual, source in zip(bank_ports(origin, tile.bank_spec(actual_bank)).data_out,
                                   bank_ports(origin, tile.common_bank).data_out):
@@ -126,9 +130,9 @@ def binary_row_resources(origin: Vec3, tile: StackedMemoryTileSpec, *, decoder_x
     rows = stacked_tile_ports(origin, tile).row_select
     address = binary_row_address_ports(origin, tile, decoder_x=decoder_x)
     bits = len(address)
-    count = 2 * bits * (rows[-1].z - origin.z + 9)
+    count = 2 * bits * (rows[-1].z - address[0].z + 1)
     chunks: set[tuple[int, int]] = set()
-    _line_chunks(chunks, address[0].x, address[0].x, origin.z - 8, rows[-1].z)
+    _line_chunks(chunks, address[0].x, address[0].x, address[0].z, rows[-1].z)
     high = _branch_bits(tile)
     if high:
         low = bits - high
@@ -146,7 +150,8 @@ def binary_row_resources(origin: Vec3, tile: StackedMemoryTileSpec, *, decoder_x
             _line_chunks(chunks, decoder_x + 8, decoder_x + 8, z, last_z)
         bits = low + 1
     for pin in rows:
-        count += 46 * bits - 14 + 2 * (pin.x - decoder_x)
+        # Column towers own the final contact instead of the bridge.
+        count += 46 * bits - (16 if tile.column_decoder else 14) + 2 * (pin.x - decoder_x)
         if bits > 1:
             _line_chunks(chunks, decoder_x - 4, decoder_x, pin.z - 4, pin.z)
         else:

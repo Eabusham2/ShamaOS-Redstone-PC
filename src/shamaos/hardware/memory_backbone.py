@@ -34,6 +34,7 @@ def decoder_offset(bank: MemoryBankSpec) -> int:
 class StackedMemoryTileSpec:
     """Complete banks sharing local selectors and an isolated read-return bus."""
 
+    column_decoder = False
     bank: MemoryBankSpec = MemoryBankSpec()
     banks: int = 2
     layer_pitch: int = 16
@@ -105,7 +106,11 @@ def stacked_tile_ports(origin: Vec3, tile: StackedMemoryTileSpec) -> StackedMemo
     controls = origin.offset(dx=tile.control_shift)
     return StackedMemoryTilePorts(
         tuple(stacked_bank_origin(controls, tile, bank).offset(-125, 0, -16) for bank in range(tile.banks)),
-        tuple(controls.offset((-56 if row % 2 == 0 else -88) - 1, 0, 3 + row * tile.bank.word_pitch) for row in range(tile.words)),
+        # In a column tile the internal row pin is active-high mismatch.
+        # Only binary address pins are exposed outside the controller.
+        tuple(origin.offset(-16,0,3+6*row) if tile.column_decoder else
+              controls.offset((-56 if row % 2 == 0 else -88) - 1, 0, 3 + row * tile.bank.word_pitch)
+              for row in range(tile.words)),
         controls.offset(-115 - tile.read_lead, 4, -4), controls.offset(-115, 0, -10),
         tuple(origin.offset(bit * tile.bank.bit_pitch - 1, tile.bank.data_y - 3, -7) for bit in range(tile.bank.word_bits)),
         tuple(point.offset(2 * tile.return_step.x, (tile.banks - 1) * tile.layer_pitch,
@@ -123,6 +128,7 @@ class StackedMemoryFabricSpec(MemoryFabricSpec):
     ``banks_per_row`` counts horizontal tile groups for this fabric.
     """
 
+    column_decoder = False
     layers: int = 32
     layer_pitch: int = 12
     binary_rows: bool = False
@@ -415,7 +421,11 @@ def iter_stacked_memory_tile(
     if initial is not None and len(initial) > tile.bytes:
         raise ValueError("initial image exceeds the complete stacked bank capacity")
     spec = tile.bank
-    generators = [iter_memory_bank_ordered(
+    storage = iter_memory_bank_ordered
+    if tile.column_decoder:
+        from .column_memory import ordered_storage
+        storage = ordered_storage
+    generators = [storage(
         stacked_bank_origin(origin, tile, bank), spec=tile.bank_spec(bank),
         initial=None if initial is None else initial[bank * spec.bytes:bank * spec.bytes + tile.bank_spec(bank).bytes],
         component=f"{component}:bank-{bank}",
@@ -437,6 +447,10 @@ def iter_stacked_memory_tile(
             yield from generator
 
     if not include_backbone:
+        return
+    if tile.column_decoder:
+        from .column_memory import iter_column_backbone
+        yield from iter_column_backbone(origin,tile,component,include_read_return=include_read_return)
         return
 
     taps = tuple(3 + bank * tile.layer_pitch for bank in range(tile.banks))

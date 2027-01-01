@@ -29,13 +29,17 @@ def binary_row_address_ports(origin: Vec3, tile: StackedMemoryTileSpec, *,
     if branches and bits <= branches:
         raise ValueError("hierarchical decoder requires at least two local rows per branch")
     rail_x = decoder_x + (24 if branches else 8)
-    return tuple(Vec3(rail_x, origin.y + bit * 12, origin.z - 8) for bit in range(bits))
+    if tile.column_decoder and decoder_x!=origin.x+tile.decoder_x_offset:
+        raise ValueError("column decoder must stay aligned with its row towers")
+    # Keep address ingress outside the front bank control envelope.
+    z = origin.z - (24 if tile.column_decoder else 8)
+    return tuple(Vec3(rail_x, origin.y + bit * 12, z) for bit in range(bits))
 
 
 def binary_row_decoder_bounds(origin: Vec3, tile: StackedMemoryTileSpec, *, decoder_x: int) -> Box:
     address = binary_row_address_ports(origin, tile, decoder_x=decoder_x)
     rows = stacked_tile_ports(origin, tile).row_select
-    bounds = Box(Vec3(decoder_x - (4 if len(address) > 1 else 0), origin.y - 1, origin.z - 8),
+    bounds = Box(Vec3(decoder_x - (4 if len(address) > 1 else 0), origin.y - 1, address[0].z),
                  Vec3(max(pin.x for pin in rows), max(address[-1].y, origin.y + 4), rows[-1].z + 4))
     if bounds.min.y < -64 or bounds.max.y > 307:
         raise ValueError("binary row decoder exceeds its Java routing height")
@@ -153,6 +157,12 @@ def iter_binary_row_decoder(origin: Vec3, tile: StackedMemoryTileSpec, *,
     row has a small downward spiral that merges isolated mismatch tests.
     One final inverter selects that row only when every address bit matches.
     """
+    if tile.column_decoder:
+        from .column_memory import iter_column_decoder
+        if decoder_x!=origin.x+tile.decoder_x_offset:
+            raise ValueError("column decoder must stay aligned with its row towers")
+        yield from iter_column_decoder(origin,tile,component,address_bits=address_bits)
+        return
     rows = stacked_tile_ports(origin, tile).row_select
     high_bits = _branch_bits(tile)
     extra = 16 if high_bits else 0

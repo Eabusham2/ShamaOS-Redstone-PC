@@ -62,6 +62,9 @@ def _local_paths(fabric):
     address = len(range(2, last, 15)) if staggered else len(range(0, last, 12))
     trunk = len(range(8, end + 1, 15)) if staggered else len(range(10, end + 1, 12))
     enable = (bank.depth + 16) // (14 if staggered else 10)
+    if getattr(fabric,"column_decoder",False):
+        from .hardware.column_memory import rail_ticks
+        address,trunk,enable = rail_ticks(bank)
     # Two diodes per full turn. Charge both complete spirals and all
     # branch input stages even though a low bit bypasses the high spiral.
     turns = 2 * (bits - 1)
@@ -144,7 +147,7 @@ def _delay_elements(placements):
 
 
 @lru_cache(maxsize=16)
-def _bank_series(bank, decoder_x):
+def _bank_series(bank, decoder_x, *, column_decoder=False):
     """Bound the actual repeating topology of a 1,024-row production bank.
 
     The two alternating row layouts differ. Charge *both* complete rows,
@@ -160,7 +163,11 @@ def _bank_series(bank, decoder_x):
     from .model import Vec3
 
     origin = Vec3(0,0,0)
-    tile = StackedMemoryTileSpec(replace(bank,words=2),banks=1,layer_pitch=12)
+    if column_decoder:
+        from .hardware.column_memory import ColumnTile, rail_ticks
+        tile = ColumnTile(replace(bank,words=2),decoder_x_offset=decoder_x)
+    else:
+        tile = StackedMemoryTileSpec(replace(bank,words=2),banks=1,layer_pitch=12)
     local = _delay_elements(iter_stacked_memory_tile(origin,tile=tile))
     bits = (bank.words - 1).bit_length()
     decoder = _delay_elements(iter_binary_row_decoder(origin,tile,decoder_x=decoder_x,address_bits=bits))
@@ -181,6 +188,8 @@ def _bank_series(bank, decoder_x):
     data = _delay_elements(_bank_trunk(origin, bank, origin, "data"))
     enable = _delay_elements(_wire_z(0,3,-16,bank.depth,facing="south",
                                     component="enable",stride=14 if staggered else 10))
+    if column_decoder:
+        address,data,enable = rail_ticks(bank)
     return dict(both_rows_all_bits=local, decoder_pair=decoder, extra_inverters=inversion,
                 address_spine=address, branch_spine=branch, write_data=data,
                 read_return=data, read_enable=enable, write_commit=enable)
@@ -193,16 +202,18 @@ def bank_window(fabric):
 
     old = _length_reserve(fabric)
     bank = fabric.bank
-    if (type(fabric) is not StackedMemoryFabricSpec or not fabric.binary_rows
+    from .hardware.column_memory import ColumnFabric
+    column_decoder = type(fabric) is ColumnFabric
+    if (type(fabric) not in (StackedMemoryFabricSpec,ColumnFabric) or not fabric.binary_rows
             or type(bank) not in (MemoryBankSpec,StaggeredMemoryBankSpec)
             or bank.words!=1024 or bank.word_bits!=32
             or (type(bank) is MemoryBankSpec and bank!=MemoryBankSpec())
             or fabric.total_bytes%bank.bytes or fabric.layer_pitch!=12
             # The packed tile offsets stagger cache and RAM decoders.
             # _bank_series emits both bridges at their actual lengths.
-            or decoder_offset(bank)-fabric.decoder_x_offset not in (0,16,32,64)):
+            or (not column_decoder and decoder_offset(bank)-fabric.decoder_x_offset not in (0,16,32,64))):
         return dict(method="length", reserve_ticks=old, length_ticks=old)
-    stages = dict(_bank_series(bank,fabric.decoder_x_offset))
+    stages = dict(_bank_series(bank,fabric.decoder_x_offset,column_decoder=column_decoder))
     climb = (min(fabric.layers,fabric.bank_count)-1)*fabric.layer_pitch//2
     stages.update(input_tower=climb,return_tower=climb)
     ticks = sum(stages.values())

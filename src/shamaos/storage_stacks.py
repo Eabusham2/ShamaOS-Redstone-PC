@@ -33,12 +33,13 @@ def validate_outlets(g):
     if type(g.stacked_outlets) is not bool or (g.stacked_outlets and
             pairs[1]!=(pairs[0][0],pairs[0][1]+g.decoder_lane)):
         raise ValueError("stacked outlets require coincident banks and separate decoder lanes")
+    stride = 160 if g.column_decoder else 208+2*g.decoder_lane
     if type(g.graphics_socket) is not bool or g.graphics_socket and (
-            not g.processor_flash or pairs[0][1]-pairs[1][1]<=208+2*g.decoder_lane):
+            not g.processor_flash or pairs[0][1]-pairs[1][1]<=stride):
         raise ValueError("a graphics socket requires VRAM beside the GPU")
     if type(g.processor_ram) is not bool or g.processor_ram and (
             g.stacked_outlets or not g.graphics_socket and
-            pairs[0]!=(pairs[1][0]-16,pairs[1][1]+208+2*g.decoder_lane)):
+            pairs[0]!=(pairs[1][0]-16,pairs[1][1]+stride)):
         raise ValueError("processor RAM requires a separate low store beneath each RAM column")
     if type(g.processor_flash) is not bool or g.processor_flash and not g.processor_ram:
         raise ValueError("processor flash requires both processor RAM columns")

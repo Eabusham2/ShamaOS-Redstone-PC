@@ -48,6 +48,7 @@ def source_provenance() -> dict[str, object]:
     files = ["src/shamaos/generator.py", "src/shamaos/worldio.py", "src/shamaos/layout.py", "src/shamaos/model.py",
              "src/shamaos/hardware/logic.py", "src/shamaos/hardware/memory.py", "src/shamaos/hardware/appearance.py",
              "src/shamaos/hardware/memory_backbone.py", "src/shamaos/hardware/memory_streaming.py",
+             "src/shamaos/hardware/column_memory.py",
              "src/shamaos/hardware/binary_row_decoder.py", "src/shamaos/hardware/vertical_wiring.py",
              "src/shamaos/hardware/memory_interfaces.py", "src/shamaos/hardware/interfaces.py",
              "src/shamaos/hardware/controls.py", "src/shamaos/hardware/display.py", "src/shamaos/hardware/viewing.py",
@@ -153,13 +154,17 @@ def _capacity_claims(config: dict) -> dict[str, object]:
 
 
 @lru_cache(maxsize=8)
-def memory_bank_profile(spec: MemoryBankSpec = MemoryBankSpec()) -> dict[str, object]:
+def memory_bank_profile(spec: MemoryBankSpec = MemoryBankSpec(), *, column_decoder=False) -> dict[str, object]:
     """Measure one real bank emitter without allocating the complete machine."""
     chunks: set[tuple[int, int]] = set()
     blocks: Counter[str] = Counter()
     minimum = [10**9] * 3
     maximum = [-10**9] * 3
-    for placement in iter_memory_bank(Vec3(0, 64, 0), spec=spec):
+    storage = iter_memory_bank
+    if column_decoder:
+        from .hardware.column_memory import ordered_storage
+        storage = ordered_storage
+    for placement in storage(Vec3(0, 64, 0), spec=spec):
         chunks.add((placement.pos.x // 16, placement.pos.z // 16))
         blocks[placement.block.name] += 1
         for index, value in enumerate((placement.pos.x, placement.pos.y - 64, placement.pos.z)):
@@ -257,9 +262,10 @@ def generation_preflight(config: dict, *, world_path: str | Path | None = None, 
     cache, ram, flash = memory_specs(g)
     from .layout import vram_spec
     fabrics = (("cache", origins.cache, cache), ("ram", origins.ram, ram), ("flash", origins.flash, flash), ("vram", origins.vram, vram_spec(g)))
-    profile = memory_bank_profile(ram.bank)
+    columns = getattr(g,"column_decoder",False)
+    profile = memory_bank_profile(ram.bank,column_decoder=columns)
     bank_shapes = Counter(fabric.bank_spec(index) for _, _, fabric in fabrics for index in range(fabric.bank_count))
-    sampled_banks = [{"bank_count": count, **memory_bank_profile(spec)} for spec, count in bank_shapes.items()]
+    sampled_banks = [{"bank_count": count, **memory_bank_profile(spec,column_decoder=columns)} for spec, count in bank_shapes.items()]
     storage_placements = sum(sample["bank_count"] * sample["placements"] for sample in sampled_banks)
     layout_cost = _storage_layout_cost(g)
     from .physical_resources import regular_fabric_resources
@@ -298,6 +304,7 @@ def generation_preflight(config: dict, *, world_path: str | Path | None = None, 
                                "control_ceiling_y": g.memory_control_ceiling,
                                "raised_debug_panel": raised_wall(g),
                                **_storage_metadata(g.storage_bank),
+                               **({"column_decoder": True} if getattr(g,"column_decoder",False) else {}),
                                "shared_fabrics": {name: {"y_offset": dy, "decoder_x_offset": dx}
                                                   for name, (dy, dx) in shared_memory_tile(g).items()},
                                "scope": "complete literal banks with above-ground local decode and shared isolated read return"},
@@ -311,7 +318,12 @@ def generation_preflight(config: dict, *, world_path: str | Path | None = None, 
         "complete_world_runtime_verified": False,
     }
     density_scenarios = []
-    for layers in sorted({1, *(value for value in (8, 16, 24, g.resolved_memory_layers, g.maximum_memory_layers) if value <= g.maximum_memory_layers)}):
+    # The processor outlets have independent layer ownership per store.
+    # A common layer sweep would replace their physical stack contract.
+    levels = ({g.resolved_memory_layers} if columns else
+              {1, *(value for value in (8,16,24,g.resolved_memory_layers,g.maximum_memory_layers)
+                    if value<=g.maximum_memory_layers)})
+    for layers in sorted(levels):
         pitch = g.memory_layer_pitch
         alternate = _storage_layout_cost(replace(g, memory_layers=layers, memory_layer_pitch=pitch))
         density_scenarios.append({
@@ -330,7 +342,7 @@ def generation_preflight(config: dict, *, world_path: str | Path | None = None, 
         if "z-slabs" in benchmark:
             benchmark = benchmark["z-slabs"]
         expected_hashes = result["source"]["files_sha256"]
-        geometry_matches = benchmark.get("source_sha256", {}).get("src/shamaos/hardware/memory.py") == expected_hashes.get("src/shamaos/hardware/memory.py") and benchmark.get("physical_placements", benchmark.get("placements")) == profile["placements"]
+        geometry_matches = benchmark.get("column_decoder",False)==columns and benchmark.get("source_sha256", {}).get("src/shamaos/hardware/memory.py") == expected_hashes.get("src/shamaos/hardware/memory.py") and benchmark.get("physical_placements", benchmark.get("placements")) == profile["placements"]
         writer_matches = benchmark.get("source_sha256", {}).get("src/shamaos/worldio.py") == expected_hashes.get("src/shamaos/worldio.py")
         result["sample_benchmark"] = {
             "source_matches_current": geometry_matches and writer_matches,
@@ -388,8 +400,9 @@ def geometry_from_config(config: dict) -> MachineGeometry:
                                             processor_ram=m.get("processor_ram",False),
                                             processor_flash=m.get("processor_flash",False),
                                             graphics_socket=m.get("graphics_socket",False),
-                                            register_panel=m.get("register_panel",False)))
-    if m.keys() & {"stacked_outlets","processor_ram","processor_flash","graphics_socket","register_panel"}:
+                                            register_panel=m.get("register_panel",False),
+                                            column_decoder=m.get("column_decoder",False)))
+    if m.keys() & {"stacked_outlets","processor_ram","processor_flash","graphics_socket","register_panel","column_decoder"}:
         raise ValueError("specify the storage outlet coordinates before stacking them")
     return geometry
 
@@ -462,6 +475,7 @@ def _memory_sections(
                 "origin": vars(tile_origin), "preloaded": tile_data is not None,
                 "quarter_turns": int(fabric.across),
                 **_storage_metadata(tile.bank),
+                **({"column_decoder": True} if tile.column_decoder else {}),
                 "emission_order": ("descending-x-slabs-interleaved-layers" if fabric.across
                                    else "ascending-z-slabs-interleaved-layers"),
             })
@@ -634,6 +648,7 @@ def manifest(config: dict, plan: BuildPlan) -> dict:
             "bank_address_order": "group,layer=divmod(bank_index,layers)",
             "raised_debug_panel": raised_wall(g),
             **_storage_metadata(g.storage_bank),
+            **({"column_decoder": True} if getattr(g,"column_decoder",False) else {}),
             "row_interface": "binary-address-to-local-decoder" if g.memory_binary_rows else "one-hot-row-selection",
             "shared_fabrics": {name: {"y_offset": dy, "decoder_x_offset": dx}
                                for name, (dy, dx) in shared_memory_tile(g).items()},
