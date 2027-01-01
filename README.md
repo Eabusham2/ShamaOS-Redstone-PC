@@ -39,11 +39,16 @@ measurement matches the checkout. A changed configuration can instead get
 a lower bound or a [density forecast](docs/CHUNK_ESTIMATE.md).
 Neither command creates a world.
 
-The connected layout spans **1,092 × 519 chunks**, including both processors,
-all storage, the 57,600 lamps and connecting wires. It occupies **365,700
-chunks**. Connecting wires share 135,042 of these chunks with components.
-Another 164,306 have connecting wires alone. These generator measurements
-exclude the decorative enclosure, terrain and spawn platform.
+The connected layout spans **896 × 414 chunks**, including both processors,
+all 424 KiB of primary storage, 57,600 lamps and their connecting wires.
+Of **237,912 occupied chunks**, 85,479 carry both components and
+connecting wires. Another 86,466 carry connecting wires alone. These
+figures exclude terrain, decorative glass and the spawn platform.
+
+[Interactive layout](docs/evidence/connected-board.html) ·
+[3D circuit inspector](docs/evidence/circuit-views.html) ·
+[All dimensions and timing](docs/evidence/connected-current.md) ·
+[Reference layouts](docs/REFERENCE_LAYOUTS.md)
 
 ![ShamaOS processor, storage and wiring layout](docs/evidence/connected-layout.png)
 
@@ -55,14 +60,15 @@ shamaos generate --world build/ShamaOS
 
 This command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
 The default `--profile balanced` replays the winning [connected comparison](docs/OPTIMIZATION.md)
-when its sources match. Eleven prewired circuits speed up placement.
+when its sources match. A library of eleven prewired circuits speeds up placement.
 It verifies each against fresh maps, reconnects them and checks the resulting
 dimensions and timing. Use `--route-only` for that check without a save.
 Use `--profile compare` for the broader placement search.
 The generator groups gates by shared signals, connects aligned pins directly and
 fits whole stacks into rows around their busiest connections. The clock
 can reuse freed lanes if every receiver retains its original arrival
-time. The exterior harness has 1,504 direct connections. The
+time. The exterior harness has 992 directly aligned signals.
+The register file drives its 512 lamps locally. The
 [logic and wiring measurements](docs/COMPACT_WIRING.md) cover the CPU,
 shared SHA, input, display, memory buses and STEP circuit.
 It measures the routed alternatives and checks clock and data timing
@@ -101,11 +107,11 @@ The four hex views let you inspect memory contents.
 
 The generator uses local timing bounds to select the first clock tap to
 route. It checks both settings against the connected paths. The pink Turbo lever admits every eligible pulse. Normal admits
-alternate pulses. The selected 64-tick oscillator gives a **32,768-tick Turbo**
-cycle and a **65,536-tick Normal** cycle. One Turbo cycle would take about
-54 minutes 37 seconds at 10 redstone ticks per second. Gameplay speed and
-loaded-world operation remain unverified. See
-[cycle measurements and timing limits](docs/PERFORMANCE.md).
+alternate pulses. The selected 42-tick oscillator gives a **21,504-tick
+Turbo** cycle and a **43,008-tick Normal** cycle. At 10 redstone ticks
+per second, one Turbo cycle would take 35 minutes 50.4 seconds. This is a
+timing calculation. In-game speed and loaded-world operation remain unverified.
+See the [cycle measurements and timing limits](docs/PERFORMANCE.md).
 
 ## Captured screens
 

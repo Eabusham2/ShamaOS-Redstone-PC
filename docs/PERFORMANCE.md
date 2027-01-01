@@ -101,9 +101,9 @@ python -m pytest -q tests/test_cpu_pipeline.py tests/test_gpu_sparse.py \
 
 ## How the generator chooses a clock
 
-The reference oscillator takes 70 redstone ticks. A second physical ring
-uses 64 ticks together with its matching startup receiver. The input
-sampler uses this clock. The mailbox producer gets the first counter tap
+The reference oscillator takes 70 redstone ticks. The selected ring
+uses 42, with a 21-tick high phase and a 21-tick low phase. It drives
+the binary timer and the physical input sampler. The mailbox producer gets the first counter tap
 that satisfies its local register, feedback and hold requirements. The
 consumer runs on the core clock, so each fast core period must include
 at least four producer periods.
@@ -148,6 +148,36 @@ tap k, Turbo uses `raw_period_ticks × 2^(k+1)` redstone ticks per core cycle, a
 uses twice that period. The report includes the limiting path, margins,
 trials, rejection reasons and separate raw and capture periods. The guard
 uses the Turbo interval even when the lever is off.
+
+## Binary controller timing
+
+The [42-tick timer](evidence/raw-clock/binary/counter-42.json) overlaps
+successive pulses in two mirrored columns of 32 stages. The next stage
+receives a delayed copy of the original pulse. Its propagation time is
+independent of the interval between new pulses. The output leads equalize
+arrival at 3,729 ticks on all 64 bits, down from 14,313. The latest binary
+test observed eight ticks of setup and seven of hold at the shortest paths.
+Eight is the DFF setup requirement.
+
+The reset release circuit issues one ticket per press. The
+[phase sweep](evidence/raw-clock/binary/plate-sweep-987.json) isolated
+the control rows and the physical reply paths for both reset widths and
+every starting phase. It checked 84 resets and 191,262 captures. The
+full 234,395-block controller was replayed with
+[94-tick](evidence/raw-clock/binary/plate42-987-94.json) and
+[119-tick](evidence/raw-clock/binary/plate42-987-119.json) inputs. Each
+replay checks 1,072 published words, Pause, Step, startup and pulse switching.
+These fixtures supply clock and console inputs, divider opportunities and
+the remote ticket. Complete-machine boot is still unverified.
+
+For the stacked controller, the admitted edge crosses a one-tick input,
+two six-tick guards, the 657-tick transfer to startup, a 25-tick lead,
+a two-tick join and a 180-tick output. These total 877 ticks.
+[Electrical checks](../src/shamaos/hardware/clock_binding.py) bind the
+individual paths to the generated conductors. The planner separately
+retains the STEP allowance and checks all timer receivers on the motherboard.
+
+### Earlier clock studies
 
 The [64-tick hardware study](evidence/raw-clock/qualification.json) drove
 the complete raw counter, including all 337 register cells and all 64

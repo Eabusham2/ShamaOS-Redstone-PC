@@ -13,8 +13,9 @@ A complete in-game boot and sustained whole-machine speed remain unverified.
 
 ## Design basis
 
-The references informed the techniques. Their published speeds and footprint
-figures are specific to their own machines.
+[Measurements of IRIS and AMOGUS](REFERENCE_LAYOUTS.md) illustrate how
+their repeated vertical columns and shared control rows informed this
+generator. Their clock rates and capabilities are specific to those machines.
 
 | Source | What ShamaOS uses or tests |
 |---|---|
@@ -39,19 +40,37 @@ The selected design is routed again at generation time.
 
 The [processor history](evidence/processor-layouts.csv) separates the
 effects of aligning pins, moving crossings and removing excess space around
-inclines. Within the last pass 24,901 CPU and 16,401 GPU internal links
+inclines. In the earlier interior-row pass 24,901 CPU and 16,401 GPU internal links
 became shorter. No data link grew. Rematching added delay on 16 local CPU
 clock branches and 12 GPU branches while reducing each processor's common
 arrival time. See the [per-processor checks](evidence/interior-rows.json).
 
 A new orientation turns the queue and capture arrays so their narrow edges
 face the CPU. The generator rotates dust connections, repeaters and torches
-with the individual contacts. The shared cache and VRAM column sits below
-the adapter wiring, with matched local buses crossing the processor leads on
-separate levels. Each driver keeps its own receiving pin. The router can
+with the individual contacts. The cache and RAM sit along the CPU edge.
+The VRAM and command banks sit by the GPU. Matched local buses cross
+the processor leads on separate levels. Each driver keeps its own receiving pin. The router can
 join opposite ends of one signal in a single column and turn the last climb
 toward the receiver, provided the shift stays inside the prior wiring
 footprint and every changed path retains or improves its delay.
+
+### Repeated circuits and short connections
+
+The [processor groups](evidence/processor-tiers.json) interleave compatible
+circuits and retain every mapped endpoint. Their initial rearrangement
+moved some individual transfers farther from their destination. The
+[subsequent bus pass](evidence/processor-buses.json) replaced 8,289
+long connections with three-block high local crossings. It shortened
+19,916 directed paths and preserved the other 55,681. All CPU and GPU
+registers retain their matched clocks.
+
+The [16-entry input FIFO](FIFO_ROWS.md) and
+[32-slot capture matrix](evidence/capture-matrix-qualification.json)
+have independent layouts. The matrix repeats 26 payload slices with
+seven levels of control. The [control shelves](../src/shamaos/hardware/clock_shelves.py)
+put reset, startup and STEP circuitry below the two columns of timer bits.
+The readout at the register file gives the router back the former 512 long
+indicator lines. It still connects all 352 Q taps consumed outside the bank.
 
 ### CPU, SHA and registers
 
@@ -130,9 +149,9 @@ The automatic instruction and data caches are independent of the 8 KiB
 executable store. Stores, changes of address space, FENCE and CFLUSH
 maintain coherence. The optional paired transfers and replacement policy
 are documented in [CPU cache trials](CPU.md#automatic-caches).
-RAM, cache and VRAM share a height column, with the remaining RAM above
-the tail of flash. The layout search includes the GPU queue, VRAM adapter
-and a low counter shelf. It scores the actual pin spans of CPU and cache,
+The [memory columns](COLUMN_MEMORY.md) share row decoding across layers
+while keeping each write enable independent. The GPU queue, VRAM adapter,
+processor stacks and clock controller are placed with the rest of the board. It scores the actual pin spans of CPU and cache,
 the integrated SHA, the GPU and display bridge, and all controller links.
 
 ### Wiring, height and clock
@@ -163,7 +182,9 @@ STEP, reset and input handshakes keep their existing routes. On a 16-line
 grids matched every predicted edge. The generator also checks the new
 wire union, wire length, delay, setup and hold before choosing the route.
 
-The clock controller can use 17,162 fewer literal blocks. All 69 counter
+The binary controller now uses 234,395 blocks, including all 64 timer bits
+and control circuitry. Inspect the [generated rows](evidence/circuit-views.html).
+An earlier controller fold saved 17,162 blocks. All 69 counter
 contacts, 78 controller contacts and both ticket registers remain. The
 [clock tests](../tests/test_compact_clock_corridors.py) compare all 256
 chunk phases and 166 distinct pulse paths. Clock branches share required
@@ -288,13 +309,13 @@ publishing the measurements. The [board report tool](../tools/compare_board.py)
 checks the route overlay against its model before writing the offline map.
 
 For an explicit complete placement and wiring search without world
-emission, use `python -m shamaos generate --world build/ShamaOS --profile compare`.
+emission, use `python -m shamaos generate --world build/ShamaOS --profile compare --route-only`.
 This is a large operation. A result would include `layout-comparison.json`,
 `wired-footprint.json` and `wired-timing.json` in the build directory.
 The report records measured component dimensions, empty columns, wiring
 and interface block counts, timing limits, and the selected architecture.
 
-Complete-machine routing, full literal block verification, save generation,
+Full literal block verification, save generation,
 cold boot, persistence after reopening the save, pulse behavior and
 interactive Minecraft performance remain unverified. Run the [acceptance
 checks](VALIDATION.md) after generator work and full construction.

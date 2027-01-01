@@ -1,0 +1,215 @@
+[
+  {
+    "counts": {
+      "comparator": 75,
+      "redstone_block": 1,
+      "redstone_torch": 128,
+      "redstone_wall_torch": 660,
+      "redstone_wire": 68956,
+      "repeater": 47378,
+      "stone": 117197
+    },
+    "geometry": "07a054279f315f2fac2a1547f49c1d9db15e59fab297fec101c6f7b080b232b4",
+    "note": "Two mirrored 32-stage columns publish one 64-bit word. The shelves underneath handle startup, reset and single-step control. The separate oscillator and motherboard leads are outside this circuit.",
+    "origin": [
+      0,
+      -60,
+      2
+    ],
+    "scope": "Full controller",
+    "sites": 234395,
+    "size": [
+      253,
+      310,
+      241
+    ],
+    "source": "u_clock_control / 42 RT",
+    "theme": "clock",
+    "title": "Clock"
+  },
+  {
+    "counts": {
+      "comparator": 8,
+      "redstone_block": 1,
+      "redstone_torch": 16,
+      "redstone_wall_torch": 72,
+      "redstone_wire": 5932,
+      "repeater": 1432,
+      "stone": 7461
+    },
+    "geometry": "1902ca2f8c67985a30224bb4e14ad8d6db76748cfbf68bd325d13fc20dc68f73",
+    "note": "Eight consecutive bit slices on the ascending side. The cut exposes carry and reset forwarding beside each storage register. The far ends of the delay lines are outside the view.",
+    "origin": [
+      0,
+      -9,
+      6
+    ],
+    "scope": "Eight stages",
+    "sites": 14922,
+    "size": [
+      73,
+      64,
+      74
+    ],
+    "source": "u_raw_counter / bits 0–7",
+    "theme": "clock",
+    "title": "Timer bits"
+  },
+  {
+    "counts": {
+      "comparator": 2784,
+      "redstone_lamp": 512,
+      "redstone_torch": 15465,
+      "redstone_wall_torch": 480,
+      "redstone_wire": 48001,
+      "repeater": 16994,
+      "stone": 84501,
+      "target": 759
+    },
+    "geometry": "616919b017444467dfd506cf11137b39cd8d9e66f1f16383005bb249e6017023",
+    "note": "Three simultaneous read ports share the write circuit. The 512 lamps sit directly beside the bit outputs. Clearing supports reveals the clock distribution and independent write towers.",
+    "origin": [
+      0,
+      -60,
+      0
+    ],
+    "scope": "Full register file",
+    "sites": 169496,
+    "size": [
+      148,
+      258,
+      45
+    ],
+    "source": "u_registers / 16 × 32 bits",
+    "theme": "cpu",
+    "title": "Registers"
+  },
+  {
+    "counts": {
+      "comparator": 16,
+      "redstone_wall_torch": 288,
+      "redstone_wire": 33757,
+      "repeater": 5025,
+      "stone": 39128
+    },
+    "geometry": "f7ba33c21362d0c7a70b692cfe8e5bd8ef03c7524db0e070e459856f37d10253",
+    "note": "The first eight layers of the capture ring, cropped to the connector end. Each held sample stays live until the reader acknowledges it.",
+    "origin": [
+      4,
+      -60,
+      6
+    ],
+    "scope": "Capture cutaway",
+    "sites": 78214,
+    "size": [
+      160,
+      72,
+      162
+    ],
+    "source": "u_input_capture / connector side",
+    "theme": "input",
+    "title": "Input"
+  },
+  {
+    "counts": {
+      "redstone_torch": 2,
+      "redstone_wall_torch": 212,
+      "redstone_wire": 16319,
+      "repeater": 2570,
+      "stone": 19103
+    },
+    "geometry": "df7428e4c2d82d8c215abfc84a9879d751bbd1b353390f1457747a7d76c57838",
+    "note": "62 cells, 107 signals and 73 short bridges. This row has the most local bridges among 289 gate rows. Its inter-group lines are outside the sample.",
+    "origin": [
+      8277,
+      51,
+      803
+    ],
+    "scope": "One gate row",
+    "sites": 38206,
+    "size": [
+      559,
+      15,
+      117
+    ],
+    "source": "u_cpu / leaf-158",
+    "theme": "cpu",
+    "title": "CPU"
+  },
+  {
+    "counts": {
+      "redstone_wall_torch": 211,
+      "redstone_wire": 23032,
+      "repeater": 3250,
+      "stone": 26493
+    },
+    "geometry": "b4d500caf03f7629cc90d09076cf05ec114371848a64bb041ec16a0bfb935ab6",
+    "note": "54 cells, 108 signals and 73 short bridges. This row has the most local bridges among 261 gate rows. Its inter-group lines are outside the sample.",
+    "origin": [
+      5305,
+      80,
+      45
+    ],
+    "scope": "One gate row",
+    "sites": 52986,
+    "size": [
+      557,
+      12,
+      170
+    ],
+    "source": "u_gpu / leaf-206",
+    "theme": "gpu",
+    "title": "GPU"
+  },
+  {
+    "counts": {
+      "redstone_torch": 17,
+      "redstone_wall_torch": 138,
+      "redstone_wire": 14491,
+      "repeater": 2250,
+      "stone": 16896
+    },
+    "geometry": "f6e99a80394d4393d38082f718c9c3618406d76e01efa9b63bb3391880a0ad9c",
+    "note": "64 cells, 99 signals and 46 short bridges. This row has the most local bridges among 54 gate rows. Its inter-group lines are outside the sample.",
+    "origin": [
+      1979,
+      -29,
+      323
+    ],
+    "scope": "One gate row",
+    "sites": 33792,
+    "size": [
+      538,
+      15,
+      84
+    ],
+    "source": "u_input / leaf-0",
+    "theme": "input",
+    "title": "Queue"
+  },
+  {
+    "counts": {
+      "redstone_wall_torch": 81,
+      "redstone_wire": 12419,
+      "repeater": 2091,
+      "stone": 14591
+    },
+    "geometry": "937e7912b87e2f6b5ed3428792851e9a422774636c2bcaf40be4d42230e7b76b",
+    "note": "64 cells, 76 signals and 25 short bridges. This row has the most local bridges among 17 gate rows. Its inter-group lines are outside the sample.",
+    "origin": [
+      186,
+      96,
+      64
+    ],
+    "scope": "One gate row",
+    "sites": 29182,
+    "size": [
+      457,
+      12,
+      118
+    ],
+    "source": "u_display_bridge / leaf-0",
+    "theme": "display",
+    "title": "Display"
+  }
+]

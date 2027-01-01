@@ -141,14 +141,14 @@ diagnostics.
 
 ## Physical signal timing and debug placement
 
-The emitted oscillator has **35 redstone ticks per high/low phase**, for a
-70-tick raw-clock period. Its enable register admits complete pulses when power
-changes; the SoC's `clock_hold` keeps it running during orderly shutdown. A
+The selected oscillator uses **21 redstone ticks per phase**. The reference
+uses 35. The enable register admits complete pulses when power changes.
+The SoC's `clock_hold` keeps the oscillator running during orderly shutdown. A
 physical start/stop interlock keeps the internal ring on or off long enough to
 finish its current cycle before accepting another transition. Once both Power
-and `clock_hold` are low, the stopped clock settles with no scheduled events;
-an active clock still cannot be exported as a quiescent snapshot. All 70 stop
-phases and rapid-toggle regressions are exercised in the actual redstone engine.
+and `clock_hold` are low, the stopped clock settles with no scheduled events.
+The [42-phase test](../tests/test_plate_interval.py) checks pulse widths,
+startup delay and the absence of pending events after shutdown.
 The clock uses 1,485 blocks within its existing 17-chunk footprint. Pausing
 and manual stepping operate on complete divided-core pulses. The oscillator's
 local timing does not establish timing closure for the complete routed machine.

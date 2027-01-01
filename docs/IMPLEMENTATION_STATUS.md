@@ -8,17 +8,18 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 ## Current completion work
 
 The [connected generator measurement](evidence/connected-current.md) is
-**1,092 × 519 chunks with 365,700 occupied**. The generator checks 1,948
-external signals, 2,177 device contacts and 6,557 clocked receivers. The
-64-tick ring at tap 8 gives a 32,768-tick Turbo cycle against a
-29,319-tick static minimum. The [timing report](PERFORMANCE.md) separates
-core cycle counts from elapsed time.
+**896 × 414 chunks with 237,912 occupied**. The generator checks
+1,436 external signals, 1,665 device contacts and 6,557 clocked
+receivers. The register bank drives another 512 indicators locally. The
+42-tick oscillator at tap 8 gives a 21,504-tick Turbo period against
+a 20,155-tick static minimum, leaving 1,349 ticks. The
+[timing report](PERFORMANCE.md) separates core cycles from elapsed time.
 
-The isolated memory wiring check drove 332 signals on 1,828,020 blocks.
-The [startup replay](evidence/raw-clock/board-start.json) includes both
-physical counter replies and the measured 1,190-tick power lead. Whole-world
-emission, readback, loaded-chunk behavior, full electrical boot, interactive
-programs and fresh-process persistence still require verification.
+The [control sweep](evidence/raw-clock/binary/plate-sweep-987.json)
+tested both reset widths at all 42 phases. The [capture ring](evidence/capture-matrix.json)
+also passed isolated tests for ordinary delivery, overflow and a stopped
+reader. Whole-world emission, readback, chunk loading, interactive boot
+and fresh-process persistence remain unverified.
 
 The production CPU resets into [flash firmware](FLASH_OS.md). Boot,
 lifecycle services, GUI drawing requests, ShamaFS and assembly share

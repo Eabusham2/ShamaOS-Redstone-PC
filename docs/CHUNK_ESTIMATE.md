@@ -4,34 +4,54 @@
 
 ## Routed footprint
 
-The selected computer spans **1,092 × 519 chunks**. The generator counts
-**365,700 occupied chunks** and **201,048 empty positions** inside that
-rectangle. The count uses horizontal X/Z coverage of routed components and
-wires before terrain, glass and the spawn platform. Each occupied chunk
-counts once, even where several layers share it.
+The selected computer spans **896 × 414 chunks**. The generator counts
+**237,912 occupied chunks** and **133,032 empty positions** in that
+rectangle. These are X/Z measurements of the routed hardware before
+terrain, glass and the spawn platform. A single chunk can carry several
+layers of circuitry.
 
 ![Measured connected layout](evidence/connected-layout.png)
 
-| Region | Chunks X × Z | Occupied chunks |
-|---|---:|---:|
-| CPU with integrated SHA | 849 × 114 | 83,442 |
-| GPU | 671 × 96 | 53,001 |
-| Clock controller | 246 × 137 | 9,505 |
-| Input queue | 68 × 243 | 11,991 |
-| Input capture | 42 × 182 | 5,292 |
-| Display bridge | 94 × 19 | 1,361 |
-| RAM | 387 × 28 | 10,798 |
-| Flash | 388 × 42 | 16,197 |
-| Cache | 387 × 15 | 5,786 |
-| VRAM | 387 × 14 | 5,401 |
-| Motherboard wiring | 1,075 × 409 | 266,631 |
-| Device wiring | 481 × 402 | 43,183 |
+| Region | X × Z chunks | Occupied | Empty inside this layer |
+|---|---:|---:|---:|
+| CPU + SHA | 763 × 96 | 65,627 | 7,621 |
+| CPU register bank | 10 × 4 | 31 | 9 |
+| GPU | 614 × 83 | 44,421 | 6,541 |
+| Clock controller | 16 × 16 | 244 | 12 |
+| Bus logic | 201 × 21 | 3,139 | 1,082 |
+| Input queue | 48 × 232 | 8,782 | 2,354 |
+| Input capture | 11 × 79 | 860 | 9 |
+| Panel sampler | 11 × 2 | 22 | 0 |
+| Input latches | 2 × 1 | 2 | 0 |
+| Display bridge | 95 × 18 | 1,252 | 458 |
+| 320 × 180 display | 84 × 2 | 108 | 60 |
+| Call stack | 99 × 14 | 1,371 | 15 |
+| Data stack | 99 × 14 | 1,371 | 15 |
+| RAM controller | 52 × 9 | 438 | 30 |
+| 128 KiB RAM | 388 × 20 | 7,722 | 38 |
+| Cache controller | 37 × 8 | 280 | 16 |
+| 8 KiB cache | 387 × 11 | 4,246 | 11 |
+| Flash controller | 45 × 12 | 457 | 83 |
+| 256 KiB flash | 389 × 30 | 11,583 | 87 |
+| VRAM controller | 47 × 11 | 467 | 50 |
+| 32 KiB VRAM | 387 × 11 | 4,247 | 10 |
+| GPU command bank 1 | 99 × 14 | 1,369 | 17 |
+| GPU command bank 2 | 99 × 14 | 1,369 | 17 |
+| GPU command bank 3 | 99 × 14 | 1,369 | 17 |
+| GPU command bank 4 | 99 × 14 | 1,369 | 17 |
+| Motherboard wiring | 859 × 306 | 145,599 | 117,255 |
+| Device wiring | 662 × 331 | 43,703 | 175,419 |
 
-The [full table](evidence/connected-current.md) also lists all controllers,
-queues, stacks and timing limits. Motherboard and device wires together
-occupy 299,348 chunks. Of those, 135,042 overlap a component. Inside the
-component bounds, 29,863 positions have no circuitry on any layer. Another
-171,185 unoccupied positions fall outside all component bounds.
+The [full comparison](evidence/connected-current.md) includes the clock
+and local timing limits. The two wiring layers cover 171,945 unique
+chunks. Of those, 85,479 also contain components. The motherboard has
+14,697,213 horizontal wire steps. Device links add 4,828,498.
+Each horizontal step of a staircase counts once. An empty position within
+one component's bounds may contain a different component or wire.
+
+Counting the entire connected system, 12,478 empty positions fall inside
+component bounds and 120,554 fall outside them. The clearances include
+stairs, space for signal isolation and the operator's viewing area.
 
 ## Estimating a board before routing
 

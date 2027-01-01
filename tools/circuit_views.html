@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShamaOS • Circuit inspector</title>
+<style>
+:root{color-scheme:light;--ink:#132d32;--dim:#526d70;--faint:#d2dfdd;--green:#086857;--cream:#f1f5f2}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+main{max-width:1530px;margin:auto;padding:22px clamp(12px,2.7vw,42px) 26px}
+header,.row,.tools,nav,.brand,.tag,.bar,.metric,.viewbuttons{display:flex;align-items:center;gap:10px}header,.bar,.metric,.tools{justify-content:space-between}
+.brand{font-size:14px;font-weight:680}.tag,.caps{font-size:11px;letter-spacing:1.3px;font-weight:690;text-transform:uppercase;color:var(--dim)}
+.emblem{width:26px;height:26px;display:grid;gap:3px;grid-template-columns:repeat(2,1fr);transform:rotate(0deg)}.emblem i{background:var(--green);border-radius:2px}.emblem i:last-child{background:#db6b48}
+h1{font-size:clamp(24px,3vw,37px);letter-spacing:-.042em;line-height:1.14;margin:22px 0 6px}
+p{font-size:14px;line-height:1.55;margin:0;color:var(--dim)}
+nav{overflow-x:auto;scrollbar-width:thin;gap:6px;padding:15px 0}
+button,select{font:inherit;font-size:13px;font-weight:560;color:var(--ink);border:1px solid var(--faint);border-radius:7px;background:white;padding:9px 12px;white-space:nowrap;cursor:pointer}
+button:hover{border-color:#75a29a}button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid #6ec6aa;outline-offset:-3px}
+button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) clamp(288px,23vw,340px);border:1px solid var(--faint);border-radius:14px;overflow:hidden;background:white;box-shadow:0 6px 18px #09242708}
+.stage{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0}.viewport{min-height:clamp(440px,60vh,780px);position:relative;overflow:hidden;background-color:#10242b;
+ background-image:radial-gradient(ellipse at 50% 34%,#40646b65,transparent 80%),linear-gradient(#7bb0b011 1px,transparent 1px),linear-gradient(90deg,#7bb0b011 1px,transparent 1px);background-size:auto,36px 36px,36px 36px}
+canvas{width:100%;height:100%;position:absolute;display:block;inset:0;cursor:grab;touch-action:none}canvas.drag{cursor:grabbing}
+.overlay{position:absolute;color:#e7f5ef;font-size:12px;letter-spacing:.03em;line-height:1.45;pointer-events:none;padding:7px 10px;background:#0c2026b8;border:1px solid #a3c2c329;border-radius:7px}
+#plate{top:14px;left:14px}#counter{right:14px;bottom:14px}#busy{left:50%;top:50%;transform:translate(-50%,-50%);font-size:15px;text-align:center}
+.tools{padding:13px 16px;flex-wrap:wrap}.tools p{font-size:12px}.viewbuttons{gap:4px}.viewbuttons button{font-size:12px;padding:7px 10px}
+aside{border-left:1px solid var(--faint);padding:23px 21px;display:flex;flex-direction:column;gap:18px}
+h2{font-size:24px;letter-spacing:-.04em;margin:6px 0}aside p{font-size:13px}
+.card{padding:13px 0;border-top:1px solid var(--faint);border-bottom:1px solid var(--faint);display:grid;gap:11px}
+.metric{font-size:13px;color:var(--dim)}.metric b{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:650}
+.metric i{width:10px;height:10px;border-radius:2px;display:inline-block;margin-right:8px}
+label{font-size:13px;font-weight:580;display:block}
+input[type=range]{display:block;margin:12px 0 5px;width:100%;accent-color:var(--green)}
+select{width:100%;margin-top:8px}
+.viewbuttons{flex-wrap:wrap}#below{font-size:12px}
+#origin{overflow-wrap:anywhere;font-size:11px;line-height:1.55;font-family:ui-monospace,monospace;margin-top:auto}
+footer{padding:16px 0 0}footer p{font-size:12px}
+@media(max-width:920px){.main{grid-template-columns:1fr}.viewport{min-height:57vh}aside{border-left:0;border-top:1px solid var(--faint);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}#origin{margin-top:0}}
+@media(max-width:540px){main{padding-top:16px}.viewport{min-height:56vh}aside{grid-template-columns:1fr;padding:17px;gap:13px}.tools{padding:10px}.brand{font-size:13px}.tag{font-size:10px}#counter{bottom:9px;right:9px}.overlay{font-size:11px}.tools p{max-width:100%}nav{flex-wrap:wrap;padding-top:11px}nav button{padding:7px 10px;font-size:12px}}
+</style></head><body>
+<main>
+<header><div class="brand"><span class="emblem" aria-hidden="true"><i></i><i></i><i></i><i></i></span>ShamaOS</div><div class="tag">Java 1.20.4</div></header>
+<h1>Circuit inspector</h1>
+<p>Explore the actual block positions. Pick a circuit and lower the cut plane to see the layers underneath.</p>
+<nav id="choices" aria-label="Circuits"></nav>
+<section class="main">
+<div class="stage"><div class="viewport" id="viewport">
+<canvas id="model" tabindex="0" aria-label="Three dimensional view of the selected redstone circuit"></canvas>
+<span id="plate" class="overlay"></span><span id="counter" class="overlay"></span>
+<span id="busy" class="overlay" role="status">Reading circuit geometry…</span></div>
+<div class="tools"><div class="viewbuttons" id="views">
+<button data-pose="angle" aria-pressed="true">3D</button><button data-pose="top">Top</button><button data-pose="front">Front</button><button data-pose="side">Side</button></div>
+<div class="viewbuttons"><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit circuit</button></div>
+<p>Drag to rotate · Shift-drag to pan · Scroll to zoom</p></div></div>
+<aside>
+<div><span class="caps" id="type"></span><h2 id="heading"></h2><p id="note"></p></div>
+<div class="card"><div class="metric"><span>X × Y × Z</span><b id="dims"></b></div><div class="metric"><span>Placed blocks</span><b id="count"></b></div></div>
+<div><div class="bar"><label for="cut">Cut height</label><b id="cutout"></b></div><input id="cut" type="range" min="0" step="1" value="0">
+<p id="below">Showing the full height</p></div>
+<div><label for="layer">Visible parts</label>
+<select id="layer"><option value="all">All blocks</option><option value="signal">Hide supports</option><option value="active">Devices only</option><option value="slice">Single Y level</option></select></div>
+<div id="legend" class="card"></div><p id="origin"></p>
+</aside></section>
+<footer><p>Static placement data from the generator. The cutaways omit surrounding circuits and glass panels. Colors identify parts, with simplified electrical symbols. Timing and live signal states are separate checks.</p></footer>
+</main><script>
+"use strict";
+const models=__GEOMETRY__;
+const $=id=>document.getElementById(id),fmt=n=>n.toLocaleString("en-US"),canvas=$("model");
+const state={yaw:.52,tilt:.47,zoom:1,x:0,y:0,pose:'angle',filter:'all',top:0,n:0};
+const groups=['Supports','Dust','Repeaters','Comparators','Torches','Wall torches','Power blocks','Lamps','Targets'];
+const themes={clock:'#b33e2f',cpu:'#b83a40',gpu:'#3269b9',display:'#568d96',input:'#8951ba',ram:'#348b62'};
+const palette=['','#ff805c','#ebe5cd','#71e4e0','#ff602a','#ff602a','#cb203e','#efb150','#fcf0d8'];
+let data,packed,frame=0,drag,model,seq=0,renderer,ready=false;
+function hexArray(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)}
+function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw()})}
+function dimensions(){
+ const {yaw,tilt}=state,c=Math.cos(yaw),s=Math.sin(yaw),a=Math.sin(tilt),b=Math.cos(tilt);
+ const right=[c,0,-s],up=[-s*a,b,-c*a],eye=[s*b,a,c*b],size=model.size;
+ const span=r=>r.reduce((v,k,i)=>v+size[i]*Math.abs(k),0);
+ const w=canvas.width,h=canvas.height;
+ const scale=.9*state.zoom*Math.min(w/span(right),h/span(up));
+ return {right,up,eye,center:size.map(x=>x*.5),scale,w,h};
+}
+function subset(){
+ const mode=state.filter, top=state.top,counts=Array(groups.length).fill(0);
+ const cloud=new Uint16Array(data.length);let k=0;
+ for(let i=0;i<data.length;i+=4){
+  const y=data[i+1],kind=data[i+3]&255;
+  if(y>top||(mode==='slice'&&y!==top)||(mode==='signal'&&!kind)||(mode==='active'&&kind<2))continue;
+  for(let offset=0;offset<4;offset++)cloud[k++]=data[i+offset];counts[kind]++;
+ }
+ packed=cloud.subarray(0,k);
+ renderer.upload(packed);
+ $('counter').textContent=fmt(k/4)+' visible blocks';
+ $('cutout').textContent=fmt(top+1)+' / '+fmt(model.size[1]);
+ $('below').textContent=(mode==='slice'?'Only local layer ':'Through local layer ')+fmt(top+1);
+ $('legend').innerHTML=['Supports','Dust','Repeaters','Comparators','Torches','Power blocks','Lamps','Targets'].map(g=>{
+  const i=groups.indexOf(g),n=counts[i]+(i===4?counts[5]:0);
+  return n?'<div class="metric"><span><i style="background:'+palette[i]+'"></i>'+g+'</span><b>'+fmt(n)+'</b></div>':''
+ }).join('');
+ schedule()
+}
+function hardware(){
+ const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,failIfMajorPerformanceCaveat:false});
+ if(!gl)return fallback();
+ function programShader(kind,src){
+  const shader=gl.createShader(kind);gl.shaderSource(shader,src);gl.compileShader(shader);
+  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));return shader
+ }
+ const vs=programShader(gl.VERTEX_SHADER,`#version 300 es
+ precision highp float;
+ layout(location=0) in uvec4 block;
+ uniform vec3 right,up,eye,center;
+ uniform vec2 zoom,offset;
+ uniform vec3 colors[9];
+ out vec3 tint,site;
+ out vec2 pattern;
+ flat out int part,face,properties;
+ void main(){
+  int v=gl_VertexID%6;
+  face=gl_VertexID/6;
+  float a=(v==0||v==3||v==5)?0.:1.;
+  float b=(v==0||v==1||v==3)?0.:1.;
+  pattern=vec2(a,b);
+  site=vec3(block.xyz);
+  properties=int(block.w)>>8;
+  part=int(block.w)&255;
+  vec3 extent=vec3(.998),origin=vec3(.001);
+  if(part==1){extent.y=.055;}
+  if(part==2||part==3){extent.y=.27;extent.xz=vec2(.92);origin.xz=vec2(.04);}
+  if(part==4||part==5){
+   extent=vec3(.26,.78,.26);origin.xz=vec2(.37);
+   if(part==5){
+    int d=properties&3;
+    origin.xz+=(d==0?vec2(0,1):d==1?vec2(-1,0):d==2?vec2(0,-1):vec2(1,0))*.25;
+   }
+  }
+  vec3 pos=face==0?vec3(a,step(0.,eye.y),b):(face==1?vec3(step(0.,eye.x),b,a):vec3(a,b,step(0.,eye.z)));
+  vec3 point=site+origin+pos*extent-center;
+  gl_Position=vec4(vec2(dot(point,right),dot(point,up))*zoom+offset,-dot(point,eye)/(2.*length(center)),1.);
+  tint=colors[part];
+  if(part==0){
+   float stripe=(mod(site.x,64.)<2.||mod(site.z,64.)<2.)?1.:0.;
+   tint=mix(tint,vec3(1.,.86,.8),stripe*.32);
+   tint*=.88+.12*site.y/(2.*center.y);
+  }
+ }`);
+ const fs=programShader(gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;
+ precision highp int;
+ in vec3 tint,site;
+ in vec2 pattern;
+ flat in int part,face,properties;
+ uniform float pixels;
+ out vec4 color;
+ void main(){
+  vec3 shade=tint;
+  if(face==0&&(part==2||part==3)){
+    int d=properties&3;
+    vec2 q=pattern-.5;
+    if(d==1)q=vec2(q.y,-q.x);else if(d==2)q=-q;else if(d==3)q=vec2(-q.y,q.x);
+    if(abs(q.x)<.069&&abs(q.y)<.35)shade=vec3(.61,.14,.13);
+    float dist=part==3?length(vec2(abs(q.x)-.21,q.y+.25)):length(q-vec2(0.,-.26+.08*float((properties>>2)&3)));
+    float r=min(dist,length(q-vec2(0.,.26)));
+    if(r<.122)shade=vec3(.74,.12,.095);
+    if((properties&16)>0&&abs(q.y)<.07)shade=vec3(.13,.13,.14);
+  }
+  if(part==1&&face==0){
+   if(min(abs(pattern.x-.5),abs(pattern.y-.5))>.118)discard;
+  }
+  if((part==4||part==5)&&face!=0&&pattern.y<.57)shade=vec3(.62,.38,.18);
+  if(part==8&&abs(length(pattern-.5)-.30)<.075)shade=vec3(.71,.16,.12);
+  float shadow=face==0?1.07:face==1?.64:.83;
+  float dist=min(min(pattern.x,1.-pattern.x),min(pattern.y,1.-pattern.y));
+  if(pixels>5.)shadow*=mix(.74,1.,smoothstep(.0,.065,dist));
+  color=vec4(shade*shadow,1.);
+ }`);
+ const program=gl.createProgram();
+ gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+ gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+ const buf=gl.createBuffer(),loc=k=>gl.getUniformLocation(program,k);
+ gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(0);gl.vertexAttribIPointer(0,4,gl.UNSIGNED_SHORT,8,0);gl.vertexAttribDivisor(0,1);
+ return {upload(rows){
+   gl.bufferData(gl.ARRAY_BUFFER,rows,gl.STATIC_DRAW);
+   gl.uniform3fv(loc("colors[0]"),palette.flatMap(hexArray));
+  },
+  render(p){
+   const {w,h,scale}=p;
+   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+   for(const key of ['right','up','eye','center'])gl.uniform3fv(loc(key),p[key]);
+   gl.uniform2f(loc('zoom'),2*scale/w,2*scale/h);
+   gl.uniform2f(loc('offset'),2*state.x,-2*state.y);
+   gl.uniform1f(loc('pixels'),scale);
+   gl.drawArraysInstanced(gl.TRIANGLES,0,18,packed.length/4)
+  }}
+}
+// A depth buffer also keeps the inspector usable without WebGL.
+function fallback(){
+ const ctx=canvas.getContext('2d');
+ return {upload(){},render(p){
+  const {w,h,scale:s,right:r,up:u,eye:e,center:c}=p;
+  const output=ctx.createImageData(w,h),rgba=new Uint32Array(output.data.buffer);
+  const depth=new Float32Array(w*h).fill(-Infinity);
+  const rgb=palette.map(h=>{const n=parseInt(h.slice(1),16);return 0xff000000|((n&255)<<16)|(n&65280)|(n>>16)});
+  const half=Math.max(.5,s*.55);
+  for(let i=0;i<packed.length;i+=4){
+   const x=packed[i]+.5-c[0],y=packed[i+1]+.5-c[1],z=packed[i+2]+.5-c[2],code=packed[i+3]&255;
+   const a=w*(.5+state.x)+s*(r[0]*x+r[2]*z),b=h*(.5+state.y)-s*(u[0]*x+u[1]*y+u[2]*z);
+   const value=e[0]*x+e[1]*y+e[2]*z;
+   const n=code===1?half*.44:half;
+   for(let j=Math.max(0,Math.floor(b-n));j<Math.min(h,b+n);j++)for(let k=Math.max(0,Math.floor(a-n));k<Math.min(w,a+n);k++){
+    const pos=j*w+k;if(value>depth[pos]){depth[pos]=value;rgba[pos]=rgb[code]}
+   }
+  }
+  ctx.putImageData(output,0,0)
+ }}
+}
+function draw(){
+ if(!ready)return;
+ const scale=Math.min(devicePixelRatio||1,2);
+ const w=Math.round(canvas.clientWidth*scale),h=Math.round(canvas.clientHeight*scale);
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+ if(w&&h)renderer.render(dimensions());
+}
+function pose(view){
+ const long=model.size[0]>model.size[1]*3;
+ const preset={angle:long?[-.47,.78]:[.62,.49],top:[0,Math.PI/2],front:[0,0],side:[Math.PI/2,0]};
+ [state.yaw,state.tilt]=preset[view];state.pose=view;resetCamera()
+}
+function setPose(label){for(const b of document.querySelectorAll('[data-pose]'))b.setAttribute('aria-pressed',b.dataset.pose===label)}
+function resetCamera(){state.zoom=1;state.x=0;state.y=0;setPose(state.pose);schedule()}
+function zoom(factor,x=.5,y=.5){
+ const prev=state.zoom;
+ state.zoom=Math.max(.25,Math.min(prev*factor,80));const ratio=state.zoom/prev;
+ state.x=(1-ratio)*(x-.5)+ratio*state.x;state.y=(1-ratio)*(y-.5)+ratio*state.y;schedule();
+}
+function warn(err){$('busy').hidden=false;$('busy').textContent=String(err.message||err);console.error(err)}
+async function choose(n){
+ const token=++seq;ready=false;state.n=n;model=models[n];$('busy').hidden=false;
+ $('busy').textContent='Reading '+model.title.toLowerCase()+'…';
+ for(const b of $('choices').children)b.setAttribute('aria-pressed',+b.dataset.k===n)
+ const stream=new Blob([Uint8Array.from(atob(model.data),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'));
+ const payload=await new Response(stream).arrayBuffer();
+ if(token!==seq)return;
+ if(payload.byteLength!==model.sites*8)throw Error('Incomplete block data');
+ if(globalThis.crypto?.subtle){
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',payload)),n=>n.toString(16).padStart(2,'0')).join('');
+  if(hash!==model.geometry)throw Error('Block data changed');
+  if(token!==seq)return
+ }
+ data=new Uint16Array(payload);palette[0]=themes[model.theme];
+ $('type').textContent=model.scope;$('heading').textContent=model.title;
+ $('note').textContent=model.note;
+ $('dims').textContent=model.size.map(fmt).join(' × ');$('count').textContent=fmt(model.sites);
+ $('plate').textContent=model.scope+' · X × Y × Z in blocks';
+ $('origin').textContent=model.source+' · '+model.geometry.slice(0,12);
+ $('cut').max=state.top=model.size[1]-1;$('cut').value=state.top;
+ $('layer').value=state.filter='all';ready=true;$('busy').hidden=true;
+ pose('angle');subset();
+}
+function setup(){
+ renderer=hardware();
+ models.forEach((v,i)=>{
+  const b=document.createElement('button');b.type='button';b.textContent=v.title;b.dataset.k=i;
+  b.onclick=()=>choose(i).catch(warn);$('choices').append(b)
+ });
+ $('views').onclick=e=>{const b=e.target.closest('[data-pose]');if(b&&ready)pose(b.dataset.pose)};
+ $('cut').oninput=()=>{if(!ready)return;state.top=+$('cut').value;subset()};
+ $('layer').onchange=()=>{if(!ready)return;state.filter=$('layer').value;subset()};
+ $('fit').onclick=()=>{if(ready)pose('angle')};$('plus').onclick=()=>zoom(1.5);$('minus').onclick=()=>zoom(1/1.5);
+ canvas.onpointerdown=e=>{
+  if(!ready)return;
+  canvas.setPointerCapture(e.pointerId);canvas.classList.add('drag');
+  drag={x:e.clientX,y:e.clientY,pan:e.shiftKey||e.button===1||e.button===2};
+ };
+ canvas.onpointermove=e=>{
+  if(!drag||!ready)return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
+  if(drag.pan){state.x+=dx/canvas.clientWidth;state.y+=dy/canvas.clientHeight}
+  else{state.yaw-=dx*.008;state.tilt=Math.max(-Math.PI/2,Math.min(Math.PI/2,state.tilt+dy*.008));state.pose='custom';setPose('custom')}
+  schedule()
+ };
+ canvas.oncontextmenu=e=>e.preventDefault();
+ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{drag=null;canvas.classList.remove('drag')};
+ canvas.addEventListener('wheel',e=>{
+  if(!ready)return;
+  if(!e.ctrlKey&&Math.abs(e.deltaY)>50&&state.zoom===1&&e.deltaY>0)return;
+  e.preventDefault();const box=canvas.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.002),(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height)
+ },{passive:false});
+ canvas.onkeydown=e=>{
+  if(e.key==='+'||e.key==='=')zoom(1.5);else if(e.key==='-')zoom(1/1.5);
+  else if(e.key==='Escape')pose('angle');
+  else if(e.key.startsWith('Arrow')){
+   state.yaw+=e.key==='ArrowLeft'?.1:e.key==='ArrowRight'?-.1:0;
+   state.tilt=Math.min(Math.PI/2,Math.max(-Math.PI/2,state.tilt+(e.key==='ArrowUp'?.1:e.key==='ArrowDown'?-.1:0)));
+   setPose('custom');schedule();
+  }else return;
+  e.preventDefault();
+ };
+ new ResizeObserver(schedule).observe(canvas);
+ choose(0).catch(warn);
+}
+try{setup()}catch(e){warn(e)}
+</script></body></html>

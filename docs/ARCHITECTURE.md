@@ -20,10 +20,12 @@ flowchart TD
 ## Timing
 
 The physical oscillator drives the input sampler and the binary counter.
-The original ring takes 70 redstone ticks. The faster candidate uses a
-64-tick ring with a matching startup receiver in the tall clock. The
-generator checks that both circuits, the sampler and the timing report
-agree on the period before emitting the oscillator.
+The reference ring takes 70 redstone ticks. The connected design uses
+a 42-tick ring, two mirrored stacks of 32 timer stages and matched
+startup, reset and Step rows. The generator checks that the controller,
+sampler and timing report agree before emitting the oscillator.
+[Inspect the circuitry](evidence/circuit-views.html) or see the
+[reference designs](REFERENCE_LAYOUTS.md).
 The generator selects a separate input capture tap, then matches local clock
 branches across the CPU, GPU, queue, memory and display. These components share
 synchronous transactions. Each branch must reach its registers in the same

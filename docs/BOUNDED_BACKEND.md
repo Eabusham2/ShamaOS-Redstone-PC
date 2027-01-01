@@ -114,7 +114,9 @@ The ordinary command runs these stages when invoked.
    Use Y315 and Y319 for the final crossings. Match parallel
    keyboard, display and memory wires within their signal groups, respecting
    the reversed drivers on shared read-return buses. A complete shell exposes
-   1,948 external bits and 2,177 device contacts. The row index, commit,
+   1,436 external bits and 1,665 device contacts with the local register
+   panel enabled. Another 512 indicator lamps sit on the register bank.
+   The row index, commit,
    input busy and SHA busy lamps fit in the existing flag row on the diagnostic panel.
 
 ## Storage and timing
@@ -199,7 +201,7 @@ and west control pin the planner also reserves the actual northbound
 rise over the front memory tier. The first controller riser limited
 the staggered placement in this profile.
 
-The [shorter counter](../src/shamaos/hardware/data/compact_counter.blocks.xz)
+In the earlier phase-digit layout, the [shorter counter](../src/shamaos/hardware/data/compact_counter.blocks.xz)
 and [controller](../src/shamaos/hardware/data/compact_clock_control.blocks.xz)
 occupy a 20,390 × 2,170 block X/Z envelope. The two stored circuits plus
 the selector occupy at least 16,396 chunks across all 256 chunk phases.
