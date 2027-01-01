@@ -172,8 +172,9 @@ def _orient(requests, starts, offsets, taps, heights, anchors, height):
             occupied.add((x+offsets[key[0], p][1], y))
 
 
-def _allocate(ctx, root, core, groups, heights, height, pattern):
-    anchors = _anchors(ctx, root, core, height)
+def _allocate(ctx, root, core, groups, heights, height, pattern, *, anchors=None):
+    if anchors is None:
+        anchors = _anchors(ctx, root, core, height)
     requests, offsets, taps, consumed = {}, {}, {}, set()
     for group in groups:
         for leaf in group.children or (group,):
@@ -297,6 +298,11 @@ def connect(ctx, root, ceiling, name):
     if name not in PATTERNS or root.cluster_id != ctx.plan["root_cluster"] or not (
             ctx.compact_routes and ctx.low_profile):
         raise ValueError("pin arrays require a compact processor root")
+    return _connect(ctx, root, ceiling, PATTERNS[name])
+
+
+def _connect(ctx, root, ceiling, pattern, *, replacement=None, anchors=None):
+    """Route the original pin strips against a validated replacement body."""
     cid = root.cluster_id
     if sorted(c.cluster_id for c in root.children) != sorted(ctx.clusters[cid]["children"]):
         raise PlacementError("incomplete original processor root")
@@ -306,18 +312,20 @@ def connect(ctx, root, ceiling, name):
             io._port_group(ctx, c.cluster_id) != c.ports.keys() or c.ports.keys() != c.exposed_ports.keys()
             for c in groups):
         raise PlacementError("processor needs one logic body and separate original port groups")
-    core = core[0]
-    pattern = PATTERNS[name]
+    original = core[0]
+    core = original if replacement is None else replacement
+    if core.cluster_id != original.cluster_id or (replacement is None) != (anchors is None):
+        raise PlacementError("processor replacement must describe the same pin bank")
     top = ceiling-ctx.route_height(cid)
     if core.bounds.max.y > top:
         raise PlacementError("no space above the processor for complete connector planes")
     heights = _bands(ctx, groups, top, pattern.clock_first)
-    xs = _allocate(ctx, root, core, groups, heights, top+2, pattern)
+    xs = _allocate(ctx, root, core, groups, heights, top+2, pattern, anchors=anchors)
     depth = max(leaf.bounds.size.z for c in groups for leaf in (c.children or (c,)))
     front = core.bounds.max.z+pattern.front+depth-1+pattern.shelf
     children = []
     for child in root.children:
-        if child is core:
+        if child is original:
             children.append(_private_clocks(core))
         elif not child.children:
             children.append(_strip(child, xs, heights[child.cluster_id], front))

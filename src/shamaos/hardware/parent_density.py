@@ -302,11 +302,16 @@ def parent_escapes(physicals, access, boxes, branch_y, reservations, clock_bits,
     close = stair_sides is not None
     slots = _Columns(2 if close else 3)
     escapes = dict(direct)
-    columns, groups = {}, {}
+    from .tiered_columns import allocate
+    columns, stair_sides = allocate(targets, slots, branch_y, stair_sides, boxes)
+    groups = {}
     for point in sorted(targets, key=lambda p: (-p.y, p.x, p.z)):
         rise = abs(branch_y - 4 - point.y)
         reach = rise + 2 * max(0, (rise-1)//10)
         side = stair_sides.get(point) if stair_sides else None
+        if point in columns:
+            groups.setdefault(banks[point], []).append(point)
+            continue
         if side:
             links = slots.left if side < 0 else slots.right
             columns[point] = slots.reserve(slots._free(links, point.x + side*reach))

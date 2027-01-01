@@ -105,8 +105,10 @@ def optimize(ctx, graph, root, ceiling, name, *, fold_channels=False):
     return candidate
 
 
-def refresh(pins, name, destination, *, reserve_bytes=8 << 30, fold_channels=False):
+def refresh(pins, name, destination, *, reserve_bytes=8 << 30, fold_channels=False, tiered=False):
     """Return the same chip inputs with the geometry and digest replaced."""
+    if type(tiered) is not bool or (tiered and (fold_channels or name not in ("u_cpu", "u_gpu"))):
+        raise ValueError("tiered processor placement needs a separate CPU or GPU refresh")
     if (name not in ("u_cpu", "u_gpu", *io_rows.LAYOUTS) or pins.get("top") != "shama_"+name[2:]):
         raise ValueError("refresh requires a matching CPU or GPU, input, capture, bridge or shell receipt")
     output = Path(destination).resolve()
@@ -129,7 +131,11 @@ def refresh(pins, name, destination, *, reserve_bytes=8 << 30, fold_channels=Fal
                                        group_port_nets=True)
         ctx.native_layout = ctx.stacked_rows = True
         try:
-            result = optimize(ctx, graph, root, roof, name, fold_channels=fold_channels)
+            if tiered:
+                from .processor_terraces import candidate
+                result = candidate(ctx, graph, root, roof, name)
+            else:
+                result = optimize(ctx, graph, root, roof, name, fold_channels=fold_channels)
         except ClockCapacityError as error:
             raise PlacementError("processor refresh could not match the clock") from error
         cp.verify_files(source)

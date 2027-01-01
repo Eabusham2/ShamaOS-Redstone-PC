@@ -7,10 +7,10 @@
       "sha256": "9e55d9d760680054d17e31f25e40f31ac31c37875410bd09c5e89eb10ed3960e"
     },
     "u_cpu": {
-      "bytes": 6970499,
+      "bytes": 6967684,
       "identity": "339cdbcb49d6d9dd9b3a6ab726b8e010e14593396fcdc3b53d149407bdfe84c6",
       "native": "3b761467836620feefaabc81c982ef116df4ab2fc89aaca8d10ed13f786a7fa8",
-      "sha256": "eca5f2da0331a22b36e4fd4b8c7da2ae133878f95b4ce2377c8eca2abc31a962"
+      "sha256": "34a508aaa7b9c4bd18eb9cf30a699661ee4c10b4ed9b4fb1ec99b16b63a95436"
     },
     "u_display_bridge": {
       "bytes": 338096,
@@ -25,10 +25,10 @@
       "sha256": "5c3ec6a731de4b38d4617ad669a5424793db6a50df513b0a5af7bba2d5c45588"
     },
     "u_gpu": {
-      "bytes": 5162256,
+      "bytes": 5160318,
       "identity": "5924db8d47cf22ec0dd04c3c04742a7f76ce4226645774451162780918c878f2",
       "native": "933bdf65a6de6b3cad059cdf0451bb83a3f1da530ec90e2d154cddbf7b5aa0a1",
-      "sha256": "df20da195b7259d4c2113750364d5077638eb1745f52d4d91597372216f50642"
+      "sha256": "650618edc3b9a226d3a00064ac2ad30b58136395ac3343e1d8b17acc963a3cad"
     },
     "u_input": {
       "bytes": 1311671,

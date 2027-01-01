@@ -113,6 +113,11 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
                     try:
                         record = refresh(record,name,Path(scratch)/(name+"-channels.pickle"),
                                          reserve_bytes=reserve,fold_channels=True)
+                        if name in ("u_cpu","u_gpu"):
+                            # This changes real pins. Qualify both routed
+                            # processors with the same motherboard replay.
+                            record = refresh(record,name,Path(scratch)/(name+"-tiers.pickle"),
+                                             reserve_bytes=reserve,tiered=True)
                     except PlacementError:
                         # Retain the previous audited placement. A replay
                         # still has to match the selected board's receipt.
