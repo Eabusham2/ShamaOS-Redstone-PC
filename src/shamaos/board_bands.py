@@ -14,6 +14,7 @@ from itertools import combinations
 
 from .compact_placement import _translate
 from .hardware.clock_control import ClockControlPartition
+from .hardware.stack_bank import StackBank
 from .model import Vec3
 
 
@@ -83,7 +84,30 @@ _ONBOARD = {
 }
 
 
+@dataclass(frozen=True)
+class _ProcessorBand:
+    """Contacts around the two RAM towers, with a bay inside the clock."""
+    registers: tuple[int,int]
+    bridge: tuple[int,int]
+    flash_z: int
+    front: int
+    input_z: int
+    capture_z: int
+    ram: tuple[int,int] = (350,178)
+    gpu_z: int = -3100
+    east: bool = False
+
+
+_PROCESSOR_BANDS = {
+    "tight-bus-core": _ProcessorBand((-5480,735),(-350,640),310,991,952,930),
+    "tight-bus-core-short": _ProcessorBand((-5220,727),(-350,542),278,971,910,867,(-280,160)),
+    "tight-bus-core-east": _ProcessorBand((-5520,760),(-520,750),348,1070,1040,1030,east=True),
+}
+
+
 def wiring_options(label,center):
+    if label in _PROCESSOR_BANDS:
+        return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses="processor-ram")
     if label in _ONBOARD:
         return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses="local-banks")
     if label in _TIERED:
@@ -99,6 +123,9 @@ def wiring_options(label,center):
 
 
 def initial_clearance(label):
+    if label in _PROCESSOR_BANDS:
+        band = _PROCESSOR_BANDS[label]
+        return band.front-max(band.input_z,band.capture_z,band.bridge[1],band.registers[1])
     if label in _ONBOARD:
         return _ONBOARD[label].gap
     if label in _TIERED:
@@ -132,6 +159,37 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         below = place(first, x, z, lift)
         above = place(second, x, z, lift+below.y+2)
         return x + max(below.x, above.x) + 4
+
+    if elevated in _PROCESSOR_BANDS:
+        band = _PROCESSOR_BANDS[elevated]
+        place("cpu",-8320,-40)
+        place("registers",*band.registers)
+        cx,cz = -8280,-2025
+        clock = place("clock_control",cx,cz)
+        # Interleave the data and call stack decoders in the upper
+        # opening. Their storage cells and control towers stay separate.
+        start,lower,step = (3075,237,16) if band.east else (328,233,17)
+        for i,key in enumerate(("call_stack","data_stack")):
+            depth = parts["u_"+key].bounds.size.z
+            place(key,cx+start+16*i,cz-clock.z+574+depth,lower+step*i)
+        gpu = place("gpu",-3490,band.gpu_z)
+        qx = -3490+gpu.x+25
+        second = stack("gpu_queue_0","gpu_queue_1",qx,band.gpu_z)
+        stack("gpu_queue_2","gpu_queue_3",second,band.gpu_z)
+        # Address and write taps lie across from read returns. Keep the
+        # RAM controller near the middle of that span, with independent
+        # cache and VRAM adapters on its two flanks.
+        place("cache",-2890,-2250,140)
+        place("ram",band.ram[0],-2680,band.ram[1])
+        place("vram",5180,-2250,118)
+        place("input",7350,band.input_z)
+        place("input_capture",6650,band.capture_z,19)
+        place("panel_sample",6050,-620,135)
+        place("panel_pulse",6310,-620,84)
+        place("shell_logic",-6970,416,4)
+        place("flash",-1440,band.flash_z,6)
+        place("display_bridge",*band.bridge)
+        return poses
 
     if elevated in _TIERED or elevated in _ONBOARD:
         local = _ONBOARD.get(elevated)
@@ -339,7 +397,7 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
                 and parts["u_shell_logic"].bounds.size.y<=260
                 and parts["u_display_bridge"].bounds.size.y<=287
                 and parts["u_input_capture"].bounds.size.z<=658):
-            fits = _ONBOARD if parts["u_clock_control"].tall_clock else _TIERED
+            fits = (_PROCESSOR_BANDS|_ONBOARD) if parts["u_clock_control"].tall_clock else _TIERED
             designs = [(name,dict(elevated=name)) for name in fits] + designs
         else:
             designs.extend((("tight-bus-inset", dict(inset=True)), ("tight-bus-video", dict(video_west=True))))
@@ -347,10 +405,14 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
         if layouts is not None and label not in layouts:
             continue
         active = base
-        if label in _ONBOARD and _ONBOARD[label].side:
+        inner = _PROCESSOR_BANDS.get(label)
+        if inner or label in _ONBOARD and _ONBOARD[label].side:
             from .hardware.side_ports import SidePorts
             active = dict(base,u_input=SidePorts(base["u_input"],1),
                           u_input_capture=SidePorts(base["u_input_capture"],1))
+        if inner:
+            active["u_clock_control"] = replace(base["u_clock_control"],stack_bay=True,
+                                                east_stack_bay=inner.east)
         targets = _positions(active, minimum_y, **options)
         if any(targets[k].y + p.bounds.size.y - 1 > min(roof, p.maximum_y)
                for k, p in active.items()):
@@ -364,6 +426,9 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
         group = _translate(active, shifts)
         def boxes(part):
             return part.collision_boxes if part is group["u_clock_control"] else (part.bounds,)
-        if not any(a.intersects(b) for left,right in combinations(group.values(), 2)
-                   for a in boxes(left) for b in boxes(right)):
+        def overlaps(left,right):
+            if type(left) is type(right) is StackBank:
+                return not left.isolated_from(right)
+            return any(a.intersects(b) for a in boxes(left) for b in boxes(right))
+        if not any(overlaps(a,b) for a,b in combinations(group.values(), 2)):
             yield label, group

@@ -1,4 +1,4 @@
-"""Drive every embedded cache and VRAM wire, including the crossing inclines.
+"""Drive every embedded memory wire, including the crossing inclines.
 
 The optional interpreter input is a temporary section stream of the actual
 bus placements. The controllers and data cells are disconnected at the
@@ -15,7 +15,65 @@ from tempfile import TemporaryDirectory
 from shamaos.hardware.external_router import _endpoint_path
 from shamaos.hardware.memory import DUST
 from shamaos.model import Vec3
-from tools.check_counter_publication import REVISION, stream_case
+from tools.check_counter_publication import REVISION
+
+
+class _Sections:
+    """Store one byte per position only in the sparse occupied sections."""
+    def __init__(self):
+        self.pages = {}
+        self.count = 0
+
+    def _locate(self,pos):
+        x,y,z = pos
+        return (x//16,z//16,y//16),(x&15)|((z&15)<<4)|((y&15)<<8)
+
+    def put(self,pos,code):
+        key,slot = self._locate(pos)
+        if not -4<=key[2]<20:
+            raise ValueError("bus fixture exceeds Java world height")
+        if key not in self.pages:
+            self.pages[key] = bytearray(4096)
+        page = self.pages[key]
+        if page[slot]:
+            return page[slot]-1
+        page[slot] = code+1
+        self.count += 1
+        return None
+
+    def get(self,pos):
+        key,slot = self._locate(pos)
+        page = self.pages.get(key)
+        return page[slot]-1 if page and page[slot] else None
+
+    def stream(self,path,states):
+        air = dict(name="minecraft:air",properties={})
+        chunks = sorted({(x,z) for x,z,_ in self.pages})
+        with path.open("w",encoding="utf8",newline="\n") as handle:
+            def append(kind,**entry):
+                print(json.dumps(dict(kind=kind,**entry),separators=(",",":")),file=handle)
+            append("header",schema="shama-native-anvil-sections-v2",surface_y=None,
+                   source=dict(scope="connected local memory harness"))
+            for x,z in chunks:
+                for y in range(-4,20):
+                    page = self.pages.get((x,z,y))
+                    if not page:
+                        append("uniform_section",chunk=[x,z],y=y,state=air,nonair=0)
+                        continue
+                    codes = sorted(set(page)-{0})
+                    labels = {value:k+1 for k,value in enumerate(codes)}
+                    palette = [air]+[states[i-1] for i in codes]
+                    if any(b["name"]=="minecraft:comparator" for b in palette):
+                        raise ValueError("unexpected comparator in a memory wire")
+                    bits = max(4,len(codes).bit_length())
+                    step = 64//bits
+                    data = [0]*(4095//step+1)
+                    for index,code in enumerate(page):
+                        if code:
+                            data[index//step] |= labels[code]<<(bits*(index%step))
+                    append("section",chunk=[x,z],y=y,bits=bits,nonair=4096-page.count(0),
+                           palette=palette,data=data)
+            append("complete",chunks=len(chunks),sections=len(chunks)*24,nonair=self.count,comparators=0)
 
 
 def _probe(prepared):
@@ -23,22 +81,26 @@ def _probe(prepared):
     wiring = logic.shell.wiring
     banks = logic.shell.local_banks
     local = prepared.fabric_routes.local
-    if banks.routes is not local or len(local.nets)!=162:
+    ram = "ram" in banks.names
+    if banks.routes is not local or len(local.nets)!=(270 if ram else 162):
         raise ValueError("the connected local-memory route inventory is required")
-    signals = {d.name:(d.source,d.sink,d.ticks) for d in local.iter_delays()}
-    if len(signals)!=len(local.nets):
+    signals = {}
+    for d in local.iter_delays():
+        label = d.name if d.name not in signals else d.name+".second"
+        signals[label] = d.source,d.sink,d.ticks
+    if len(signals)!=(346 if ram else 162):
         raise ValueError("missing lower bus probe")
     # Each lower trunk and the corresponding branch both emit the
     # shared two-block tap. Only those exact contacts may repeat.
     taps = {(local.escapes[p].branch_x,y,z):f"{local.component}:{net.name}"
             for net,z in zip(local.nets,local.track_zs,strict=True)
             for p in (net.source,*net.sinks) for y in (local.trunk_y-1,local.trunk_y)}
-    blocks, palette = {}, {}
+    blocks, palette = _Sections(), {}
     def put(p,state,owner):
         code = palette.setdefault(state,len(palette))
-        if p in blocks and (blocks[p]!=code or taps.pop(p,None)!=owner):
+        previous = blocks.put(p,code)
+        if previous is not None and (previous!=code or taps.pop(p,None)!=owner):
             raise ValueError(f"overlapping bus fixture at {p} on {owner}")
-        blocks[p] = code
 
     for op in local.iter_placements():
         p = op.pos
@@ -50,7 +112,7 @@ def _probe(prepared):
     # Retain the original polarities and every programmed stage below it.
     level = wiring.routes.branch_y
     owners = dict(logic.partitions)
-    sources = {p for k in ("u_cache","u_vram") for group in owners[k].output_ports.values() for p in group}
+    sources = {p for k in banks.names for group in owners["u_"+k].output_ports.values() for p in group}
     for i,lead in enumerate(banks.leads):
         p = lead.endpoint.offset(banks.offset.x,0,banks.offset.z)
         arm = wiring.tile.escapes[p]
@@ -67,7 +129,7 @@ def _probe(prepared):
             ticks += int(dict(state.properties).get("delay",0))
         start,end = (p,upper) if p in sources else (upper,p)
         signals[f"incline-{i}"] = (start,end,ticks)
-    if len(signals)!=332:
+    if len(signals)!=(604 if ram else 332):
         raise ValueError("missing controller approach")
     states = [dict(name=state.name,properties=dict(state.properties)) for state in palette]
     return signals,blocks,states
@@ -76,18 +138,21 @@ def _probe(prepared):
 def _scenario(signals,blocks,states):
     def check(p):
         point = p.x,p.y,p.z
-        if states[blocks[point]]["name"]!=DUST.name:
+        if blocks.get(point) is None or states[blocks.get(point)]["name"]!=DUST.name:
             raise ValueError(f"missing dust terminal {point}")
         return point
 
-    inputs,outputs = {},{}
+    inputs,outputs,seen = {},{},{}
+    shared = {}
     for k,(a,b,ticks) in signals.items():
         check(a)
         outputs[k] = check(b)
         # The interpreter drives a block one cell south of the input.
-        if (a.x,a.y,a.z-1) in blocks or ticks<=0:
+        if blocks.get((a.x,a.y,a.z-1)) is not None or ticks<=0:
             raise ValueError(f"no isolated stimulus pad for {k}")
-        inputs[k] = (a.x,a.y,a.z-2)
+        driver = seen.setdefault(a,k)
+        inputs[driver] = (a.x,a.y,a.z-2)
+        shared.setdefault(b,[]).append(driver)
     steps = []
     # A different pulse pattern on every bit catches swaps and crosstalk.
     # Complement each symbol, including the all-zero and all-one labels.
@@ -95,8 +160,13 @@ def _scenario(signals,blocks,states):
         for inverted in (False,True):
             drive = {key:bool(i & (1<<bit))!=inverted for i,key in enumerate(inputs)}
             steps.append(dict(ticks=20,drive=drive))
-    low = dict.fromkeys(inputs,False)
-    steps.append(dict(ticks=max(s[2] for s in signals.values())+32,drive=low,expect=low))
+    # Exercise each branch driving a shared read-return bus alone.
+    for index in range(max(map(len,shared.values()))):
+        active = {v[index] for v in shared.values() if len(v)>1}
+        if active:
+            steps.append(dict(ticks=24,drive={key:key in active for key in inputs}))
+    steps.append(dict(ticks=max(s[2] for s in signals.values())+32,
+                      drive=dict.fromkeys(inputs,False),expect=dict.fromkeys(outputs,False)))
     return dict(initial_ticks=32,steps=steps,inputs=inputs,outputs=outputs,capture_trace=True)
 
 
@@ -104,11 +174,19 @@ def verify(traces,signals,steps):
     length = sum(s["ticks"] for s in steps)
     if traces.keys()!=signals.keys():
         raise ValueError("missing bus trace")
-    for k,(_,_,ticks) in signals.items():
-        expected = [False]*(ticks-1)
+    drivers,windows = {},{}
+    for k,(a,b,ticks) in signals.items():
+        driver = drivers.setdefault(a if a is not None else k,k)
+        expected = windows.setdefault(b if b is not None else k,bytearray(length))
+        start = ticks-1
         for row in steps:
-            expected.extend([row["drive"][k]]*row["ticks"])
-        if traces[k]!=expected[:length]:
+            width = min(row["ticks"],max(0,length-start))
+            if row["drive"][driver] and width:
+                expected[start:start+width] = b"\1"*width
+            start += row["ticks"]
+    for k,(_,b,ticks) in signals.items():
+        expected = windows[b if b is not None else k]
+        if bytes(traces[k])!=expected:
             first = next((i for i,(a,b) in enumerate(zip(expected,traces[k])) if a!=b),length)
             raise ValueError(f"incorrect bus pulse at {k} sample {first}, expected delay {ticks}")
     return length
@@ -117,13 +195,13 @@ def verify(traces,signals,steps):
 def measure(prepared,runner):
     signals,blocks,states = _probe(prepared)
     case = _scenario(signals,blocks,states)
-    count = len(blocks)
+    count = blocks.count
     with TemporaryDirectory(prefix="shama-bus-") as d:
         stream,program = Path(d)/"wires.jsonl", Path(d)/"signals.json"
-        stream_case(stream,dict(scope="connected local memory harness"),states,blocks)
+        blocks.stream(stream,states)
         del blocks
         program.write_bytes(json.dumps(case,sort_keys=True).encode())
-        result = subprocess.run([runner,stream,program,"50000"],stdout=subprocess.PIPE,timeout=240,check=True)
+        result = subprocess.run([runner,stream,program,"50000"],stdout=subprocess.PIPE,timeout=600,check=True)
         receipt = json.loads(result.stdout)
         if (receipt["status"]!="passed" or receipt["has_pending_ticks_after_scenario"]
                 or receipt["initialized_nonair_blocks"]!=count or receipt["decoded_nonair_blocks"]!=count
@@ -133,7 +211,8 @@ def measure(prepared,runner):
             raise ValueError("incomplete interpreter run or mismatched circuit")
     samples = verify(receipt["traces"],signals,case["steps"])
     return dict(backend="interpreted",engine=REVISION,signals=len(signals),samples=samples,
-                controller_approaches=170,device_wires=162,blocks=count,settled=True,
+                controller_approaches=len(prepared.logic.shell.local_banks.leads),
+                device_wires=len(prepared.fabric_routes.local.nets),blocks=count,settled=True,
                 stream_sha256=receipt["imported_stream_sha256"],scenario_sha256=receipt["scenario_sha256"],
                 trace_sha256=sha256(json.dumps(receipt["traces"],sort_keys=True).encode()).hexdigest(),
                 scope="Isolated crossing wires and embedded buses with driven contacts",

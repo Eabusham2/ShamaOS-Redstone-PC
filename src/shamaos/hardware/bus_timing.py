@@ -108,12 +108,17 @@ def shell_offsets(tile, partitions=None):
     return offsets
 
 
-def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
+def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=(),
+                     align_commands=(), row_blocked=None):
     """Adjust automatic tracks, then match all bits with physical repeaters.
 
     Each row includes the actual shell segment when there is a direct
     controller contact. Wired-OR branches run from tile to central receiver.
     Native device circuits beyond their exposed pins are outside this model.
+    In a split bank the command contacts can sit much closer to the
+    controller than the far address and data risers. Optionally give all
+    four outgoing groups the same physical wire latency. The controller's
+    launch edges remain separate. Never delay the independent read return.
     """
     from .fabric_routes import _bounds, _check_upper
     if routes.extra_ticks or routes.bus_timing or routes.delay_limits:
@@ -131,6 +136,14 @@ def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
             groups[family].append(i)
     tracks = list(routes.track_zs)
     added, reports = {}, {}
+    bundles = {name:(name,) for name in groups}
+    for device in align_commands:
+        fields = tuple(f"{device}_{key}" for key in ("address","read_enable","write_data","write_commit"))
+        if any(key not in bundles for key in fields):
+            raise ValueError("incomplete or repeated memory command bus")
+        for key in fields:
+            del bundles[key]
+        bundles[device] = fields
 
     def extend(i, missing):
         if routes.nets[i].source in routes.direct:
@@ -139,9 +152,10 @@ def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
         blocked = {tracks[j] for j, (a, b) in enumerate(edges)
                    if j != i and routes.nets[j].source not in routes.direct
                    and a <= right + 3 and left <= b + 3}
-        z = tracks[i] - 4 * max(1, (missing + 11) // 12)
-        while z in blocked:
-            z -= 4
+        pitch = routes.track_spacing
+        z = tracks[i] - pitch * max(1, (missing + 3*pitch-1) // (3*pitch))
+        while z in blocked or row_blocked is not None and row_blocked(i,z):
+            z -= pitch
         tracks[i] = z
 
     def arrivals(i):
@@ -156,9 +170,10 @@ def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
                             _room(length, length-1), net.source in offsets or p in offsets))
         return results
 
-    for name, indices in groups.items():
+    for names in bundles.values():
+        indices = [i for name in names for i in groups[name]]
         paths = {i: arrivals(i) for i in indices}
-        original = [row[1] for rows in paths.values() for row in rows]
+        original = {name:[r[1] for i in groups[name] for r in paths[i]] for name in names}
         while True:
             target = max(t for rows in paths.values() for _, t, _, _ in rows)
             short = {i: max(target - t - room for _, t, room, _ in rows)
@@ -174,9 +189,10 @@ def match_bus_routes(routes, offsets, *, obstacles=(), obstacle_bounds=()):
             for point, ticks, _, _ in rows:
                 if ticks < target:
                     added[point] = target - ticks
-        reports[name] = dict(paths=len(original), before_skew_ticks=max(original)-min(original),
-                             matched_ticks=target, direct_shell_paths=sum(row[3] for rows in paths.values()
-                                                                         for row in rows))
+        for name, times in original.items():
+            reports[name] = dict(paths=len(times), before_skew_ticks=max(times)-min(times),
+                                 matched_ticks=target, direct_shell_paths=sum(
+                                     r[3] for i in groups[name] for r in paths[i]))
     result = replace(routes, track_zs=tuple(tracks), extra_ticks=added, bus_timing=reports,
                      bounds=_bounds(routes.escapes, tracks, routes.branch_y, routes.trunk_y))
     if result.track_zs != routes.track_zs:

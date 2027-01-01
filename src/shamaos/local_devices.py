@@ -9,7 +9,7 @@ from .hardware.device_columns import device_columns, facing_device_routes, _reac
 from .hardware.device_rows import tighten_device_rows
 from .hardware.external_router import folded_memory_stairs
 from .hardware.fabric_routes import FabricRoutes
-from .hardware.local_banks import adapter_ports
+from .hardware.local_banks import NAMES, adapter_ports
 from .placement_footprint import ChunkFootprint
 
 
@@ -94,7 +94,7 @@ def seat(logic):
 
 def local_offsets(logic):
     """A socket is a shared dust block. No additional shell repeaters precede it."""
-    groups = adapter_ports(dict(logic.partitions))
+    groups = adapter_ports(dict(logic.partitions),getattr(logic.shell.local_banks,"names",NAMES))
     contacts = {p for ports in groups for pins in ports.values() for p in pins}
     if contacts!={n.source for n in logic.shell.local_banks.routes.nets}:
         raise ValueError("local memory taps do not coincide with the actual adapter")

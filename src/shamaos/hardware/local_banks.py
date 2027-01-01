@@ -1,6 +1,6 @@
 """Local controller sockets between the processor rows.
 
-The entire executable store and VRAM use a separate, lower pair of planes.
+Cache, VRAM and optionally RAM use a separate, lower pair of planes.
 No logic or storage bit is virtual. Each existing point-to-point port from a
 memory controller becomes the actual motherboard contact for that device.
 The two bus systems share a single reservation at each adapter. Only the
@@ -24,17 +24,25 @@ from .shell_columns import _reach
 
 
 NAMES = ("cache","vram")
+PROCESSOR = (*NAMES,"ram")
+BANKS = {"cache":2,"vram":8,"ram":32}
 FIELDS = ("bank_select","row_address","read_enable","write_commit","write_data","selected_word")
 
 
-def adapter_ports(parts):
+def local_stores(geometry):
+    return PROCESSOR if getattr(geometry,"processor_ram",False) else NAMES
+
+
+def adapter_ports(parts, names=NAMES):
+    if names not in (NAMES,PROCESSOR):
+        raise ValueError("unrecognized local memory sockets")
     inputs, outputs = {}, {}
-    for name in NAMES:
+    for name in names:
         part = parts["u_"+name]
         for field in FIELDS:
             bank = inputs if field=="selected_word" else outputs
             group = part.input_ports if field=="selected_word" else part.output_ports
-            width = {"bank_select":2 if name=="cache" else 8, "row_address":10,
+            width = {"bank_select":BANKS[name], "row_address":10,
                      "read_enable":1,"write_commit":1}.get(field,32)
             pins = group.get(field,())
             if len(pins)!=width:
@@ -46,14 +54,14 @@ def adapter_ports(parts):
     return inputs,outputs
 
 
-def connect_at_adapter(physical,parts):
+def connect_at_adapter(physical,parts,names=NAMES):
     """Remove only proven one-to-one shell extensions, retaining the pin identity.
 
     A controller bit remains on the very same mapped net to the memory
     fabric. Reject fanout, inversion, a changed direction or index, aliases
     and constants before eliminating any exterior stretch of wire.
     """
-    inputs,outputs = adapter_ports(parts)
+    inputs,outputs = adapter_ports(parts,names)
     pending = {}
     for receive,ports,group in ((True,inputs,physical.input_ports),(False,outputs,physical.output_ports)):
         for name,pins in ports.items():
@@ -76,7 +84,8 @@ def connect_at_adapter(physical,parts):
             raise ValueError("local storage is not a direct controller contact")
     removed = {p for group in (physical.input_ports,physical.output_ports)
                for n,row in group.items() if n in inputs or n in outputs for p in row}
-    if pending or len(removed)!=162 or removed.intersection(physical.north_constant_high):
+    if pending or len(removed)!=sum(BANKS[k]+76 for k in names) or removed.intersection(
+            (*physical.north_constant_high,*physical.constant_high)):
         raise ValueError("local storage lost a mapped contact or contains a constant")
     return replace(physical,nets=tuple(wires),
         input_ports={k:v for k,v in physical.input_ports.items() if k not in inputs},
@@ -111,16 +120,25 @@ def _columns(taps,host,edges,level,high,limits,sides):
     return columns
 
 
-def split_leads(nets,links,ports,host,level,high,limits,sides):
+def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES):
     """Construct the two independent signal planes in a single pin order."""
     taps = {p for row in ports.values() for p in row}
     leaves = set(links.access)-host-taps
-    if (len(nets)!=len(leaves) or len(nets)!=len(taps) or len(sides)!=len(taps)+len(host)
+    # RAM occupies two physical tiles. Each bank-select has one
+    # destination. Row, command and word signals reach both tiles.
+    def fanout(net):
+        return 2 if net.name.startswith("ram_") and not net.name.startswith("ram_bank_select") else 1
+    if (sum(len(n.sinks) for n in nets)!=len(leaves) or len(nets)!=len(taps)
+            or len(sides)!=len(taps)+len(host)
             or {n.source for n in nets}!=taps or {p for n in nets for p in n.sinks}!=leaves
-            or any(len(n.sinks)!=1 for n in nets) or any(s not in (-1,1) for s in sides.values())):
-        raise ValueError("local storage requires two complete single-tile controllers")
+            or any(len(n.sinks)!=fanout(n) for n in nets) or any(s not in (-1,1) for s in sides.values())):
+        raise ValueError("local storage is missing a controller or a tile contact")
     boxes = links.obstacle_bounds
-    if (max(b.max.y for b in boxes)+6>level or level+10>high or high+4>319
+    # The high RAM cells have no taps above the last read return.
+    # Their leads must clear the top by five blocks and all four
+    # levels of each rise are checked against the real boxes below.
+    clearance = 5 if names==PROCESSOR else 6
+    if (max(b.max.y for b in boxes)+clearance>level or level+10>high or high+4>319
             or links.minimum_y < -64):
         raise ValueError("local storage does not clear both wiring planes")
     pool = _PrefixReservations(links.access,links.obstacles)
@@ -157,10 +175,16 @@ def split_leads(nets,links,ports,host,level,high,limits,sides):
         for q in _escape_points(p,e.escape_z,e.branch_x,high):
             if level-2<=q.y<=level+6:
                 crossing.append(Placement(q,DUST,"upper-climb"))
-    _check_upper(plan,crossing,[])
-    final = match_bus_routes(plan,dict.fromkeys(taps,0),obstacles=crossing,obstacle_bounds=boxes)
-    final = tighten_device_rows(final,replace(links,obstacles=tuple(crossing)))
-    if final.bus_timing.keys()!={name+"_"+k for name in NAMES for k in (
+    offsets = dict.fromkeys(taps,0)
+    final = None
+    if names==PROCESSOR:
+        from .bank_rows import processor_rows
+        final = processor_rows(plan,crossing,boxes,offsets,names)
+    if final is None:
+        _check_upper(plan,crossing,[])
+        final = match_bus_routes(plan,offsets,obstacles=crossing,obstacle_bounds=boxes)
+        final = tighten_device_rows(final,replace(links,obstacles=tuple(crossing)))
+    if final.bus_timing.keys()!={name+"_"+k for name in names for k in (
             "address","read_enable","write_commit","write_data","selected_word")}:
         raise ValueError("incomplete local timing groups")
     return final,upper
@@ -174,12 +198,13 @@ class LocalBanks:
     routes: FabricRoutes
     leads: tuple
     keepout: Box
+    names: tuple[str,...] = NAMES
 
     def reserve(self,points,pool,boxes,owners,high):
         """Add the upper half of the joint escape program to the shell pool.
 
         Low devices and their matched tracks are protected as a whole.
-        The local planner checked that each of these 170 climbs clears
+        The local planner checked that each of these climbs clears
         the entire lower deck. Recheck against the other modules too.
         """
         from .external_router import _VolumeIndex, _climb_headroom
@@ -208,7 +233,7 @@ class LocalBanks:
             pool.heads.update(heads)
             pool.blocked_wires.update(path)
             pool.reserved.update(path)
-        if len(result)!=170:
+        if len(result)!=(258 if self.names==PROCESSOR else 170):
             raise ValueError("incomplete upper memory climbs")
         return result
 
@@ -221,22 +246,27 @@ def fit(geometry,parts,offset,high,limits,*,level=89):
 
     if not isinstance(geometry,OutletGeometry) or offset.y:
         raise ValueError("local storage requires independent, grounded memory outlets")
-    shifted = {"u_"+n:parts["u_"+n].translated(offset) for n in NAMES}
-    inputs,outputs = adapter_ports(shifted)
+    names = local_stores(geometry)
+    shifted = {"u_"+n:parts["u_"+n].translated(offset) for n in names}
+    inputs,outputs = adapter_ports(shifted,names)
     origins = default_origins(geometry)
     fixtures,nets,sides = [],[],{}
-    for name,spec in zip(NAMES,(memory_specs(geometry)[0],vram_spec(geometry)),strict=True):
+    cache,ram,_ = memory_specs(geometry)
+    devices = dict(cache=cache,ram=ram,vram=vram_spec(geometry))
+    for name in names:
+        spec = devices[name]
         controller = shifted["u_"+name].routing_interfaces()
         storage = memory_interfaces(getattr(origins,name),spec,geometry.minimum_build_y)
         fixtures.extend((controller,storage))
-        sides.update(dict.fromkeys(controller.access,-1 if name=="cache" else 1))
+        sides.update(dict.fromkeys(controller.access,1 if name=="vram" else -1))
         nets.extend(memory_fabric_nets(name,getattr(origins,name),spec,inputs=inputs,outputs=outputs))
     sockets = inputs|outputs
     host = set(sides)-{p for pins in sockets.values() for p in pins}
     links = merge_interfaces(*fixtures)
-    if len(host)!=170 or len(links.access)!=494:
+    sizes = (258,874) if names==PROCESSOR else (170,494)
+    if (len(host),len(links.access))!=sizes:
         raise ValueError("local memory interface count changed")
-    lower,upper = split_leads(nets,links,sockets,host,level,high,limits,sides)
+    lower,upper = split_leads(nets,links,sockets,host,level,high,limits,sides,names)
     low = (*links.obstacle_bounds,lower.bounds)
     box = Box(Vec3(*(min(getattr(b.min,k) for b in low) for k in "xyz")),
               Vec3(*(max(getattr(b.max,k) for b in low) for k in "xyz")))
@@ -248,7 +278,7 @@ def fit(geometry,parts,offset,high,limits,*,level=89):
     leads = tuple(replace(e,endpoint=p.offset(delta.x,0,delta.z),
                           branch_x=e.branch_x+delta.x,escape_z=e.escape_z+delta.z)
                   for p,e in upper.items())
-    return LocalBanks(offset,lower,leads,keepout)
+    return LocalBanks(offset,lower,leads,keepout,names)
 
 
 def aligned_banks(geometry,parts,physical,high):
@@ -263,10 +293,12 @@ def aligned_banks(geometry,parts,physical,high):
         raise ValueError("inconsistent front connector coordinates")
     origins = default_origins(geometry)
     _,ram,flash = memory_specs(geometry)
-    front = min(ram.bounds(origins.ram).min.z,flash.bounds(origins.flash).min.z)
+    front = flash.bounds(origins.flash).min.z
+    if not geometry.processor_ram:
+        front = min(ram.bounds(origins.ram).min.z,front)
     offset = Vec3(dx.pop(),0,front-16-zs.pop())
     # The shell's northward approach rises two levels in X before
     # turning in Z. Leave the whole range clear at the high plane.
     columns = [p.x+offset.x+_reach(p,high) for p in slots]
-    low = max(89,max(parts["u_"+name].bounds.max.y for name in NAMES)+9)
+    low = 236 if geometry.processor_ram else max(89,max(parts["u_"+name].bounds.max.y for name in NAMES)+9)
     return fit(geometry,parts,offset,high,(min(columns),max(columns)),level=low)

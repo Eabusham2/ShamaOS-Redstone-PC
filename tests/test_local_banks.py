@@ -10,7 +10,7 @@ from shamaos.bounded_system import BoundedShell, BoundedSystemLogic
 from shamaos.hardware.bus_timing import match_bus_routes
 from shamaos.hardware.external_router import ExternalNet
 from shamaos.hardware.fabric_routes import plan_fabric_routes
-from shamaos.hardware.local_banks import FIELDS, adapter_ports, connect_at_adapter
+from shamaos.hardware.local_banks import FIELDS, NAMES, PROCESSOR, adapter_ports, connect_at_adapter
 from shamaos.local_devices import JoinedRoutes, local_offsets
 from shamaos.model import Box, Vec3
 from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
@@ -19,14 +19,15 @@ from test_fabric_routes import _check_emission
 from test_wall_routes import _check_isolation
 
 
-@pytest.mark.parametrize("label",tuple(bands._ONBOARD))
+@pytest.mark.parametrize("label",tuple(bands._ONBOARD|bands._PROCESSOR_BANDS))
 def test_complete_socket_placement(label):
     parts = _sizes(True)
     for name,shape in dict(cpu=(13569,346,1811),gpu=(10725,346,1515),clock_control=(3920,342,2170),
             input_capture=(2909,302,658),input=(3872,346,1081),shell_logic=(3206,260,358),
             display_bridge=(1500,287,288)).items():
         parts["u_"+name].bounds.size = Vec3(*shape)
-    if bands._ONBOARD[label].side:
+    internal = label in bands._PROCESSOR_BANDS
+    if internal or bands._ONBOARD[label].side:
         for k in ("u_input","u_input_capture"):
             s = parts[k].bounds.size
             parts[k].bounds.size = Vec3(s.z,s.y,s.x)
@@ -37,30 +38,53 @@ def test_complete_socket_placement(label):
         s = parts[key].bounds.size
         boxes[key] = Box(p,p.offset(s.x-1,s.y-1,s.z-1))
         assert -60<=p.y<=boxes[key].max.y<=287
-    assert not any(a.intersects(b) for a,b in combinations(boxes.values(),2))
+    overlaps = {frozenset((a,b)) for a,b in combinations(boxes,2) if boxes[a].intersects(boxes[b])}
+    if internal:
+        # The two physical stack shapes are checked in test_clock_bay.
+        neighbors = ("u_clock_control","u_call_stack","u_data_stack")
+        assert overlaps=={frozenset(pair) for pair in combinations(neighbors,2)}
+    else:
+        assert not overlaps
     gpu,cpu = boxes["u_gpu"],boxes["u_cpu"]
     for bank in ("u_cache","u_vram"):
         assert gpu.max.z<boxes[bank].min.z<boxes[bank].max.z<cpu.min.z
-        assert gpu.min.x<boxes[bank].min.x<boxes[bank].max.x<cpu.max.x
+        edge = gpu.max.x if internal and bank=="u_vram" else cpu.max.x
+        assert gpu.min.x<boxes[bank].min.x<boxes[bank].max.x<edge
     assert boxes["u_cache"].max.x < boxes["u_vram"].min.x
     for i in (0,2):
         lo,hi = (boxes[f"u_gpu_queue_{n}"] for n in (i,i+1))
         assert lo.min.x==hi.min.x and lo.max.z==hi.max.z==gpu.max.z
         assert lo.max.y+3==hi.min.y
     assert bands.initial_clearance(label)>=16
-    assert bands.wiring_options(label,0)["height_buses"]=="local-banks"
+    assert bands.wiring_options(label,0)["height_buses"]==("processor-ram" if internal else "local-banks")
+    if internal:
+        from shamaos.layout import with_memory_outlets,default_origins,memory_specs,vram_spec
+        from test_storage_outlets import _base
+        g = with_memory_outlets(_base(),cache=(-1656,-2110),vram=(-1640,-2350),processor_ram=True)
+        locations = default_origins(g)
+        cache,ram,flash = memory_specs(g)
+        for name,store in (("cache",cache),("ram",ram),("vram",vram_spec(g))):
+            body = store.bounds(getattr(locations,name))
+            assert gpu.max.z<body.min.z<body.max.z<cpu.min.z
+            assert not any(body.intersects(v) for v in boxes.values())
+        assert cpu.min.z-ram.bounds(locations.ram).max.z<=36
+        assert boxes["u_cache"].max.x<boxes["u_ram"].min.x<boxes["u_vram"].min.x
+        assert max(v.max.z for v in boxes.values())+bands.initial_clearance(label)==bands._PROCESSOR_BANDS[label].front
 
 
-def _socket():
+def _socket(names=NAMES):
     parts = {}
-    for base,owner,banks in ((0,"u_cache",2),(500,"u_vram",8)):
+    chips = [(0,"u_cache",2),(500,"u_vram",8)]
+    if names==PROCESSOR:
+        chips.append((1000,"u_ram",32))
+    for base,owner,banks in chips:
         groups = {}
         for j,(field,n) in enumerate(zip(FIELDS,(banks,10,1,1,32,32),strict=True)):
             groups[field] = tuple(Vec3(base+3*i,6*j,-100) for i in range(n))
         parts[owner] = NS(input_ports={"selected_word":groups.pop("selected_word")},output_ports=groups)
     nets = []
     inputs,outputs = {},{}
-    for public,inner in zip((inputs,outputs),adapter_ports(parts),strict=True):
+    for public,inner in zip((inputs,outputs),adapter_ports(parts,names),strict=True):
         source = public is inputs
         for key,contacts in inner.items():
             device,field = key.split("_",1)
@@ -76,20 +100,25 @@ def _socket():
     return PhysicalNetlist("shama_soc",Vec3(0,0,0),{},{},inputs,outputs,tuple(nets),()),parts
 
 
-def test_direct_taps_have_no_phantom_serial_wire_delay():
-    board,parts = _socket()
-    compact = connect_at_adapter(board,parts)
-    assert len(board.nets)==163 and compact.nets==(board.nets[-1],)
+@pytest.mark.parametrize("names,count",[(NAMES,162),(PROCESSOR,270)])
+def test_direct_taps_have_no_phantom_serial_wire_delay(names,count):
+    board,parts = _socket(names)
+    compact = connect_at_adapter(board,parts,names)
+    assert len(board.nets)==count+1 and compact.nets==(board.nets[-1],)
     assert not compact.input_ports and compact.output_ports.keys()=={"clock_hold"}
-    pins = [p for table in adapter_ports(parts) for row in table.values() for p in row]
-    local = NS(routes=NS(nets=tuple(NS(source=p) for p in pins)))
+    pins = [p for table in adapter_ports(parts,names) for row in table.values() for p in row]
+    local = NS(names=names,routes=NS(nets=tuple(NS(source=p) for p in pins)))
     shell = BoundedShell(compact,None,{},319,None,local_banks=local)
     logic = BoundedSystemLogic(shell,tuple(parts.items()))
     assert logic.input_ports.keys()==board.input_ports.keys()
     assert logic.output_ports.keys()==board.output_ports.keys()
     assert logic.input_ports["vram_selected_word"]==parts["u_vram"].input_ports["selected_word"]
     assert logic.output_ports["cache_write_data"]==parts["u_cache"].output_ports["write_data"]
-    assert len(pins)==162 and local_offsets(logic)==dict.fromkeys(pins,0)
+    if names==PROCESSOR:
+        assert logic.input_ports["ram_selected_word"]==parts["u_ram"].input_ports["selected_word"]
+        assert len(logic.output_ports["ram_bank_select"])==32
+        assert logic.output_ports["ram_write_data"]==parts["u_ram"].output_ports["write_data"]
+    assert len(pins)==count and local_offsets(logic)==dict.fromkeys(pins,0)
     local.routes.nets = local.routes.nets[:-1]
     with pytest.raises(ValueError,match="coincide"):
         local_offsets(logic)
@@ -161,3 +190,17 @@ def test_wire_probe_rejects_crossed_or_mistimed_samples():
         verify(dict(video=traces["cache"],cache=traces["video"]),signals,steps)
     with pytest.raises(ValueError,match="incorrect"):
         verify(dict(traces,cache=traces["cache"][:-1]),signals,steps)
+
+
+def test_driver_and_wired_or_fanout_check_each_split_ram_tap():
+    from tools.check_local_buses import verify
+    a,b,c,d,e,f = (Vec3(i,5,3) for i in range(6))
+    signals = dict(address=(a,b,2), address2=(a,c,2), word=(d,f,3), word2=(e,f,3))
+    steps = [dict(ticks=2,drive=dict(address=v==1,word=v==0,word2=v==2)) for v in range(4)]
+    same = [0,0,0,1,1,0,0,0]
+    both = [0,0,1,1,0,0,1,1]
+    traces = dict(address=same,address2=same,word=both,word2=both)
+    assert verify(traces,signals,steps)==8
+    for field in traces:
+        with pytest.raises(ValueError,match="incorrect"):
+            verify(dict(traces,**{field:[0]*8}),signals,steps)

@@ -1,9 +1,8 @@
-"""Place the two fast storage devices on separate or shared low columns.
+"""Pack 106 complete 1,024-row by 32-bit banks in horizontal columns.
 
-Each bank remains a complete 1,024-row by 32-bit unit. The rear row uses
-four X/Z columns for the 96 RAM and flash banks. The first RAM tile sits
-above the ten-bank flash tail. Both RAM tiles share the same base Y,
-so all seven tiles retain the original bank-major addressing convention.
+In the processor layout two 16-bank RAM tiles stand over cache and VRAM
+and only flash remains on the outer edge. A second layout leaves the
+first RAM tile over the flash tail. Both preserve the same bank order.
 """
 from __future__ import annotations
 
@@ -34,6 +33,9 @@ def validate_outlets(g):
     if type(g.stacked_outlets) is not bool or (g.stacked_outlets and
             pairs[1]!=(pairs[0][0],pairs[0][1]+g.decoder_lane)):
         raise ValueError("stacked outlets require coincident banks and separate decoder lanes")
+    if type(g.processor_ram) is not bool or g.processor_ram and (
+            g.stacked_outlets or pairs[0]!=(pairs[1][0]-16,pairs[1][1]+208+2*g.decoder_lane)):
+        raise ValueError("processor RAM requires a separate low store beneath each RAM column")
 
 
 def split_layers(g, size):
@@ -76,6 +78,35 @@ def _extent(spec, y):
     return spec.bounds(Vec3(0, y, 0))
 
 
+def _processor_origins(g, normal, cache, ram, flash, video):
+    """Place all 128 KiB of RAM at the processors and flash at the far end."""
+    from .layout import default_origins, shared_memory_tile, _turn_stacks
+    from .worldio import validate_position
+
+    operator = default_origins(normal)
+    rear = _turn_stacks(normal,operator,("flash",),(replace(flash,across=False),))
+    (cx,cz),(vx,vz) = g.memory_outlets
+    b = _extent(video,g.storage_origin_y)
+    base = g.origin.offset(vx-b.min.x,0,vz-b.min.z)
+    top = base.offset(dy=shared_memory_tile(g)["ram"][0])
+    near = ram.group_origin(base,1)
+    if (cache.bounds(near).min!=g.origin.offset(cx,-4,cz) or ram.group_count!=2
+            or ram.bank_count!=32 or ram.layers!=16):
+        raise ValueError("processor storage location or capacity changed")
+    sections = ((flash,rear.flash),(ram,top),(cache,near),(video,base))
+    occupied = ()
+    for spec,anchor in sections:
+        bodies = spec.collision_bounds(anchor)
+        for box in bodies:
+            validate_position(box.min)
+            validate_position(box.max)
+            if (box.min.y<g.minimum_build_y or box.max.y>g.memory_control_ceiling
+                    or any(_near(box,earlier) for earlier in occupied)):
+                raise ValueError("a processor memory stack enters another store or exceeds its height")
+        occupied += bodies
+    return replace(rear,cache=near,vram=base,ram=top)
+
+
 @lru_cache(maxsize=16)
 def separate_origins(g):
     """Rotate the rear stacks as a unit, then set each low column's corner."""
@@ -84,6 +115,8 @@ def separate_origins(g):
 
     normal = MachineGeometry(**dict(_geometry_fields(g), memory_across=False))
     cache, ram, flash = memory_specs(g)
+    if g.processor_ram:
+        return _processor_origins(g,normal,cache,ram,flash,vram_spec(g))
     turned, occupied = _rear(normal, ram, flash)
     shared = shared_memory_tile(g)
     moved = {}

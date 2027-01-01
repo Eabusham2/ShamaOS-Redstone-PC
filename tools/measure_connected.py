@@ -297,8 +297,11 @@ def main():
     parser.add_argument("--branches",type=int,choices=(0,1,16,32),help="0 selects the original aligned storage")
     parser.add_argument("--outlets",nargs=4,type=int,metavar=("CACHE_X","CACHE_Z","VRAM_X","VRAM_Z"),
                         help="place the two low stacks at separate minimum X/Z offsets from the machine origin")
-    parser.add_argument("--stacked-outlets",action="store_true",
+    tiers = parser.add_mutually_exclusive_group()
+    tiers.add_argument("--stacked-outlets",action="store_true",
                         help="put VRAM above the executable cache, leaving independent decoder lanes")
+    tiers.add_argument("--processor-ram",action="store_true",
+                       help="mount all 32 RAM banks above cache and VRAM between the processors")
     parser.add_argument("--dense",nargs="+",default=(),help="use ordinary dense routing for named logic")
     parser.add_argument("--center",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="reconnect selected processors with elevated front contacts")
@@ -339,11 +342,12 @@ def main():
     if (args.narrow_clock or args.tall_clock) and args.schedule=="reference":
         parser.error("the reference layout keeps its original counter")
     study=Study.setup(args.work,args.schedule,yosys=args.yosys,branches=args.branches)
-    if args.stacked_outlets and args.outlets is None:
-        parser.error("--stacked-outlets requires --outlets")
+    if (args.stacked_outlets or args.processor_ram) and args.outlets is None:
+        parser.error("stacked storage requires --outlets")
     if args.outlets is not None:
         study.config["memory"]["outlets"] = (tuple(args.outlets[:2]),tuple(args.outlets[2:]))
         study.config["memory"]["stacked_outlets"] = args.stacked_outlets
+        study.config["memory"]["processor_ram"] = args.processor_ram
         generator.geometry_from_config(study.config)
     study.load_receipts(args.reuse)
     from shamaos.circuit_library import CircuitLibrary,export_chip,publish_index

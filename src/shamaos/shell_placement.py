@@ -532,7 +532,7 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
                 consider(replace(circuit,shell=replace(shell,source=source,wiring=wiring)),
                          winning_mask,incumbent=selected)
             if shell.source.get("height_buses"):
-                fixed = {"u_cache","u_vram"} if getattr(shell,"local_banks",None) else ()
+                fixed = {"u_"+n for n in shell.local_banks.names} if getattr(shell,"local_banks",None) else ()
                 wiring = retune_shell(shell.wiring,shell.routing,maximum_y=shell.maximum_y,
                                       preserve_macros=fixed)
                 if wiring is not shell.wiring:

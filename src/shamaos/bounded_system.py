@@ -380,8 +380,8 @@ class BoundedSystemLogic:
         public = self.shell.output_ports if output else self.shell.input_ports
         if self.shell.local_banks is None:
             return public
-        from .hardware.local_banks import adapter_ports
-        local = adapter_ports(dict(self.partitions))[int(output)]
+        from .hardware.local_banks import NAMES, adapter_ports
+        local = adapter_ports(dict(self.partitions),getattr(self.shell.local_banks,"names",NAMES))[int(output)]
         if not public.keys().isdisjoint(local):
             raise ValueError("local and exterior contacts have the same name")
         return public | local
@@ -473,11 +473,13 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         physical = receipt_row(physical)
     if close_tracks:
         physical = replace(physical, track_pitch=3)
-    docked = height_buses=="local-banks"
+    docked = height_buses in ("local-banks","processor-ram")
     banks = None
     if docked:
-        from .hardware.local_banks import connect_at_adapter
-        physical = connect_at_adapter(physical,partitions)
+        from .hardware.local_banks import connect_at_adapter,local_stores
+        if (height_buses=="processor-ram")!=getattr(device_geometry,"processor_ram",False):
+            raise ValueError("processor RAM placement differs from its connector group")
+        physical = connect_at_adapter(physical,partitions,local_stores(device_geometry))
     local = tuple(physical._iter_local_placements("shell-native"))
     edge = max([*(box.max.z for box in boxes), *(block.pos.z for block in local)])
     contracts = [p.routing_interfaces() for p in partitions.values()]
@@ -535,7 +537,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
                                 compact_links=compact_links, from_east=from_east,
                                 clock_first=west_front, column_center=column_center, column_pitch=column_pitch,
-                                height_buses="tiers" if docked else height_buses,local_banks=banks)
+                                height_buses=("short-tiers" if height_buses=="processor-ram" else
+                                              "tiers" if docked else height_buses),local_banks=banks)
         except ValueError as exc:
             if docked:
                 # The two embedded memory columns have a fixed position.
