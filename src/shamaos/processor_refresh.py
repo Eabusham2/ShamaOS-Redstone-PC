@@ -46,8 +46,10 @@ def _route(ctx, root, name):
     return result
 
 
-def optimize(ctx, graph, root, ceiling, name):
+def optimize(ctx, graph, root, ceiling, name, *, fold_channels=False):
     """Consume one audited private placement. Check all paths in mapped order."""
+    if type(fold_channels) is not bool or (fold_channels and name not in ("u_cpu", "u_gpu")):
+        raise ValueError("channel folding requires a CPU or GPU")
     if name in io_rows.LAYOUTS:
         if root.packing.get("horizontal_layout") != io_rows.LAYOUTS[name]:
             raise PlacementError("expected a complete fitted I/O placement")
@@ -67,7 +69,11 @@ def optimize(ctx, graph, root, ceiling, name):
     # order. Record complete path times across the two halves
     # of a movable contact.
     budget = array("Q", (a.ticks for a in iter_route_delays(ctx.plan, root)))
-    candidate = _route(ctx, root, name)
+    if fold_channels:
+        from .hardware.crossing_channels import compact
+        candidate = compact(ctx, root)
+    else:
+        candidate = _route(ctx, root, name)
     replay = BoundedPartition(graph, ctx.plan, candidate, ctx.minimum_y-1, ceiling)
     replay.audit()
     restart._verify_subtree(ctx, candidate, candidate.cluster_id, ceiling)
@@ -99,7 +105,7 @@ def optimize(ctx, graph, root, ceiling, name):
     return candidate
 
 
-def refresh(pins, name, destination, *, reserve_bytes=8 << 30):
+def refresh(pins, name, destination, *, reserve_bytes=8 << 30, fold_channels=False):
     """Return the same chip inputs with the geometry and digest replaced."""
     if (name not in ("u_cpu", "u_gpu", *io_rows.LAYOUTS) or pins.get("top") != "shama_"+name[2:]):
         raise ValueError("refresh requires a matching CPU or GPU, input, capture, bridge or shell receipt")
@@ -123,7 +129,7 @@ def refresh(pins, name, destination, *, reserve_bytes=8 << 30):
                                        group_port_nets=True)
         ctx.native_layout = ctx.stacked_rows = True
         try:
-            result = optimize(ctx, graph, root, roof, name)
+            result = optimize(ctx, graph, root, roof, name, fold_channels=fold_channels)
         except ClockCapacityError as error:
             raise PlacementError("processor refresh could not match the clock") from error
         cp.verify_files(source)

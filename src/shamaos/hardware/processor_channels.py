@@ -28,7 +28,7 @@ class _Run:
 
 
 def _turns(tiles, y):
-    """Check the literal six-block south bend against every fixed X approach.
+    """Check the literal six-block opposite bend against every fixed X approach.
 
     The incoming stair ends four below the branch. Its last dust, its
     neighbors and the headroom above its climb are the only fixed obstacles
@@ -40,7 +40,7 @@ def _turns(tiles, y):
         for pin, e in tile.escapes.items():
             if not e.branch_direction:
                 continue
-            points = _escape_points(pin, e.escape_z, e.branch_x, y, branch_direction=1)
+            points = _escape_points(pin, e.escape_z, e.branch_x, y, branch_direction=-e.branch_direction)
             start = next(i for i,p in enumerate(points)
                          if (p.x, p.y, p.z) == (e.branch_x, y-4, e.escape_z))
             approach = points[:start+1]

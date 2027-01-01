@@ -105,6 +105,17 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
             if interior_rows or (middle and name in LAYOUTS):
                 from .processor_refresh import refresh
                 record = refresh(record,name,Path(scratch)/(name+"-contacts.pickle"),reserve_bytes=reserve)
+                if interior_rows:
+                    # Start from the same verified contacts as the shipped
+                    # library. A new compiler cut may lack the two facing
+                    # rows needed for the additional channel compaction.
+                    try:
+                        record = refresh(record,name,Path(scratch)/(name+"-channels.pickle"),
+                                         reserve_bytes=reserve,fold_channels=True)
+                    except PlacementError:
+                        # Retain the previous audited placement. A replay
+                        # still has to match the selected board's receipt.
+                        pass
         part = cp.seal_placement(**record,cache=Path(scratch)/name,
                                  reuse_geometry=True,period_ticks=period_for(name))
     stack.callback(part.close)
