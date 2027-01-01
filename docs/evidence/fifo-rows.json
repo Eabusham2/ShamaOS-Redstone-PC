@@ -1,0 +1,97 @@
+{
+  "scope": "One fully mapped input FIFO with local clock timing and sampled native routes. Motherboard and full runtime unverified.",
+  "old": {
+    "bytes": 1311671,
+    "identity": "1a8d1c52c86d92b08446001c47ae064f9e9bd666669b1a88cbd98dac332fd8b9",
+    "native": "6f8b4307918719a93c0daf433c2a78c201874e8f3e44893dcc475a25d38147ff",
+    "sha256": "3e208cb369a40c2c5613949595eef844caa470e7e22f3c8fb60cb18160b1290a"
+  },
+  "new": {
+    "bytes": 1311307,
+    "identity": "1a8d1c52c86d92b08446001c47ae064f9e9bd666669b1a88cbd98dac332fd8b9",
+    "native": "6f8b4307918719a93c0daf433c2a78c201874e8f3e44893dcc475a25d38147ff",
+    "sha256": "5228745a07699391998d33d6feb8eeb7beb608a92739179495e34593440fbab3"
+  },
+  "before": {
+    "tiles": 154,
+    "leaf_steps": 1044991,
+    "direct_steps": 442041,
+    "branch_steps": 2138167,
+    "trunk_steps": 1796745,
+    "total_steps": 4376953,
+    "nets": 11024,
+    "domain_steps": 3329794,
+    "port_steps": 2168
+  },
+  "after": {
+    "tiles": 154,
+    "leaf_steps": 1044991,
+    "direct_steps": 384605,
+    "branch_steps": 1925426,
+    "trunk_steps": 1797590,
+    "total_steps": 4107621,
+    "nets": 11024,
+    "domain_steps": 3060462,
+    "port_steps": 2168
+  },
+  "wire_steps_saved": 269332,
+  "measured": {
+    "before": [
+      8914591,
+      9989,
+      2625
+    ],
+    "after": [
+      8375927,
+      8734,
+      2402
+    ],
+    "seams": {
+      "seams": 4,
+      "roof_blocks": 159156,
+      "floor_supports": 55048
+    },
+    "checked_period": 28672,
+    "setup_ok": true,
+    "hold_ok": true
+  },
+  "setup_periods": [
+    4893,
+    4706
+  ],
+  "hold_margins": [
+    13,
+    13
+  ],
+  "pin_bound_changes": {
+    "shorter": 80,
+    "longer": [
+      [
+        "kb_cols",
+        4,
+        6
+      ],
+      [
+        "kb_rows",
+        0,
+        3
+      ],
+      [
+        "queued_count",
+        0,
+        34
+      ],
+      [
+        "queued_count",
+        1,
+        34
+      ],
+      [
+        "queued_count",
+        3,
+        34
+      ]
+    ]
+  },
+  "directed_map_vectors": 4486
+}

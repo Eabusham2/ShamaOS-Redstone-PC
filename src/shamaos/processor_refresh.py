@@ -109,8 +109,8 @@ def refresh(pins, name, destination, *, reserve_bytes=8 << 30, fold_channels=Fal
     """Return the same chip inputs with the geometry and digest replaced."""
     if type(planar) is not bool or (planar and (tiered or fold_channels or name not in ("u_cpu", "u_gpu"))):
         raise ValueError("planar buses require a separate CPU or GPU refresh")
-    if type(tiered) is not bool or (tiered and (fold_channels or name not in ("u_cpu", "u_gpu"))):
-        raise ValueError("tiered processor placement needs a separate CPU or GPU refresh")
+    if type(tiered) is not bool or (tiered and (fold_channels or name not in ("u_cpu", "u_gpu", "u_input"))):
+        raise ValueError("tiered placement needs a separate CPU or GPU refresh or a matched input FIFO")
     if (name not in ("u_cpu", "u_gpu", *io_rows.LAYOUTS) or pins.get("top") != "shama_"+name[2:]):
         raise ValueError("refresh requires a matching CPU or GPU, input, capture, bridge or shell receipt")
     output = Path(destination).resolve()
@@ -136,6 +136,9 @@ def refresh(pins, name, destination, *, reserve_bytes=8 << 30, fold_channels=Fal
             if planar:
                 from .processor_buses import candidate
                 result = candidate(ctx, graph, root, roof, name)
+            elif tiered and name=="u_input":
+                from .fifo_rows import candidate
+                result = candidate(ctx,graph,root,roof,name,mapped=pins["mapped"])
             elif tiered:
                 from .processor_terraces import candidate
                 result = candidate(ctx, graph, root, roof, name)

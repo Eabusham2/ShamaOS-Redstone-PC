@@ -31,10 +31,10 @@
       "sha256": "09065073fbc909d8c48df3322b66417e2ed6763ee61e50849d5bebce463e5ffb"
     },
     "u_input": {
-      "bytes": 1311671,
+      "bytes": 1311307,
       "identity": "1a8d1c52c86d92b08446001c47ae064f9e9bd666669b1a88cbd98dac332fd8b9",
       "native": "6f8b4307918719a93c0daf433c2a78c201874e8f3e44893dcc475a25d38147ff",
-      "sha256": "3e208cb369a40c2c5613949595eef844caa470e7e22f3c8fb60cb18160b1290a"
+      "sha256": "5228745a07699391998d33d6feb8eeb7beb608a92739179495e34593440fbab3"
     },
     "u_input_capture": {
       "bytes": 1080791,

@@ -114,6 +114,13 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
             if interior_rows or (middle and name in LAYOUTS):
                 from .processor_refresh import refresh
                 record = refresh(record,name,Path(scratch)/(name+"-contacts.pickle"),reserve_bytes=reserve)
+                if name=="u_input":
+                    try:
+                        record = refresh(record,name,Path(scratch)/(name+"-fifo.pickle"),
+                                         reserve_bytes=reserve,tiered=True)
+                    except PlacementError:
+                        # Preserve the verified fixed-pin FIFO on unmatched maps.
+                        pass
                 if interior_rows:
                     # Start from the same verified contacts as the shipped
                     # library. A new compiler cut may lack the two facing
