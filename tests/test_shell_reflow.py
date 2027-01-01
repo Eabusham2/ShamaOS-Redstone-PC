@@ -74,7 +74,7 @@ def _separate_rows():
     return _shell(plan), RoutingInterfaces(dict.fromkeys(escapes,("south",)),(),{},(),2)
 
 
-def _check_timing(old, new):
+def _check_timing(old, new, *, detail="height_bus_reflow"):
     assert old.timing == new.timing
     assert old.acknowledgment == new.acknowledgment
     assert old.panel_report == new.panel_report
@@ -84,7 +84,7 @@ def _check_timing(old, new):
     assert old.resources["exact_chunk_count"] >= new.resources["exact_chunk_count"]
     assert old.resources["maximum_single_net_repeater_ticks"] >= new.resources["maximum_single_net_repeater_ticks"]
     delta = _wire_length(old.routes)-_wire_length(new.routes)
-    assert delta > 0 and delta == new.resources["height_bus_reflow"]["horizontal_steps_saved"]
+    assert delta > 0 and delta == new.resources[detail]["horizontal_steps_saved"]
     assert old.resources["emitted_route_placements"]-new.resources["emitted_route_placements"] == 2*delta
     before, after = delay_reader(old.tile), delay_reader(new.tile)
     blocks = list(new.iter_placements("assembled"))

@@ -193,6 +193,12 @@ def restore_compact_routes(logic, *, layered=False):
                                     preserve_macros=fixed)
             if arranged is not candidate:
                 suffixes.append((label+"-reflow",arranged))
+            if getattr(shell,"local_banks",None):
+                from .hardware.through_rows import through_rows
+                key,paired = min(suffixes,key=lambda item:size(item[1]))
+                across = through_rows(paired,shell.routing,preserve_macros=fixed)
+                if across is not paired:
+                    suffixes.append((key+"-through",across))
 
     baseline = size(initial)
     rejected = []

@@ -539,6 +539,15 @@ def compare_layouts(baseline, *alternatives, previous_count=None, qualify=None, 
                     source = dict(shell.source,layout=shell.source["layout"]+"-reflow")
                     consider(replace(circuit,shell=replace(shell,source=source,wiring=wiring)),
                              winning_mask,incumbent=selected)
+                if getattr(shell,"local_banks",None):
+                    from .hardware.through_rows import through_rows
+                    routed = circuits[selected]
+                    winner = routed.shell
+                    across = through_rows(winner.wiring,winner.routing,preserve_macros=fixed)
+                    if across is not winner.wiring:
+                        source = dict(winner.source,layout=winner.source["layout"]+"-through")
+                        consider(replace(routed,shell=replace(winner,source=source,wiring=across)),
+                                 winning_mask,incumbent=selected)
     if previous_count is not None:
         circuits[selected].shell.source["layout_comparison"] = dict(
             prior=measures[original]["layout"], selected=measures[selected]["layout"], trials=measures,

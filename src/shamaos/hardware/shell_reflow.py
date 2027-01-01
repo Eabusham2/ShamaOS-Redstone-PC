@@ -315,7 +315,7 @@ def _clear(pool, volumes, point, arm, level, x, sign, *, checking=False):
     for v in prior:
         guard.discard(v)
     try:
-        return _turn_clear(pool,volumes,corner,x,level,corner.z,arm.escape_z,-1) is not None
+        return _turn_clear(pool,volumes,corner,x,level,corner.z,arm.escape_z,arm.branch_direction) is not None
     finally:
         guard.update(prior)
 
@@ -381,7 +381,15 @@ def _protected(wiring, preserve_leads=(), preserve_macros=()):
     facing = {p for p,e in plan.escapes.items() if e.branch_direction==1}
     if facing:
         from .column_pairs import inventory, check
-        pairs = inventory(plan.nets,plan.escapes)
+        # After interval reuse the same column can also be occupied
+        # far outside this join. Validate each pair independently, then
+        # compare complete climb intervals in _verify_columns.
+        pairs = {}
+        for i,net in enumerate(plan.nets):
+            if facing.intersection(_contacts(net)):
+                bounds = inventory([net],plan.escapes)
+                if 0 in bounds:
+                    pairs[i] = bounds[0]
         check(plan.track_zs,pairs)
         if len(pairs)!=len(facing) or not facing <= {
                 p for i in pairs for p in _contacts(plan.nets[i])}:
@@ -407,12 +415,12 @@ def _protected(wiring, preserve_leads=(), preserve_macros=()):
     return fixed
 
 
-def _verify_columns(plan):
+def _verify_columns(plan, *, through=frozenset()):
     """Check the true segment intervals even across neighboring X columns."""
     spans = defaultdict(list)
     for net, z in zip(plan.nets,plan.track_zs,strict=True):
         arms = [plan.escapes[p] for p in _contacts(net)]
-        if any(a.branch_direction==1 for a in arms):
+        if any(a.branch_direction==1 and a.endpoint not in through for a in arms):
             if (len(arms)!=2 or arms[0].branch_x!=arms[1].branch_x
                     or {a.branch_direction for a in arms}!={1,-1} or net.wired_or):
                 raise ValueError("unpaired southbound data path")
@@ -420,8 +428,10 @@ def _verify_columns(plan):
             ends = [a.wall_lead_z if a.wall_lead_z is not None else a.escape_z for a in arms]
             intervals = [(arms[0].branch_x,min(ends),max(ends))]
         else:
-            intervals = [(a.branch_x,z,a.wall_lead_z if a.wall_lead_z is not None else a.escape_z)
-                         for a in arms]
+            intervals = []
+            for a in arms:
+                end = a.wall_lead_z if a.wall_lead_z is not None else a.escape_z
+                intervals.append((a.branch_x,min(z,end),max(z,end)))
         for x, first, last in intervals:
             for dx in range(1-plan.column_pitch,plan.column_pitch):
                 for start, stop in spans.get(x+dx, ()):
@@ -443,7 +453,7 @@ def _repeat_turns(plan, routing, moved):
             raise ValueError("new height bus failed the final stair clearance check")
 
 
-def _qualify(wiring, routing, plan, fixed):
+def _qualify(wiring, routing, plan, fixed, *, through=frozenset()):
     """Replay the physical wire and timing checks independently of the search."""
     from .panel_timing import check_panel
     original, tile = wiring.routes, wiring.tile
@@ -467,16 +477,25 @@ def _qualify(wiring, routing, plan, fixed):
                     or any(plan.escapes[q]!=original.escapes[q] for q in pins)):
                 raise ValueError("protected facing pair moved")
             continue
-        if z < prior or any(plan.escapes[q].escape_z-z < (13 if lower else 12) for q in pins):
+        if z < prior or any((z-plan.escapes[q].escape_z)*plan.escapes[q].branch_direction
+                           < (13 if lower else 12) for q in pins):
             raise ValueError("shell branch length or turn clearance regressed")
         order = sorted(pins,key=lambda q:original.escapes[q].branch_x)
         columns = [plan.escapes[q].branch_x for q in order]
         if any(a+plan.column_pitch > b for a,b in zip(columns,columns[1:])):
             raise ValueError("shell taps crossed or converged")
-        altered = z!=prior or lower
+        altered = z!=prior or lower!=(wire.name in original.lowered)
         for q in pins:
             old, arm = original.escapes[q], plan.escapes[q]
             if old == arm:
+                continue
+            if q in through:
+                if (old.wall_lead_z is None or old.branch_direction!=-1 or lower
+                        or old.wall_lead_z-old.escape_z!=_reach(q,plan.branch_y)
+                        or replace(old,branch_direction=1,escape_z=2*old.wall_lead_z-old.escape_z)!=arm):
+                    raise ValueError("through wire changed a contact or its stair")
+                moved.append(q)
+                altered = True
                 continue
             sign = 1 if old.branch_x>q.x else -1
             edge = order[-1] if sign>0 else order[0]
@@ -493,7 +512,9 @@ def _qualify(wiring, routing, plan, fixed):
             changed.append(i)
     if not changed:
         return wiring
-    reused = _verify_columns(plan)
+    if through and set(moved)!=through:
+        raise ValueError("unverified middle bus connection")
+    reused = _verify_columns(plan,through=through)
     _Deck(plan,routing)  # Replay all row, layer and prefix clearances.
     if moved:
         _repeat_turns(plan,routing,moved)
@@ -538,9 +559,15 @@ def _qualify(wiring, routing, plan, fixed):
     for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks"):
         if key in before:
             report[key] = before[key]
-    report["height_bus_reflow"] = dict(changed_data_nets=len(changed), checked_paths=paths,
-        shorter_wall_leads=len(moved), reused_columns=reused, horizontal_steps_saved=delta,
-        summed_path_ticks_saved=saved)
+    if through:
+        if "height_bus_reflow" in before:
+            report["height_bus_reflow"] = before["height_bus_reflow"]
+        report["through_rows"] = dict(changed_data_nets=len(changed), checked_paths=paths,
+            turned_climbs=len(through), horizontal_steps_saved=delta, summed_path_ticks_saved=saved)
+    else:
+        report["height_bus_reflow"] = dict(changed_data_nets=len(changed), checked_paths=paths,
+            shorter_wall_leads=len(moved), reused_columns=reused, horizontal_steps_saved=delta,
+            summed_path_ticks_saved=saved)
     return replace(wiring,tile=trial,routes=plan,resources=report)
 
 
@@ -555,6 +582,7 @@ def retune_shell(wiring, routing, *, maximum_y=319, preserve_leads=(), preserve_
     plan, tile = wiring.routes, wiring.tile
     if (not plan.nets or plan.direct or plan.bus_timing or plan.extra_ticks or plan.lowered
             or tile.lower_bits or tile.row_offsets or "height_bus_reflow" in wiring.resources
+            or "through_rows" in wiring.resources
             or plan.track_spacing not in (3,4) or plan.column_pitch not in (2,3)
             or plan.branch_y-5<max(routing.minimum_y,tile.physical.minimum_build_y)
             or plan.trunk_y>maximum_y or plan.trunk_y-plan.branch_y!=4

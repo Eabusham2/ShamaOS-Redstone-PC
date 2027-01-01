@@ -31,7 +31,7 @@ def _shift_logic(logic, offset):
         track_zs=tuple(z + offset.z for z in old.routes.track_zs), escapes=dict(tile.escapes),
         bounds=move_box(old.routes.bounds, offset) if old.routes.bounds else None)
     resources = routes.report()
-    for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks","height_bus_reflow"):
+    for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks","height_bus_reflow","through_rows"):
         if key in old.resources:
             resources[key] = old.resources[key]
     for field in ("maximum_single_net_repeater_ticks", "maximum_single_net_delay_lower_bound_redstone_ticks",

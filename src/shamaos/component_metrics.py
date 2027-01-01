@@ -98,7 +98,7 @@ def component_metrics(config,prepared,footprint,timing):
     for name,data in (("shell",prepared.logic.shell.wiring.resources),
                       ("system_interconnect",prepared.metadata["external_wiring"])):
         for field in ("emitted_route_placements","maximum_single_net_repeater_ticks",
-                      "bundled_rows","shortened_clock_trunks","interior_trunks","lower_data_trunks"):
+                      "bundled_rows","shortened_clock_trunks","interior_trunks","lower_data_trunks","height_bus_reflow","through_rows"):
             if field in data:
                 result[name][field] = data[field]
     return result
