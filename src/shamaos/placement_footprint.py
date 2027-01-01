@@ -22,8 +22,25 @@ def component_projections(positions):
     Yield a mask and the remaining chunk-aligned shift for each variant.
     """
     from .bounded_checkpoint import FileBackedPartition
+    from .hardware.side_ports import SidePorts
 
     base = positions[0]
+    if any(type(p) is SidePorts for p in positions):
+        # A turn changes both the axes and, in general, the chunk
+        # phases. Reuse masks only within a single orientation.
+        variants = {}
+        result = [None]*len(positions)
+        for index,part in enumerate(positions):
+            if (type(part) not in (FileBackedPartition,SidePorts) or
+                    part._proof is not getattr(base,"_proof",None)):
+                raise ValueError("alignment replaced a sealed circuit")
+            variants.setdefault(getattr(part,"turns",0),[]).append((index,part))
+        if len(variants)>1:
+            for group in variants.values():
+                on_axis = component_projections([p for _,p in group])
+                for (i,_),entry in zip(group,on_axis,strict=True):
+                    result[i] = entry
+            return result
     start = base.bounds.min
     sealed = isinstance(base, FileBackedPartition)
     phases = {}

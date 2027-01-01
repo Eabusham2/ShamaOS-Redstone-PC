@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from typing import Iterator
 
-from .hardware.clock import clock_ports, iter_clock, system_clock_origin
+from .hardware.clock import RAW_PERIOD, clock_ports, iter_clock, system_clock_origin
 from .hardware.controls import control_ports
 from .hardware.debug import debug_ports,iter_debug_panel
 from .hardware.display import LampPanelSpec, panel_ports
@@ -621,6 +621,36 @@ class DeviceRoutingError(ValueError):
     """An exterior stair or bus could not be routed at this placement."""
 
 
+def _raw_clock(logic):
+    """The physical receiver and the actual input divider must agree."""
+    shell = getattr(logic,"shell",None)
+    if shell is None:
+        return RAW_PERIOD
+    schedule = getattr(getattr(shell,"wiring",None),"panel_schedule",None)
+    controller = dict(getattr(logic,"partitions",())).get("u_clock_control")
+    period = getattr(controller,"raw_period_ticks",RAW_PERIOD)
+    if period != (schedule.raw_period_ticks if schedule else RAW_PERIOD):
+        raise ValueError("oscillator and routed input schedule disagree")
+    return period
+
+
+def _oscillator_contract(routing, origin, period):
+    """Apply the actual oscillator settings to the fixed device reservations."""
+    if period==RAW_PERIOD:
+        return routing
+    old = tuple(iter_clock(origin))
+    new = tuple(iter_clock(origin,raw_period_ticks=period))
+    changes = {}
+    for before,after in zip(old,new,strict=True):
+        if before.pos!=after.pos or before.block.name!=after.block.name:
+            raise ValueError("oscillator settings changed the wiring footprint")
+        if before!=after:
+            changes[before] = after
+    if len(changes)!=1 or not changes.keys() <= set(routing.obstacles):
+        raise ValueError("missing or unexpected oscillator timing stage")
+    return replace(routing,obstacles=tuple(changes.get(b,b) for b in routing.obstacles))
+
+
 def prepare_system(
     config: dict,
     *,
@@ -658,6 +688,11 @@ def prepare_system(
     inputs = logic.input_ports
     outputs = logic.output_ports
     nets, clock_origin, constant_high, metadata = _device_netlist(g, inputs, outputs)
+    raw = _raw_clock(logic)
+    if raw!=RAW_PERIOD:
+        from .hardware.clock_control import check_clock_rate
+        metadata["oscillator"] = check_clock_rate(dict(logic.partitions)["u_clock_control"],raw)
+    routing = system_routing_interfaces(g, inputs, outputs, clock_origin=clock_origin, constant_high=constant_high)
     metadata.update(logic=logic.manifest(),
                     logic_backend=config.get("generator", {}).get("logic_backend", "flat"))
     prepared = PreparedSystem(
@@ -666,7 +701,7 @@ def prepare_system(
         clock_origin=clock_origin,
         constant_high=constant_high,
         metadata=metadata,
-        routing=system_routing_interfaces(g, inputs, outputs, clock_origin=clock_origin, constant_high=constant_high),
+        routing=_oscillator_contract(routing,clock_origin,raw),
         device_geometry=g,
     )
     if getattr(getattr(logic, "shell", None), "wiring", None) is not None:
@@ -933,7 +968,13 @@ def iter_system_infrastructure(
     cache_spec, ram_spec, flash_spec = memory_specs(g)
     vram_fabric = vram_spec(g)
 
-    yield from iter_clock(prepared.clock_origin)
+    period = _raw_clock(prepared.logic)
+    if period!=RAW_PERIOD:
+        from .hardware.clock_control import check_clock_rate
+        checked = check_clock_rate(dict(prepared.logic.partitions)["u_clock_control"],period)
+        if prepared.metadata.get("oscillator")!=checked:
+            raise ValueError("oscillator changed after qualification")
+    yield from iter_clock(prepared.clock_origin,raw_period_ticks=period)
     buffered = "input_capture_busy" in prepared.logic.output_ports
     yield from iter_debug_panel(debug_origin(g, origins.input), display_signals=g.compact_regular_layout or buffered,
                                 capture_signal=buffered)

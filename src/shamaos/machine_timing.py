@@ -248,6 +248,7 @@ def interconnect_timing(logic):
     wiring = logic.shell.wiring
     schedule = wiring.panel_schedule
     core_period = schedule.queue if schedule else CORE_PERIOD
+    raw_period = schedule.raw_period_ticks if schedule else RAW_PERIOD
     if schedule:
         from .clock_profile import retime_reports
         retime_reports(reports, schedule)
@@ -267,7 +268,7 @@ def interconnect_timing(logic):
                   if any(r.get(k) is False for k in ("clock_period_ok", "setup_ok", "hold_ok"))]
     for group in (*handoffs["domains"], *through["domains"]):
         source = next(d for d in wiring.timing["domains"] if d["bit"] == group["clock_bit"])
-        period = {"clk": RAW_PERIOD, "core_clk": core_period}.get(source["pin"])
+        period = {"clk": raw_period, "core_clk": core_period}.get(source["pin"])
         if schedule and source["pin"] == "time_counter":
             period = {f"macro:u_clock_control[{schedule.capture_bit}]":schedule.capture}.get(
                           source["source"].replace("\\", ""))
@@ -299,6 +300,50 @@ def qualify_interconnect(logic):
     return _handoffs(result)
 
 
+def power_paths(prepared):
+    """Follow the switch to both the enable input and the startup receiver."""
+    from .hardware.clock import clock_ports, FAST_PERIOD
+    from .hardware.route_timing import delay_reader
+    logic = prepared.logic
+    wiring = logic.shell.wiring
+    oscillator = clock_ports(prepared.clock_origin)
+    control = dict(logic.partitions)["u_clock_control"]
+    pins = {"power":logic.input_ports["power_switch"][0],"clock":logic.input_ports["clk"][0]}
+    targets = {control.input_ports["power_switch"][0]:"power",control.input_ports["clk"][0]:"clock"}
+    harness = {}
+    for path in prepared.fabric_routes.iter_delays():
+        if path.name in pins:
+            if (path.sink in harness or type(path.ticks) is not int or path.ticks<0):
+                raise ValueError("ambiguous oscillator wiring")
+            harness[path.sink] = path
+    enable = harness.get(oscillator.enable)
+    if (not enable or set(harness)!={*pins.values(),oscillator.enable} or enable.name!="power"
+            or harness[pins["power"]].source!=enable.source
+            or harness[pins["clock"]].source!=oscillator.clock):
+        raise ValueError("wrong power or clock branch")
+    read = delay_reader(wiring.tile)
+    receivers = {}
+    for net in wiring.tile.physical.nets:
+        if not any(end.pos in targets for end in net.sinks):
+            continue
+        for wire in read(net):
+            key = targets.get(wire.sink.pos)
+            if key is None:
+                continue
+            if key in receivers or pins[key]!=wire.source.pos or harness[pins[key]].name!=key:
+                raise ValueError("wrong startup contact")
+            receivers[key] = harness[pins[key]].ticks + wire.ticks
+    if receivers.keys()!=pins.keys():
+        raise ValueError("missing startup receiver")
+    # First rising edges observed at the output pins in the native
+    # phase sweep, measured from the drive at the oscillator enable.
+    startup = 151 if wiring.panel_schedule.raw_period_ticks==FAST_PERIOD else 157
+    lead = enable.ticks+startup+receivers["clock"]-receivers["power"]
+    return dict(enable_wire_ticks=enable.ticks,oscillator_start_ticks=startup,
+                power_wire_ticks=receivers["power"],clock_wire_ticks=receivers["clock"],
+                power_lead_ticks=lead,complete_machine_runtime_verified=False)
+
+
 def machine_timing(prepared, *, geometry=None):
     """Recheck the winner at its final offset with the actual device routes."""
     internal, exterior = interconnect_timing(prepared.logic)
@@ -323,11 +368,22 @@ def machine_timing(prepared, *, geometry=None):
                 shell_clocks=wiring.timing, input_acknowledgment=wiring.acknowledgment,
                 panel_transport=wiring.panel_report,
                 device_buses=prepared.fabric_routes.bus_timing,
-                nominal_raw_period_ticks=RAW_PERIOD, nominal_core_period_ticks=core_period,
+                nominal_raw_period_ticks=wiring.panel_schedule.raw_period_ticks if wiring.panel_schedule else RAW_PERIOD,
+                nominal_core_period_ticks=core_period,
                 complete_machine_timing_verified=False, runtime_verified=False,
                 scope="Register paths, synchronous handoffs through routed gates, memory sequencing and device skew. "
                       "Asynchronous crossings, pulse integrity and native transactions require runtime qualification.")
     source = getattr(prepared.logic.shell, "source", {})
+    if wiring.panel_schedule and wiring.panel_schedule.raw_period_ticks!=RAW_PERIOD:
+        from .hardware.clock_control import check_clock_rate
+        controller = dict(prepared.logic.partitions)["u_clock_control"]
+        settings = check_clock_rate(controller,wiring.panel_schedule.raw_period_ticks)
+        if prepared.metadata.get("oscillator")!=settings:
+            raise ValueError("controller or oscillator differs from the routed clock")
+        result["oscillator"] = settings
+        result["power_paths"] = power_paths(prepared)
+        if result["power_paths"]["power_lead_ticks"]<0:
+            violations.append("late-startup-power")
     for key in ("local_clock_plan", "clock_wire_refit"):
         if key in source:
             result[key] = source[key]

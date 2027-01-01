@@ -10,6 +10,7 @@ from struct import Struct
 
 from ..model import BlockState, Box, Placement, Vec3
 from ..worldio import validate_position
+from .clock import FAST_PERIOD, RAW_PERIOD, oscillator_half_period
 from .interfaces import RoutingInterfaces
 from .logic import template_for
 from .memory import DUST, SUPPORT, repeater
@@ -305,6 +306,7 @@ class RawCounterPartition:
     compact_clock: bool = False
     narrow_clock: bool = False
     tall_clock: bool = False
+    raw_period_ticks: int = RAW_PERIOD
     top = "shama_raw_counter"
 
     @property
@@ -318,7 +320,8 @@ class RawCounterPartition:
         return FOLDED_LITERAL_BLOCKS if self.folded else LITERAL_BLOCKS
 
     @classmethod
-    def from_mapped(cls, mapped, *, origin, surface_y, maximum_y, folded=False, compact_clock=False, narrow_clock=False, tall_clock=False):
+    def from_mapped(cls, mapped, *, origin, surface_y, maximum_y, folded=False, compact_clock=False, narrow_clock=False, tall_clock=False,
+                    raw_period_ticks=RAW_PERIOD):
         source = Path(mapped).resolve()
         source_identity = _identity(source)
         module, description = load_mapped_module(source, cls.top)
@@ -339,7 +342,8 @@ class RawCounterPartition:
         paths = {bit for cell in module["cells"].values()
                  for pins in cell["connections"].values() for bit in pins if type(bit) is int}
         result = cls(source, description["container_sha256"], source_identity, layout, header,
-                     roles, types, len(paths), translation, surface_y, maximum_y, folded, compact_clock, narrow_clock, tall_clock)
+                     roles, types, len(paths), translation, surface_y, maximum_y, folded, compact_clock, narrow_clock,
+                     tall_clock, raw_period_ticks)
         result.audit()
         return result
 
@@ -379,6 +383,9 @@ class RawCounterPartition:
         return updated
 
     def audit(self):
+        oscillator_half_period(self.raw_period_ticks)
+        if self.raw_period_ticks==FAST_PERIOD and not self.tall_clock:
+            raise ValueError("64 ticks requires the tall raw counter")
         if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock, self.narrow_clock, self.tall_clock)[1]:
             raise ValueError("raw counter layout differs from its recorded placement")
         if (_identity(self.mapped) != self.source_identity
@@ -485,8 +492,11 @@ class RawCounterPartition:
                 **({"folded_routes":self.metadata["folded"], "folded_native_runtime_verified":False}
                    if self.folded else {"receipt_native_geometry_sha256":RECEIPT_GEOMETRY_SHA256}),
                 "additional_native_cells":len(self.metadata["auxiliary"])-1,
-                "native_timing":{"raw_period_redstone_ticks":70,"raw_high_redstone_ticks":35,
-                    "scope":("Original timing reference only. Folded wires preserve diode order and static delay. Native timing is unverified." if self.folded else
+                "native_timing":{"raw_period_redstone_ticks":self.raw_period_ticks,
+                    "raw_high_redstone_ticks":self.raw_period_ticks//2,
+                    "scope":("Isolated 64-tick counter trial. Full system timing remains unverified."
+                             if self.raw_period_ticks==FAST_PERIOD else
+                             "Original timing reference only. Folded wires preserve diode order and static delay. Native timing is unverified." if self.folded else
                              "Routed warm-island observations; the direct-counter reference uses the retained cold fixture"),
                     "sample_clock_anchor":"cleared_valid/C",
                     "sample_clock_relative_redstone_ticks":{

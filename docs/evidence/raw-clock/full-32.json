@@ -1,0 +1,3162 @@
+{
+  "half": 32,
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "scope": "complete raw counter with two external reset epochs and 26 raw pulses",
+  "input_edges": [
+    800,
+    864,
+    928,
+    992,
+    1056,
+    1120,
+    1184,
+    1248,
+    1312,
+    1376,
+    1440,
+    1504,
+    1568,
+    1632,
+    1696,
+    1760,
+    1824,
+    1888,
+    1952,
+    2016,
+    2080,
+    2144,
+    2208,
+    2272,
+    2336,
+    2400
+  ],
+  "expected": [
+    0,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    0,
+    0,
+    1,
+    2,
+    3
+  ],
+  "observed": [
+    0,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    0,
+    0,
+    1,
+    2,
+    3
+  ],
+  "ff": {
+    "0": {
+      "count": 26,
+      "setup": 32,
+      "hold": 32,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "1": {
+      "count": 5,
+      "setup": 30,
+      "hold": 34,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "10": {
+      "count": 4,
+      "setup": 30,
+      "hold": 6605,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "11": {
+      "count": 4,
+      "setup": 30,
+      "hold": 5780,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "12": {
+      "count": 4,
+      "setup": 30,
+      "hold": 4955,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "13": {
+      "count": 4,
+      "setup": 30,
+      "hold": 4130,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "14": {
+      "count": 4,
+      "setup": 30,
+      "hold": 3305,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "15": {
+      "count": 4,
+      "setup": 30,
+      "hold": 2480,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "18": {
+      "count": 4,
+      "setup": 14028,
+      "hold": 2028,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "2": {
+      "count": 4,
+      "setup": 30,
+      "hold": 994,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "21": {
+      "count": 26,
+      "setup": 24,
+      "hold": 40,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "22": {
+      "count": 26,
+      "setup": 24,
+      "hold": 40,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "23": {
+      "count": 26,
+      "setup": 24,
+      "hold": 40,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "24": {
+      "count": 26,
+      "setup": 24,
+      "hold": 40,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "25": {
+      "count": 26,
+      "setup": 24,
+      "hold": 40,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "26": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "27": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "28": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "29": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "3": {
+      "count": 4,
+      "setup": 30,
+      "hold": 12380,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "30": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "31": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "32": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "33": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "34": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "35": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "36": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "37": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "38": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "39": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "4": {
+      "count": 4,
+      "setup": 30,
+      "hold": 11555,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "40": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "41": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "42": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "43": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "44": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "45": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "46": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "47": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "48": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "49": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "5": {
+      "count": 4,
+      "setup": 30,
+      "hold": 10730,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "50": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "51": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "52": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "53": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "54": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "55": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "56": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "57": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "58": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "59": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "6": {
+      "count": 4,
+      "setup": 30,
+      "hold": 9905,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "60": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "61": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "62": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "63": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "64": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "65": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "66": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "67": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "68": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "69": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "7": {
+      "count": 4,
+      "setup": 30,
+      "hold": 9080,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "70": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "71": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "72": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "73": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "74": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "75": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "76": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "77": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "78": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "79": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "8": {
+      "count": 4,
+      "setup": 30,
+      "hold": 8255,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "80": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "81": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "82": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "83": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "84": {
+      "count": 26,
+      "setup": 15101,
+      "hold": 763,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "9": {
+      "count": 4,
+      "setup": 30,
+      "hold": 7430,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.carry.arm": {
+      "count": 26,
+      "setup": 8,
+      "hold": 42,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring1.phase0": {
+      "count": 26,
+      "setup": 17,
+      "hold": 44,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring2.phase0": {
+      "count": 26,
+      "setup": 13,
+      "hold": 44,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring2.phase1": {
+      "count": 26,
+      "setup": 20,
+      "hold": 40,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring4.phase0": {
+      "count": 26,
+      "setup": 13,
+      "hold": 44,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring4.phase1": {
+      "count": 26,
+      "setup": 17,
+      "hold": 43,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring4.phase2": {
+      "count": 26,
+      "setup": 18,
+      "hold": 40,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring4.phase3": {
+      "count": 26,
+      "setup": 13,
+      "hold": 51,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring8.phase0": {
+      "count": 26,
+      "setup": 17,
+      "hold": 43,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring8.phase1": {
+      "count": 26,
+      "setup": 17,
+      "hold": 42,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring8.phase2": {
+      "count": 26,
+      "setup": 17,
+      "hold": 42,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring8.phase3": {
+      "count": 26,
+      "setup": 21,
+      "hold": 43,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring8.phase4": {
+      "count": 26,
+      "setup": 19,
+      "hold": 45,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring8.phase5": {
+      "count": 26,
+      "setup": 19,
+      "hold": 45,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring8.phase6": {
+      "count": 26,
+      "setup": 20,
+      "hold": 44,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit0.ring8.phase7": {
+      "count": 26,
+      "setup": 13,
+      "hold": 51,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.carry.arm": {
+      "count": 5,
+      "setup": 2478,
+      "hold": 13578,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring1.phase0": {
+      "count": 5,
+      "setup": 20,
+      "hold": 47,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring2.phase0": {
+      "count": 5,
+      "setup": 20,
+      "hold": 236,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring2.phase1": {
+      "count": 5,
+      "setup": 24,
+      "hold": 44,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring4.phase0": {
+      "count": 5,
+      "setup": 20,
+      "hold": 236,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring4.phase1": {
+      "count": 5,
+      "setup": 21,
+      "hold": 47,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring4.phase2": {
+      "count": 5,
+      "setup": 2410,
+      "hold": 13646,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring4.phase3": {
+      "count": 5,
+      "setup": 2410,
+      "hold": 13646,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring8.phase0": {
+      "count": 5,
+      "setup": 21,
+      "hold": 235,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring8.phase1": {
+      "count": 5,
+      "setup": 22,
+      "hold": 47,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring8.phase2": {
+      "count": 5,
+      "setup": 2410,
+      "hold": 13646,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring8.phase3": {
+      "count": 5,
+      "setup": 2410,
+      "hold": 13646,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring8.phase4": {
+      "count": 5,
+      "setup": 2410,
+      "hold": 13646,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring8.phase5": {
+      "count": 5,
+      "setup": 2410,
+      "hold": 13646,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring8.phase6": {
+      "count": 5,
+      "setup": 2410,
+      "hold": 13646,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit1.ring8.phase7": {
+      "count": 5,
+      "setup": 2410,
+      "hold": 13646,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.carry.arm": {
+      "count": 4,
+      "setup": 9903,
+      "hold": 6153,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring2.phase1": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring4.phase1": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring4.phase2": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring4.phase3": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring8.phase1": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring8.phase2": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring8.phase3": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring8.phase4": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring8.phase5": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring8.phase6": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit10.ring8.phase7": {
+      "count": 4,
+      "setup": 9835,
+      "hold": 6221,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.carry.arm": {
+      "count": 4,
+      "setup": 10728,
+      "hold": 5328,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring2.phase1": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring4.phase1": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring4.phase2": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring4.phase3": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring8.phase1": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring8.phase2": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring8.phase3": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring8.phase4": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring8.phase5": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring8.phase6": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit11.ring8.phase7": {
+      "count": 4,
+      "setup": 10660,
+      "hold": 5396,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.carry.arm": {
+      "count": 4,
+      "setup": 11553,
+      "hold": 4503,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring2.phase1": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring4.phase1": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring4.phase2": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring4.phase3": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring8.phase1": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring8.phase2": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring8.phase3": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring8.phase4": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring8.phase5": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring8.phase6": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit12.ring8.phase7": {
+      "count": 4,
+      "setup": 11485,
+      "hold": 4571,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.carry.arm": {
+      "count": 4,
+      "setup": 12378,
+      "hold": 3678,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring2.phase1": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring4.phase1": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring4.phase2": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring4.phase3": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring8.phase1": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring8.phase2": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring8.phase3": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring8.phase4": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring8.phase5": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring8.phase6": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit13.ring8.phase7": {
+      "count": 4,
+      "setup": 12310,
+      "hold": 3746,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.carry.arm": {
+      "count": 4,
+      "setup": 13203,
+      "hold": 2853,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring2.phase1": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring4.phase1": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring4.phase2": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring4.phase3": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring8.phase1": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring8.phase2": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring8.phase3": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring8.phase4": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring8.phase5": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring8.phase6": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit14.ring8.phase7": {
+      "count": 4,
+      "setup": 13135,
+      "hold": 2921,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring2.phase1": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring4.phase1": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring4.phase2": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring4.phase3": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring8.phase1": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring8.phase2": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring8.phase3": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring8.phase4": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring8.phase5": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring8.phase6": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit15.ring8.phase7": {
+      "count": 4,
+      "setup": 13960,
+      "hold": 2096,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.carry.arm": {
+      "count": 4,
+      "setup": 3303,
+      "hold": 12753,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring2.phase1": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring4.phase1": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring4.phase2": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring4.phase3": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring8.phase1": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring8.phase2": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring8.phase3": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring8.phase4": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring8.phase5": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring8.phase6": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit2.ring8.phase7": {
+      "count": 4,
+      "setup": 3235,
+      "hold": 12821,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.carry.arm": {
+      "count": 4,
+      "setup": 4128,
+      "hold": 11928,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring2.phase1": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring4.phase1": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring4.phase2": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring4.phase3": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring8.phase1": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring8.phase2": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring8.phase3": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring8.phase4": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring8.phase5": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring8.phase6": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit3.ring8.phase7": {
+      "count": 4,
+      "setup": 4060,
+      "hold": 11996,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.carry.arm": {
+      "count": 4,
+      "setup": 4953,
+      "hold": 11103,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring2.phase1": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring4.phase1": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring4.phase2": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring4.phase3": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring8.phase1": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring8.phase2": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring8.phase3": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring8.phase4": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring8.phase5": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring8.phase6": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit4.ring8.phase7": {
+      "count": 4,
+      "setup": 4885,
+      "hold": 11171,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.carry.arm": {
+      "count": 4,
+      "setup": 5778,
+      "hold": 10278,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring2.phase1": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring4.phase1": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring4.phase2": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring4.phase3": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring8.phase1": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring8.phase2": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring8.phase3": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring8.phase4": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring8.phase5": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring8.phase6": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit5.ring8.phase7": {
+      "count": 4,
+      "setup": 5710,
+      "hold": 10346,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.carry.arm": {
+      "count": 4,
+      "setup": 6603,
+      "hold": 9453,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring2.phase1": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring4.phase1": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring4.phase2": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring4.phase3": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring8.phase1": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring8.phase2": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring8.phase3": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring8.phase4": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring8.phase5": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring8.phase6": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit6.ring8.phase7": {
+      "count": 4,
+      "setup": 6535,
+      "hold": 9521,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.carry.arm": {
+      "count": 4,
+      "setup": 7428,
+      "hold": 8628,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring2.phase1": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring4.phase1": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring4.phase2": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring4.phase3": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring8.phase1": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring8.phase2": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring8.phase3": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring8.phase4": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring8.phase5": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring8.phase6": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit7.ring8.phase7": {
+      "count": 4,
+      "setup": 7360,
+      "hold": 8696,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.carry.arm": {
+      "count": 4,
+      "setup": 8253,
+      "hold": 7803,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring2.phase1": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring4.phase1": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring4.phase2": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring4.phase3": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring8.phase1": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring8.phase2": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring8.phase3": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring8.phase4": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring8.phase5": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring8.phase6": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit8.ring8.phase7": {
+      "count": 4,
+      "setup": 8185,
+      "hold": 7871,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.carry.arm": {
+      "count": 4,
+      "setup": 9078,
+      "hold": 6978,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring1.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring2.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring2.phase1": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring4.phase0": {
+      "count": 4,
+      "setup": 20,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring4.phase1": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring4.phase2": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring4.phase3": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring8.phase0": {
+      "count": 4,
+      "setup": 21,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring8.phase1": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring8.phase2": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring8.phase3": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring8.phase4": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring8.phase5": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring8.phase6": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "digit9.ring8.phase7": {
+      "count": 4,
+      "setup": 9010,
+      "hold": 7046,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "ticket": {
+      "count": 26,
+      "setup": 23,
+      "hold": 41,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    }
+  },
+  "failed": {},
+  "output_checks": {
+    "value0": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": [
+        15240,
+        15304,
+        15368,
+        15432,
+        15496,
+        15560,
+        15624,
+        15688
+      ]
+    },
+    "value1": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": [
+        15304,
+        15432,
+        15560,
+        15688,
+        15816,
+        15944,
+        16072,
+        16200
+      ]
+    },
+    "value2": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": [
+        15432,
+        15688,
+        15944,
+        16200
+      ]
+    },
+    "value3": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": [
+        15688,
+        16200
+      ]
+    },
+    "value4": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": [
+        16200,
+        16456
+      ]
+    },
+    "value5": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value6": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value7": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value8": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value9": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value10": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value11": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value12": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value13": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value14": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value15": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value16": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value17": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value18": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value19": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value20": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value21": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value22": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value23": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value24": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value25": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value26": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value27": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value28": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value29": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value30": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value31": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value32": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value33": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value34": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value35": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value36": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value37": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value38": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value39": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value40": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value41": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value42": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value43": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value44": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value45": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value46": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value47": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value48": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value49": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value50": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value51": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value52": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value53": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value54": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value55": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value56": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value57": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value58": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value59": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value60": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value61": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value62": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "value63": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": []
+    },
+    "valid": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": [
+        15331,
+        15459,
+        16675,
+        16803
+      ]
+    },
+    "ticket": {
+      "failed_ticks": 0,
+      "first": [],
+      "observed": [
+        16596
+      ]
+    }
+  },
+  "settled": true,
+  "sample_ticks": 17464,
+  "pins": 1077,
+  "stream": "5c7a4c1f929eb7e7c093c5c756c741db28f6be940a9f2a340d4fcbdeb3b85767",
+  "events": "09b874a9ef0a58a8c012fed81052affda3e915014515c00944e0581abc37eb03",
+  "samples_digest": "6eced54cca7b883dea18b40a3443a1fd1f7274ac77cd913cc4eda646f39472eb"
+}

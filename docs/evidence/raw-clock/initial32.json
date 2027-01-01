@@ -1,0 +1,204 @@
+{
+  "half": 32,
+  "lead": 0,
+  "ff": {
+    "u_counter_release/issue": {
+      "count": 260,
+      "setup": 21,
+      "hold": 22,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "u_counter_release/released": {
+      "count": 170,
+      "setup": 53,
+      "hold": 11,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "u_counter_release/request_ticket": {
+      "count": 1,
+      "setup": 13137,
+      "hold": 48,
+      "wrong": [],
+      "high": 192,
+      "low": null
+    },
+    "u_startup/clock_hold": {
+      "count": 260,
+      "setup": 19,
+      "hold": 45,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "u_startup/divided_clock_active": {
+      "count": 260,
+      "setup": 7,
+      "hold": 21,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "u_startup/reset_pulse_received": {
+      "count": 46,
+      "setup": 8,
+      "hold": 56,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "u_startup/reset_pulse_request": {
+      "count": 260,
+      "setup": 20,
+      "hold": 16,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "u_step/issued_ticket": {
+      "count": 46,
+      "setup": 1629,
+      "hold": 349,
+      "wrong": [],
+      "high": 32,
+      "low": 32
+    },
+    "u_step/request_ticket": {
+      "count": 1,
+      "setup": 7435,
+      "hold": 2894,
+      "wrong": [],
+      "high": 320,
+      "low": null
+    }
+  },
+  "events": {
+    "main.rst": [
+      2968,
+      12510
+    ],
+    "main.clock_hold": [
+      1014,
+      16374
+    ],
+    "main.step_issue_ticket": [
+      7676
+    ],
+    "u_raw_counter.rst": [
+      3761,
+      13338
+    ],
+    "u_counter_release.request_ticket": [
+      13302
+    ],
+    "u_counter_release.released": [
+      2596,
+      13348
+    ],
+    "u_step.core_gate": [
+      5763,
+      7761,
+      9802,
+      12163
+    ],
+    "u_startup.core_gate": [
+      6252,
+      8250,
+      10291,
+      12652
+    ],
+    "selector": [
+      3397,
+      3973,
+      5701,
+      6277,
+      6853,
+      7429,
+      8005,
+      8581,
+      9157,
+      9733,
+      10309,
+      10885,
+      11461,
+      12037,
+      12613,
+      13189,
+      14917,
+      15493
+    ]
+  },
+  "pulses": [
+    [
+      [
+        false,
+        32
+      ],
+      38
+    ],
+    [
+      [
+        false,
+        272
+      ],
+      1
+    ],
+    [
+      [
+        false,
+        576
+      ],
+      1
+    ],
+    [
+      [
+        false,
+        1728
+      ],
+      2
+    ],
+    [
+      [
+        false,
+        1744
+      ],
+      1
+    ],
+    [
+      [
+        false,
+        2448
+      ],
+      1
+    ],
+    [
+      [
+        false,
+        2704
+      ],
+      1
+    ],
+    [
+      [
+        true,
+        32
+      ],
+      41
+    ],
+    [
+      [
+        true,
+        576
+      ],
+      5
+    ]
+  ],
+  "pending": false,
+  "scenario": "4e51d4ae61a493dc515e5a13b895628f03a37aa306a87a05484a892ef8dc2353",
+  "stream": "7e6ad02855dc10c1dc861a790a914e025443cc0936ec858f312b7251ef174114",
+  "signal_digest": "8f92fdb99dbb10179012b470f76e7a54910c482e77a46d6fee4c6fd9815cf666",
+  "ticks": 19383
+}

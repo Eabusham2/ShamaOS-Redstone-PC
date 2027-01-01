@@ -1,0 +1,506 @@
+{
+  "half": 35,
+  "step": 0,
+  "cycles": 770,
+  "lead": 0,
+  "ff": {
+    "ack0": {
+      "count": 770,
+      "setup": 15,
+      "hold": 27,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "ackticket": {
+      "count": 770,
+      "setup": 43,
+      "hold": 27,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "u_counter_release/issue": {
+      "count": 770,
+      "setup": 33,
+      "hold": 19,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "u_counter_release/released": {
+      "count": 334,
+      "setup": 59,
+      "hold": 11,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "u_counter_release/request_ticket": {
+      "count": 1,
+      "setup": 31171,
+      "hold": 48,
+      "wrong": [],
+      "high": 210,
+      "low": null
+    },
+    "u_startup/clock_hold": {
+      "count": 770,
+      "setup": 22,
+      "hold": 16177,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "u_startup/divided_clock_active": {
+      "count": 770,
+      "setup": 31,
+      "hold": 14,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "u_startup/reset_pulse_received": {
+      "count": 27,
+      "setup": 14,
+      "hold": 56,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "u_startup/reset_pulse_request": {
+      "count": 770,
+      "setup": 8,
+      "hold": 28,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "u_step/issued_ticket": {
+      "count": 27,
+      "setup": 1629,
+      "hold": 45,
+      "wrong": [],
+      "high": 35,
+      "low": 35
+    },
+    "u_step/request_ticket": {
+      "count": 1,
+      "setup": 22135,
+      "hold": 4214,
+      "wrong": [],
+      "high": 119,
+      "low": null
+    }
+  },
+  "edges": {
+    "main.clock_hold": [
+      1014
+    ],
+    "main.core_clk": [
+      1020,
+      1055,
+      1090,
+      1125,
+      1160,
+      1195,
+      1230,
+      1265,
+      1300,
+      1335,
+      1370,
+      1405,
+      1440,
+      1475,
+      1510,
+      1545,
+      19726,
+      20526,
+      21576,
+      22376,
+      23426,
+      24226,
+      25276,
+      26076,
+      31120,
+      31155,
+      31190,
+      31225,
+      31260,
+      31295,
+      31330,
+      31365,
+      31400,
+      31435,
+      31470,
+      31505,
+      31540,
+      31575,
+      31610,
+      31645,
+      31680,
+      31715,
+      31750,
+      31785,
+      31820,
+      31855,
+      31890,
+      31925,
+      31960,
+      31995,
+      32030,
+      32065,
+      32100,
+      32135
+    ],
+    "main.fast_tap": [
+      17000,
+      17800,
+      18850,
+      19650,
+      20700,
+      21500,
+      22550,
+      23350,
+      24400,
+      25200,
+      26250,
+      27050,
+      28100,
+      28900
+    ],
+    "main.pause_switch": [
+      19400,
+      26400
+    ],
+    "main.phase_tap": [
+      18800,
+      20650,
+      22500,
+      24350,
+      26200,
+      28050
+    ],
+    "main.power_switch": [],
+    "main.reset_button": [
+      30500,
+      30619
+    ],
+    "main.rst": [
+      15870,
+      30530,
+      47720
+    ],
+    "main.shutdown_ready": [],
+    "main.step_button": [
+      21100,
+      21219
+    ],
+    "main.step_delivered_ticket": [
+      26100
+    ],
+    "main.step_issue_ticket": [
+      22376,
+      48591,
+      48605
+    ],
+    "main.turbo_switch": [
+      20650,
+      24700
+    ],
+    "selector": [
+      18855,
+      19655,
+      20705,
+      21505,
+      22555,
+      23355,
+      24405,
+      25205,
+      26255,
+      27055
+    ],
+    "u_counter_release.cleared_ticket": [
+      46780
+    ],
+    "u_counter_release.cleared_valid": [
+      15077,
+      31527,
+      46157,
+      63377
+    ],
+    "u_counter_release.local_reset": [
+      1993,
+      30841,
+      32583
+    ],
+    "u_counter_release.released": [
+      15498,
+      31388,
+      47348
+    ],
+    "u_counter_release.request_ticket": [
+      31336
+    ],
+    "u_counter_release.reset": [
+      15541,
+      31177,
+      47391
+    ],
+    "u_raw_counter.cleared_ticket": [
+      46491
+    ],
+    "u_raw_counter.cleared_valid": [
+      14790,
+      31240,
+      45870,
+      63090
+    ],
+    "u_raw_counter.request_ticket": [
+      31986
+    ],
+    "u_raw_counter.rst": [
+      16665,
+      31323,
+      48515
+    ],
+    "u_startup.clock_hold": [
+      1014
+    ],
+    "u_startup.core_clk": [
+      1020,
+      1055,
+      1090,
+      1125,
+      1160,
+      1195,
+      1230,
+      1265,
+      1300,
+      1335,
+      1370,
+      1405,
+      1440,
+      1475,
+      1510,
+      1545,
+      19726,
+      20526,
+      21576,
+      22376,
+      23426,
+      24226,
+      25276,
+      26076,
+      31120,
+      31155,
+      31190,
+      31225,
+      31260,
+      31295,
+      31330,
+      31365,
+      31400,
+      31435,
+      31470,
+      31505,
+      31540,
+      31575,
+      31610,
+      31645,
+      31680,
+      31715,
+      31750,
+      31785,
+      31820,
+      31855,
+      31890,
+      31925,
+      31960,
+      31995,
+      32030,
+      32065,
+      32100,
+      32135
+    ],
+    "u_startup.core_gate": [
+      21172,
+      22950,
+      24841,
+      28172
+    ],
+    "u_startup.divider_high": [
+      19318,
+      20118,
+      21168,
+      21968,
+      23018,
+      23818,
+      24868,
+      25668,
+      26718,
+      27518
+    ],
+    "u_startup.power_switch": [
+      619
+    ],
+    "u_startup.reset_button": [
+      30552,
+      31322
+    ],
+    "u_startup.rst": [
+      1664,
+      31037,
+      32254
+    ],
+    "u_startup.shutdown_ready": [],
+    "u_step.core_clk_issued": [
+      1455,
+      1490,
+      1525,
+      1560,
+      1595,
+      1630,
+      1665,
+      1700,
+      1735,
+      1770,
+      1805,
+      1840,
+      1875,
+      1910,
+      1945,
+      1980,
+      20161,
+      20961,
+      22011,
+      22811,
+      23861,
+      24661,
+      25711,
+      26511,
+      31555,
+      31590,
+      31625,
+      31660,
+      31695,
+      31730,
+      31765,
+      31800,
+      31835,
+      31870,
+      31905,
+      31940,
+      31975,
+      32010,
+      32045,
+      32080,
+      32115,
+      32150,
+      32185,
+      32220,
+      32255,
+      32290,
+      32325,
+      32360,
+      32395,
+      32430,
+      32465,
+      32500,
+      32535,
+      32570
+    ],
+    "u_step.core_gate": [
+      20683,
+      22461,
+      24352,
+      27683
+    ],
+    "u_step.delivered_ticket": [
+      26100
+    ],
+    "u_step.divider_high": [
+      19315,
+      20115,
+      21165,
+      21965,
+      23015,
+      23815,
+      24865,
+      25665,
+      26715,
+      27515
+    ],
+    "u_step.issue_ticket": [
+      22376,
+      48591,
+      48605
+    ],
+    "u_step.pause_switch": [
+      20263,
+      27263
+    ],
+    "u_step.power_switch": [
+      870
+    ],
+    "u_step.rst": [
+      16378,
+      31038,
+      48228
+    ],
+    "u_step.step_button": [
+      21967,
+      22086
+    ]
+  },
+  "settled": true,
+  "phases": [
+    [
+      [
+        false,
+        35
+      ],
+      21
+    ],
+    [
+      [
+        false,
+        1050
+      ],
+      3
+    ],
+    [
+      [
+        false,
+        5044
+      ],
+      1
+    ],
+    [
+      [
+        false,
+        18181
+      ],
+      1
+    ],
+    [
+      [
+        true,
+        35
+      ],
+      23
+    ],
+    [
+      [
+        true,
+        800
+      ],
+      4
+    ]
+  ],
+  "signal_digest": "0d07b024c4efb06c1a04caf5abaf1433a8fa8ddd5dbdb46d8f00e53ca7c508e0",
+  "samples": 70865,
+  "pins": 78,
+  "stream": "ca2748be873c9bf2bdcaf076f4b88753ac6587e7d863611c7dc7a9c17d65ce78",
+  "scenario": "b3007dd008eecd8c3acf9c84ec79768ca844a3e00f8106379eb5c36248789631"
+}

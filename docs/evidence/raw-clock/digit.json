@@ -1,0 +1,3026 @@
+{
+  "157-35": {
+    "ff": {
+      "digit0.carry.arm": {
+        "count": 40,
+        "setup": 14,
+        "hold": 42,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring1.phase0": {
+        "count": 40,
+        "setup": 23,
+        "hold": 47,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring2.phase0": {
+        "count": 40,
+        "setup": 19,
+        "hold": 51,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring2.phase1": {
+        "count": 40,
+        "setup": 26,
+        "hold": 44,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring4.phase0": {
+        "count": 40,
+        "setup": 19,
+        "hold": 51,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring4.phase1": {
+        "count": 40,
+        "setup": 23,
+        "hold": 47,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring4.phase2": {
+        "count": 40,
+        "setup": 24,
+        "hold": 46,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring4.phase3": {
+        "count": 40,
+        "setup": 19,
+        "hold": 51,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring8.phase0": {
+        "count": 40,
+        "setup": 23,
+        "hold": 47,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring8.phase1": {
+        "count": 40,
+        "setup": 23,
+        "hold": 47,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring8.phase2": {
+        "count": 40,
+        "setup": 23,
+        "hold": 47,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring8.phase3": {
+        "count": 40,
+        "setup": 27,
+        "hold": 43,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring8.phase4": {
+        "count": 40,
+        "setup": 25,
+        "hold": 45,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring8.phase5": {
+        "count": 40,
+        "setup": 25,
+        "hold": 45,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring8.phase6": {
+        "count": 40,
+        "setup": 26,
+        "hold": 44,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      },
+      "digit0.ring8.phase7": {
+        "count": 40,
+        "setup": 19,
+        "hold": 51,
+        "wrong": [],
+        "high": 35,
+        "low": 35
+      }
+    },
+    "pending": false,
+    "bad": [],
+    "carry": [
+      2067,
+      2102,
+      3187,
+      3222
+    ],
+    "pulses": [
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ],
+      [
+        false,
+        35
+      ],
+      [
+        true,
+        35
+      ]
+    ],
+    "numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "157-31": {
+    "ff": {
+      "digit0.carry.arm": {
+        "count": 40,
+        "setup": 6,
+        "hold": 42,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring1.phase0": {
+        "count": 40,
+        "setup": 15,
+        "hold": 47,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring2.phase0": {
+        "count": 40,
+        "setup": 11,
+        "hold": 51,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring2.phase1": {
+        "count": 40,
+        "setup": 18,
+        "hold": 44,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring4.phase0": {
+        "count": 40,
+        "setup": 11,
+        "hold": 51,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring4.phase1": {
+        "count": 40,
+        "setup": 15,
+        "hold": 47,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring4.phase2": {
+        "count": 40,
+        "setup": 16,
+        "hold": 46,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring4.phase3": {
+        "count": 40,
+        "setup": 11,
+        "hold": 51,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring8.phase0": {
+        "count": 40,
+        "setup": 15,
+        "hold": 47,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring8.phase1": {
+        "count": 40,
+        "setup": 15,
+        "hold": 47,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring8.phase2": {
+        "count": 40,
+        "setup": 15,
+        "hold": 47,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring8.phase3": {
+        "count": 40,
+        "setup": 19,
+        "hold": 43,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring8.phase4": {
+        "count": 40,
+        "setup": 17,
+        "hold": 45,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring8.phase5": {
+        "count": 40,
+        "setup": 17,
+        "hold": 45,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring8.phase6": {
+        "count": 40,
+        "setup": 18,
+        "hold": 44,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      },
+      "digit0.ring8.phase7": {
+        "count": 40,
+        "setup": 11,
+        "hold": 51,
+        "wrong": [],
+        "high": 31,
+        "low": 31
+      }
+    },
+    "pending": false,
+    "bad": [
+      [
+        "digit0.carry.arm",
+        {
+          "count": 40,
+          "setup": 6,
+          "hold": 42,
+          "wrong": [],
+          "high": 31,
+          "low": 31
+        }
+      ]
+    ],
+    "carry": [
+      1947,
+      1978,
+      2939,
+      2970
+    ],
+    "pulses": [
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ],
+      [
+        false,
+        31
+      ],
+      [
+        true,
+        31
+      ]
+    ],
+    "numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "157-30": {
+    "ff": {
+      "digit0.carry.arm": {
+        "count": 40,
+        "setup": 4,
+        "hold": 42,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring1.phase0": {
+        "count": 40,
+        "setup": 13,
+        "hold": 47,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring2.phase0": {
+        "count": 40,
+        "setup": 9,
+        "hold": 51,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring2.phase1": {
+        "count": 40,
+        "setup": 16,
+        "hold": 44,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring4.phase0": {
+        "count": 40,
+        "setup": 9,
+        "hold": 51,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring4.phase1": {
+        "count": 40,
+        "setup": 13,
+        "hold": 47,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring4.phase2": {
+        "count": 40,
+        "setup": 14,
+        "hold": 46,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring4.phase3": {
+        "count": 40,
+        "setup": 9,
+        "hold": 51,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring8.phase0": {
+        "count": 40,
+        "setup": 13,
+        "hold": 47,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring8.phase1": {
+        "count": 40,
+        "setup": 13,
+        "hold": 47,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring8.phase2": {
+        "count": 40,
+        "setup": 13,
+        "hold": 47,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring8.phase3": {
+        "count": 40,
+        "setup": 17,
+        "hold": 43,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring8.phase4": {
+        "count": 40,
+        "setup": 15,
+        "hold": 45,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring8.phase5": {
+        "count": 40,
+        "setup": 15,
+        "hold": 45,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring8.phase6": {
+        "count": 40,
+        "setup": 16,
+        "hold": 44,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      },
+      "digit0.ring8.phase7": {
+        "count": 40,
+        "setup": 9,
+        "hold": 51,
+        "wrong": [],
+        "high": 30,
+        "low": 30
+      }
+    },
+    "pending": false,
+    "bad": [
+      [
+        "digit0.carry.arm",
+        {
+          "count": 40,
+          "setup": 4,
+          "hold": 42,
+          "wrong": [],
+          "high": 30,
+          "low": 30
+        }
+      ]
+    ],
+    "carry": [
+      1917,
+      1947,
+      2877,
+      2907
+    ],
+    "pulses": [
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ],
+      [
+        false,
+        30
+      ],
+      [
+        true,
+        30
+      ]
+    ],
+    "numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "157-32": {
+    "ff": {
+      "digit0.carry.arm": {
+        "count": 40,
+        "setup": 8,
+        "hold": 42,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring1.phase0": {
+        "count": 40,
+        "setup": 17,
+        "hold": 47,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring2.phase0": {
+        "count": 40,
+        "setup": 13,
+        "hold": 51,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring2.phase1": {
+        "count": 40,
+        "setup": 20,
+        "hold": 44,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring4.phase0": {
+        "count": 40,
+        "setup": 13,
+        "hold": 51,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring4.phase1": {
+        "count": 40,
+        "setup": 17,
+        "hold": 47,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring4.phase2": {
+        "count": 40,
+        "setup": 18,
+        "hold": 46,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring4.phase3": {
+        "count": 40,
+        "setup": 13,
+        "hold": 51,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring8.phase0": {
+        "count": 40,
+        "setup": 17,
+        "hold": 47,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring8.phase1": {
+        "count": 40,
+        "setup": 17,
+        "hold": 47,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring8.phase2": {
+        "count": 40,
+        "setup": 17,
+        "hold": 47,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring8.phase3": {
+        "count": 40,
+        "setup": 21,
+        "hold": 43,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring8.phase4": {
+        "count": 40,
+        "setup": 19,
+        "hold": 45,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring8.phase5": {
+        "count": 40,
+        "setup": 19,
+        "hold": 45,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring8.phase6": {
+        "count": 40,
+        "setup": 20,
+        "hold": 44,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      },
+      "digit0.ring8.phase7": {
+        "count": 40,
+        "setup": 13,
+        "hold": 51,
+        "wrong": [],
+        "high": 32,
+        "low": 32
+      }
+    },
+    "pending": false,
+    "bad": [],
+    "carry": [
+      1977,
+      2009,
+      3001,
+      3033
+    ],
+    "pulses": [
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ],
+      [
+        false,
+        32
+      ],
+      [
+        true,
+        32
+      ]
+    ],
+    "numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "157-33": {
+    "ff": {
+      "digit0.carry.arm": {
+        "count": 40,
+        "setup": 10,
+        "hold": 42,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring1.phase0": {
+        "count": 40,
+        "setup": 19,
+        "hold": 47,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring2.phase0": {
+        "count": 40,
+        "setup": 15,
+        "hold": 51,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring2.phase1": {
+        "count": 40,
+        "setup": 22,
+        "hold": 44,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring4.phase0": {
+        "count": 40,
+        "setup": 15,
+        "hold": 51,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring4.phase1": {
+        "count": 40,
+        "setup": 19,
+        "hold": 47,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring4.phase2": {
+        "count": 40,
+        "setup": 20,
+        "hold": 46,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring4.phase3": {
+        "count": 40,
+        "setup": 15,
+        "hold": 51,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring8.phase0": {
+        "count": 40,
+        "setup": 19,
+        "hold": 47,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring8.phase1": {
+        "count": 40,
+        "setup": 19,
+        "hold": 47,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring8.phase2": {
+        "count": 40,
+        "setup": 19,
+        "hold": 47,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring8.phase3": {
+        "count": 40,
+        "setup": 23,
+        "hold": 43,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring8.phase4": {
+        "count": 40,
+        "setup": 21,
+        "hold": 45,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring8.phase5": {
+        "count": 40,
+        "setup": 21,
+        "hold": 45,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring8.phase6": {
+        "count": 40,
+        "setup": 22,
+        "hold": 44,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      },
+      "digit0.ring8.phase7": {
+        "count": 40,
+        "setup": 15,
+        "hold": 51,
+        "wrong": [],
+        "high": 33,
+        "low": 33
+      }
+    },
+    "pending": false,
+    "bad": [],
+    "carry": [
+      2007,
+      2040,
+      3063,
+      3096
+    ],
+    "pulses": [
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ],
+      [
+        false,
+        33
+      ],
+      [
+        true,
+        33
+      ]
+    ],
+    "numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "157-34": {
+    "ff": {
+      "digit0.carry.arm": {
+        "count": 40,
+        "setup": 12,
+        "hold": 42,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring1.phase0": {
+        "count": 40,
+        "setup": 21,
+        "hold": 47,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring2.phase0": {
+        "count": 40,
+        "setup": 17,
+        "hold": 51,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring2.phase1": {
+        "count": 40,
+        "setup": 24,
+        "hold": 44,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring4.phase0": {
+        "count": 40,
+        "setup": 17,
+        "hold": 51,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring4.phase1": {
+        "count": 40,
+        "setup": 21,
+        "hold": 47,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring4.phase2": {
+        "count": 40,
+        "setup": 22,
+        "hold": 46,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring4.phase3": {
+        "count": 40,
+        "setup": 17,
+        "hold": 51,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring8.phase0": {
+        "count": 40,
+        "setup": 21,
+        "hold": 47,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring8.phase1": {
+        "count": 40,
+        "setup": 21,
+        "hold": 47,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring8.phase2": {
+        "count": 40,
+        "setup": 21,
+        "hold": 47,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring8.phase3": {
+        "count": 40,
+        "setup": 25,
+        "hold": 43,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring8.phase4": {
+        "count": 40,
+        "setup": 23,
+        "hold": 45,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring8.phase5": {
+        "count": 40,
+        "setup": 23,
+        "hold": 45,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring8.phase6": {
+        "count": 40,
+        "setup": 24,
+        "hold": 44,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      },
+      "digit0.ring8.phase7": {
+        "count": 40,
+        "setup": 17,
+        "hold": 51,
+        "wrong": [],
+        "high": 34,
+        "low": 34
+      }
+    },
+    "pending": false,
+    "bad": [],
+    "carry": [
+      2037,
+      2071,
+      3125,
+      3159
+    ],
+    "pulses": [
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ],
+      [
+        false,
+        34
+      ],
+      [
+        true,
+        34
+      ]
+    ],
+    "numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  }
+}

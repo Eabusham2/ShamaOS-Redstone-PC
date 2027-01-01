@@ -5,19 +5,19 @@ from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 
-from .hardware.clock import CLOCK_HALF_PERIOD
+from .hardware.clock import RAW_PERIOD as RAW, oscillator_half_period
 from .native_input_lifecycle import GATES
 
-
-RAW = CLOCK_HALF_PERIOD * 2
 
 
 @dataclass(frozen=True)
 class InputSchedule:
     capture_bit: int
     core_bit: int = 17
+    raw_period_ticks: int = RAW
 
     def __post_init__(self):
+        oscillator_half_period(self.raw_period_ticks)
         # Leave at least four producer samples in the fastest core cycle.
         if (type(self.core_bit) is not int or not 2 <= self.core_bit <= 17 or
                 type(self.capture_bit) is not int or not 0 <= self.capture_bit <= self.core_bit-2):
@@ -25,20 +25,25 @@ class InputSchedule:
 
     @property
     def capture(self):
-        return RAW << (self.capture_bit + 1)
+        return self.raw_period_ticks << (self.capture_bit + 1)
 
     @property
     def queue(self):
-        return RAW << (self.core_bit + 1)
+        return self.raw_period_ticks << (self.core_bit + 1)
+
+    @classmethod
+    def from_report(cls, record):
+        """An older tap-only receipt refers to the original oscillator."""
+        return cls(record["capture_bit"],record["core_bit"],record.get("raw_period_ticks",RAW))
 
     def report(self):
-        return {**asdict(self), "raw_period_ticks":RAW, "capture_period_ticks":self.capture,
+        return {**asdict(self), "capture_period_ticks":self.capture,
                 "normal_period_ticks":2*self.queue, "turbo_period_ticks":self.queue,
                 "queue_clock":"core_clk", "queue_period_ticks":self.queue, "transition_slots":32, "event_slots":16,
                 "electrical_timing_verified":False}
 
 
-def choose_schedule(capture, fifo, *, delivery=0, feedback=0):
+def choose_schedule(capture, fifo, *, delivery=0, feedback=0, raw_period_ticks=RAW):
     """Choose the first registered producer tap that leaves both receivers safe."""
     if fifo["acknowledgment_clock"] != "core_clk":
         raise ValueError("input ACK must be registered by the CPU on the consumer clock")
@@ -51,7 +56,7 @@ def choose_schedule(capture, fifo, *, delivery=0, feedback=0):
     if min(fast, slow) < 1:
         raise ValueError("missing physical clock period bound")
     for i in range(16):
-        schedule = InputSchedule(i)
+        schedule = InputSchedule(i,raw_period_ticks=raw_period_ticks)
         if schedule.capture >= fast and schedule.queue >= slow:
             return schedule
     raise ValueError(f"no safe input schedule for capture={fast}, queue={slow}")
@@ -86,7 +91,7 @@ def _verify_core_controls(cells, public, controller):
             raise ValueError(f"wrong core clock or reset on {name}")
 
 
-def verify_panel_links(module):
+def verify_panel_links(module, *, raw_period_ticks=RAW):
     """Reject disconnected, truncated or aliased control and clock buses."""
     cells = {key.lstrip("\\"): value for key, value in module["cells"].items()}
     if len(cells) != len(module["cells"]):
@@ -147,7 +152,8 @@ def verify_panel_links(module):
         raise ValueError("CPU cannot observe both input overflow sources")
     if any(len(controller.get(name,()))!=1 for name in ("fast_tap","phase_tap")):
         raise ValueError("missing clock profile contact")
-    schedule = InputSchedule(timer.index(bridge["clk"][0]), timer.index(controller["fast_tap"][0]))
+    schedule = InputSchedule(timer.index(bridge["clk"][0]), timer.index(controller["fast_tap"][0]),
+                             raw_period_ticks)
     k = schedule.core_bit
     if (controller["phase_tap"] != [timer[k+1]] or
             cpu.get("time_counter") != ["0"]*k + ["1"] + timer[k+1:]):
@@ -196,7 +202,7 @@ def bind_panel_clocks(original, target, schedule):
     cells["u_cpu"]["time_counter"] = stamp
     if "core_time" in module.get("netnames", {}):
         module["netnames"]["core_time"]["bits"] = stamp.copy()
-    if verify_panel_links(module) != schedule:
+    if verify_panel_links(module,raw_period_ticks=schedule.raw_period_ticks) != schedule:
         raise ValueError("input divider wiring disagrees with selected physical taps")
     target.parent.mkdir(parents=True, exist_ok=True)
     _save_json(target, data, 0)

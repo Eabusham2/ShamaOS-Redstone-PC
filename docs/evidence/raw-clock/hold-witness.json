@@ -1,0 +1,617 @@
+{
+  "cases": {
+    "candidate_64_column2_lead": {
+      "captures": {
+        "u_counter_release.issue": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 33,
+          "hold_observed": 35,
+          "low_observed": 32,
+          "setup_margin": 13,
+          "setup_observed": 21,
+          "wrong_q": 0
+        },
+        "u_counter_release.released": {
+          "captures": 294,
+          "high_observed": 32,
+          "hold_margin": 9,
+          "hold_observed": 11,
+          "low_observed": 32,
+          "setup_margin": 45,
+          "setup_observed": 53,
+          "wrong_q": 0
+        },
+        "u_counter_release.request_ticket": {
+          "captures": 1,
+          "high_observed": 192,
+          "hold_margin": 46,
+          "hold_observed": 48,
+          "low_observed": null,
+          "setup_margin": 31121,
+          "setup_observed": 31129,
+          "wrong_q": 0
+        },
+        "u_raw_counter.cleared_ticket": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 5,
+          "hold_observed": 7,
+          "low_observed": 32,
+          "setup_margin": 49,
+          "setup_observed": 57,
+          "wrong_q": 0
+        },
+        "u_raw_counter.cleared_valid": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 22,
+          "hold_observed": 24,
+          "low_observed": 32,
+          "setup_margin": 9,
+          "setup_observed": 17,
+          "wrong_q": 0
+        },
+        "u_startup.clock_hold": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 16172,
+          "hold_observed": 16174,
+          "low_observed": 32,
+          "setup_margin": 1430,
+          "setup_observed": 1438,
+          "wrong_q": 0
+        },
+        "u_startup.divided_clock_active": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 10,
+          "hold_observed": 12,
+          "low_observed": 32,
+          "setup_margin": 8,
+          "setup_observed": 16,
+          "wrong_q": 0
+        },
+        "u_startup.reset_pulse_received": {
+          "captures": 29,
+          "high_observed": 32,
+          "hold_margin": 54,
+          "hold_observed": 56,
+          "low_observed": 32,
+          "setup_margin": 0,
+          "setup_observed": 8,
+          "wrong_q": 0
+        },
+        "u_startup.reset_pulse_request": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 6,
+          "hold_observed": 8,
+          "low_observed": 32,
+          "setup_margin": 27,
+          "setup_observed": 35,
+          "wrong_q": 0
+        },
+        "u_step.issued_ticket": {
+          "captures": 29,
+          "high_observed": 32,
+          "hold_margin": 43,
+          "hold_observed": 45,
+          "low_observed": 32,
+          "setup_margin": 1797,
+          "setup_observed": 1805,
+          "wrong_q": 0
+        },
+        "u_step.request_ticket": {
+          "captures": 1,
+          "high_observed": 119,
+          "hold_margin": 4212,
+          "hold_observed": 4214,
+          "low_observed": null,
+          "setup_margin": 22127,
+          "setup_observed": 22135,
+          "wrong_q": 0
+        }
+      },
+      "minimum_hold_cell": "u_raw_counter.cleared_ticket",
+      "minimum_setup_cell": "u_startup.reset_pulse_received",
+      "passing": true,
+      "power_lead_ticks": 1416,
+      "probes": 78,
+      "raw_period_ticks": 64,
+      "reset_press_ticks": 94,
+      "samples": 67664,
+      "scenario": "d9422fc5824b27e1723ece2fb920f4428df4b94948ff31d0edaa1b6c15e15bb9",
+      "settled": true,
+      "source": "join-32-0-770-1416.json",
+      "source_sha256": "298950ac2a72284bc64d8b9ebc4388ac9d6b2da96d1980c17d9fb1a2d7245c1a",
+      "stream": "47c6904d2dabc194a374e38cc8ed409159084e155c07e882d5a36e54dadacfd2",
+      "total_captures": 4974,
+      "trace_sha256": "97a641bffb1012600141ff744203cac8d8745b3d6dc8706d2ad9adc86c4ac12f"
+    },
+    "candidate_64_local_lead": {
+      "captures": {
+        "u_counter_release.issue": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 20,
+          "hold_observed": 22,
+          "low_observed": 32,
+          "setup_margin": 13,
+          "setup_observed": 21,
+          "wrong_q": 0
+        },
+        "u_counter_release.released": {
+          "captures": 294,
+          "high_observed": 32,
+          "hold_margin": 9,
+          "hold_observed": 11,
+          "low_observed": 32,
+          "setup_margin": 45,
+          "setup_observed": 53,
+          "wrong_q": 0
+        },
+        "u_counter_release.request_ticket": {
+          "captures": 1,
+          "high_observed": 192,
+          "hold_margin": 46,
+          "hold_observed": 48,
+          "low_observed": null,
+          "setup_margin": 31136,
+          "setup_observed": 31144,
+          "wrong_q": 0
+        },
+        "u_raw_counter.cleared_ticket": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 5,
+          "hold_observed": 7,
+          "low_observed": 32,
+          "setup_margin": 49,
+          "setup_observed": 57,
+          "wrong_q": 0
+        },
+        "u_raw_counter.cleared_valid": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 22,
+          "hold_observed": 24,
+          "low_observed": 32,
+          "setup_margin": 9,
+          "setup_observed": 17,
+          "wrong_q": 0
+        },
+        "u_startup.clock_hold": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 16172,
+          "hold_observed": 16174,
+          "low_observed": 32,
+          "setup_margin": 165,
+          "setup_observed": 173,
+          "wrong_q": 0
+        },
+        "u_startup.divided_clock_active": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 30,
+          "hold_observed": 32,
+          "low_observed": 32,
+          "setup_margin": 8,
+          "setup_observed": 16,
+          "wrong_q": 0
+        },
+        "u_startup.reset_pulse_received": {
+          "captures": 30,
+          "high_observed": 32,
+          "hold_margin": 54,
+          "hold_observed": 56,
+          "low_observed": 32,
+          "setup_margin": 0,
+          "setup_observed": 8,
+          "wrong_q": 0
+        },
+        "u_startup.reset_pulse_request": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 6,
+          "hold_observed": 8,
+          "low_observed": 32,
+          "setup_margin": 7,
+          "setup_observed": 15,
+          "wrong_q": 0
+        },
+        "u_step.issued_ticket": {
+          "captures": 30,
+          "high_observed": 32,
+          "hold_margin": 43,
+          "hold_observed": 45,
+          "low_observed": 32,
+          "setup_margin": 1772,
+          "setup_observed": 1780,
+          "wrong_q": 0
+        },
+        "u_step.request_ticket": {
+          "captures": 1,
+          "high_observed": 119,
+          "hold_margin": 4212,
+          "hold_observed": 4214,
+          "low_observed": null,
+          "setup_margin": 22127,
+          "setup_observed": 22135,
+          "wrong_q": 0
+        }
+      },
+      "minimum_hold_cell": "u_raw_counter.cleared_ticket",
+      "minimum_setup_cell": "u_startup.reset_pulse_received",
+      "passing": true,
+      "power_lead_ticks": 151,
+      "probes": 78,
+      "raw_period_ticks": 64,
+      "reset_press_ticks": 119,
+      "samples": 66399,
+      "scenario": "71b95b84bf9c13283c41a35ac0869d1985a62f6ce23ce7e7e2c5ed52ab128db4",
+      "settled": true,
+      "source": "join-32-0-770-151.json",
+      "source_sha256": "166de829abb14919cd70b0c71763fc96ccd6dbba7f1ec17650dbff2257d19016",
+      "stream": "47c6904d2dabc194a374e38cc8ed409159084e155c07e882d5a36e54dadacfd2",
+      "total_captures": 4976,
+      "trace_sha256": "f15b50b4984f630c9f35fb93a8033bb8908819321e51d52ae685ae196018f325"
+    },
+    "reference": {
+      "captures": {
+        "u_counter_release.issue": {
+          "captures": 770,
+          "high_observed": 35,
+          "hold_margin": 17,
+          "hold_observed": 19,
+          "low_observed": 35,
+          "setup_margin": 25,
+          "setup_observed": 33,
+          "wrong_q": 0
+        },
+        "u_counter_release.released": {
+          "captures": 334,
+          "high_observed": 35,
+          "hold_margin": 9,
+          "hold_observed": 11,
+          "low_observed": 35,
+          "setup_margin": 51,
+          "setup_observed": 59,
+          "wrong_q": 0
+        },
+        "u_counter_release.request_ticket": {
+          "captures": 1,
+          "high_observed": 210,
+          "hold_margin": 46,
+          "hold_observed": 48,
+          "low_observed": null,
+          "setup_margin": 31163,
+          "setup_observed": 31171,
+          "wrong_q": 0
+        },
+        "u_raw_counter.cleared_ticket": {
+          "captures": 770,
+          "high_observed": 35,
+          "hold_margin": 25,
+          "hold_observed": 27,
+          "low_observed": 35,
+          "setup_margin": 35,
+          "setup_observed": 43,
+          "wrong_q": 0
+        },
+        "u_raw_counter.cleared_valid": {
+          "captures": 770,
+          "high_observed": 35,
+          "hold_margin": 25,
+          "hold_observed": 27,
+          "low_observed": 35,
+          "setup_margin": 7,
+          "setup_observed": 15,
+          "wrong_q": 0
+        },
+        "u_startup.clock_hold": {
+          "captures": 770,
+          "high_observed": 35,
+          "hold_margin": 16175,
+          "hold_observed": 16177,
+          "low_observed": 35,
+          "setup_margin": 14,
+          "setup_observed": 22,
+          "wrong_q": 0
+        },
+        "u_startup.divided_clock_active": {
+          "captures": 770,
+          "high_observed": 35,
+          "hold_margin": 12,
+          "hold_observed": 14,
+          "low_observed": 35,
+          "setup_margin": 23,
+          "setup_observed": 31,
+          "wrong_q": 0
+        },
+        "u_startup.reset_pulse_received": {
+          "captures": 27,
+          "high_observed": 35,
+          "hold_margin": 54,
+          "hold_observed": 56,
+          "low_observed": 35,
+          "setup_margin": 6,
+          "setup_observed": 14,
+          "wrong_q": 0
+        },
+        "u_startup.reset_pulse_request": {
+          "captures": 770,
+          "high_observed": 35,
+          "hold_margin": 26,
+          "hold_observed": 28,
+          "low_observed": 35,
+          "setup_margin": 0,
+          "setup_observed": 8,
+          "wrong_q": 0
+        },
+        "u_step.issued_ticket": {
+          "captures": 27,
+          "high_observed": 35,
+          "hold_margin": 43,
+          "hold_observed": 45,
+          "low_observed": 35,
+          "setup_margin": 1621,
+          "setup_observed": 1629,
+          "wrong_q": 0
+        },
+        "u_step.request_ticket": {
+          "captures": 1,
+          "high_observed": 119,
+          "hold_margin": 4212,
+          "hold_observed": 4214,
+          "low_observed": null,
+          "setup_margin": 22127,
+          "setup_observed": 22135,
+          "wrong_q": 0
+        }
+      },
+      "minimum_hold_cell": "u_counter_release.released",
+      "minimum_setup_cell": "u_startup.reset_pulse_request",
+      "passing": true,
+      "power_lead_ticks": 0,
+      "probes": 78,
+      "raw_period_ticks": 70,
+      "reset_press_ticks": 119,
+      "samples": 70865,
+      "scenario": "b3007dd008eecd8c3acf9c84ec79768ca844a3e00f8106379eb5c36248789631",
+      "settled": true,
+      "source": "join-35-0-770-0.json",
+      "source_sha256": "cb70c75b5977a081097bc7cf4071353f2827899e862397c764292bbb2e1db30b",
+      "stream": "ca2748be873c9bf2bdcaf076f4b88753ac6587e7d863611c7dc7a9c17d65ce78",
+      "total_captures": 5010,
+      "trace_sha256": "0d07b024c4efb06c1a04caf5abaf1433a8fa8ddd5dbdb46d8f00e53ca7c508e0"
+    },
+    "rejected_64_before_handshake_correction": {
+      "captures": {
+        "u_counter_release.issue": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 20,
+          "hold_observed": 22,
+          "low_observed": 32,
+          "setup_margin": 13,
+          "setup_observed": 21,
+          "wrong_q": 0
+        },
+        "u_counter_release.released": {
+          "captures": 294,
+          "high_observed": 32,
+          "hold_margin": 9,
+          "hold_observed": 11,
+          "low_observed": 32,
+          "setup_margin": 45,
+          "setup_observed": 53,
+          "wrong_q": 0
+        },
+        "u_counter_release.request_ticket": {
+          "captures": 1,
+          "high_observed": 192,
+          "hold_margin": 46,
+          "hold_observed": 48,
+          "low_observed": null,
+          "setup_margin": 31136,
+          "setup_observed": 31144,
+          "wrong_q": 0
+        },
+        "u_raw_counter.cleared_ticket": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 5,
+          "hold_observed": 7,
+          "low_observed": 32,
+          "setup_margin": 49,
+          "setup_observed": 57,
+          "wrong_q": 0
+        },
+        "u_raw_counter.cleared_valid": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 22,
+          "hold_observed": 24,
+          "low_observed": 32,
+          "setup_margin": 9,
+          "setup_observed": 17,
+          "wrong_q": 0
+        },
+        "u_startup.clock_hold": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 16172,
+          "hold_observed": 16174,
+          "low_observed": 32,
+          "setup_margin": 165,
+          "setup_observed": 173,
+          "wrong_q": 0
+        },
+        "u_startup.divided_clock_active": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 30,
+          "hold_observed": 32,
+          "low_observed": 32,
+          "setup_margin": 16,
+          "setup_observed": 24,
+          "wrong_q": 0
+        },
+        "u_startup.reset_pulse_received": {
+          "captures": 30,
+          "high_observed": 32,
+          "hold_margin": 54,
+          "hold_observed": 56,
+          "low_observed": 32,
+          "setup_margin": 0,
+          "setup_observed": 8,
+          "wrong_q": 0
+        },
+        "u_startup.reset_pulse_request": {
+          "captures": 770,
+          "high_observed": 32,
+          "hold_margin": 14,
+          "hold_observed": 16,
+          "low_observed": 32,
+          "setup_margin": -1,
+          "setup_observed": 7,
+          "wrong_q": 0
+        },
+        "u_step.issued_ticket": {
+          "captures": 30,
+          "high_observed": 32,
+          "hold_margin": 43,
+          "hold_observed": 45,
+          "low_observed": 32,
+          "setup_margin": 1772,
+          "setup_observed": 1780,
+          "wrong_q": 0
+        },
+        "u_step.request_ticket": {
+          "captures": 1,
+          "high_observed": 119,
+          "hold_margin": 4212,
+          "hold_observed": 4214,
+          "low_observed": null,
+          "setup_margin": 22127,
+          "setup_observed": 22135,
+          "wrong_q": 0
+        }
+      },
+      "minimum_hold_cell": "u_raw_counter.cleared_ticket",
+      "minimum_setup_cell": "u_startup.reset_pulse_request",
+      "passing": false,
+      "power_lead_ticks": 151,
+      "probes": 78,
+      "raw_period_ticks": 64,
+      "reset_press_ticks": 119,
+      "samples": 66399,
+      "scenario": "71b95b84bf9c13283c41a35ac0869d1985a62f6ce23ce7e7e2c5ed52ab128db4",
+      "settled": true,
+      "source": "before-pair-151.json",
+      "source_sha256": "14520a37e05a7cc7f93d03ea4d76b7d7b84b4b32dae70f39f1cbefa469516891",
+      "stream": "3bcd51494e264d0549a411842fd6e3a776f1a66e7126c9fb9b7fc7999998cc37",
+      "total_captures": 4976,
+      "trace_sha256": "188c3411680a2e7e4c7950ac44b4b2cae24bb9dd56c8b468d3ab7880935a53af"
+    }
+  },
+  "cells": [
+    {
+      "connections": {
+        "C": [
+          2
+        ],
+        "D": [
+          4
+        ],
+        "Q": [
+          70
+        ]
+      },
+      "mapped_cell": "$auto$ff.cc:266:slice$114",
+      "mapped_source_sha256": "4a9e9a0c85b3ca8eb6d7eb7feb0992186d4d6af2f3b584082230514efaa906a6",
+      "owner": "u_raw_counter",
+      "signal": "cleared_ticket"
+    },
+    {
+      "connections": {
+        "C": [
+          24
+        ],
+        "D": [
+          19
+        ],
+        "Q": [
+          8
+        ]
+      },
+      "mapped_cell": "$auto$ff.cc:266:slice$120",
+      "mapped_source_sha256": "dd7f4e4b187bf97a021adaf8d3f4aacf423ce257d2f0e77657c6ab23a1b5bf48",
+      "owner": "u_counter_release",
+      "signal": "released"
+    },
+    {
+      "connections": {
+        "C": [
+          2
+        ],
+        "D": [
+          22
+        ],
+        "Q": [
+          14
+        ]
+      },
+      "mapped_cell": "$auto$ff.cc:266:slice$153",
+      "mapped_source_sha256": "8c740e7600efe833e58e66c774430003cd519c212d2fe04808812d65cc121bca",
+      "owner": "u_startup",
+      "signal": "reset_pulse_request"
+    },
+    {
+      "connections": {
+        "C": [
+          9
+        ],
+        "D": [
+          14
+        ],
+        "Q": [
+          12
+        ]
+      },
+      "mapped_cell": "$auto$ff.cc:266:slice$146",
+      "mapped_source_sha256": "8c740e7600efe833e58e66c774430003cd519c212d2fe04808812d65cc121bca",
+      "owner": "u_startup",
+      "signal": "reset_pulse_received"
+    }
+  ],
+  "complete_machine_verified": false,
+  "raw_ticket_anchors": {
+    "C": [
+      7044,
+      21,
+      4099
+    ],
+    "D": [
+      7050,
+      21,
+      4099
+    ],
+    "Q": [
+      7034,
+      21,
+      4099
+    ]
+  },
+  "requirement_ticks": {
+    "clock_to_q": 7,
+    "hold": 2,
+    "minimum_high": 12,
+    "minimum_low": 12,
+    "setup": 8
+  },
+  "scope": "Reset reply sampling, release, STEP and startup. Finite divider opportunities and externally delivered STEP ticket.",
+  "world_generated": false
+}

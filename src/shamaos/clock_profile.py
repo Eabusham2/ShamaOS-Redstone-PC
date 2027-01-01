@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from .hardware.route_timing import delay_reader
 from .hardware.speed_selector import lead_delays
-from .input_schedule import InputSchedule
+from .input_schedule import InputSchedule, RAW
 
 # Conservative selector and receipt reserves, in redstone ticks. The original
 # counter's latest publication was 14,532. The entire pinned controller wrapper
@@ -56,7 +56,7 @@ def local_clock_limits(parts):
     return bounds
 
 
-def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0):
+def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0, raw_period_ticks=RAW):
     """Try the first period which can fit every measured local circuit.
 
     Do not use the far-end phase, STEP or external storage margins as
@@ -64,7 +64,8 @@ def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0):
     """
     from .input_schedule import choose_schedule
 
-    sampler = choose_schedule(capture, fifo, feedback=feedback, delivery=delivery)
+    sampler = choose_schedule(capture, fifo, feedback=feedback, delivery=delivery,
+                              raw_period_ticks=raw_period_ticks)
     needs = dict(limits)
     needs.update(u_input=fifo["minimum_period_ticks"],
                  u_input_capture=capture["minimum_period_ticks"]["queue_clk"])
@@ -76,12 +77,12 @@ def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0):
     earliest = {}
     for name, ticks in needs.items():
         for bit in range(sampler.capture_bit+2,18):
-            if InputSchedule(sampler.capture_bit, bit).queue >= ticks:
+            if InputSchedule(sampler.capture_bit, bit, raw_period_ticks).queue >= ticks:
                 earliest[name] = bit
                 break
         else:
             raise ValueError(f"{name} cannot settle at any supported tap")
-    chosen = InputSchedule(sampler.capture_bit, max(earliest.values()))
+    chosen = InputSchedule(sampler.capture_bit, max(earliest.values()), raw_period_ticks)
     return chosen, dict(local_ticks=needs, earliest_taps=earliest, requested=chosen.report(),
                         critical=max(needs,key=needs.get), native_runtime_verified=False)
 
@@ -101,21 +102,25 @@ def connect_local_clock(bridge, fifo, parts, connect, *, seed=None):
 
     if seed is not None and not isinstance(seed,InputSchedule):
         raise ValueError("an initial clock choice requires two real counter taps")
+    raw = getattr(parts.get("u_clock_control"),"raw_period_ticks",RAW)
+    if seed is not None and seed.raw_period_ticks!=raw:
+        raise ValueError("clock seed does not match the physical oscillator")
     fixed = local_clock_limits(parts)
     feedback = delivery = 0
     tried = set()
     history = []
     while True:
-        requested, report = first_local_schedule(bridge,fifo,fixed,delivery=delivery,feedback=feedback)
+        requested, report = first_local_schedule(bridge,fifo,fixed,delivery=delivery,feedback=feedback,
+                                                 raw_period_ticks=raw)
         # A previous physical measurement can avoid spending an entire
         # route on a known capture miss. It never lowers a measured floor.
         # Rebind and check the candidate, including final faster tap trials.
         if seed is not None:
             report["seed"] = seed.report()
             requested = InputSchedule(max(requested.capture_bit,seed.capture_bit),
-                                      max(requested.core_bit,seed.core_bit))
+                                      max(requested.core_bit,seed.core_bit),raw)
         for k in dict.fromkeys((requested.core_bit,17)):
-            schedule = InputSchedule(requested.capture_bit,k)
+            schedule = InputSchedule(requested.capture_bit,k,raw)
             if schedule in tried:
                 raise ValueError("local clock search made no progress")
             tried.add(schedule)
@@ -290,9 +295,9 @@ def selector_paths(logic, reports):
 def retime_reports(reports, schedule):
     """Re-evaluate immutable per-component delays at the fastest selected tap."""
     for name, original in tuple(reports.items()):
-        if name in ("u_input","u_input_capture","u_panel_sample") or not original.get("registers"):
+        if name in ("u_input","u_input_capture") or not original.get("registers"):
             continue
-        period = schedule.queue
+        period = schedule.raw_period_ticks if name=="u_panel_sample" else schedule.queue
         # Reports may be shared across rigid shifts and candidate rates.
         row = dict(original)
         domains = [dict(domain) for domain in original["domains"]]
@@ -379,7 +384,7 @@ def faster_candidates(timing):
                  2*(PUBLICATION_RESERVE+12),
                  *(v for name,v in profile["local_minimum_ticks"].items() if name.startswith("u_"))])
     for bit in range(profile["capture_bit"]+2,profile["core_bit"]):
-        schedule=InputSchedule(profile["capture_bit"],bit)
+        schedule=InputSchedule(profile["capture_bit"],bit,profile.get("raw_period_ticks",RAW))
         if schedule.queue >= fixed:
             yield schedule
 
@@ -390,6 +395,8 @@ def _require_profile(report, schedule):
     if (report.get("static_violations") != [] or
             any(row.get(k) != v for k,v in schedule.report().items())
             or report.get("nominal_core_period_ticks") != schedule.queue
+            or report.get("nominal_raw_period_ticks",RAW)!=schedule.raw_period_ticks
+            or report.get("panel_transport",{}).get("raw_period_ticks",RAW)!=schedule.raw_period_ticks
             or row.get("statically_eligible") is not True
             or type(minimum) is not int or not 0 < minimum <= schedule.queue
             or row.get("turbo_margin_ticks") != schedule.queue-minimum
@@ -419,15 +426,16 @@ def select_routed_profile(original, reconnect):
         if not plan:
             return original
         binding = plan["initial"]
-        current = InputSchedule(binding["capture_bit"],binding["core_bit"])
+        current = InputSchedule.from_report(binding)
         if timing["nominal_core_period_ticks"] != current.queue:
             raise ValueError("clock plan does not describe the failed connection")
-        candidates = (InputSchedule(current.capture_bit,k) for k in range(current.core_bit+1,18))
+        candidates = (InputSchedule(current.capture_bit,k,current.raw_period_ticks)
+                      for k in range(current.core_bit+1,18))
         trials = [dict(core_bit=current.core_bit,rejected=", ".join(rejected))]
     else:
         if not speed or speed.get("statically_eligible") is not True:
             raise ValueError("a routed clock needs an eligible timing profile")
-        current = InputSchedule(speed["capture_bit"], speed["core_bit"])
+        current = InputSchedule.from_report(speed)
         _require_profile(timing, current)
         candidates = faster_candidates(timing)
         trials = []

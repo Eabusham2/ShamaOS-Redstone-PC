@@ -1,0 +1,237 @@
+{
+  "complete_counter": {
+    "edges": 3169,
+    "high": 32,
+    "hold": 32,
+    "low": 32,
+    "physical_bits": 64,
+    "probes": 1077,
+    "registers": 337,
+    "samples": 17464,
+    "setup": 8,
+    "stream": "5c7a4c1f929eb7e7c093c5c756c741db28f6be940a9f2a340d4fcbdeb3b85767"
+  },
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "evidence": {
+    "before-pair-151": "14520a37e05a7cc7f93d03ea4d76b7d7b84b4b32dae70f39f1cbefa469516891",
+    "controller-33-0": "ccef25c8821a1fd4de26403bdca005a8ba12b8ea904d37a2e57015761fae0224",
+    "digit": "30d1617645785b152da3af0aa74770903546a6994b1a3624b040451d4bf6b391",
+    "full-32": "5a9f0d8554b9388b5ce6caab3cf84daf28c5a8a85fd216f5649e528c9db460ab",
+    "initial32": "294a01efc3b73973fbb3ddf008576a4fb57424083464588df1fd3f19e463f86a",
+    "join-32-0-770-1416": "298950ac2a72284bc64d8b9ebc4388ac9d6b2da96d1980c17d9fb1a2d7245c1a",
+    "join-32-0-770-151": "166de829abb14919cd70b0c71763fc96ccd6dbba7f1ec17650dbff2257d19016",
+    "join-32-2-770-0": "dd68721ee7dc9d0babc36642252b9db530a55852d9a68354051a01a1db7db8dc",
+    "join-35-0-770-0": "cb70c75b5977a081097bc7cf4071353f2827899e862397c764292bbb2e1db30b",
+    "pairs": "a7f15a6384a7dbb7ed15cc7e6b7797c1f1cae5c9bfec822dde67d034ec164d5a",
+    "pairs-8-8-2": "079d4dcc09111e8a282812a3e1ac5df358b94e6e3eb3be7cda10e3d383edab65",
+    "parallel-64": "9f848e2560478e7324c882547a85a0e1ccfd7dc3b8d6d8b5f9bc606aaedddc95",
+    "production-oscillator": "ddd8430142b45a7c269730175393b58a1c6523aea5795a30d0395fc6d9551050",
+    "startup": "bfb7ffea41532ef7838e2ac9f3051900ff33fcd52a679c9a449e942df79a8d21",
+    "trim-2-0": "e41162883c6d23c13432c01784d0bbcc39a7d087a214e1a64ffc4e500a80bc5b",
+    "wake-64-0": "48196ced0d75cde7b4ada0de7fe3b45fa55af3d7d3fa60330199013af6c25d51"
+  },
+  "joined_controllers": [
+    {
+      "edges": 5010,
+      "high": 35,
+      "hold": 11,
+      "last_clock": 32135,
+      "lead": 0,
+      "low": 35,
+      "probes": 78,
+      "raw_period": 70,
+      "registers": 11,
+      "reset": [
+        15870,
+        30530,
+        47720
+      ],
+      "samples": 70865,
+      "setup": 8,
+      "stream": "ca2748be873c9bf2bdcaf076f4b88753ac6587e7d863611c7dc7a9c17d65ce78",
+      "ticket": [
+        22376,
+        48591,
+        48605
+      ],
+      "waveform": "0d07b024c4efb06c1a04caf5abaf1433a8fa8ddd5dbdb46d8f00e53ca7c508e0"
+    },
+    {
+      "edges": 4976,
+      "high": 32,
+      "hold": 7,
+      "last_clock": 32115,
+      "lead": 151,
+      "low": 32,
+      "probes": 78,
+      "raw_period": 64,
+      "registers": 11,
+      "reset": [
+        15983,
+        30530,
+        47727
+      ],
+      "samples": 66399,
+      "setup": 8,
+      "stream": "47c6904d2dabc194a374e38cc8ed409159084e155c07e882d5a36e54dadacfd2",
+      "ticket": [
+        22376,
+        48598,
+        48612
+      ],
+      "waveform": "f15b50b4984f630c9f35fb93a8033bb8908819321e51d52ae685ae196018f325"
+    },
+    {
+      "edges": 4974,
+      "high": 32,
+      "hold": 7,
+      "last_clock": 32100,
+      "lead": 1416,
+      "low": 32,
+      "probes": 78,
+      "raw_period": 64,
+      "registers": 11,
+      "reset": [
+        17248,
+        30530,
+        47712
+      ],
+      "samples": 67664,
+      "setup": 8,
+      "stream": "47c6904d2dabc194a374e38cc8ed409159084e155c07e882d5a36e54dadacfd2",
+      "ticket": [
+        22376,
+        48583,
+        48597
+      ],
+      "waveform": "97a641bffb1012600141ff744203cac8d8745b3d6dc8706d2ad9adc86c4ac12f"
+    }
+  ],
+  "oscillator": {
+    "candidate": {
+      "blocks": 1485,
+      "half_ticks": 32,
+      "hold_phases": 64,
+      "last_high_range": [
+        12,
+        75
+      ],
+      "last_ring_transition": [
+        128,
+        191
+      ],
+      "minimum_arm_interval": 48,
+      "pending_after_every_case": 0,
+      "rapid_cases": 5,
+      "start_ticks": 151,
+      "stop_phases": 64,
+      "stream_sha256": "4cc2dc8eaf5bdf72852823ce49b4029cc92b1b2c22ee1c7c5cbef7f2e352167f",
+      "trace_sha256": "a4b53eb400fbcb5bd6237c13e48d7d00527719c076d743964861529f545c0985"
+    },
+    "reference": {
+      "blocks": 1485,
+      "half_ticks": 35,
+      "hold_phases": 70,
+      "last_high_range": [
+        12,
+        81
+      ],
+      "last_ring_transition": [
+        138,
+        206
+      ],
+      "minimum_arm_interval": 48,
+      "pending_after_every_case": 0,
+      "rapid_cases": 5,
+      "start_ticks": 157,
+      "stop_phases": 70,
+      "stream_sha256": "79fedb0c24621a5b8779007686b82992448352e0474add749e9ef412cd95ee4c",
+      "trace_sha256": "25000ef1d039dbcacd33fb22fb343c141d033b4e0691a7d0f7dbe9314f78433b"
+    }
+  },
+  "parallel_publication": {
+    "assertions": 256,
+    "blocks": 391800,
+    "edges": 4,
+    "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+    "phase": 32,
+    "samples": 14538,
+    "settled": true,
+    "signal_sha256": "da425cd7f2ffd3e187e96390a70f29c5b11c471e96f3c6b09067b216451c9f39",
+    "signals": 128,
+    "static": {
+      "latency_ticks": 14313,
+      "layout": "09ee1a202b4b81b1ea95fe0ffa0d76a709d5195b24fe6bbd4c56ec3b43782359",
+      "longest_dust_run": 13,
+      "output_ticks": 4,
+      "register_ticks": 7,
+      "registers": 64,
+      "runtime_verified": false,
+      "skew_ticks": 0,
+      "source_to_clock_ticks": 14302,
+      "traced_positions": 192572
+    },
+    "stimulus_sha256": "c70a93e0c4ae7ae0dd12921730c2f2bcd2c61f6081aa098b62c6277805290f1e",
+    "stream_sha256": "b312fa7d498d68ceb49505e9366da932d6e302a8eefcdbef0889dad476725c67"
+  },
+  "power": {
+    "edges": 13632,
+    "high": 32,
+    "hold": 8,
+    "low": 32,
+    "registers": 4,
+    "setup": 8
+  },
+  "reset": {
+    "edges": 9441,
+    "high": 32,
+    "hold": 8,
+    "low": 32,
+    "registers": 4,
+    "setup": 8
+  },
+  "scope": "Isolated 64 and 70 RT component trials with external divider opportunities and STEP feedback",
+  "startup_carry_sweep": {
+    "60": {
+      "carry_setup": 4,
+      "mode_receipt_setup": 4,
+      "startup_failed_transitions": [],
+      "startup_request_setup": 28
+    },
+    "62": {
+      "carry_setup": 6,
+      "mode_receipt_setup": 6,
+      "startup_failed_transitions": [],
+      "startup_request_setup": 38
+    },
+    "64": {
+      "carry_setup": 8,
+      "mode_receipt_setup": 8,
+      "startup_failed_transitions": [],
+      "startup_request_setup": 48
+    },
+    "66": {
+      "carry_setup": 10,
+      "mode_receipt_setup": 10,
+      "startup_failed_transitions": [],
+      "startup_request_setup": 58
+    },
+    "68": {
+      "carry_setup": 12,
+      "mode_receipt_setup": 12,
+      "startup_failed_transitions": [
+        681,
+        749
+      ],
+      "startup_request_setup": 0
+    },
+    "70": {
+      "carry_setup": 14,
+      "mode_receipt_setup": 14,
+      "startup_failed_transitions": [],
+      "startup_request_setup": 8
+    }
+  },
+  "whole_machine_qualified": false,
+  "world_generated": false
+}

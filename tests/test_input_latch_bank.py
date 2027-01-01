@@ -158,7 +158,8 @@ def test_native_latch_edges_hold_and_bank_isolation():
         assert result["traces"][name] == [bool(mask & (1<<i)) for mask in expected], name
 
 
-def test_raw_sample_latch_and_actual_queue_rearm(tmp_path):
+@pytest.mark.parametrize("period",[70,64])
+def test_raw_sample_latch_and_actual_queue_rearm(tmp_path,period):
     import shutil
     import subprocess
     from pathlib import Path
@@ -167,7 +168,7 @@ def test_raw_sample_latch_and_actual_queue_rearm(tmp_path):
     rtl = Path(__file__).resolve().parents[1]/"rtl"
     bench = tmp_path/"feedback.sv"
     image = tmp_path/"feedback.vvp"
-    bench.write_text(FEEDBACK)
+    bench.write_text(FEEDBACK.replace("RAW_HALF",str(period//2)).replace("RAW_PERIOD",str(period)))
     run = subprocess.run(["iverilog","-g2012","-I",rtl,"-s","feedback_test","-o",image,
                           rtl/"shama_panel_sample.sv",rtl/"shama_input_capture.sv",
                           rtl/"shama_compact_input.svh",bench],text=True,capture_output=True,timeout=15)
@@ -192,7 +193,7 @@ module feedback_test;
     wire event_valid,input_overflow,keyboard_shift;
     reg event_ack=0;
     reg [25:0] event_ack_data=0;
-    always #35 raw=~raw;
+    always #RAW_HALF raw=~raw;
     // Deliberately vary phase against both the sampler and the reader.
     always #279 clk=~clk;
     shama_panel_sample sampler(.clk(raw),.kb_rows(rows),.kb_cols(cols),.controller(buttons),.sample);
@@ -229,12 +230,12 @@ module feedback_test;
         #94; cold=0;
         repeat(9) tick();
         if(queue_reset!==0 || queued_count!==0 || feedback_reset!==0) $fatal(1,"startup reset");
-        for(i=0;i<70;i=i+1) begin
+        for(i=0;i<RAW_PERIOD;i=i+1) begin
             press(i,i[0]); repeat(8) tick();
             if(queued_count!==1 || input_busy) $fatal(1,"dropped key at phase %d",i);
             pop(i[0]);
         end
-        for(i=0;i<16;i=i+1) press((i*19)%70,i[0]);
+        for(i=0;i<16;i=i+1) press((i*19)%RAW_PERIOD,i[0]);
         repeat(40) tick();
         if(queued_count!==16 || capture_overflow || input_overflow) $fatal(1,"stopped reader lost events");
         for(i=0;i<16;i=i+1) pop(i[0]);

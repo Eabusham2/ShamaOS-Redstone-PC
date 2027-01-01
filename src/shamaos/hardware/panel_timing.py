@@ -27,7 +27,7 @@ def _schedule(tile, parts):
             raise ValueError("the controller needs two adjacent clock publications")
     else:
         k = 17  # Standalone raw panel fixtures have no speed selector.
-    schedule = InputSchedule(a,k)
+    schedule = InputSchedule(a,k,getattr(parts["u_clock_control"],"raw_period_ticks",RAW))
     if (drivers[parts["u_input"].input_ports["clk"][0]] != core
             or drivers[inputs["queue_clk"][0]] != core
             or schedule.capture != parts["u_panel_pulse"].period_ticks):
@@ -113,8 +113,8 @@ def check_panel(tile, lanes, schedule):
         hold = min(t[0] for t in delays) - GATES["hold_rt"]
         # A row and its column may have been captured one raw edge apart.
         # Their first common sample precedes the second edge's return.
-        overlap = schedule.capture - RAW - GATES["setup_rt"] - GATES["hold_rt"]
-        if hold < 0 or overlap < 0 or RAW <= LOOP_TICKS:
+        overlap = schedule.capture - schedule.raw_period_ticks - GATES["setup_rt"] - GATES["hold_rt"]
+        if hold < 0 or overlap < 0 or schedule.raw_period_ticks <= LOOP_TICKS:
             raise ValueError("input latch lacks capture or feedback hold margin")
         minimum = max(t[1] for t in delays) + GATES["setup_rt"]
         return dict(schedule.report(),lines=26,sample_to_capture_ticks=common,
