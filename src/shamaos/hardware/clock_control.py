@@ -42,13 +42,19 @@ COMPACT_TEMPLATE = TEMPLATE.with_name("compact_clock_control.blocks.xz")
 COMPACT_SHA = "d3898ab094fa7eacf7bec8e63caceaa294ee298cb01abad3d773521677390ff4"
 COMPACT_DEPTH_SAVED = FOLDED_DEPTH_SAVED + 80
 COMPACT_BLOCKS_SAVED = FOLDED_BLOCKS_SAVED + 128
+TALL_TEMPLATE = TEMPLATE.with_name("tall_clock_control.blocks.xz")
+TALL_SHA = "9f9312c57954c4fa29c16c1241e0730aef07956ae9815df011042f35e406a7f9"
 COUNTER_ACCESS = 128
 # The compact western bay stays 15 blocks behind the receipt crossing
 # at Z4600. East and uncovered taps still keep their full stair strip.
 SHELF_ACCESS = 32
 
 
-def _layout(folded, compact_clock):
+def _layout(folded, compact_clock, tall_clock=False):
+    if tall_clock:
+        if not (folded and compact_clock):
+            raise ValueError("tall clock requires the compact folded source")
+        return TALL_TEMPLATE, TALL_SHA
     if compact_clock:
         if not folded:
             raise ValueError("compact clock requires a folded controller")
@@ -421,6 +427,7 @@ class ClockControlPartition:
     folded: bool = False
     compact_clock: bool = False
     narrow_clock: bool = False
+    tall_clock: bool = False
     top = TOP
 
     @property
@@ -433,7 +440,7 @@ class ClockControlPartition:
     @property
     def bounds(self):
         lower, upper = self.point(self.metadata["min"]), self.point(self.metadata["max"])
-        if self.folded:
+        if self.folded and not getattr(self,"tall_clock",False):
             dx, dz = _counter_offset(getattr(self,"compact_clock",False),getattr(self,"narrow_clock",False))
             lower = lower.offset(dz=dz)
             upper = upper.offset(dx=-dx)
@@ -453,6 +460,9 @@ class ClockControlPartition:
         an extended low corridor for the southbound counter wires. Both
         options still need the full endpoint and stair checks.
         """
+        if getattr(self,"tall_clock",False):
+            # The final digit occupies the area above the STEP circuit.
+            return (self.bounds,)
         children = dict(self.children)
         raw = children.pop("u_raw_counter").bounds
         box = self.bounds
@@ -507,7 +517,7 @@ class ClockControlPartition:
     def _counter_interfaces(self, child):
         """Match the routing obstacles to the verified occupied heights."""
         interface = child.routing_interfaces()
-        if not self.share_counter_space:
+        if getattr(self,"tall_clock",False) or not self.share_counter_space:
             return interface
         raw = child.bounds
         if getattr(self, "counter_underpass", False):
@@ -551,6 +561,8 @@ class ClockControlPartition:
             # Eastern publications move with their digits. The original
             # tap is disconnected inside the pinned selector corridor.
             pins = dict(self.children)["u_raw_counter"].output_ports["value"]
+            if getattr(self,"tall_clock",False) and pins != result["time_counter"]:
+                raise ValueError("tall controller changed a timestamp contact")
             if pins[17] != result["time_counter"][17]:
                 raise ValueError("counter divider tap moved off the clock island")
             result["time_counter"] = pins
@@ -578,7 +590,7 @@ class ClockControlPartition:
         return updated
 
     def audit(self):
-        if sha256(self.layout).hexdigest() != _layout(self.folded,self.compact_clock)[1]:
+        if sha256(self.layout).hexdigest() != _layout(self.folded,self.compact_clock,self.tall_clock)[1]:
             raise ValueError("clock-control layout differs from its recorded placement")
         if self.compact_clock:
             with lzma.open(BytesIO(self.layout),"rb") as stream:
@@ -594,11 +606,21 @@ class ClockControlPartition:
             if name == "u_raw_counter":
                 if (child.folded != self.folded or child.compact_clock != self.compact_clock
                         or child.narrow_clock != self.narrow_clock
+                        or child.tall_clock != self.tall_clock
                         or child.translation != self.translation):
                     raise ValueError("different clock and counter coordinate frames")
-                if self.folded:
+                if self.folded and not getattr(self,"tall_clock",False):
                     expected = expected.offset(dz=_counter_offset(self.compact_clock,self.narrow_clock)[1])
-            if self.folded and child.bounds.max.z+1 >= self.translation.z+self.metadata["corridors"]["cuts"][0]["start"]:
+            # The upright counter's south tile is above the STEP corridor.
+            # Enforce the original depth limit for every lower volume.
+            south = child.bounds.max.z
+            if name=="u_raw_counter" and self.tall_clock:
+                from .clock_height import counter_boxes
+                low, *high = counter_boxes(child)
+                if any(b.min.y <= self.translation.y+158 for b in high):
+                    raise ValueError("upper digit intrudes into STEP wiring")
+                south = low.max.z
+            if self.folded and south+1 >= self.translation.z+self.metadata["corridors"]["cuts"][0]["start"]:
                 raise ValueError("clock-control child crosses the folded wire corridor")
             if child.bounds.min != expected:
                 raise ValueError(f"clock-control child {name} moved outside its recorded placement")
@@ -696,7 +718,7 @@ class ClockControlPartition:
             origin = self.point(cell["origin"])
             for block in template_for(cell["type"]).emitter(Vec3(0, 0, 0), "clock-control-cell"):
                 point = rotate_point(block.pos, cell["rotation"])
-                positions.add(origin.offset(point.x, point.y, point.z))
+                positions.add(origin.offset(-point.x if cell.get("mirror") else point.x, point.y, point.z))
                 literal += 1
         for kind,origin in speed_selector.CELLS.values():
             kinds[kind] += 1
@@ -723,7 +745,9 @@ class ClockControlPartition:
                 "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
-                "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock)[1],
+                "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock,self.tall_clock)[1],
+                **({"tall_clock":True,"counter_layout_sha256":raw_counter.TALL_SHA,
+                    "control_overpass":self.metadata["overpass"]} if self.tall_clock else {}),
                 **({"narrow_clock":True,"counter_layout_sha256":raw_counter.NARROW_SHA}
                    if self.narrow_clock else {}),
                 **({"compact_clock":True,"compact_clock_routes":self.metadata["compaction"]}
@@ -785,10 +809,12 @@ class ClockControlPartition:
 
 
 def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285,
-                        folded=False, compact_clock=False, narrow_clock=False):
+                        folded=False, compact_clock=False, narrow_clock=False, tall_clock=False):
     from ..bounded_system import place_startup_control, place_step_control
 
-    if narrow_clock:
+    if type(tall_clock) is not bool or (tall_clock and narrow_clock):
+        raise ValueError("select only one compact counter pose")
+    if narrow_clock or tall_clock:
         folded = compact_clock = True
     if set(children) != set(CHILD_TOPS):
         raise ValueError("clock-control needs all four mapped child artifacts")
@@ -796,11 +822,14 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     source_identity = _identity(source)
     module, description = load_mapped_module(source, TOP)
     net_count = _binding(module)
-    template, digest = _layout(folded,compact_clock)
+    template, digest = _layout(folded,compact_clock,tall_clock)
     layout = template.read_bytes()
     if sha256(layout).hexdigest() != digest:
         raise ValueError("clock-control layout differs from its recorded placement")
-    if compact_clock:
+    if tall_clock:
+        from .clock_height import check_tall_step
+        check_tall_step(COMPACT_TEMPLATE.read_bytes(),layout)
+    elif compact_clock:
         check_compact_step(FOLDED_TEMPLATE.read_bytes(),layout)
     with lzma.open(BytesIO(layout), "rb") as stream:
         metadata = json.loads(stream.readline())
@@ -811,7 +840,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
             or metadata.get("step_native_geometry_sha256")
             != "8473f19ef769772302a1b1e6cd96e35524715104eb4ea4151ada2285a86b7e31"):
         raise ValueError("clock-control layout requires the qualified format-2 source/receipt ticket island at divider bit 17")
-    counter_shift = _counter_offset(compact_clock,narrow_clock)[1] if folded else 0
+    counter_shift = _counter_offset(compact_clock,narrow_clock)[1] if folded and not tall_clock else 0
     lower = Vec3(*metadata["min"]).offset(dz=counter_shift)
     origin = origin or lower
     delta = Vec3(origin.x-lower.x, origin.y-lower.y, origin.z-lower.z)
@@ -821,7 +850,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
         if name == "u_raw_counter":
             point = point.offset(dz=counter_shift)
             child = RawCounterPartition.from_mapped(children[name], origin=point, surface_y=surface_y,
-                                                    maximum_y=maximum_y, folded=folded, compact_clock=compact_clock, narrow_clock=narrow_clock)
+                                                    maximum_y=maximum_y, folded=folded, compact_clock=compact_clock, narrow_clock=narrow_clock, tall_clock=tall_clock)
         elif name == "u_counter_release":
             child = place_counter_release(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y)
         else:
@@ -834,6 +863,6 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
         placed.append((name, child))
     result = ClockControlPartition(source, description["container_sha256"], source_identity,
                                    tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count,
-                                   folded=folded, compact_clock=compact_clock, narrow_clock=narrow_clock)
+                                   folded=folded, compact_clock=compact_clock, narrow_clock=narrow_clock, tall_clock=tall_clock)
     result.audit()
     return result

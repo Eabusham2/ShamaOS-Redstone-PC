@@ -1,0 +1,113 @@
+{
+  "after": {
+    "constant_inhibits": 16,
+    "driven_contacts": 1364,
+    "drivers": 660,
+    "longest_dust_run": 14,
+    "pins": 2040,
+    "positions": 807377
+  },
+  "before": {
+    "constant_inhibits": 16,
+    "driven_contacts": 1364,
+    "drivers": 660,
+    "longest_dust_run": 14,
+    "pins": 2040,
+    "positions": 808517
+  },
+  "clock": {
+    "latency_ticks": 14313,
+    "layout": "09ee1a202b4b81b1ea95fe0ffa0d76a709d5195b24fe6bbd4c56ec3b43782359",
+    "longest_dust_run": 13,
+    "output_ticks": 4,
+    "register_ticks": 7,
+    "registers": 64,
+    "runtime_verified": false,
+    "skew_ticks": 0,
+    "source_to_clock_ticks": 14302,
+    "traced_positions": 192572
+  },
+  "complete_machine_runtime_verified": false,
+  "counter_sha256": "09ee1a202b4b81b1ea95fe0ffa0d76a709d5195b24fe6bbd4c56ec3b43782359",
+  "driver_arrivals_sha256": "0170495a41832ccd9870994f3da81b762f094efaca5456f32326e8960f56e8c0",
+  "matched_phases": 256,
+  "maximum_saved": 2561,
+  "minimum_saved": 2012,
+  "new_literal": 1936404,
+  "new_stored": {
+    "blocks_x": 3920,
+    "blocks_y": 342,
+    "blocks_z": 2170,
+    "checked_alignments": 256,
+    "greatest_stored_chunks": 8905,
+    "least_stored_chunks": 8354,
+    "maximum_chunk_depth": 137,
+    "maximum_chunk_width": 246,
+    "minimum_chunk_depth": 136,
+    "minimum_chunk_width": 245
+  },
+  "old_literal": 1938152,
+  "old_stored": {
+    "blocks_x": 7667,
+    "blocks_y": 213,
+    "blocks_z": 2170,
+    "checked_alignments": 256,
+    "greatest_stored_chunks": 11249,
+    "least_stored_chunks": 10559,
+    "maximum_chunk_depth": 137,
+    "maximum_chunk_width": 481,
+    "minimum_chunk_depth": 136,
+    "minimum_chunk_width": 480
+  },
+  "routes": {
+    "core_gate": [
+      489
+    ],
+    "divider": [
+      463,
+      460
+    ],
+    "held_reset": [
+      325
+    ],
+    "issued_clock": [
+      435
+    ],
+    "pause": [
+      862
+    ],
+    "power": [
+      618,
+      869
+    ],
+    "raw": [
+      226,
+      539,
+      608
+    ],
+    "reset": [
+      783,
+      508
+    ],
+    "reset_request": [
+      314
+    ],
+    "returned_ticket": [
+      289
+    ],
+    "shutdown": [
+      619
+    ],
+    "step": [
+      866
+    ],
+    "ticket": [
+      650
+    ],
+    "valid": [
+      287
+    ]
+  },
+  "world_generated": false,
+  "wrapper_sha256": "9f9312c57954c4fa29c16c1241e0730aef07956ae9815df011042f35e406a7f9"
+}

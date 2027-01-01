@@ -1,0 +1,105 @@
+{
+  "backend": "interpreted",
+  "complete_machine_runtime_verified": false,
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "layouts": {
+    "compact": {
+      "assertions": 256,
+      "blocks": 393670,
+      "clock_pulses": 4,
+      "samples": 14562,
+      "scenario_sha256": "21ec9feb89652f2823567afc2732c7cc63aee49ae6f3ab2428590555aa5012b4",
+      "settled": true,
+      "signals": 128,
+      "static": {
+        "latency_ticks": 14313,
+        "layout": "59fe1955e386bb44cc864245f40aa57c26a2c225338d9d609665a041a59fd02a",
+        "longest_dust_run": 13,
+        "output_ticks": 4,
+        "register_ticks": 7,
+        "registers": 64,
+        "runtime_verified": false,
+        "skew_ticks": 0,
+        "source_to_clock_ticks": 14302,
+        "traced_positions": 193507
+      },
+      "stream_sha256": "3eab38992b12d336d18faaba1165ae2fc5af14c384de3ab5372ef84fc317a1d0",
+      "template_sha256": "59fe1955e386bb44cc864245f40aa57c26a2c225338d9d609665a041a59fd02a",
+      "trace_sha256": "5f4aaa806aa1f7cd120cc9617e70eec9b546ec6cbbe5b4f16f8efecea506f37c"
+    },
+    "folded": {
+      "assertions": 256,
+      "blocks": 393948,
+      "clock_pulses": 4,
+      "samples": 14562,
+      "scenario_sha256": "09602f95243266068abfba41aec3782b3271ba35a42dc2f900c692e38851eb0f",
+      "settled": true,
+      "signals": 128,
+      "static": {
+        "latency_ticks": 14313,
+        "layout": "969d47d63eb833d4206cc9be7bf34e0a61b13b6894d09b1a624256e28ed37ca8",
+        "longest_dust_run": 13,
+        "output_ticks": 4,
+        "register_ticks": 7,
+        "registers": 64,
+        "runtime_verified": false,
+        "skew_ticks": 0,
+        "source_to_clock_ticks": 14302,
+        "traced_positions": 193646
+      },
+      "stream_sha256": "7e2bf5269a500deec44e4a8dbcd910240f8023b77cae967176d8ba413c2e55b9",
+      "template_sha256": "969d47d63eb833d4206cc9be7bf34e0a61b13b6894d09b1a624256e28ed37ca8",
+      "trace_sha256": "5f4aaa806aa1f7cd120cc9617e70eec9b546ec6cbbe5b4f16f8efecea506f37c"
+    },
+    "narrow": {
+      "assertions": 256,
+      "blocks": 392648,
+      "clock_pulses": 4,
+      "samples": 14562,
+      "scenario_sha256": "417beafabdd8b8295bf6a692828d0cd342c7a1a9f3fd476edd1e5a6730d6f629",
+      "settled": true,
+      "signals": 128,
+      "static": {
+        "latency_ticks": 14313,
+        "layout": "02934188f5b618f2fee3bfcdb09e874832209fb66c1d3ff6652e175cbfd15c76",
+        "longest_dust_run": 13,
+        "output_ticks": 4,
+        "register_ticks": 7,
+        "registers": 64,
+        "runtime_verified": false,
+        "skew_ticks": 0,
+        "source_to_clock_ticks": 14302,
+        "traced_positions": 192996
+      },
+      "stream_sha256": "b1a71ab7e7c7525ad11184461b09e2fa01a5f2e0aba9da033727f23a491cb3ed",
+      "template_sha256": "02934188f5b618f2fee3bfcdb09e874832209fb66c1d3ff6652e175cbfd15c76",
+      "trace_sha256": "5f4aaa806aa1f7cd120cc9617e70eec9b546ec6cbbe5b4f16f8efecea506f37c"
+    },
+    "tall": {
+      "assertions": 256,
+      "blocks": 391800,
+      "clock_pulses": 4,
+      "samples": 14562,
+      "scenario_sha256": "c0de324471dd9340ce1671a62da45b7eff246a6091fabf1bff678c1eac4824af",
+      "settled": true,
+      "signals": 128,
+      "static": {
+        "latency_ticks": 14313,
+        "layout": "09ee1a202b4b81b1ea95fe0ffa0d76a709d5195b24fe6bbd4c56ec3b43782359",
+        "longest_dust_run": 13,
+        "output_ticks": 4,
+        "register_ticks": 7,
+        "registers": 64,
+        "runtime_verified": false,
+        "skew_ticks": 0,
+        "source_to_clock_ticks": 14302,
+        "traced_positions": 192572
+      },
+      "stream_sha256": "c84e64ae822f184a2773e9449719bd79852ee0f5716178267c5b5354fac4b6be",
+      "template_sha256": "09ee1a202b4b81b1ea95fe0ffa0d76a709d5195b24fe6bbd4c56ec3b43782359",
+      "trace_sha256": "5f4aaa806aa1f7cd120cc9617e70eec9b546ec6cbbe5b4f16f8efecea506f37c"
+    }
+  },
+  "scope": "Clock distribution and output registers with driven data pins",
+  "world_generated": false
+}

@@ -1,0 +1,25 @@
+{
+  "backend": "interpreted",
+  "complete_machine_runtime_verified": false,
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "layouts": {
+    "narrow": {
+      "blocks": 274944,
+      "controller_sha256": "d3898ab094fa7eacf7bec8e63caceaa294ee298cb01abad3d773521677390ff4",
+      "scenario_sha256": "854a27fb69057f51d5bfe38324e1db71ddf3f85678c1cabfad4ece1de1870b8e",
+      "stream_sha256": "cced9f73e3d46f6b9391fde36d38588f69788d7438021376b16f8e77accc5fae",
+      "trace_sha256": "fae6a650a675c2641f32d8fc4d40b27cb49f3813783df6fe4feed88ca382b92a"
+    },
+    "tall": {
+      "blocks": 275476,
+      "controller_sha256": "9f9312c57954c4fa29c16c1241e0730aef07956ae9815df011042f35e406a7f9",
+      "scenario_sha256": "251f122e86bcb5ccbf0f85d8a11af9ad85656986aa9e4cbc18800469318b43ab",
+      "stream_sha256": "c79d9be7d97a9ab452dc27147064166560e70769c6cfcaaf5c879a96f795d880",
+      "trace_sha256": "fae6a650a675c2641f32d8fc4d40b27cb49f3813783df6fe4feed88ca382b92a"
+    }
+  },
+  "samples": 21200,
+  "scope": "Native release, selector, startup and STEP with driven divider and clear responses",
+  "signals": 45,
+  "world_generated": false
+}

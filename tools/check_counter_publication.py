@@ -135,8 +135,9 @@ def verify(traces,proof,length):
             raise ValueError(f"publication pulse or value mismatch at bit {bit}")
 
 
-def measure(path,runner,folder,compact,*,narrow=False):
-    control = place_clock_control(path,clock_control_artifacts(path),folded=True,compact_clock=compact,narrow_clock=narrow)
+def measure(path,runner,folder,compact,*,narrow=False,tall=False):
+    control = place_clock_control(path,clock_control_artifacts(path),folded=True,compact_clock=compact,
+                                  narrow_clock=narrow,tall_clock=tall)
     proof = publication(control)
     pins,palette,blocks = extract(control)
     count = len(blocks)
@@ -167,6 +168,7 @@ if __name__=="__main__":
     parser.add_argument("--runner",type=Path,required=True)
     parser.add_argument("--report",type=Path,required=True)
     parser.add_argument("--narrow",action="store_true",help="also replay the folded three-plane layout")
+    parser.add_argument("--tall",action="store_true",help="also replay the upright clock layout")
     args = parser.parse_args()
     with TemporaryDirectory() as temp:
         directory = Path(temp)
@@ -178,6 +180,10 @@ if __name__=="__main__":
             records["narrow"]=measure(source,args.runner.resolve(),directory,True,narrow=True)
             if records["narrow"]["trace_sha256"]!=records["compact"]["trace_sha256"]:
                 raise ValueError("three-tier counter changed a publication waveform")
+        if args.tall:
+            records["tall"]=measure(source,args.runner.resolve(),directory,True,tall=True)
+            if records["tall"]["trace_sha256"]!=records["compact"]["trace_sha256"]:
+                raise ValueError("tall counter changed a publication waveform")
     report = dict(scope="Clock distribution and output registers with driven data pins",
                   engine=REVISION,backend="interpreted",world_generated=False,
                   complete_machine_runtime_verified=False,layouts=records)

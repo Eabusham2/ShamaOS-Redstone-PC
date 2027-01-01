@@ -225,10 +225,12 @@ def paths(control):
                          if role not in ("cleared_valid","cleared_ticket")))
     pins = pub._pins(header,roles)
     for name,p in raw.RECEIPT_PORTS.items():
-        pins["receipt",name] = pub._key(p.x,p.y,p.z)
+        tap = raw._receipt_point(counter,p)
+        pins["receipt",name] = pub._key(tap.x,tap.y,tap.z)
     origin = counter.cell_origins[counter.role_to_cell["cleared_ticket"]]
     for name,p in template_for("DFF").pins.items():
-        pins["sampler",name]=pub._key(origin.x+p.x-counter.translation.x,
+        dx = -p.x if counter.tall_clock else p.x
+        pins["sampler",name]=pub._key(origin.x+dx-counter.translation.x,
                                      origin.y+p.y-counter.translation.y,
                                      origin.z+p.z-counter.translation.z)
     inv = {bit:f"{name}/{pin}" for (name,pin),bit in pins.items()}

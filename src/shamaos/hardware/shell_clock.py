@@ -420,7 +420,13 @@ def _check_step_source(controller):
                                 COMPACT_SHA, check_step_corridors, check_compact_step)
 
     layout = controller.manifest()["layout_sha256"]
-    if getattr(controller, "compact_clock", False):
+    if getattr(controller, "tall_clock", False):
+        from .clock_control import TALL_SHA, COMPACT_TEMPLATE
+        from .clock_height import check_tall_step
+        if not controller.folded or not controller.compact_clock or controller.narrow_clock or layout!=TALL_SHA:
+            raise ValueError("STEP phase requires the pinned tall controller")
+        layout = check_tall_step(COMPACT_TEMPLATE.read_bytes(),controller.layout)
+    elif getattr(controller, "compact_clock", False):
         if not getattr(controller, "folded", False) or layout != COMPACT_SHA:
             raise ValueError("STEP phase requires the pinned compact controller")
         layout = check_compact_step(FOLDED_TEMPLATE.read_bytes(),controller.layout)
