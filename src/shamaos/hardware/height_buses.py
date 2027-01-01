@@ -157,7 +157,7 @@ def _ordered_rows(lines, columns, level, targets):
 
 
 def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maximum_y,*,first_z,
-                 targets=None,tiers=None):
+                 targets=None,tiers=None,flexible=False):
     """Reserve independent X runs in stacked layers of a south-facing connector.
 
     An unsuccessful attempt cannot claim a pin or change a reservation. All
@@ -171,16 +171,18 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
         return {}
     if targets is not None:
         if (not targets.keys()<=set(points) or len(set(columns.values()))!=len(columns)
-                or any(t.branch_x!=columns[p] or t.branch_x not in pool.branch_x or t.branch_direction!=-1
+                or len({t.branch_x for t in targets.values()})!=len(targets)
+                or any((not flexible and t.branch_x!=columns[p])
+                       or t.branch_x not in pool.branch_x or t.branch_direction!=-1
                        for p,t in targets.items())):
             raise ValueError("a paired bus needs exclusive facing columns")
-        all_x = sorted([*pool.branch_x,*(columns[p] for p in points if p not in targets)])
+        all_x = sorted([*pool.branch_x,*(columns[p] for p in points if flexible or p not in targets)])
     else:
         all_x = sorted([*pool.branch_x,*(columns[p] for p in points)])
     if any(b-a<2 for a,b in zip(all_x,all_x[1:])):
         raise ValueError("height buses require isolated branch columns")
     if tiers is not None:
-        _ordered_rows(lines,columns,branch_y,targets)
+        _ordered_rows(lines,columns,branch_y,None if flexible else targets)
     volumes = _VolumeIndex(boxes)
     edge = max(p.z for p in lines)
     def heading(p):
@@ -205,11 +207,19 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
                     # devices immediately. Low outlets rise beyond the
                     # controllers so they do not block their neighbors.
                     start,position = (p.z,0) if p.y>=high else (max(station,p.z),i)
-                lead = _try_level(p,x,branch_y,owners[p],start,position,pool,volumes,
-                                  target=target,arms=arms)
+                # An opposing turn on a crowded row can block the very
+                # next pin. Only bend toward a facing partner on the
+                # same side, retaining the independently reserved exit.
+                lead = None
+                if flexible and target and heading(p)*(target.branch_x-p.x)>=6:
+                    lead = _try_level(p,target.branch_x,branch_y,owners[p],start,position,pool,
+                                      volumes,target=target,arms=arms)
+                if lead is None:
+                    lead = _try_level(p,x,branch_y,owners[p],start,position,pool,volumes,
+                                      target=None if flexible else target,arms=arms)
             finally:
                 pool.blocked_wires.add(p)
             if lead is not None:
                 result[p] = lead
-                arms.append((min(p.x,x),max(p.x,x),p.y,lead.wall_lead_z))
+                arms.append((min(p.x,lead.branch_x),max(p.x,lead.branch_x),p.y,lead.wall_lead_z))
     return result

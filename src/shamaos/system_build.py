@@ -651,6 +651,10 @@ def prepare_system(
         bounded_options=config.get("generator", {}).get("bounded_logic"),
     )
 
+    onboard = getattr(getattr(logic,"shell",None),"local_banks",None) is not None
+    if onboard:
+        from .local_devices import seat
+        logic = seat(logic)
     inputs = logic.input_ports
     outputs = logic.output_ports
     nets, clock_origin, constant_high, metadata = _device_netlist(g, inputs, outputs)
@@ -669,7 +673,11 @@ def prepare_system(
         from .system_compaction import align_devices
         from .worldio import WorldWriteError
         try:
-            prepared = align_devices(prepared)
+            if onboard:
+                from .local_devices import connect
+                prepared = connect(prepared)
+            else:
+                prepared = align_devices(prepared)
         except (ValueError, WorldWriteError) as error:
             if not g.memory_across:
                 raise

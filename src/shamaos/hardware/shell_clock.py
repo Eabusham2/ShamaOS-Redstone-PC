@@ -374,7 +374,7 @@ class ShellWiring:
 
 
 def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False, from_east=False,
-               clock_first=False, column_center=None, column_pitch=3, height_buses=False):
+               clock_first=False, column_center=None, column_pitch=3, height_buses=False, local_banks=None):
     """Use one shared layout for timing, resource accounting and physical emission."""
     from .external_router import ExternalNet
     from .fabric_routes import plan_fabric_routes
@@ -389,6 +389,11 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
         clock_pins = tuple(p for bank in (clock.input_ports,clock.output_ports)
                            for pins in bank.values() for p in pins)
         approach = processor_approach(partitions,physical.origin,layered=height_buses,nets=nets)
+    if local_banks is not None:
+        if not shell_columns or approach is None or local_banks.keepout not in routing.obstacle_bounds:
+            raise ValueError("local memory requires its full reserved chamber")
+        from .column_pairs import contacts
+        approach = replace(approach,banks=local_banks,pairs=contacts(nets))
     routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
         trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,

@@ -105,19 +105,21 @@ class _Deck:
         floor = level-7
         for p, arm in self.plan.escapes.items():
             x, z = arm.branch_x, arm.escape_z
-            self._exclude(x, x, z, z-6)
+            direction = arm.branch_direction
+            self._exclude(x, x, z, z+6*direction)
             if arm.wall_lead_z is not None:
                 lead = arm.wall_lead_z
                 if p.y >= floor:
                     self._exclude(p.x, p.x, p.z, lead)
                     self._exclude(p.x, x, lead, lead)
-                # A wall climbs north on Z. The final three rises can
+                # A facing pair climbs south. The final three rises can
                 # encounter one two-block refresh plateau. Include any
                 # flat tail at the top of a longer-than-minimum landing.
-                extra = lead-z-_reach(p, level)
+                distance = (z-lead)*direction
+                extra = distance-_reach(p, level)
                 if extra < 0:
                     raise ValueError("unsupported wall turn")
-                self._exclude(x, x, z, min(lead,z+7+extra))
+                self._exclude(x, x, z, z-direction*min(distance,7+extra))
             elif arm.escape_x is not None:
                 if p.y >= floor:
                     self._exclude(p.x, arm.escape_x, p.z, p.z)
@@ -245,7 +247,9 @@ class _Columns:
         x = arm.branch_x-self.west
         mask = _mask(x-self.radius,x+self.radius)
         last = arm.escape_z if arm.wall_lead_z is None else arm.wall_lead_z
-        for k in range((row-3)//32,(last+3)//32+1):
+        # Paired runs meet between the two terminals. Keep both
+        # intervals, including the arm approaching from the north.
+        for k in range((min(row,last)-3)//32,(max(row,last)+3)//32+1):
             self.columns[k] |= mask
 
     def available(self, row, arm):
@@ -374,6 +378,15 @@ def _protected(wiring, preserve_leads=(), preserve_macros=()):
     if any(not isinstance(key,str) or not key for key in owners):
         raise ValueError("expected an owner name for each protected shell macro")
     fixed = fixed_wires(wiring)
+    facing = {p for p,e in plan.escapes.items() if e.branch_direction==1}
+    if facing:
+        from .column_pairs import inventory, check
+        pairs = inventory(plan.nets,plan.escapes)
+        check(plan.track_zs,pairs)
+        if len(pairs)!=len(facing) or not facing <= {
+                p for i in pairs for p in _contacts(plan.nets[i])}:
+            raise ValueError("unpaired southbound data path")
+        fixed.update(pairs)
     for i, (wire, net, z) in enumerate(zip(plan.nets,tile.physical.nets,plan.track_zs,strict=True)):
         for endpoint in (net.source, *net.sinks):
             owner = endpoint.name.removeprefix("macro:").lstrip("\\").split("[")[0]
@@ -384,7 +397,7 @@ def _protected(wiring, preserve_leads=(), preserve_macros=()):
             raise ValueError("shell row order or physical pin changed")
         for p in _contacts(wire):
             arm = plan.escapes[p]
-            if p in points or arm.endpoint != p or arm.escape_z-z < 12:
+            if p in points or arm.endpoint != p or (z-arm.escape_z)*arm.branch_direction < 12:
                 raise ValueError("unknown, shared or truncated shell endpoint")
             points.add(p)
     if points != plan.escapes.keys():
@@ -398,14 +411,23 @@ def _verify_columns(plan):
     """Check the true segment intervals even across neighboring X columns."""
     spans = defaultdict(list)
     for net, z in zip(plan.nets,plan.track_zs,strict=True):
-        for p in _contacts(net):
-            arm = plan.escapes[p]
-            end = arm.wall_lead_z if arm.wall_lead_z is not None else arm.escape_z
+        arms = [plan.escapes[p] for p in _contacts(net)]
+        if any(a.branch_direction==1 for a in arms):
+            if (len(arms)!=2 or arms[0].branch_x!=arms[1].branch_x
+                    or {a.branch_direction for a in arms}!={1,-1} or net.wired_or):
+                raise ValueError("unpaired southbound data path")
+            # Both inclines continue into a single protected Z span.
+            ends = [a.wall_lead_z if a.wall_lead_z is not None else a.escape_z for a in arms]
+            intervals = [(arms[0].branch_x,min(ends),max(ends))]
+        else:
+            intervals = [(a.branch_x,z,a.wall_lead_z if a.wall_lead_z is not None else a.escape_z)
+                         for a in arms]
+        for x, first, last in intervals:
             for dx in range(1-plan.column_pitch,plan.column_pitch):
-                for start, stop in spans.get(arm.branch_x+dx, ()):
-                    if end+3 >= start and stop+3 >= z:
+                for start, stop in spans.get(x+dx, ()):
+                    if last+3 >= start and stop+3 >= first:
                         raise ValueError("shell climbs share an active column interval")
-            spans[arm.branch_x].append((z,end))
+            spans[x].append((first,last))
     return len(plan.escapes)-len(spans)
 
 
@@ -440,6 +462,11 @@ def _qualify(wiring, routing, plan, fixed):
         if lower:
             turns.append(z)
         pins = _contacts(wire)
+        if any(original.escapes[q].branch_direction==1 for q in pins):
+            if (i not in fixed or z!=prior or lower
+                    or any(plan.escapes[q]!=original.escapes[q] for q in pins)):
+                raise ValueError("protected facing pair moved")
+            continue
         if z < prior or any(plan.escapes[q].escape_z-z < (13 if lower else 12) for q in pins):
             raise ValueError("shell branch length or turn clearance regressed")
         order = sorted(pins,key=lambda q:original.escapes[q].branch_x)
@@ -533,7 +560,7 @@ def retune_shell(wiring, routing, *, maximum_y=319, preserve_leads=(), preserve_
             or plan.trunk_y>maximum_y or plan.trunk_y-plan.branch_y!=4
             or tile.physical.top.startswith(("leaf-","domain-"))
             or any(n.wired_or for n in plan.nets)
-            or any(e.branch_direction!=-1 or e.early_rise for e in plan.escapes.values())
+            or any(e.branch_direction not in (-1,1) or e.early_rise for e in plan.escapes.values())
             or not any(e.wall_lead_z is not None for e in plan.escapes.values())):
         return wiring
     fixed = _protected(wiring, preserve_leads, preserve_macros)

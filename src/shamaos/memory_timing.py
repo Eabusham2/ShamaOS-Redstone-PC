@@ -297,6 +297,12 @@ def memory_timing(prepared, geometry, reports, *, period):
     logic = prepared.logic
     ports = logic.input_ports | logic.output_ports
     offsets = shell_offsets(logic.shell.wiring.tile, dict(logic.partitions))
+    if getattr(logic.shell,"local_banks",None) is not None:
+        from .local_devices import local_offsets
+        local = local_offsets(logic)
+        if local.keys() & offsets.keys():
+            raise ValueError("a memory wire has two shell connections")
+        offsets.update(local)
     return _memory_paths(routes, geometry, ports, offsets, reports, period)
 
 

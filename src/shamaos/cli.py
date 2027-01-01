@@ -127,6 +127,22 @@ def _planning_geometry(config, profile=None):
     return mode
 
 
+def _planned_board(config, profile):
+    """Use the winning device positions when the default build can replay them."""
+    original = dict(config["memory"])
+    mode = _planning_geometry(config,profile)
+    settings = config["generator"]
+    if mode=="balanced" and settings.get("compact_regular_layout"):
+        from .board_recipe import load_choice
+        from .system_build import _repo_root
+        backend = settings.get("logic_backend",config.get("generate",{}).get("logic_backend"))
+        preview = dict(config,generator=dict(settings,profile=mode,logic_backend=backend),memory=original)
+        choice = load_choice(preview,_repo_root())
+        if choice:
+            config["memory"].update(choice[1])
+    return mode
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
 
@@ -140,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "plan":
         config = load_config(args.config)
-        mode = _planning_geometry(config,args.profile)
+        mode = _planned_board(config,args.profile)
         plan = build_plan(config)
         summary = manifest(config, plan)
         if config.get("generator", {}).get("compact_regular_layout"):
@@ -169,7 +185,9 @@ def main(argv: list[str] | None = None) -> int:
                 from .board_recipe import measured_board
                 measured_layout = measured_board(geometry_from_config(config), mode)
                 floor = minimum_machine_size(report["devices"],compact_clock=mode!="reference",
-                         narrow_clock=bool(measured_layout and measured_layout.get("narrow_clock")))
+                         narrow_clock=bool(measured_layout and measured_layout.get("narrow_clock")),
+                         tall_clock=bool(measured_layout and measured_layout.get("tall_clock")),
+                         interleaved="outlets" in config["memory"])
                 summary["machine_lower_bound"] = floor
                 if not measured_layout:
                     print(f"This planning candidate needs at least {floor['minimum_chunk_width']:,} × "

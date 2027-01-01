@@ -102,6 +102,8 @@ class Approach:
     rear: int | None = None
     ordered: bool = False
     tiers: tuple[int,int] | None = None
+    banks: object | None = None
+    high_first: bool = False
 
 
 def processor_approach(parts,origin,*,layered=False,nets=()):
@@ -123,7 +125,8 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
     first = frozenset(p for group in (clock.input_ports,clock.output_ports)
                       for pins in group.values() for p in pins if p.x<=edge)
     west = frozenset(clock.output_ports["core_clk"]) if tiers or bank.bounds.max.x<cpu.min.x else frozenset()
-    return Approach(first,west,front,pairs,rear,ordered,tiers)
+    return Approach(first,west,front,pairs,rear,ordered,tiers,
+                    high_first=getattr(clock,"tall_clock",False))
 
 
 def align_columns(columns,level,front):
@@ -230,6 +233,8 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
                    endpoint_bounds=endpoint_bounds, obstacle_bounds=boxes,
                    north_lane_limit=max(128, len(points)), reservations=pool)
     exits = _plan_escapes(front, branch_y, **options)
+    if approach.banks is not None:
+        exits.update(approach.banks.reserve(set(points),pool,boxes,endpoint_bounds,branch_y))
     if approach.tiers is not None:
         if pitch!=2 or center is None or approach.front is None or register_bank is None:
             raise ValueError("tiered wiring requires the paired register and clock layout")
@@ -238,8 +243,11 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         # the register array can consume their short column choices.
         # The physical timer has spare outputs for other divider settings.
         # They remain obstacles, never phantom wires in this tap inventory.
+        # The additional clock levels put an upper digit over the
+        # returns. Give its upper pins the innermost turns.
         priority = sorted((p for p in points if p in approach.early and access.get(p)==("south",)),
-                          key=lambda p:(abs(p.x-center),-p.y,p.z,p.x))
+                          key=lambda p:(-p.y,p.x,p.z) if approach.high_first
+                          else (abs(p.x-center),-p.y,p.z,p.x))
         fixed_columns = nearest_columns(priority,branch_y,pool.branch_x,pitch=pitch,west=approach.west)
         exits.update(_plan_escapes(priority,branch_y,branch_columns=fixed_columns,
             half_pitch=True,compact_faces=True,outward_first=True,close_columns=True,**options))
@@ -268,11 +276,16 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         from .column_pairs import partners
         targets = partners(approach.pairs,exits,set(free)-set(clock_pins),access=access,
                            level=branch_y,owners=endpoint_bounds,first_z=approach.front)
-    columns = nearest_columns([p for p in free if p not in targets], branch_y, pool.branch_x,
-                              pitch=pitch, west=approach.west)
+    # A dense array has many distinct high and low outlets in the very
+    # same X lane. Reserve a private fallback for each one. Omitting the
+    # target pins here reshuffles even unrelated rows behind the memory.
+    flexible = approach.tiers is not None and bool(targets)
+    ordinary = free if flexible else [p for p in free if p not in targets]
+    columns = nearest_columns(ordinary, branch_y, pool.branch_x, pitch=pitch, west=approach.west)
     if approach.ordered and approach.front is not None:
         align_columns(columns,branch_y,approach.front)
-    columns.update({p:peer.branch_x for p,peer in targets.items()})
+    if not flexible:
+        columns.update({p:peer.branch_x for p,peer in targets.items()})
     # At two-block pitch use the tested parallel branch planner. It
     # checks the full approach without any precomputed delivery hint.
     # Side taps and public contacts already reserved their wider pitch.
@@ -298,12 +311,12 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
             exits.update(rear)
         stacked = height_buses(free,columns,access,branch_y,endpoint_bounds,boxes,pool,
                                minimum_y,maximum_y,first_z=approach.front-(30 if approach.tiers else 0),
-                               targets=targets or None,tiers=approach.tiers)
+                               targets=targets or None,tiers=approach.tiers,flexible=flexible)
         free = [p for p in free if p not in stacked]
         exits.update(stacked)
     # If a facing approach has a blocked turn, give it another private X
     # column. Never borrow a public column without the full rising route.
-    unpaired = [p for p in free if p in targets]
+    unpaired = [] if flexible else [p for p in free if p in targets]
     if unpaired:
         fresh = nearest_columns(unpaired,branch_y,pool.branch_x.union(columns.values()),pitch=pitch)
         columns.update(fresh)
@@ -314,7 +327,7 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
     # other rows' occupied lanes without running out of approach space.
     exits.update(_plan_escapes(free, branch_y, branch_columns=columns,
         half_pitch=True, compact_faces=True, outward_first=True, **options))
-    shared = len(targets)-len(unpaired)
+    shared = sum(e.branch_direction==1 for e in exits.values())
     if len(exits) != len(points) or len({e.branch_x for e in exits.values()}) != len(points)-shared:
         raise ValueError("incomplete or aliased shell branch columns")
     return exits

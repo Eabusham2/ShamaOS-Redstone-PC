@@ -949,7 +949,7 @@ def _route_candidate(config, build_dir, logic_factory):
             return choose_timed_alignment(attempt, geometry)
         return select_routed_profile(original, reconnect)
 
-    if not settings.get("memory_across") or logic_factory is None:
+    if not settings.get("memory_across") or logic_factory is None or "outlets" in config.get("memory",{}):
         return config, *route(config)
     try:
         prepared, footprint, timing = route(config)

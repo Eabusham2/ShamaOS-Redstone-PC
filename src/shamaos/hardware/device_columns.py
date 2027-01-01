@@ -88,7 +88,8 @@ def _column_template(g, spec):
     operator = [p for name in sorted(inputs) if name in panel for p in inputs[name]]
     operator.extend(outputs.get("clock_hold",()))
     bounds = [s.bounds(getattr(origins,key)) for key,s in
-              zip(("cache","ram","flash","vram"),(*memory_specs(g),vram_spec(g)),strict=True)]
+              zip(("cache","ram","flash","vram"),(*memory_specs(g),vram_spec(g)),strict=True)
+              if key+"_selected_word" in inputs]
     west_edge = max(b.min.x for b in bounds)+6
     # Allow more wall outlets on the return side when RAM and flash
     # share a column. Each freed east slot shortens a memory crossing.

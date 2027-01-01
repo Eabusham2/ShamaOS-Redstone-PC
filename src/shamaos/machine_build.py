@@ -642,16 +642,18 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
     from .worldio import WorldWriteError
     previous_count = len(choices)
     moves = []
-    slots = None
-    if device_geometry is not None:
-        from .hardware.device_columns import device_columns
-        slots = device_columns(device_geometry,provisional.input_ports,provisional.output_ports)
     def trials():
         from .board_bands import controller_bands
         yield from controller_bands(positioned, center=origin, minimum_y=minimum_y,
                                     roof=limits["roof"], layouts=layouts)
         if layouts is not None and all(k.startswith("tight-bus") for k in layouts):
             return
+        # Each controller band computes its own live exterior pin list.
+        # Only the older row trials need the unabridged connector strip.
+        slots = None
+        if device_geometry is not None:
+            from .hardware.device_columns import device_columns
+            slots = device_columns(device_geometry,provisional.input_ports,provisional.output_ports)
         settings = dict(provisional=provisional, shell_origin=shell_origin, minimum_y=minimum_y,
                         roof=limits["roof"], device_slots=slots)
         seeds = []

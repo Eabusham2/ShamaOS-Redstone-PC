@@ -338,12 +338,17 @@ def _chunk_alignments(prepared, geometry):
     from .size_floor import clock_shift
     from .worldio import WorldWriteError
     from .system_build import check_device_connections
+    if getattr(getattr(prepared.logic,"shell",None),"local_banks",None) is not None:
+        # The bank positions and both sets of controller ramps were
+        # matched in one frame. Only whole-board moves preserve them.
+        return ((prepared,machine_footprint(prepared,geometry)),)
     clock = dict(prepared.logic.partitions).get("u_clock_control")
     if clock is None or getattr(getattr(prepared,"fabric_routes",None),"direct",()):
         # These ordered exits coincide at the two ends of each column.
         # A horizontal phase shift of the logic alone would break them.
         return _device_options(prepared, geometry)
-    dx,dz = (clock_shift(clock.translation, compact_clock=True,narrow_clock=True)
+    dx,dz = (clock_shift(clock.translation,tall_clock=True) if getattr(clock,"tall_clock",False)
+             else clock_shift(clock.translation, compact_clock=True,narrow_clock=True)
              if getattr(clock,"narrow_clock",False) else clock_shift(clock.translation, compact_clock=True)
              if getattr(clock,"compact_clock",False) else clock_shift(clock.translation))
     slack = prepared.metadata.get("device_approach_slack", 0)

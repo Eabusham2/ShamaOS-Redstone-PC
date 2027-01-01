@@ -131,6 +131,37 @@ def test_disjoint_climbs_can_use_the_same_x_but_not_touch():
         reflow._verify_columns(unsafe)
 
 
+def test_two_sided_column_stays_occupied_while_other_taps_move():
+    old,links = _separate_rows()
+    plan = old.routes
+    p,q = Vec3(351,5,80), Vec3(398,22,458)
+    net = ExternalNet("shell-bit-3",p,(q,))
+    near = _Escape(p,88+_reach(p,28),400,wall_lead_z=88,branch_direction=1)
+    far = _Escape(q,452,400)
+    both = plan.escapes|{p:near,q:far}
+    rows = (*plan.track_zs,340)
+    mixed = replace(plan, nets=(*plan.nets,net),track_zs=rows,escapes=both,
+                    bounds=_bounds(both,rows,28,32))
+    links = replace(links,access=links.access|{p:("south",),q:("north",)})
+    before = _shell(mixed)
+    after = reflow.retune_shell(before,links)
+    assert after is not before
+    assert after.routes.track_zs[2]==340
+    assert after.routes.escapes[p]==near and after.routes.escapes[q]==far
+    assert net.name not in after.routes.lowered
+    _check_isolation(after.routes,())
+    _check_timing(before,after)
+    broken = replace(mixed,escapes=both|{q:replace(far,branch_x=404)})
+    with pytest.raises(ValueError,match="unpaired"):
+        reflow._verify_columns(broken)
+    for row in (126, 370):
+        # Check for a conflict on both sides of the join.
+        a = plan.nets[0].source
+        changed = both|{a:_Escape(a,row+15,399)}
+        with pytest.raises(ValueError,match="column interval"):
+            reflow._verify_columns(replace(mixed,escapes=changed,track_zs=(row,244,340)))
+
+
 @pytest.mark.parametrize("layout", ["mixed", "stack", "reuse"])
 def test_native_all_lanes_match_static_arrival_without_neighbor_updates(layout):
     old,links = _separate_rows() if layout=="reuse" else _rack(4 if layout=="mixed" else 3)

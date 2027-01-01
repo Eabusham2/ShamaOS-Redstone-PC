@@ -329,6 +329,7 @@ class BoundedShell:
     maximum_y: int
     track_base_z: int | None
     wiring: object | None = None
+    local_banks: object | None = None
 
     @property
     def input_ports(self): return self.physical.input_ports
@@ -375,10 +376,20 @@ class BoundedSystemLogic:
     shell: BoundedShell
     partitions: tuple[tuple[str, BoundedPartition], ...]
 
+    def _ports(self, output):
+        public = self.shell.output_ports if output else self.shell.input_ports
+        if self.shell.local_banks is None:
+            return public
+        from .hardware.local_banks import adapter_ports
+        local = adapter_ports(dict(self.partitions))[int(output)]
+        if not public.keys().isdisjoint(local):
+            raise ValueError("local and exterior contacts have the same name")
+        return public | local
+
     @property
-    def input_ports(self): return self.shell.input_ports
+    def input_ports(self): return self._ports(False)
     @property
-    def output_ports(self): return self.shell.output_ports
+    def output_ports(self): return self._ports(True)
 
     def manifest(self):
         parts = {name: part.manifest() for name, part in self.partitions}
@@ -388,7 +399,8 @@ class BoundedSystemLogic:
                 "net_count": shell["net_count"] + sum(p["net_count"] for p in parts.values()),
                 "routing_tracks": shell["routing_tracks"] + sum(p["routing_tracks"] for p in parts.values()),
                 "shell": shell, "partitions": parts,
-                "input_ports": shell["input_ports"], "output_ports": shell["output_ports"],
+                "input_ports": {k:[vars(p) for p in v] for k,v in self.input_ports.items()},
+                "output_ports": {k:[vars(p) for p in v] for k,v in self.output_ports.items()},
                 "complete_machine_runtime_verified": False, "complete_machine_release_eligible": False,
                 "resource_scope": "Bounded resource preflight retains regular/global lower bounds and requires the exact emitted child-and-shell union; there is no substitute flat routing plane"}
 
@@ -461,13 +473,18 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         physical = receipt_row(physical)
     if close_tracks:
         physical = replace(physical, track_pitch=3)
+    docked = height_buses=="local-banks"
+    banks = None
+    if docked:
+        from .hardware.local_banks import connect_at_adapter
+        physical = connect_at_adapter(physical,partitions)
     local = tuple(physical._iter_local_placements("shell-native"))
     edge = max([*(box.max.z for box in boxes), *(block.pos.z for block in local)])
     contracts = [p.routing_interfaces() for p in partitions.values()]
     unbound = physical
     wiring = None
     gap = front_clearance
-    if "u_registers" in partitions and height_buses!="tiers":
+    if "u_registers" in partitions and height_buses!="tiers" and not docked:
         # The staggered bottom taps and 512 debug outputs have known
         # minimum column spans. Start beyond the nearest landing. Other
         # obstacles can still force a longer route and an audited retry.
@@ -482,7 +499,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             slots = device_columns(device_geometry,unbound.input_ports,unbound.output_ports)
             source["facing_device_strip"] = True
         columns = packed_front(unbound, pitch=physical.track_pitch, device_slots=slots, west=west_front)
-        if height_buses=="tiers":
+        if height_buses=="tiers" or docked:
             if not (west_front and slots and close_tracks and column_pitch==2):
                 raise ValueError("tiered connectors require aligned external devices")
             # Move every device pin together. The final alignment pass
@@ -506,6 +523,11 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
                          for pins in ports.values() for p in pins}
         native_access.update(receipt_access(physical))
         routing = merge_interfaces(*contracts, RoutingInterfaces(native_access, local, {}, (), minimum))
+        if docked:
+            from .hardware.local_banks import aligned_banks
+            banks = aligned_banks(device_geometry,partitions,physical,branch_y)
+            routing = replace(routing,obstacle_bounds=(*routing.obstacle_bounds,banks.keepout))
+            source["local_storage_signals"] = len(banks.routes.nets)
         if not compact_routes:
             break
         from .hardware.shell_clock import wire_shell
@@ -513,8 +535,12 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
                                 compact_links=compact_links, from_east=from_east,
                                 clock_first=west_front, column_center=column_center, column_pitch=column_pitch,
-                                height_buses=height_buses)
+                                height_buses="tiers" if docked else height_buses,local_banks=banks)
         except ValueError as exc:
+            if docked:
+                # The two embedded memory columns have a fixed position.
+                # Moving only the exterior pins would break that alignment.
+                raise
             if "cannot isolate physical endpoint" not in str(exc) or gap >= 6 * len(routing.access) + 32:
                 raise
             gap *= 2
@@ -523,7 +549,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             break
         # Only the original shell ports may be on the final south face.
         # Move that strip past the measured southward stair, then reroute.
-        if gap >= 6 * len(routing.access) + 32:
+        if docked or gap >= 6 * len(routing.access) + 32:
             raise ValueError("shell escape paths bury the system contacts")
         gap = max(gap + 16, wiring.routes.bounds.max.z - edge + 4)
     if _sha(shell_mapped) != source["sha256"]:
@@ -539,7 +565,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             source["east_sweep"] = True
         if close_tracks:
             source["shell_track_pitch"] = physical.track_pitch
-    return BoundedSystemLogic(BoundedShell(physical, routing, source, maximum_y, track_base_z, wiring),
+    return BoundedSystemLogic(BoundedShell(physical, routing, source, maximum_y, track_base_z, wiring,banks),
                               tuple(partitions.items()))
 
 
@@ -583,7 +609,8 @@ def measure_logic(logic: BoundedSystemLogic, *, temporary_parent=None) -> Measur
 
 def logic_interfaces(logic, bounds):
     """Bind only the actual outward pins on the complete south face."""
-    pins = tuple(p for ports in (logic.input_ports, logic.output_ports) for values in ports.values() for p in values)
+    face = logic.shell if getattr(logic.shell,"local_banks",None) else logic
+    pins = tuple(p for ports in (face.input_ports, face.output_ports) for values in ports.values() for p in values)
     if len(set(pins)) != len(pins) or any(p.z != bounds.max.z for p in pins):
         raise ValueError("the complete shell's original I/O strip is buried or aliased")
     obstacles = tuple(block for p in pins for block in (Placement(p.offset(dy=-1), SUPPORT, "system-original-io"), Placement(p, DUST, "system-original-io")))

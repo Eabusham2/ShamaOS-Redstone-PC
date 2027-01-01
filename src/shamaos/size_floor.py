@@ -129,17 +129,19 @@ def clock_shift(translation, *, compact_clock=False,narrow_clock=False,tall_cloc
     return x,z
 
 
-def minimum_machine_size(devices, *, compact_clock=False, narrow_clock=False, tall_clock=False):
+def minimum_machine_size(devices, *, compact_clock=False, narrow_clock=False, tall_clock=False,
+                         interleaved=False):
     """A lower bound for the compact command with the pinned clock island."""
     clock = clock_size(compact_clock=compact_clock,narrow_clock=narrow_clock,tall_clock=tall_clock)
     clock.pop("counts")
-    # The device clearance preserves a chunk boundary between the logic
-    # envelope and fixed devices. No clock column can count twice.
+    # With embedded devices their envelope can contain the clock. Never
+    # add a second footprint or depth without a separating chunk boundary.
+    combine = max if interleaved else lambda a,b:a+b
     return dict(
         clock_control=clock,
-        minimum_occupied_chunks=devices["occupied_horizontal_chunks"]+clock["least_stored_chunks"],
+        minimum_occupied_chunks=combine(devices["occupied_horizontal_chunks"],clock["least_stored_chunks"]),
         minimum_chunk_width=max(devices["chunk_width"],clock["minimum_chunk_width"]),
-        minimum_chunk_depth=devices["chunk_depth"]+clock["minimum_chunk_depth"],
+        minimum_chunk_depth=combine(devices["chunk_depth"],clock["minimum_chunk_depth"]),
         scope="Lower bounds for the current layout. Occupancy includes the fixed devices and the two "
               "stored clock templates with the profile selector. Other logic, auxiliary clock blocks and system wiring are excluded.",
         measured_complete_machine=False)
