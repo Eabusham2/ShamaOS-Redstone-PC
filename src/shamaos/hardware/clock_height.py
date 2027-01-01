@@ -19,7 +19,9 @@ def counter_boxes(counter):
 
     # The high tile and its three feeds occupy separate reserved volumes.
     # Lower taps must be able to climb past them in the shell's real planner.
-    boxes = [box((3275,-60,3717),(7124,281,4617)),
+    from .raw_counter import RAISED_SHIFT
+    east = 7124-RAISED_SHIFT if getattr(counter,"raised_clock",False) else 7124
+    boxes = [box((3275,-60,3717),(east,281,4617)),
              box((4380,164,4629),(5550,225,5533))]
     # The west-facing reset contact must climb between the long leads
     # and the high tile. Reserve each high span and its descending leg.

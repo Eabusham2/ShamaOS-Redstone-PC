@@ -49,6 +49,7 @@ PARTITION_PALETTE = MappingProxyType({
     "u_flash": "flash", "u_vram": "vram", "u_input": "input", "u_display_bridge": "display",
     "u_panel_sample": "input", "u_input_capture": "input", "u_panel_pulse": "input",
     "u_clock_control": "clock", "u_data_stack": "cpu", "u_call_stack": "cpu", "u_registers": "cpu",
+    "u_shell_logic": "routing",
     **{f"u_gpu_queue_{i}": "gpu" for i in range(4)},
 })
 CONTROL_COLORS = MappingProxyType({
@@ -215,7 +216,9 @@ def appearance_for_system(
         for index, box in enumerate(component.collision_boxes or (component.box,)):
             regions.append(AppearanceRegion(f"{component.name}:{index}", box, component.name))
     for name,physical in partitions:
-        if hasattr(physical, "collision_boxes") and getattr(physical, "use_contours", True):
+        if name=="u_registers" and hasattr(physical,"panel_lamps"):
+            regions.append(AppearanceRegion(name+":readout",physical.bounds,PARTITION_PALETTE[name]))
+        elif hasattr(physical, "collision_boxes") and getattr(physical, "use_contours", True):
             regions.extend(AppearanceRegion(f"{name}:{i}",box,PARTITION_PALETTE.get(name,"routing"))
                            for i,box in enumerate(physical.collision_boxes))
         else:

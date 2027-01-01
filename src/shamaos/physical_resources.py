@@ -197,7 +197,8 @@ def _regular_fabric_resources(geometry, origins):
         "controls": _small_profile(iter_controls(origins.input), activation_points=activation_points),
         "debug_panel": _small_profile(iter_debug_panel(debug_origin(geometry, origins.input),
                                                        display_signals=geometry.compact_regular_layout,
-                                                       capture_signal=geometry.compact_regular_layout)),
+                                                       capture_signal=geometry.compact_regular_layout,
+                                                       register_panel=getattr(geometry,"register_panel",False))),
         "clock": _small_profile(iter_clock(system_clock_origin(origins.input))),
     }
     regular_chunks = set().union(*(footprint for _, footprint, _ in regular.values()))

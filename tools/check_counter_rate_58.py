@@ -112,7 +112,7 @@ def complete(root,runner,control):
         steps.append(dict(drive=dict(clk=False,rst=rst,request_ticket=request),ticks=period//2))
     steps.append(dict(ticks=15000))
     case = dict(inputs=inputs,outputs=outputs,steps=steps,initial_ticks=1350,capture_trace=True)
-    traces,report = _run(root,runner,case,raw.TALL_LITERAL_BLOCKS)
+    traces,report = _run(root,runner,case,part.literal_blocks)
     registers = {str(name):register_receipt(traces,str(name)) for name in names}
 
     def check(name,values,delay):
@@ -175,10 +175,10 @@ def complementary(root,runner,control):
     return dict(**report,static=proof,masks=list(MASKS))
 
 
-def compare(mapped,runner,*,raw_period=PROFILE_58):
+def compare(mapped,runner,*,raw_period=PROFILE_58,raised_clock=False):
     control = clock_control.place_clock_control(mapped,clock_control_artifacts(mapped),
                                                 tall_clock=True,raw_period_ticks=raw_period,
-                                                return_clock=raw_period==PROFILE_56)
+                                                return_clock=raw_period==PROFILE_56,raised_clock=raised_clock)
     clock_control.check_clock_rate(control,raw_period)
     with TemporaryDirectory() as folder:
         root = Path(folder)
@@ -190,11 +190,12 @@ def compare(mapped,runner,*,raw_period=PROFILE_58):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raised-clock",action="store_true")
     parser.add_argument("--raw-period",type=int,choices=(PROFILE_58,PROFILE_56),default=PROFILE_58)
     parser.add_argument("--runner",type=Path,required=True)
     parser.add_argument("--mapped",type=Path,required=True)
     parser.add_argument("--report",type=Path,required=True)
     args = parser.parse_args()
-    data = compare(args.mapped,args.runner.resolve(),raw_period=args.raw_period)
+    data = compare(args.mapped,args.runner.resolve(),raw_period=args.raw_period,raised_clock=args.raised_clock)
     args.report.parent.mkdir(exist_ok=True,parents=True)
     args.report.write_text(json.dumps(data,sort_keys=True,indent=2)+"\n")

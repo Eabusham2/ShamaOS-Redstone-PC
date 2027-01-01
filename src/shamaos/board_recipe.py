@@ -73,7 +73,8 @@ def map_for(maps,name,mode):
 
 def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve,
               fold=False, middle=False, narrow_clock=False, tall_clock=False, pin_array=False, dense=False,
-              library=None, export=None, processor_rows=False, interior_rows=False, raw_period_ticks=RAW_PERIOD,return_clock=False):
+              library=None, export=None, processor_rows=False, interior_rows=False, raw_period_ticks=RAW_PERIOD,return_clock=False,
+              raised_clock=False):
     settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
     if top=="shama_register_bank":
         return place_register_bank(**settings)
@@ -83,7 +84,7 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
     if top=="shama_clock_control":
         return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
             compact_clock=mode!="reference",narrow_clock=narrow_clock,tall_clock=tall_clock,
-            raw_period_ticks=raw_period_ticks,return_clock=return_clock,
+            raw_period_ticks=raw_period_ticks,return_clock=return_clock,raised_clock=raised_clock,
             origin=Vec3(0,geometry.surface_y+1,0),**settings)
     options = dict(dense=dense,center=center,fold=fold,middle=middle,pin_array=pin_array,
                    processor_rows=processor_rows,interior_rows=interior_rows)
@@ -210,7 +211,8 @@ def load_choice(config,root):
     g = config["generator"]
     if (g.get("profile")!="balanced" or g.get("bounded_logic") or g.get("logic_backend")!="bounded"
             or config["memory"].keys() & {"staggered","decoder_branches","bit_pitch","bank_bit_pitch",
-                                          "outlets","stacked_outlets","processor_ram","processor_flash","graphics_socket"}):
+                                          "outlets","stacked_outlets","processor_ram","processor_flash","graphics_socket",
+                                          "register_panel"}):
         return None
     path = root/"docs/evidence/connected-comparison.json"
     if not path.is_file():
@@ -230,6 +232,7 @@ def load_choice(config,root):
             storage["processor_ram"] = bounds.get("processor_ram",False)
             storage["processor_flash"] = bounds.get("processor_flash",False)
             storage["graphics_socket"] = bounds.get("graphics_socket",False)
+            storage["register_panel"] = bounds.get("register_panel",False)
         if type(storage["staggered"]) is not bool or storage["decoder_branches"] not in (1,16,32):
             return None
         selected = dict(config,memory=dict(config["memory"],**storage))
@@ -245,6 +248,9 @@ def load_choice(config,root):
         folded_return = row.get('return_clock',False)
         if (type(folded_return) is not bool or folded_return and period not in (PROFILE_58,PROFILE_56)
                 or period==PROFILE_56 and not folded_return):
+            return None
+        raised = row.get("raised_clock",False)
+        if type(raised) is not bool or raised and (not folded_return or period!=PROFILE_56):
             return None
         if period!=RAW_PERIOD and not tall:
             return None
@@ -299,7 +305,7 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                                  processor_rows=name in row.get("processor_rows",()),reserve=reserve,
                                  interior_rows=name in row.get("interior_rows",()),
                                  raw_period_ticks=row["clock"].get("raw_period_ticks",RAW_PERIOD),
-                                 return_clock=row.get("return_clock",False),
+                                 return_clock=row.get("return_clock",False),raised_clock=row.get("raised_clock",False),
                                  dense=name in row["dense"],library=library)
                 size = part.bounds.size
                 parts[name] = part
@@ -309,7 +315,8 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                                        row.get("fold",[]),row.get("middle",[]),row.get("narrow_clock",False),
                                        row.get("tall_clock",False),row.get("pin_arrays",[]),row.get("processor_rows",[]),
                                        row.get("interior_rows",[]),
-                                       row["clock"].get("raw_period_ticks",RAW_PERIOD),row.get("return_clock",False),row.get("seed")])
+                                       row["clock"].get("raw_period_ticks",RAW_PERIOD),row.get("return_clock",False),
+                                       row.get("raised_clock",False),row.get("seed")])
             output.mkdir(exist_ok=True,parents=True)
             # Retiming can shorten data trunks on the already placed board.
             # Seed the original search and rerun it with its frozen geometry.

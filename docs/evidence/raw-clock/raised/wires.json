@@ -1,0 +1,186 @@
+[
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 603,
+    "minimum_delay": 6,
+    "maximum_delay": 59,
+    "trace": "66d6a4ee64268934e7213f3b20e223908a4e0d7273bea7644b4a83433f6e6902"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 6,
+    "maximum_delay": 101,
+    "trace": "2e31bb426c8c6981eb6ee9b2208fc52b89219b879c9e36382b44059299cba58d"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 9,
+    "maximum_delay": 101,
+    "trace": "007b2cb058b7c0bcfff88d9d96cc666e8ae4e494427436c0958ba39572ada4af"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 6,
+    "maximum_delay": 101,
+    "trace": "af0e453f4ba04ec70b4075cf9c4e03961da19bb018126399fae23af89af1b802"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 6,
+    "maximum_delay": 101,
+    "trace": "2e940d883b798b481c937ee84358a950d1cc1e7338ca19abb4e642cba347d9f1"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 6,
+    "maximum_delay": 101,
+    "trace": "3c14503ebe00a1ec3fe31ba30c3b9f48c3fe9d283caa4efc73b2f18450df7a55"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 6,
+    "maximum_delay": 101,
+    "trace": "d278e933e639cd8427b4716d4def818911717699a2055226ab49795c78a2f95b"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 603,
+    "minimum_delay": 6,
+    "maximum_delay": 59,
+    "trace": "66d6a4ee64268934e7213f3b20e223908a4e0d7273bea7644b4a83433f6e6902"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 6,
+    "maximum_delay": 101,
+    "trace": "2e31bb426c8c6981eb6ee9b2208fc52b89219b879c9e36382b44059299cba58d"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 9,
+    "maximum_delay": 101,
+    "trace": "007b2cb058b7c0bcfff88d9d96cc666e8ae4e494427436c0958ba39572ada4af"
+  },
+  {
+    "kind": "turn",
+    "count": 6,
+    "samples": 645,
+    "minimum_delay": 6,
+    "maximum_delay": 101,
+    "trace": "af0e453f4ba04ec70b4075cf9c4e03961da19bb018126399fae23af89af1b802"
+  },
+  {
+    "kind": "turn",
+    "count": 4,
+    "samples": 645,
+    "minimum_delay": 6,
+    "maximum_delay": 101,
+    "trace": "4bc6101948d72206b46a5e89c85d33bfcf9e05de230b70be65e08e9c2a8491e3"
+  },
+  {
+    "kind": "rail",
+    "count": 6,
+    "samples": 836,
+    "minimum_delay": 44,
+    "maximum_delay": 292,
+    "trace": "0c3030e198d723e6f6e697e302880bf2ba684e9e89ae1ac77bc3aef7467dbe30"
+  },
+  {
+    "kind": "rail",
+    "count": 6,
+    "samples": 840,
+    "minimum_delay": 45,
+    "maximum_delay": 296,
+    "trace": "7e68b125bd55647993aea593eaac6f2d960155a9fad371a282713769273d2ea4"
+  },
+  {
+    "kind": "rail",
+    "count": 6,
+    "samples": 928,
+    "minimum_delay": 45,
+    "maximum_delay": 384,
+    "trace": "4eb194b973d10bd9332586bddb1873285ed4abf2e849f49351154febc43ae0e5"
+  },
+  {
+    "kind": "rail",
+    "count": 6,
+    "samples": 880,
+    "minimum_delay": 57,
+    "maximum_delay": 336,
+    "trace": "1527d3437fd3bd2ec91a4be7ac53e9e30463d9acfd2745ee62a9c574cf781263"
+  },
+  {
+    "kind": "rail",
+    "count": 6,
+    "samples": 619,
+    "minimum_delay": 49,
+    "maximum_delay": 75,
+    "trace": "a6f32344b7d2f1c449088dbf5b7610b30b022bf047c7eee7d7f7fa1aeb23cd61"
+  },
+  {
+    "kind": "reply",
+    "count": 1,
+    "samples": 2828,
+    "minimum_delay": 2284,
+    "maximum_delay": 2284,
+    "trace": "83418c508ac7d1e296c8eb49a0ab15f6763c16ab4eaed6bf697665a17bfc1e2a"
+  },
+  {
+    "kind": "reply",
+    "count": 1,
+    "samples": 2828,
+    "minimum_delay": 2284,
+    "maximum_delay": 2284,
+    "trace": "83418c508ac7d1e296c8eb49a0ab15f6763c16ab4eaed6bf697665a17bfc1e2a"
+  },
+  {
+    "kind": "reply",
+    "count": 1,
+    "samples": 3108,
+    "minimum_delay": 2564,
+    "maximum_delay": 2564,
+    "trace": "4d06eeecfe7a4328aa68a33b7f14ba3bf3c69eef6d26b299d06a70925ec50a81"
+  },
+  {
+    "kind": "reply",
+    "count": 1,
+    "samples": 3108,
+    "minimum_delay": 2564,
+    "maximum_delay": 2564,
+    "trace": "4d06eeecfe7a4328aa68a33b7f14ba3bf3c69eef6d26b299d06a70925ec50a81"
+  },
+  {
+    "kind": "wrapper",
+    "count": 6,
+    "samples": 637,
+    "minimum_delay": 93,
+    "maximum_delay": 93,
+    "trace": "fb23fe99a1fff0875db6b125449af11a3e051feb1799d7b270832902c1b83023"
+  },
+  {
+    "kind": "wrapper",
+    "count": 1,
+    "samples": 637,
+    "minimum_delay": 93,
+    "maximum_delay": 93,
+    "trace": "bb14f7bdf77411fd566cf25fdd4663ea035026798eba5010a3fe6e0446f7c529"
+  }
+]

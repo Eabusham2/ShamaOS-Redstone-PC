@@ -67,6 +67,32 @@ def _debug_origin(manifest, origin):
     return diagnostic_origin(origin, raised=packing.get("raised_debug_panel", False))
 
 
+def _diagnostics(manifest,origin):
+    """Derive lamp positions from the circuit geometry, including all 512 Qs."""
+    system = manifest["system_build"]
+    local = "register_panel" in system
+    pins = debug_ports(_debug_origin(manifest,origin),register_panel=local)
+    lamps = {field:tuple(p.offset(dz=-3) for p in points) for field,points in pins.items()}
+    if local:
+        from .hardware.register_partition import place_register_bank
+        from .hardware.register_panel import with_register_panel
+        try:
+            data = system["logic"]["partitions"]["u_registers"]
+            bounds = Box(_point(data["bounds"]["min"]),_point(data["bounds"]["max"]))
+            source = with_register_panel(place_register_bank())
+            start = source.bounds.min
+            bank = source.translated(bounds.min.offset(-start.x,-start.y,-start.z))
+            if (bank.bounds!=bounds or data["register_panel"]!=bank.panel_manifest()
+                    or system["register_panel"]!=bank.panel_manifest()
+                    or tuple(map(_point,system["debug_panel"]["debug_registers"]))!=bank.panel_ports):
+                raise ValueError("register panel geometry changed")
+        except (AttributeError,KeyError,TypeError,ValueError) as exc:
+            raise WorldWriteError("Missing or inconsistent local register readout.") from exc
+        pins["debug_registers"] = bank.panel_ports
+        lamps["debug_registers"] = bank.panel_lamps
+    return pins,lamps
+
+
 def _console_appearance(manifest, origin):
     """Reconstruct only the declared supported color pass, never guess a color."""
     from .hardware.appearance import AppearancePlan, AppearanceRegion
@@ -133,7 +159,7 @@ def _boot_scenario_endpoints(world: Path, manifest: dict, *, program=False, all_
             actions["key:" + key] = [position.x, position.y, position.z]
         fields = {**fields, "debug_lifecycle": range(32),
                   "debug_registers": tuple(reg * 32 + bit for reg in (1, 7, 8, 9, 11) for bit in range(32))}
-    pins = debug_ports(_debug_origin(manifest, origin))
+    pins,lamps = _diagnostics(manifest,origin)
     reported = manifest["system_build"]["debug_panel"]
     outputs = {}
     for field, bits in fields.items():
@@ -144,9 +170,7 @@ def _boot_scenario_endpoints(world: Path, manifest: dict, *, program=False, all_
             pin = _point(reported[field][bit])
             if pin != pins[field][bit]:
                 raise WorldWriteError(f"Incorrect native debug pin for {field}[{bit}].")
-            # The manifest reports the signal input; the visible lamp is three
-            # blocks north, beyond the repeater and its powered support.
-            lamp = pin.offset(dz=-3)
+            lamp = lamps[field][bit]
             if reader.get_block(lamp).name != "minecraft:redstone_lamp":
                 raise WorldWriteError(f"Missing saved debug lamp for {field}[{bit}] at {lamp}.")
             if all_apps and reader.get_block(lamp) != BlockState.of("minecraft:redstone_lamp", lit="false"):

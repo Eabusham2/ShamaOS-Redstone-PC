@@ -244,9 +244,9 @@ def _check(traces,probes,lead,width,period=PROFILE_58):
     return regs
 
 
-def compare(mapped,runner,lead,reset_width=94,*,return_clock=False,raw_period=PROFILE_58):
+def compare(mapped,runner,lead,reset_width=94,*,return_clock=False,raw_period=PROFILE_58,raised_clock=False):
     control = clock.place_clock_control(mapped,clock_control_artifacts(mapped),tall_clock=True,
-                                        raw_period_ticks=raw_period,return_clock=return_clock)
+                                        raw_period_ticks=raw_period,return_clock=return_clock,raised_clock=raised_clock)
     proof = clock.check_clock_rate(control,raw_period)
     if raw_period==PROFILE_56:
         proof["release_sha256"] = dict(control.children)["u_counter_release"].native_geometry_fingerprint()
@@ -287,12 +287,13 @@ if __name__=="__main__":
     parser.add_argument("--mapped",type=Path,required=True)
     parser.add_argument("--runner",type=Path,required=True)
     parser.add_argument("--power-lead",type=int,required=True)
+    parser.add_argument("--raised-clock",action="store_true")
     parser.add_argument("--raw-period",type=int,choices=(PROFILE_58,PROFILE_56),default=PROFILE_58)
     parser.add_argument("--return-clock",action="store_true",help="Use the folded south return wiring")
     parser.add_argument("--reset-width",type=int,default=94,choices=(94,119))
     parser.add_argument("--report",type=Path,required=True)
     args = parser.parse_args()
     data = compare(args.mapped,args.runner.resolve(),args.power_lead,args.reset_width,
-                   return_clock=args.return_clock,raw_period=args.raw_period)
+                   return_clock=args.return_clock,raw_period=args.raw_period,raised_clock=args.raised_clock)
     args.report.parent.mkdir(exist_ok=True,parents=True)
     args.report.write_text(json.dumps(data,indent=2,sort_keys=True)+"\n")

@@ -118,7 +118,11 @@ def _reserve(escape, level, pool, volumes, own):
 
 
 def compact_register_prefixes(bank, level, pool, boxes):
-    access = bank.access_faces()
+    routed = bank.access_faces()
+    access = routed
+    if hasattr(bank, "lead_layout"):
+        access = bank.lead_layout()
+        pool.branch_x.update(bank.front_turn_gaps(pool, level))
     pins = set(access)
     center = bank.origin.x + 60
     volumes = _VolumeIndex(boxes)
@@ -144,6 +148,12 @@ def compact_register_prefixes(bank, level, pool, boxes):
                 x=sign*max(sign*x,sign*last+2)
             while any(x+d in pool.branch_x for d in (-1,0,1)):
                 x+=2*sign
+            last = x
+            if p not in routed:
+                # Keep the register stair spacing without emitting a
+                # wire for a contact served by its own readout.
+                pool.branch_x.add(x)
+                continue
             route = RegisterEscape(p,z,x)
             pool.blocked_wires.discard(p)
             try:
@@ -151,5 +161,4 @@ def compact_register_prefixes(bank, level, pool, boxes):
             finally:
                 pool.blocked_wires.add(p)
             result[p]=route
-            last=x
     return result

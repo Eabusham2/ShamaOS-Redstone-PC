@@ -15,14 +15,20 @@ DEBUG_FIELDS = (
 DEBUG_COLUMNS = 32
 DEBUG_ROWS = sum((width+DEBUG_COLUMNS-1)//DEBUG_COLUMNS for _,width in DEBUG_FIELDS)
 DEBUG_BOUNDS = ((0,0,-3),((DEBUG_COLUMNS-1)*4,(DEBUG_ROWS-1)*4+1,0))
+CONSOLE_FIELDS = tuple(item for item in DEBUG_FIELDS if item[0]!="debug_registers")
+CONSOLE_ROWS = sum((width+DEBUG_COLUMNS-1)//DEBUG_COLUMNS for _,width in CONSOLE_FIELDS)
+CONSOLE_BOUNDS = (DEBUG_BOUNDS[0],(DEBUG_BOUNDS[1][0],(CONSOLE_ROWS-1)*4+1,0))
 
 
 def debug_ports(origin: Vec3, *, fields=DEBUG_FIELDS, columns: int = DEBUG_COLUMNS,
-                display_signals: bool = False, capture_signal: bool = False) -> dict[str,tuple[Vec3,...]]:
+                display_signals: bool = False, capture_signal: bool = False,
+                register_panel: bool = False) -> dict[str,tuple[Vec3,...]]:
     if columns < 1:
         raise ValueError("debug panel needs at least one column")
+    if type(register_panel) is not bool or register_panel and (fields!=DEBUG_FIELDS or columns!=DEBUG_COLUMNS):
+        raise ValueError("the register panel needs the complete standard diagnostics")
     ports={};row=0
-    for name,width in fields:
+    for name,width in (CONSOLE_FIELDS if register_panel else fields):
         ports[name]=tuple(origin.offset((bit%columns)*4,1+(row+bit//columns)*4,0) for bit in range(width))
         row+=(width+columns-1)//columns
     if display_signals:
@@ -38,7 +44,8 @@ def debug_ports(origin: Vec3, *, fields=DEBUG_FIELDS, columns: int = DEBUG_COLUM
 
 
 def iter_debug_panel(origin: Vec3,component: str='debug-panel', *, fields=DEBUG_FIELDS, columns: int = DEBUG_COLUMNS,
-                     display_signals: bool = False, capture_signal: bool = False) -> Iterator[Placement]:
+                     display_signals: bool = False, capture_signal: bool = False,
+                     register_panel: bool = False) -> Iterator[Placement]:
     """Lamps face north; all input pins escape south into empty space.
 
     Four-block X/Y pitch isolates each strong lamp driver. Putting rows above
@@ -47,7 +54,7 @@ def iter_debug_panel(origin: Vec3,component: str='debug-panel', *, fields=DEBUG_
     """
     lamp=BlockState.of('minecraft:redstone_lamp',lit='false')
     for name,pins in debug_ports(origin, fields=fields, columns=columns, display_signals=display_signals,
-                                capture_signal=capture_signal).items():
+                                capture_signal=capture_signal,register_panel=register_panel).items():
         for pin in pins:
             yield Placement(pin.offset(dy=-1),SUPPORT,f'{component}:{name}')
             yield Placement(pin,DUST,f'{component}:{name}')

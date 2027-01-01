@@ -1,0 +1,141 @@
+{
+  "after": {
+    "x": 3332,
+    "y": 342,
+    "z": 1817
+  },
+  "backend": "interpreted",
+  "before": {
+    "x": 3920,
+    "y": 342,
+    "z": 1817
+  },
+  "blocks_saved": 53576,
+  "controller": {
+    "captures": 5543,
+    "contacts": 78,
+    "identical_waveform": "64e64e57a83932a62ff058fe717047ec90e4ff427def50beb22c502eece7ca77",
+    "measured_lead": 1161,
+    "reset": 94,
+    "samples": 66293
+  },
+  "controller_groups": 14,
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "full_machine_measured": false,
+  "horizontal_reduction": 0.15,
+  "independent_wire_pairs": 111,
+  "measurements": {
+    "../56/complete-56.json": "909c24071da53dc5fb56308bf76eb1776b8d88c997fe0055ff473cf54e6cc614",
+    "../56/joined-1161-94.json": "2e5bfe4dea71b85cf35ec863dd887f755f259f4c38bbb994437c68a6a657036d",
+    "dimensions.json": "68aae0d45e8fc56abbecd4935998738d11cd68ccbbce1669f31a93e63f4d77e9",
+    "double-complete.json": "1162cc43759dc1df96b3672bf9b8825f398d07d1f7a4012e6f0a942175d9f0d8",
+    "double-ctl.json": "e1eb7a8b7fd55b4aa553c7853ccaa960036853cd4c9d6b2c1779804e3dc40ffd",
+    "wires.json": "862016029736689b73c732c4cfdff701f862dfd47a888547fc5e26b6fff1857e"
+  },
+  "native_counter": {
+    "captures": 3169,
+    "contacts": 1077,
+    "matching_registers": 337,
+    "matching_timestamps": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      0,
+      0,
+      1,
+      2,
+      3
+    ],
+    "publication_assertions": 256,
+    "publication_latency": 14313,
+    "samples": 17256
+  },
+  "occupancy": {
+    "full": {
+      "candidate": [
+        8148,
+        8786
+      ],
+      "candidate_mean": 8455.87109375,
+      "matched_average": 516.1484375,
+      "matched_max": 684,
+      "matched_min": 325,
+      "phases_improved": 256,
+      "previous": [
+        8660,
+        9289
+      ],
+      "previous_mean": 8972.01953125
+    },
+    "packed": {
+      "candidate": [
+        7353,
+        7949
+      ],
+      "candidate_mean": 7638.828125,
+      "matched_average": 516.1484375,
+      "matched_max": 684,
+      "matched_min": 325,
+      "phases_improved": 256,
+      "previous": [
+        7865,
+        8436
+      ],
+      "previous_mean": 8154.9765625
+    },
+    "with_stacks": {
+      "candidate": [
+        9350,
+        9973
+      ],
+      "candidate_mean": 9644.69921875,
+      "matched_average": 516.1484375,
+      "matched_max": 684,
+      "matched_min": 325,
+      "phases_improved": 256,
+      "previous": [
+        9862,
+        10479
+      ],
+      "previous_mean": 10160.84765625
+    }
+  },
+  "raw_counter_receivers": 1364,
+  "scope": "Isolated 56-tick 64-bit counter and clock wrapper. Divider and STEP return driven at the controller.",
+  "source_sha256": {
+    "src/shamaos/hardware/clock_bay.py": "0bf251980d712378edf8151fc8f28766ea11931b5200b9a94047f0313fffcaa1",
+    "src/shamaos/hardware/clock_control.py": "474b8811657c968d0f4f3069fdf5b0c0f5a2e3e9c8b650ac152c3f43745401da",
+    "src/shamaos/hardware/clock_height.py": "7c6ac82e312eda638dc177e2dbba8e6764f7a3e65840400e726e84424eafecec",
+    "src/shamaos/hardware/clock_raised.py": "c588bfcde7c08af733ee45b336ded347b1e2821e89c06e939f8b8ca3d1ce85b2",
+    "src/shamaos/hardware/counter_publication.py": "e6ce53502d4b81a78ec9d9267fa3eb3b98fd91b920c9fb72bb4d09954a0c7d2f",
+    "src/shamaos/hardware/data/raised_56_counter.blocks.xz": "2cd2216116855b1a63f8824904e1b147fa229248e830ef44a74aab3538026da5",
+    "src/shamaos/hardware/data/raised_clock_control.blocks.xz": "1ab6751b95634f61eabe69f252e07d166792dd66ad0ca4855230e1d265cef555",
+    "src/shamaos/hardware/raw_counter.py": "0d258fae4be0c7854755316709f1f0ec24d6bbeac12c4325278e42b1e413bbd4",
+    "src/shamaos/hardware/shell_clock.py": "f7c2b02a7d31703c1799548a6b5bf657a11ded880cdabb5c95025c66e32b76d4",
+    "src/shamaos/size_floor.py": "61759287f5524f2314dcbedf5e65ab23ae93bafec521c1ba2d430813290fe11a",
+    "tests/test_clock_raised.py": "f705903f735b0b184efac22284be92c142f9faf677b172a8205aac198cbfdecf",
+    "tools/check_clock_rate_58.py": "fff5d2b9845906230890abff1a97f296c8fdb424c493bd9e33bdbef532f0fe84",
+    "tools/check_counter_rate_58.py": "cbafb0b56e607e458b44a5fe7428ad95d20fea0140c9cc65cbf09a922030bd26",
+    "tools/fold_clock_raised.py": "f9a314121c7d93776bb7d1967a26335186b0f6189412f06193514a0eea943e1a"
+  },
+  "unequal_receiver_delays": 0,
+  "world_generated": false
+}

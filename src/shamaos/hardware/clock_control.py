@@ -50,18 +50,25 @@ TALL_SHA = "9f9312c57954c4fa29c16c1241e0730aef07956ae9815df011042f35e406a7f9"
 RETURN_TEMPLATE = TEMPLATE.with_name("return_clock_control.blocks.xz")
 RETURN_SHA = "a2f6302a697ef926dd4d10753aa97b8d0984e3a2d5bff349e2c697cea54c45da"
 RETURN_BLOCKS_SAVED = 7072
+RAISED_TEMPLATE = TEMPLATE.with_name("raised_clock_control.blocks.xz")
+RAISED_SHA = "1ab6751b95634f61eabe69f252e07d166792dd66ad0ca4855230e1d265cef555"
+RAISED_BLOCKS_SAVED = 8232
 COUNTER_ACCESS = 128
 # The compact western bay stays 15 blocks behind the receipt crossing
 # at Z4600. East and uncovered taps still keep their full stair strip.
 SHELF_ACCESS = 32
 
 
-def _layout(folded, compact_clock, tall_clock=False, return_clock=False):
+def _layout(folded, compact_clock, tall_clock=False, return_clock=False, raised_clock=False):
+    if type(raised_clock) is not bool or (raised_clock and not return_clock):
+        raise ValueError("raised rows require the return controller")
     if type(return_clock) is not bool or (return_clock and not tall_clock):
         raise ValueError("return routing requires the tall controller")
     if tall_clock:
         if not (folded and compact_clock):
             raise ValueError("tall clock requires the compact folded source")
+        if raised_clock:
+            return RAISED_TEMPLATE, RAISED_SHA
         if return_clock:
             return RETURN_TEMPLATE, RETURN_SHA
         return TALL_TEMPLATE, TALL_SHA
@@ -603,6 +610,7 @@ class ClockControlPartition:
     stack_bay: bool = False
     east_stack_bay: bool = False
     return_clock: bool = False
+    raised_clock: bool = False
     top = TOP
 
     @property
@@ -796,7 +804,7 @@ class ClockControlPartition:
                 or parts["u_counter_release"].retimed_issue!=(self.raw_period_ticks==PROFILE_56)
                 or parts["u_raw_counter"].raw_period_ticks!=self.raw_period_ticks):
             raise ValueError("clock period differs from its physical startup or raw counter")
-        if sha256(self.layout).hexdigest() != _layout(self.folded,self.compact_clock,self.tall_clock,self.return_clock)[1]:
+        if sha256(self.layout).hexdigest() != _layout(self.folded,self.compact_clock,self.tall_clock,self.return_clock,self.raised_clock)[1]:
             raise ValueError("clock-control layout differs from its recorded placement")
         if self.compact_clock:
             with lzma.open(BytesIO(self.layout),"rb") as stream:
@@ -813,6 +821,7 @@ class ClockControlPartition:
                 if (child.folded != self.folded or child.compact_clock != self.compact_clock
                         or child.narrow_clock != self.narrow_clock
                         or child.tall_clock != self.tall_clock
+                        or child.raised_clock != self.raised_clock
                         or child.translation != self.translation):
                     raise ValueError("different clock and counter coordinate frames")
                 if self.folded and not getattr(self,"tall_clock",False):
@@ -947,6 +956,7 @@ class ClockControlPartition:
                 **({"stack_bay": True, "east_stack_bay": self.east_stack_bay,
                     "collision_boxes": [asdict(b) for b in self.collision_boxes]}
                    if self.stack_bay else {}),
+                **({"raised_clock":True,"raised_rows":self.metadata["raised_rows"]} if self.raised_clock else {}),
                 **({"return_clock":True,"return_routing":self.metadata["return_routing"]}
                    if self.return_clock else {}),
                 "compact_controller_corridors": self.metadata.get("corridors"),
@@ -956,7 +966,7 @@ class ClockControlPartition:
                 "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
-                "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock,self.tall_clock,self.return_clock)[1],
+                "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock,self.tall_clock,self.return_clock,self.raised_clock)[1],
                 **({"tall_clock":True,"counter_layout_sha256":children["u_raw_counter"]["layout_sha256"],
                     "control_overpass":self.metadata["overpass"]} if self.tall_clock else {}),
                 **({"narrow_clock":True,"counter_layout_sha256":raw_counter.NARROW_SHA}
@@ -1009,6 +1019,8 @@ class ClockControlPartition:
         expected = LITERAL_BLOCKS + speed_selector.NET_BLOCKS - COUNTER_BLOCKS + dict(self.children)["u_raw_counter"].literal_blocks
         if self.tall_clock:
             expected -= TALL_BLOCKS_SAVED + (RETURN_BLOCKS_SAVED if self.return_clock else 0)
+            if self.raised_clock:
+                expected -= RAISED_BLOCKS_SAVED
         elif self.folded:
             expected -= COMPACT_BLOCKS_SAVED if self.compact_clock else FOLDED_BLOCKS_SAVED
         if total != expected or routes+len(positions) != total:
@@ -1023,7 +1035,7 @@ class ClockControlPartition:
 
 def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285,
                         folded=False, compact_clock=False, narrow_clock=False, tall_clock=False,
-                        raw_period_ticks=RAW_PERIOD, return_clock=False):
+                        raw_period_ticks=RAW_PERIOD, return_clock=False, raised_clock=False):
     from ..bounded_system import place_startup_control, place_step_control
 
     oscillator_half_period(raw_period_ticks)
@@ -1039,7 +1051,9 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     source_identity = _identity(source)
     module, description = load_mapped_module(source, TOP)
     net_count = _binding(module)
-    template, digest = _layout(folded,compact_clock,tall_clock,return_clock)
+    template, digest = _layout(folded,compact_clock,tall_clock,return_clock,raised_clock)
+    if raised_clock and raw_period_ticks!=PROFILE_56:
+        raise ValueError("raised rows require the 56-tick return controller")
     if raw_period_ticks==PROFILE_56 and not return_clock:
         raise ValueError("56 ticks requires the return clock")
     if return_clock and raw_period_ticks not in (PROFILE_58,PROFILE_56):
@@ -1047,7 +1061,10 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     layout = template.read_bytes()
     if sha256(layout).hexdigest() != digest:
         raise ValueError("clock-control layout differs from its recorded placement")
-    if return_clock:
+    if raised_clock:
+        from .clock_raised import check_raised_step
+        check_raised_step(RETURN_TEMPLATE.read_bytes(),layout)
+    elif return_clock:
         from .clock_return import check_return_step
         check_return_step(TALL_TEMPLATE.read_bytes(),layout)
     elif tall_clock:
@@ -1076,7 +1093,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
             child = RawCounterPartition.from_mapped(children[name], origin=point, surface_y=surface_y,
                                                     maximum_y=maximum_y, folded=folded, compact_clock=compact_clock,
                                                     narrow_clock=narrow_clock, tall_clock=tall_clock,
-                                                    raw_period_ticks=raw_period_ticks)
+                                                    raw_period_ticks=raw_period_ticks,raised_clock=raised_clock)
         elif name == "u_counter_release":
             child = place_counter_release(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y,
                                           retimed_issue=raw_period_ticks==PROFILE_56)
@@ -1093,7 +1110,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
                                    tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count,
                                    folded=folded, compact_clock=compact_clock, narrow_clock=narrow_clock,
                                    tall_clock=tall_clock, raw_period_ticks=raw_period_ticks,
-                                   return_clock=return_clock)
+                                   return_clock=return_clock,raised_clock=raised_clock)
     result.audit()
     return result
 

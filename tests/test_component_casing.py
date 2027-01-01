@@ -34,7 +34,12 @@ def test_all_components_have_materials_rails_corners_and_tinted_panels():
         p = Vec3(i*32+3, 20, 3)
         regions.append(AppearanceRegion(name, Box(p,p.offset(9,9,9)), palette))
         blocks.append(Placement(p, SUPPORT, name))
-    assert len(regions) == 18
+    from shamaos.system_build import INPUT_HELPERS, PARTITION_SPECS, PRIVATE_BANKS
+    from shamaos.shell_partition import SHELL_LOGIC_INSTANCE
+    complete = ({k for k,_ in (*PARTITION_SPECS,*INPUT_HELPERS)}
+                | {k for row in PRIVATE_BANKS.values() for k in row}
+                | {"u_registers","u_panel_pulse",SHELL_LOGIC_INSTANCE})
+    assert {r.name for r in regions}==complete
     result, report = _run(AppearancePlan(tuple(regions)), blocks)
     assert all(report["region_blocks"].values())
     for region in regions:

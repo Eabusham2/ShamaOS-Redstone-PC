@@ -114,6 +114,10 @@ class _Case:
         if hi.x < x0 or hi.z < z0 or lo.x > x0+15 or lo.z > z0+15:
             return
         for z in range(max(lo.z, z0), min(hi.z, z0+15)+1):
+            if self.name=="u_registers:readout" and z==hi.z:
+                # The local 16 by 32 lamp grid faces south. Keep the
+                # opposite face and its color bands on the other sides.
+                continue
             dz = min(z-lo.z, hi.z-z)
             for x in range(max(lo.x, x0), min(hi.x, x0+15)+1):
                 dx = min(x-lo.x, hi.x-x)

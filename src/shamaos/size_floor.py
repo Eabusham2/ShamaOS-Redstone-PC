@@ -47,13 +47,16 @@ def _stored_clock(control, counter):
     rows = {}
     limits = None
     digest = sha256(counter).hexdigest()
-    tall = digest in (raw_counter.TALL_SHA,raw_counter.TALL_58_SHA,raw_counter.TALL_56_SHA)
+    raised = digest==raw_counter.RAISED_SHA
+    tall = raised or digest in (raw_counter.TALL_SHA,raw_counter.TALL_58_SHA,raw_counter.TALL_56_SHA)
     narrow = digest == raw_counter.NARROW_SHA
     compact = tall or narrow or digest == raw_counter.COMPACT_SHA
     folded = compact or digest == raw_counter.FOLDED_SHA
     for packed,source in ((control,clock_control),(counter,raw_counter)):
         required = source.COMPACT_SHA if compact else source.FOLDED_SHA if folded else source.TEMPLATE_SHA
-        if tall:
+        if raised:
+            required = source.RAISED_SHA
+        elif tall:
             required = digest if source is raw_counter else source.TALL_SHA
             if (source is clock_control and digest in (raw_counter.TALL_58_SHA,raw_counter.TALL_56_SHA)
                     and sha256(control).hexdigest()==clock_control.RETURN_SHA):
@@ -110,12 +113,16 @@ def _stored_clock(control, counter):
                 checked_alignments=256)
 
 
-def clock_size(*, compact_clock=False,narrow_clock=False,tall_clock=False,return_clock=False):
+def clock_size(*, compact_clock=False,narrow_clock=False,tall_clock=False,return_clock=False,raised_clock=False):
     from .hardware import clock_control,raw_counter
     if type(tall_clock) is not bool or (tall_clock and narrow_clock):
         raise ValueError("select only one compact counter pose")
     if type(return_clock) is not bool or (return_clock and not tall_clock):
         raise ValueError("return routing requires the tall controller")
+    if type(raised_clock) is not bool or raised_clock and not return_clock:
+        raise ValueError("raised rows require the return controller")
+    if raised_clock:
+        return dict(_stored_clock(clock_control.RAISED_TEMPLATE.read_bytes(),raw_counter.RAISED_TEMPLATE.read_bytes()))
     if return_clock:
         return dict(_stored_clock(clock_control.RETURN_TEMPLATE.read_bytes(),raw_counter.TALL_58_TEMPLATE.read_bytes()))
     if tall_clock:
@@ -128,18 +135,18 @@ def clock_size(*, compact_clock=False,narrow_clock=False,tall_clock=False,return
     return dict(_stored_clock(*(getattr(m,prefix).read_bytes() for m in (clock_control, raw_counter))))
 
 
-def clock_shift(translation, *, compact_clock=False,narrow_clock=False,tall_clock=False,return_clock=False):
+def clock_shift(translation, *, compact_clock=False,narrow_clock=False,tall_clock=False,return_clock=False,raised_clock=False):
     """Closest minimum, leaving the console clearance at least as large."""
-    counts = clock_size(compact_clock=compact_clock,narrow_clock=narrow_clock,tall_clock=tall_clock,return_clock=return_clock)["counts"]
+    counts = clock_size(compact_clock=compact_clock,narrow_clock=narrow_clock,tall_clock=tall_clock,return_clock=return_clock,raised_clock=raised_clock)["counts"]
     _,_,_,x,z = min((counts[(translation.x+dx)%16][(translation.z+dz)%16],
                      abs(dx)-dz,abs(dz),dx,dz) for dx in range(-8,8) for dz in range(-15,1))
     return x,z
 
 
 def minimum_machine_size(devices, *, compact_clock=False, narrow_clock=False, tall_clock=False,
-                         interleaved=False, return_clock=False):
+                         interleaved=False, return_clock=False,raised_clock=False):
     """A lower bound for the compact command with the pinned clock island."""
-    clock = clock_size(compact_clock=compact_clock,narrow_clock=narrow_clock,tall_clock=tall_clock,return_clock=return_clock)
+    clock = clock_size(compact_clock=compact_clock,narrow_clock=narrow_clock,tall_clock=tall_clock,return_clock=return_clock,raised_clock=raised_clock)
     clock.pop("counts")
     # With embedded devices their envelope can contain the clock. Never
     # add a second footprint or depth without a separating chunk boundary.

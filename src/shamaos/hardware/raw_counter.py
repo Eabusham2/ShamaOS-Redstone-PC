@@ -187,6 +187,10 @@ NARROW_TOP = 137
 TALL_TEMPLATE = TEMPLATE.with_name("tall_counter.blocks.xz")
 TALL_SHA = "09ee1a202b4b81b1ea95fe0ffa0d76a709d5195b24fe6bbd4c56ec3b43782359"
 TALL_LITERAL_BLOCKS = 1660938
+RAISED_SHIFT = 588
+RAISED_LITERAL_BLOCKS = 1615594
+RAISED_TEMPLATE = TEMPLATE.with_name("raised_56_counter.blocks.xz")
+RAISED_SHA = "2cd2216116855b1a63f8824904e1b147fa229248e830ef44a74aab3538026da5"
 TALL_56_TEMPLATE = TEMPLATE.with_name("tall_56_counter.blocks.xz")
 TALL_56_SHA = "6c46d2c6fa03c13f887d54395ff382d9853926e3a3ccad1d9fee13a7669459a2"
 TALL_58_TEMPLATE = TEMPLATE.with_name("tall_58_counter.blocks.xz")
@@ -206,10 +210,14 @@ RELEASE_GEOMETRY_SHA256 = "6862df7f4b29ac6fbb5e3d5a7b05615ab39adf403c1bbb7c936a0
 LITERAL_BLOCKS = 2088968
 
 
-def _layout(folded, compact_clock, narrow_clock=False, tall_clock=False, raw_period_ticks=RAW_PERIOD):
+def _layout(folded, compact_clock, narrow_clock=False, tall_clock=False, raw_period_ticks=RAW_PERIOD, raised_clock=False):
+    if type(raised_clock) is not bool or raised_clock and (not tall_clock or raw_period_ticks!=PROFILE_56):
+        raise ValueError("raised rows require the 56-tick tall counter")
     if tall_clock:
         if not (folded and compact_clock) or narrow_clock:
             raise ValueError("tall clock requires its matching folded controller")
+        if raised_clock:
+            return RAISED_TEMPLATE, RAISED_SHA
         if raw_period_ticks==PROFILE_56:
             return TALL_56_TEMPLATE, TALL_56_SHA
         if raw_period_ticks==PROFILE_58:
@@ -294,7 +302,8 @@ def _receipt_fingerprint(states):
 def _receipt_point(counter, point):
     """The two returned signals stay on the X=3500 reflection axis."""
     if getattr(counter,"tall_clock",False):
-        return Vec3(7000-point.x,point.y,point.z)
+        trim = RAISED_SHIFT if getattr(counter,"raised_clock",False) and point.x<0 else 0
+        return Vec3(7000-point.x-trim,point.y,point.z)
     return point
 
 
@@ -316,10 +325,13 @@ class RawCounterPartition:
     narrow_clock: bool = False
     tall_clock: bool = False
     raw_period_ticks: int = RAW_PERIOD
+    raised_clock: bool = False
     top = "shama_raw_counter"
 
     @property
     def literal_blocks(self):
+        if self.raised_clock:
+            return RAISED_LITERAL_BLOCKS
         if self.tall_clock:
             return TALL_LITERAL_BLOCKS
         if self.narrow_clock:
@@ -330,12 +342,12 @@ class RawCounterPartition:
 
     @classmethod
     def from_mapped(cls, mapped, *, origin, surface_y, maximum_y, folded=False, compact_clock=False, narrow_clock=False, tall_clock=False,
-                    raw_period_ticks=RAW_PERIOD):
+                    raw_period_ticks=RAW_PERIOD,raised_clock=False):
         source = Path(mapped).resolve()
         source_identity = _identity(source)
         module, description = load_mapped_module(source, cls.top)
         roles = _counter_cells(module)
-        template, digest = _layout(folded, compact_clock, narrow_clock, tall_clock, raw_period_ticks)
+        template, digest = _layout(folded, compact_clock, narrow_clock, tall_clock, raw_period_ticks,raised_clock)
         layout = template.read_bytes()
         if sha256(layout).hexdigest() != digest:
             raise ValueError("raw counter layout differs from its recorded placement")
@@ -352,7 +364,7 @@ class RawCounterPartition:
                  for pins in cell["connections"].values() for bit in pins if type(bit) is int}
         result = cls(source, description["container_sha256"], source_identity, layout, header,
                      roles, types, len(paths), translation, surface_y, maximum_y, folded, compact_clock, narrow_clock,
-                     tall_clock, raw_period_ticks)
+                     tall_clock, raw_period_ticks,raised_clock)
         result.audit()
         return result
 
@@ -395,7 +407,7 @@ class RawCounterPartition:
         oscillator_half_period(self.raw_period_ticks)
         if self.raw_period_ticks in (FAST_PERIOD,PROFILE_58,PROFILE_56) and not self.tall_clock:
             raise ValueError("short periods require the tall raw counter")
-        if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock, self.narrow_clock, self.tall_clock, self.raw_period_ticks)[1]:
+        if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock, self.narrow_clock, self.tall_clock, self.raw_period_ticks, self.raised_clock)[1]:
             raise ValueError("raw counter layout differs from its recorded placement")
         if (_identity(self.mapped) != self.source_identity
                 or sha256(self.mapped.read_bytes()).hexdigest() != self.source_digest
@@ -429,6 +441,12 @@ class RawCounterPartition:
                             or stacked.get("bridge_count") != 24):
                         raise ValueError("inconsistent tall counter binding")
                     lower, upper = [3275,-60,3717], [7124,281,5533]
+                    if self.raised_clock:
+                        upper[0] -= RAISED_SHIFT
+                        receipt = self.metadata.get("raised_rows",{})
+                        if (receipt.get("original_sha")!=TALL_56_SHA or receipt.get("trim")!=RAISED_SHIFT
+                                or receipt.get("saved")!=TALL_LITERAL_BLOCKS-RAISED_LITERAL_BLOCKS):
+                            raise ValueError("unexpected raised counter binding")
                 elif self.narrow_clock:
                     stacked = self.metadata.get("stacking", {})
                     if (stacked.get("source_sha256") != COMPACT_SHA
@@ -495,7 +513,8 @@ class RawCounterPartition:
                 "net_count":self.net_count,"routing_tracks":16*self.metadata["digit_router_tracks"],
                 "strategy":"native-zero-initialized-binary-counter",
                 "bounds":asdict(self.bounds),"literal_blocks":self.literal_blocks,
-                "mapped_source_sha256":self.source_digest,"layout_sha256":_layout(self.folded,self.compact_clock,self.narrow_clock,self.tall_clock,self.raw_period_ticks)[1],
+                "mapped_source_sha256":self.source_digest,"layout_sha256":_layout(self.folded,self.compact_clock,self.narrow_clock,self.tall_clock,self.raw_period_ticks,self.raised_clock)[1],
+                **({"raised_rows":self.metadata["raised_rows"]} if self.raised_clock else {}),
                 **({"counter_levels":self.metadata["stacking"]} if self.narrow_clock or self.tall_clock else {}),
                 **({"compact_routes":self.metadata["compaction"]} if self.compact_clock else {}),
                 **({"folded_routes":self.metadata["folded"], "folded_native_runtime_verified":False}
@@ -522,7 +541,9 @@ class RawCounterPartition:
         kinds = Counter()
         literal_cells = 0
         mirrors = self.metadata.get("stacking", {}).get("mirrored_digits", ())
-        reflected = {cell for role,cell in self.role_to_cell.items() if role.partition(".")[0] in mirrors}
+        flips = self.metadata.get("raised_rows",{}).get("role_flips",())
+        reflected = {cell for role,cell in self.role_to_cell.items()
+                     if (role.partition(".")[0] in mirrors)!=(role in flips)}
         if self.tall_clock:
             reflected.update(self.role_to_cell[k] for k in ("cleared_valid","cleared_ticket"))
         def count_cell(kind, origin, rotation=0, mirror=False):

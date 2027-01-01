@@ -1,0 +1,141 @@
+{
+  "scope": "Real-vector motherboard sketches and focused isolated native proof. No world or complete-machine validation.",
+  "original": {
+    "nets": 2890,
+    "unique_endpoints": 6432,
+    "tracks": 1496,
+    "emitted_route_placements": 49750842,
+    "exact_chunk_count": 209046,
+    "maximum_single_net_repeater_ticks": 2900,
+    "track_z_bounds": [
+      -3723,
+      1035
+    ],
+    "wire_steps": 24866099,
+    "fixed": 846,
+    "verified_shared_columns": 612,
+    "rf_operands": {
+      "signals": 320,
+      "maximum": 1209,
+      "sum": 165810
+    },
+    "rf_r15": {
+      "signals": 32,
+      "maximum": 1550,
+      "sum": 37090
+    },
+    "rf_read_a": {
+      "signals": 32,
+      "maximum": 1363,
+      "sum": 40064
+    },
+    "rf_read_b": {
+      "signals": 32,
+      "maximum": 1496,
+      "sum": 39651
+    },
+    "rf_read_d": {
+      "signals": 32,
+      "maximum": 1534,
+      "sum": 40955
+    }
+  },
+  "local_readout": {
+    "nets": 2730,
+    "unique_endpoints": 5760,
+    "tracks": 1229,
+    "emitted_route_placements": 41852338,
+    "exact_chunk_count": 195271,
+    "maximum_single_net_repeater_ticks": 2898,
+    "track_z_bounds": [
+      -3714,
+      1035
+    ],
+    "wire_steps": 20917679,
+    "fixed": 846,
+    "verified_shared_columns": 612,
+    "rf_operands": {
+      "signals": 320,
+      "maximum": 1156,
+      "sum": 149194
+    },
+    "rf_r15": {
+      "signals": 32,
+      "maximum": 1371,
+      "sum": 31215
+    },
+    "rf_read_a": {
+      "signals": 32,
+      "maximum": 1146,
+      "sum": 29600
+    },
+    "rf_read_b": {
+      "signals": 32,
+      "maximum": 1182,
+      "sum": 29337
+    },
+    "rf_read_d": {
+      "signals": 32,
+      "maximum": 1297,
+      "sum": 32942
+    }
+  },
+  "panel": {
+    "field": "debug_registers",
+    "columns": 16,
+    "rows": 32,
+    "order": "32*register+bit",
+    "face": "south",
+    "register_step": [
+      8,
+      0,
+      0
+    ],
+    "bit_step": [
+      0,
+      8,
+      0
+    ],
+    "first_port": {
+      "x": -5379,
+      "y": -54,
+      "z": 750
+    },
+    "first_lamp": {
+      "x": -5374,
+      "y": -51,
+      "z": 750
+    },
+    "last_lamp": {
+      "x": -5254,
+      "y": 197,
+      "z": 750
+    },
+    "viewing_eye": {
+      "x": -5314,
+      "y": -51,
+      "z": 836
+    },
+    "viewing_step": [
+      0,
+      8,
+      0
+    ],
+    "viewing_direction": "north",
+    "viewing_depth": 96,
+    "lamps": 512,
+    "local_only": 160,
+    "cpu_taps": 352,
+    "literal_blocks": 5632,
+    "wire_steps": 3072,
+    "repeaters": 512
+  },
+  "wire_steps_saved_including_local_taps": 3945348,
+  "cpu_register_wire_ticks": {
+    "paths": 688,
+    "shorter": 468,
+    "unchanged": 220,
+    "longer": 0,
+    "sum_saved": 71732
+  }
+}

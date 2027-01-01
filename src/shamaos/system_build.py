@@ -11,7 +11,7 @@ from .hardware.controls import control_ports
 from .hardware.debug import debug_ports,iter_debug_panel
 from .hardware.display import LampPanelSpec, panel_ports
 from .hardware.external_router import ExternalNet, iter_external_router
-from .hardware.interfaces import RoutingInterfaces, system_routing_interfaces
+from .hardware.interfaces import RoutingInterfaces, system_routing_interfaces as _full_device_interfaces
 from .hardware.memory import MemoryFabricSpec
 from .hardware.memory_backbone import fabric_tile_ports, iter_memory_backbone
 from .layout import MachineGeometry, debug_origin, default_origins, memory_specs, vram_spec
@@ -657,6 +657,46 @@ def _oscillator_contract(routing, origin, period):
     return replace(routing,obstacles=tuple(changes.get(b,b) for b in routing.obstacles))
 
 
+def system_routing_interfaces(geometry,inputs,outputs,*,clock_origin,constant_high):
+    """Rebind the console face when the register file owns its readout."""
+    result = _full_device_interfaces(geometry,inputs,outputs,clock_origin=clock_origin,constant_high=constant_high)
+    if not getattr(geometry,"register_panel",False):
+        return result
+    if "debug_registers" in outputs or "input_capture_busy" not in outputs:
+        raise ValueError("inconsistent local and remote debug outputs")
+    origin = debug_origin(geometry,default_origins(geometry).input)
+    fields = dict(display_signals=True,capture_signal=True)
+    previous = debug_ports(origin,**fields)
+    face = debug_ports(origin,register_panel=True,**fields)
+    access = result.access.copy()
+    for points in previous.values():
+        for pin in points:
+            if access.pop(pin,None)!=("wall-south",):
+                raise ValueError("missing console readout contact")
+    for points in face.values():
+        for pin in points:
+            if pin in access:
+                raise ValueError("console readout touches another device")
+            access[pin] = ("wall-south",)
+    rest = tuple(op for op in result.obstacles if not op.component.startswith("debug-panel:"))
+    if len(result.obstacles)-len(rest)!=sum(map(len,previous.values()))*6:
+        raise ValueError("incomplete console readout geometry")
+    return replace(result,access=access,obstacles=(*rest,*iter_debug_panel(origin,register_panel=True,**fields)))
+
+
+def _register_readout(logic,geometry):
+    """Recover the indicators from the exact physical register geometry."""
+    if not getattr(geometry,"register_panel",False):
+        return None
+    from .hardware.register_panel import PanelRegisters
+    bank = dict(logic.partitions).get("u_registers")
+    if (not isinstance(bank,PanelRegisters) or "debug_registers" in logic.output_ports
+            or logic.shell.source.get("local_register_lamps")!=512
+            or len(set(bank.panel_ports))!=512 or len(set(bank.panel_lamps))!=512):
+        raise ValueError("missing register indicators or duplicated exterior register bus")
+    return bank
+
+
 def prepare_system(
     config: dict,
     *,
@@ -701,6 +741,10 @@ def prepare_system(
     routing = system_routing_interfaces(g, inputs, outputs, clock_origin=clock_origin, constant_high=constant_high)
     metadata.update(logic=logic.manifest(),
                     logic_backend=config.get("generator", {}).get("logic_backend", "flat"))
+    panel = _register_readout(logic,g)
+    if panel is not None:
+        metadata["debug_panel"]["debug_registers"] = [asdict(p) for p in panel.panel_ports]
+        metadata["register_panel"] = panel.panel_manifest()
     prepared = PreparedSystem(
         logic=logic,
         nets=nets,
@@ -762,7 +806,7 @@ def _device_netlist(g, inputs, outputs):
     nets.append(ExternalNet("manual_step",controls.step,(_require_port(inputs,"step_button",1)[0],)))
     buffered = "input_capture_busy" in outputs
     diagnostics=debug_ports(debug_origin(g, origins.input), display_signals=g.compact_regular_layout or buffered,
-                            capture_signal=buffered)
+                            capture_signal=buffered,register_panel=getattr(g,"register_panel",False))
     for name,pins in diagnostics.items():
         nets.extend(_vector_nets(name,_require_port(outputs,name,len(pins)),pins))
 
@@ -917,8 +961,16 @@ def check_device_connections(prepared):
         raise ValueError("unexpected external device binding")
     if prepared.fabric_routes is not None and prepared.fabric_routes.nets != prepared.nets:
         raise ValueError("preplanned device wiring changed")
-    return {"shell_bits": len(ports), "device_contacts": len(connected) - len(ports),
-            "external_nets": len(names), "unwired_shell_bits": 0}
+    counts = {"shell_bits": len(ports), "device_contacts": len(connected) - len(ports),
+              "external_nets": len(names), "unwired_shell_bits": 0}
+    panel = _register_readout(prepared.logic,prepared.device_geometry)
+    if panel is not None:
+        if (prepared.metadata.get("register_panel")!=panel.panel_manifest()
+                or prepared.metadata.get("debug_panel",{}).get("debug_registers")
+                !=[asdict(p) for p in panel.panel_ports]):
+            raise ValueError("register readout was moved or reordered")
+        counts["local_register_lamps"] = len(panel.panel_ports)
+    return counts
 
 
 def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None):
@@ -986,7 +1038,7 @@ def iter_system_infrastructure(
     yield from iter_clock(prepared.clock_origin,raw_period_ticks=period)
     buffered = "input_capture_busy" in prepared.logic.output_ports
     yield from iter_debug_panel(debug_origin(g, origins.input), display_signals=g.compact_regular_layout or buffered,
-                                capture_signal=buffered)
+                                capture_signal=buffered,register_panel=getattr(g,"register_panel",False))
 
     from .hardware.interfaces import iter_constant_high
     yield from iter_constant_high(prepared.constant_high)

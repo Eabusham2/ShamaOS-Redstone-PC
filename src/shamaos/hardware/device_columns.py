@@ -49,7 +49,15 @@ def device_columns(geometry, inputs, outputs):
     """
     banks = (inputs,outputs)
     spec = tuple(tuple((k,len(v)) for k,v in sorted(bank.items())) for bank in banks)
+    local = getattr(geometry,"processor_flash",False) and "debug_registers" not in outputs
+    if local:
+        # The 512 taps terminate on the register file. Keep all other
+        # contacts on their existing X lanes, including the screen and
+        # the two extremes used to align the embedded memory banks.
+        spec = spec[0],tuple(sorted((*spec[1],("debug_registers",512))))
     template = _column_template(geometry,spec)
+    if local:
+        template = tuple((pin,x) for pin,x in template if pin[1]!="debug_registers")
     slots = {banks[side][key][bit]:x for (side,key,bit),x in template}
     if len(slots) != len(template):
         raise ValueError("device connections share a physical pin")

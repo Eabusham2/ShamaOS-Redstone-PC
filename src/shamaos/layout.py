@@ -6,7 +6,7 @@ import math
 
 from .hardware.display import LampPanelSpec, panel_bounds, panel_route_access
 from .hardware.clock import CLOCK_BOUNDS, system_clock_origin
-from .hardware.debug import DEBUG_BOUNDS
+from .hardware.debug import DEBUG_BOUNDS,CONSOLE_BOUNDS
 from .hardware.controls import control_bounds, control_collision_bounds, control_interaction_descriptor
 from .hardware.memory import MemoryBankSpec, MemoryFabricSpec, StaggeredMemoryBankSpec, bank_ports
 from .hardware.memory_backbone import BINARY_ROW_X_OFFSET, StackedMemoryFabricSpec, decoder_offset
@@ -126,9 +126,12 @@ class OutletGeometry(MachineGeometry):
     processor_ram: bool = False
     processor_flash: bool = False
     graphics_socket: bool = False
+    register_panel: bool = False
 
     def __post_init__(self):
         super().__post_init__()
+        if type(self.register_panel) is not bool or self.register_panel and not self.graphics_socket:
+            raise ValueError('the local register panel needs the integrated graphics layout')
         from .storage_stacks import validate_outlets
         validate_outlets(self)
 
@@ -138,11 +141,11 @@ def _geometry_fields(g):
 
 
 def with_memory_outlets(g: MachineGeometry, *, cache, vram, stacked=False, processor_ram=False,
-                        processor_flash=False,graphics_socket=False) -> OutletGeometry:
+                        processor_flash=False,graphics_socket=False,register_panel=False) -> OutletGeometry:
     """Use (minimum X, minimum Z) offsets from g.origin for the two low stacks."""
     return OutletGeometry(**_geometry_fields(g), memory_outlets=(cache, vram),stacked_outlets=stacked,
                           processor_ram=processor_ram,processor_flash=processor_flash,
-                          graphics_socket=graphics_socket)
+                          graphics_socket=graphics_socket,register_panel=register_panel)
 
 
 def geometry_from_hardware(hardware: dict) -> MachineGeometry:
@@ -723,7 +726,8 @@ def plan_machine(g: MachineGeometry, *, origins: PhysicalOrigins | None = None) 
     ))
 
     for name, origin, bounds in (
-        ("debug-panel", debug_origin(g, origins.input), DEBUG_BOUNDS),
+        ("debug-panel", debug_origin(g, origins.input),
+         CONSOLE_BOUNDS if getattr(g,"register_panel",False) else DEBUG_BOUNDS),
         ("clock", system_clock_origin(origins.input), CLOCK_BOUNDS),
     ):
         plan.add(ComponentPlan(name, Box(origin.offset(*bounds[0]), origin.offset(*bounds[1])),

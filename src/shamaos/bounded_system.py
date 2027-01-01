@@ -423,6 +423,11 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
     every associated endpoint and constant tie moves with the same vector.
     """
     partitions = dict(partitions)
+    if getattr(device_geometry,"register_panel",False):
+        from .hardware.register_panel import with_register_panel
+        if height_buses!="central-rows" or "u_registers" not in partitions:
+            raise ValueError("local register lamps require the shared physical file and central controller")
+        partitions["u_registers"] = with_register_panel(partitions["u_registers"])
     if not partitions or any(not name or name.startswith("\\") for name in partitions):
         raise ValueError("canonical complete shell partition bindings are required")
     if front_clearance < 16:
@@ -485,6 +490,10 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
                 or graphics!=getattr(device_geometry,"graphics_socket",False)):
             raise ValueError("processor storage placement differs from its connector group")
         physical = connect_at_adapter(physical,partitions,local_stores(device_geometry))
+        if getattr(device_geometry,"register_panel",False):
+            from .hardware.register_panel import bind_register_panel
+            physical = bind_register_panel(physical,partitions["u_registers"],partitions["u_cpu"])
+            source["local_register_lamps"] = len(partitions["u_registers"].panel_lamps)
     local = tuple(physical._iter_local_placements("shell-native"))
     edge = max([*(box.max.z for box in boxes), *(block.pos.z for block in local)])
     contracts = [p.routing_interfaces() for p in partitions.values()]

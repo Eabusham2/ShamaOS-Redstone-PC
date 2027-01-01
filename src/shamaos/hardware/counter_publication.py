@@ -120,12 +120,13 @@ def _walk(network, start, stops):
 def _pins(header,roles):
     pins = {}
     mirrored=header.get("stacking",{}).get("mirrored_digits",())
+    flips=header.get("raised_rows",{}).get("role_flips",())
     def register(name,origin,kind,turn=0,mirror=False):
         for key,point in template_for(kind).pins.items():
             p = rotate_point(point,turn)
             pins[name,key] = _key(origin[0]+(-p.x if mirror else p.x),origin[1]+p.y,origin[2]+p.z)
     for name,kind in roles:
-        register(name,header["logical_cell_origins"][name],kind,mirror=name.partition(".")[0] in mirrored)
+        register(name,header["logical_cell_origins"][name],kind,mirror=(name.partition(".")[0] in mirrored)!=(name in flips))
     for i,row in enumerate(header["auxiliary"]):
         register(i,row["origin"],row["type"],row["rotation"],row.get("mirror",False))
     for k,point in header["source"].items():
@@ -140,7 +141,7 @@ def _pins(header,roles):
 @lru_cache(maxsize=3)
 def _trace(blob,roles):
     digest = sha256(blob).hexdigest()
-    if digest not in (raw_counter.FOLDED_SHA, raw_counter.COMPACT_SHA, raw_counter.NARROW_SHA, raw_counter.TALL_SHA, raw_counter.TALL_58_SHA, raw_counter.TALL_56_SHA):
+    if digest not in (raw_counter.FOLDED_SHA, raw_counter.COMPACT_SHA, raw_counter.NARROW_SHA, raw_counter.TALL_SHA, raw_counter.TALL_58_SHA, raw_counter.TALL_56_SHA, raw_counter.RAISED_SHA):
         raise ValueError("unrecognized counter publication circuit")
     data,records = lzma.decompress(blob).split(b"\n",1)
     header = json.loads(data)

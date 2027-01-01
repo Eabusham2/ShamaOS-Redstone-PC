@@ -54,10 +54,12 @@ def _check_packed(controller,counter,east):
     """Scan both immutable templates once, including supports and turns."""
     from . import clock_control as clock, raw_counter as raw, speed_selector
 
-    shorter = sha256(controller).hexdigest()==clock.RETURN_SHA
-    if shorter and (east or sha256(counter).hexdigest() not in (raw.TALL_58_SHA,raw.TALL_56_SHA)):
+    raised = sha256(controller).hexdigest()==clock.RAISED_SHA
+    shorter = raised or sha256(controller).hexdigest()==clock.RETURN_SHA
+    if shorter and (east or not raised and sha256(counter).hexdigest() not in (raw.TALL_58_SHA,raw.TALL_56_SHA)):
         raise ValueError("the return clock has only a west stack bay")
-    bounds = Box(Vec3(3275,-60,3717),Vec3(7194,281,5533 if shorter else 5886))
+    east_x = 7194-raw.RAISED_SHIFT if raised else 7194
+    bounds = Box(Vec3(3275,-60,3717),Vec3(east_x,281,5533 if shorter else 5886))
     guard = padded(opening(bounds,east=east))
     # A wire-only recess behind the existing upper opening. The west
     # edge retains the full height of the timing lines at X+281.
@@ -68,6 +70,8 @@ def _check_packed(controller,counter,east):
     for blob,source in ((controller,clock),(counter,raw)):
         allowed = ((raw.TALL_SHA,raw.TALL_58_SHA,raw.TALL_56_SHA) if source is raw
                    else (clock.RETURN_SHA if shorter else clock.TALL_SHA,))
+        if raised:
+            allowed = (raw.RAISED_SHA,) if source is raw else (clock.RAISED_SHA,)
         if sha256(blob).hexdigest() not in allowed:
             raise ValueError("stack bay requires both pinned tall clock templates")
         head,records = lzma.decompress(blob).split(b"\n",1)
