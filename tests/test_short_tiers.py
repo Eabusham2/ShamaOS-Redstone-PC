@@ -87,6 +87,25 @@ def test_pitch_two_obstruction_can_block_both_adjacent_lanes():
         _blocked_leads([],p,90,72,46,58,-1,pitch=1)
 
 
+def test_homogeneous_debug_rows_can_face_the_panel_without_reversing_other_cpu_pins():
+    def box(z):
+        return Box(Vec3(0,0,z-12),Vec3(100,75,z))
+    status = (Vec3(3,52,-80),Vec3(5,52,-80),Vec3(3,56,-80))
+    mixed = Vec3(9,56,-80)
+    data = (Vec3(9,6,221),Vec3(11,6,221))
+    parts = dict(u_cpu=SimpleNamespace(bounds=box(-80),input_ports={"other":(mixed,)},
+                                        output_ports={"debug_sha_state":status}),
+                 u_gpu=SimpleNamespace(bounds=box(-440)),u_registers=SimpleNamespace(bounds=box(72)),
+                 u_display_bridge=SimpleNamespace(bounds=box(221),output_ports={"row_data":data}),
+                 u_clock_control=SimpleNamespace(collision_boxes=(box(-500),),input_ports={},
+                                                  output_ports={"core_clk":(Vec3(3,5,-500),)}))
+    args = parts,Vec3(0,281,0)
+    normal = processor_approach(*args,layered="graphics-row")
+    directed = processor_approach(*args,layered="direct-rows")
+    assert normal.row_outputs==directed.row_outputs==set(data)
+    assert not normal.debug_rows and directed.debug_rows==set(status[:2])
+
+
 @pytest.mark.parametrize("pitch", [2,3])
 @pytest.mark.parametrize("layers", [3,4])
 def test_short_front_has_full_contact_inventory_and_shorter_safe_paths(pitch,layers):

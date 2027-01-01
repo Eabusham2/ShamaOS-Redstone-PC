@@ -239,8 +239,28 @@ def _ordered_rows(lines, columns, level, targets):
                 break
 
 
+def _alternate_rise(pool,spare,p,level,owner,start,order,volumes,arms,boxes):
+    """Try unclaimed columns on both sides of a blocked direct turn.
+
+    Reserve the original fallback until a complete replacement clears
+    the other terminals. Skip increasingly wide neighboring intervals
+    after each failed pair. Later passes still check all programmed taps.
+    """
+    a,b = p.x-6,p.x+6
+    for jump in (8,32,0):
+        a,b = spare._free(spare.left,a),spare._free(spare.right,b)
+        for x in sorted((a,b),key=lambda t:(abs(t-p.x),t)):
+            lead = _try_level(p,x,level,owner,start,order,pool,volumes,arms=arms,short_boxes=boxes)
+            if lead is not None:
+                spare.reserve(x)
+                return lead
+        a,b = a-jump,b+jump
+    return None
+
+
 def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maximum_y,*,first_z,
-                 targets=None,tiers=None,flexible=False,short_rises=False,row_outputs=frozenset()):
+                 targets=None,tiers=None,flexible=False,short_rises=False,row_outputs=frozenset(),
+                 debug_rows=frozenset()):
     """Reserve independent X runs in stacked layers of a south-facing connector.
 
     An unsuccessful attempt cannot claim a pin or change a reservation. All
@@ -272,8 +292,16 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
         _rise_order(lines,columns)
         boxes = tuple(boxes)
     volumes = _VolumeIndex(boxes)
+    spare = None
+    if debug_rows and short_rises:
+        from .parent_density import _Columns
+        spare = _Columns(2)
+        for x in sorted(set(columns.values())|pool.branch_x):
+            spare.reserve(x)
     edge = max(p.z for p in lines)
     def heading(p):
+        if flexible and p in debug_rows and p in targets and targets[p].branch_x>p.x:
+            return 1
         if flexible and p in row_outputs and p in targets and targets[p].branch_x<p.x:
             return -1
         return 1 if columns[p]>p.x else -1
@@ -308,6 +336,10 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
                     lead = _try_level(p,x,branch_y,owners[p],start,position,pool,volumes,
                                       target=None if flexible else target,arms=arms,
                                       short_boxes=boxes if short_rises else None)
+                if lead is None and spare is not None:
+                    lead = _alternate_rise(pool,spare,p,branch_y,owners[p],start,position,volumes,arms,boxes)
+                    if lead is not None:
+                        columns[p] = lead.branch_x
             finally:
                 pool.blocked_wires.add(p)
             if lead is not None:

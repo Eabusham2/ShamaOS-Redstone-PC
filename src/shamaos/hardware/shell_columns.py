@@ -108,6 +108,7 @@ class Approach:
     short_rises: bool = False
     stack_contacts: frozenset = frozenset()
     row_outputs: frozenset = frozenset()
+    debug_rows: frozenset = frozenset()
 
 
 def processor_approach(parts,origin,*,layered=False,nets=()):
@@ -115,7 +116,7 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
     front = origin.z-50 if layered else None
     from .column_pairs import contacts
     pairs = contacts(nets) if layered=="paired" else ()
-    short_rises = layered in ("short-tiers","graphics-row")
+    short_rises = layered in ("short-tiers","graphics-row","direct-rows")
     tiers = (origin.y-70,origin.z+590) if layered=="tiers" or short_rises else None
     ordered = layered in ("ordered","paired","tiers") or short_rises
     rear = None
@@ -137,15 +138,23 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
                            for pins in ports.values() for p in pins)
         if len(stacks)!=146 or not short_rises:
             raise ValueError("incomplete clock bay contacts")
-    rows = frozenset()
-    if layered=="graphics-row":
+    rows,debug = frozenset(),frozenset()
+    if layered in ("graphics-row","direct-rows"):
         # The low display strips put data on the west and GPU feeds
         # on the east. Keep this order when joining the front outputs.
         display = parts["u_display_bridge"]
         rows = frozenset(p for p in display.output_ports["row_data"] if p.y<=display.bounds.min.y+150)
+    if layered=="direct-rows":
+        # A homogeneous row can face the debug panel directly. Mixed
+        # rows need their initial directions to keep neighboring exits.
+        unit = parts["u_cpu"]
+        state = frozenset(unit.output_ports["debug_sha_state"])
+        shared = {p.y for ports in (unit.input_ports,unit.output_ports)
+                  for group in ports.values() for p in group if p not in state}
+        debug = frozenset(p for p in state if p.y not in shared)
     return Approach(first,west,front,pairs,rear,ordered,tiers,
                     high_first=getattr(clock,"tall_clock",False),short_rises=short_rises,
-                    stack_contacts=stacks,row_outputs=rows)
+                    stack_contacts=stacks,row_outputs=rows,debug_rows=debug)
 
 
 def align_columns(columns,level,front):
@@ -320,7 +329,8 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
     if approach.pairs:
         from .column_pairs import partners
         targets = partners(approach.pairs,exits,set(free)-set(clock_pins),access=access,
-                           level=branch_y,owners=endpoint_bounds,first_z=approach.front)
+                           level=branch_y,owners=endpoint_bounds,
+                           first_z=approach.front-(30 if approach.debug_rows else 0))
     # A dense array has many distinct high and low outlets in the very
     # same X lane. Reserve a private fallback for each one. Omitting the
     # target pins here reshuffles even unrelated rows behind the memory.
@@ -357,7 +367,8 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         stacked = height_buses(free,columns,access,branch_y,endpoint_bounds,boxes,pool,
                                minimum_y,maximum_y,first_z=approach.front-(30 if approach.tiers else 0),
                                targets=targets or None,tiers=approach.tiers,flexible=flexible,
-                               short_rises=approach.short_rises,row_outputs=approach.row_outputs)
+                               short_rises=approach.short_rises,row_outputs=approach.row_outputs,
+                               debug_rows=approach.debug_rows)
         free = [p for p in free if p not in stacked]
         exits.update(stacked)
     # If a facing approach has a blocked turn, give it another private X

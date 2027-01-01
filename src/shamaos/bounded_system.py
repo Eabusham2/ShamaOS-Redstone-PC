@@ -474,13 +474,14 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         physical = receipt_row(physical)
     if close_tracks:
         physical = replace(physical, track_pitch=3)
-    docked = height_buses in ("local-banks","processor-ram","processor-storage","graphics-row")
+    graphics = height_buses in ("graphics-row","direct-rows")
+    docked = graphics or height_buses in ("local-banks","processor-ram","processor-storage")
     banks = None
     if docked:
         from .hardware.local_banks import connect_at_adapter,local_stores
         if ((height_buses!="local-banks")!=getattr(device_geometry,"processor_ram",False)
-                or (height_buses in ("processor-storage","graphics-row"))!=getattr(device_geometry,"processor_flash",False)
-                or (height_buses=="graphics-row")!=getattr(device_geometry,"graphics_socket",False)):
+                or (graphics or height_buses=="processor-storage")!=getattr(device_geometry,"processor_flash",False)
+                or graphics!=getattr(device_geometry,"graphics_socket",False)):
             raise ValueError("processor storage placement differs from its connector group")
         physical = connect_at_adapter(physical,partitions,local_stores(device_geometry))
     local = tuple(physical._iter_local_placements("shell-native"))
@@ -540,7 +541,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
                                 compact_links=compact_links, from_east=from_east,
                                 clock_first=west_front, column_center=column_center, column_pitch=column_pitch,
-                                height_buses=("graphics-row" if height_buses=="graphics-row" else
+                                height_buses=(height_buses if graphics else
                                               "short-tiers" if height_buses in ("processor-ram","processor-storage") else
                                               "tiers" if docked else height_buses),local_banks=banks)
         except ValueError as exc:
