@@ -47,14 +47,14 @@ def _stored_clock(control, counter):
     rows = {}
     limits = None
     digest = sha256(counter).hexdigest()
-    tall = digest == raw_counter.TALL_SHA
+    tall = digest in (raw_counter.TALL_SHA,raw_counter.TALL_58_SHA)
     narrow = digest == raw_counter.NARROW_SHA
     compact = tall or narrow or digest == raw_counter.COMPACT_SHA
     folded = compact or digest == raw_counter.FOLDED_SHA
     for packed,source in ((control,clock_control),(counter,raw_counter)):
         required = source.COMPACT_SHA if compact else source.FOLDED_SHA if folded else source.TEMPLATE_SHA
         if tall:
-            required = source.TALL_SHA
+            required = digest if source is raw_counter else source.TALL_SHA
         elif narrow and source is raw_counter:
             required=raw_counter.NARROW_SHA
         if sha256(packed).hexdigest() != required:

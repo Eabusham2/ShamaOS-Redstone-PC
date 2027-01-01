@@ -10,7 +10,7 @@ from struct import Struct
 
 from ..model import BlockState, Box, Placement, Vec3
 from ..worldio import validate_position
-from .clock import FAST_PERIOD, RAW_PERIOD, oscillator_half_period
+from .clock import FAST_PERIOD, PROFILE_58, RAW_PERIOD, oscillator_half_period
 from .interfaces import RoutingInterfaces
 from .logic import template_for
 from .memory import DUST, SUPPORT, repeater
@@ -187,6 +187,8 @@ NARROW_TOP = 137
 TALL_TEMPLATE = TEMPLATE.with_name("tall_counter.blocks.xz")
 TALL_SHA = "09ee1a202b4b81b1ea95fe0ffa0d76a709d5195b24fe6bbd4c56ec3b43782359"
 TALL_LITERAL_BLOCKS = 1660938
+TALL_58_TEMPLATE = TEMPLATE.with_name("tall_58_counter.blocks.xz")
+TALL_58_SHA = "a65cd9a8cae008be41e6514fbdad6a627b324723ebb0d9e82d643d897ba4aeb5"
 RECORD = Struct("<hhhH")
 RECEIPT_CLOCK = Vec3(-42,-59,412)
 RECEIPT_VALID = Vec3(-32,-59,412)
@@ -201,10 +203,12 @@ RELEASE_GEOMETRY_SHA256 = "6862df7f4b29ac6fbb5e3d5a7b05615ab39adf403c1bbb7c936a0
 LITERAL_BLOCKS = 2088968
 
 
-def _layout(folded, compact_clock, narrow_clock=False, tall_clock=False):
+def _layout(folded, compact_clock, narrow_clock=False, tall_clock=False, raw_period_ticks=RAW_PERIOD):
     if tall_clock:
         if not (folded and compact_clock) or narrow_clock:
             raise ValueError("tall clock requires its matching folded controller")
+        if raw_period_ticks==PROFILE_58:
+            return TALL_58_TEMPLATE, TALL_58_SHA
         return TALL_TEMPLATE, TALL_SHA
     if narrow_clock:
         if not (folded and compact_clock):
@@ -326,7 +330,7 @@ class RawCounterPartition:
         source_identity = _identity(source)
         module, description = load_mapped_module(source, cls.top)
         roles = _counter_cells(module)
-        template, digest = _layout(folded, compact_clock, narrow_clock, tall_clock)
+        template, digest = _layout(folded, compact_clock, narrow_clock, tall_clock, raw_period_ticks)
         layout = template.read_bytes()
         if sha256(layout).hexdigest() != digest:
             raise ValueError("raw counter layout differs from its recorded placement")
@@ -384,9 +388,9 @@ class RawCounterPartition:
 
     def audit(self):
         oscillator_half_period(self.raw_period_ticks)
-        if self.raw_period_ticks==FAST_PERIOD and not self.tall_clock:
-            raise ValueError("64 ticks requires the tall raw counter")
-        if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock, self.narrow_clock, self.tall_clock)[1]:
+        if self.raw_period_ticks in (FAST_PERIOD,PROFILE_58) and not self.tall_clock:
+            raise ValueError("short periods require the tall raw counter")
+        if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock, self.narrow_clock, self.tall_clock, self.raw_period_ticks)[1]:
             raise ValueError("raw counter layout differs from its recorded placement")
         if (_identity(self.mapped) != self.source_identity
                 or sha256(self.mapped.read_bytes()).hexdigest() != self.source_digest
@@ -486,7 +490,7 @@ class RawCounterPartition:
                 "net_count":self.net_count,"routing_tracks":16*self.metadata["digit_router_tracks"],
                 "strategy":"native-zero-initialized-binary-counter",
                 "bounds":asdict(self.bounds),"literal_blocks":self.literal_blocks,
-                "mapped_source_sha256":self.source_digest,"layout_sha256":_layout(self.folded,self.compact_clock,self.narrow_clock,self.tall_clock)[1],
+                "mapped_source_sha256":self.source_digest,"layout_sha256":_layout(self.folded,self.compact_clock,self.narrow_clock,self.tall_clock,self.raw_period_ticks)[1],
                 **({"counter_levels":self.metadata["stacking"]} if self.narrow_clock or self.tall_clock else {}),
                 **({"compact_routes":self.metadata["compaction"]} if self.compact_clock else {}),
                 **({"folded_routes":self.metadata["folded"], "folded_native_runtime_verified":False}
@@ -494,8 +498,8 @@ class RawCounterPartition:
                 "additional_native_cells":len(self.metadata["auxiliary"])-1,
                 "native_timing":{"raw_period_redstone_ticks":self.raw_period_ticks,
                     "raw_high_redstone_ticks":self.raw_period_ticks//2,
-                    "scope":("Isolated 64-tick counter trial. Full system timing remains unverified."
-                             if self.raw_period_ticks==FAST_PERIOD else
+                    "scope":(f"Isolated {self.raw_period_ticks}-tick counter trial. Full system timing remains unverified."
+                             if self.raw_period_ticks in (FAST_PERIOD,PROFILE_58) else
                              "Original timing reference only. Folded wires preserve diode order and static delay. Native timing is unverified." if self.folded else
                              "Routed warm-island observations; the direct-counter reference uses the retained cold fixture"),
                     "sample_clock_anchor":"cleared_valid/C",

@@ -1,0 +1,93 @@
+{
+  "backend": "interpreted",
+  "blocks": 298262,
+  "captures": 5561,
+  "complete_machine_runtime_verified": false,
+  "controller": {
+    "complete_machine_runtime_verified": false,
+    "half_period_ticks": 29,
+    "oscillator_sha256": "bf413156d3cc1c8668a0bbed8535540daa9d10961d02787e030292c2e68bac6a",
+    "raw_period_ticks": 58,
+    "startup_sha256": "02eb8a309d9c2173e949a4ee7985d261db37c98f9ca174aa3c12157dd8b0b0ac"
+  },
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "power_lead_ticks": 1163,
+  "raw_edges": 860,
+  "registers": {
+    "ack0": {
+      "captures": 860,
+      "minimum_hold": 32,
+      "minimum_phase": 29,
+      "minimum_setup": 23
+    },
+    "ackticket": {
+      "captures": 860,
+      "minimum_hold": 11,
+      "minimum_phase": 29,
+      "minimum_setup": 47
+    },
+    "u_counter_release/issue": {
+      "captures": 860,
+      "minimum_hold": 42,
+      "minimum_phase": 29,
+      "minimum_setup": 9
+    },
+    "u_counter_release/released": {
+      "captures": 335,
+      "minimum_hold": 11,
+      "minimum_phase": 29,
+      "minimum_setup": 47
+    },
+    "u_counter_release/request_ticket": {
+      "captures": 1,
+      "minimum_hold": 48,
+      "minimum_phase": 174,
+      "minimum_setup": 31116
+    },
+    "u_startup/clock_hold": {
+      "captures": 860,
+      "minimum_hold": 16171,
+      "minimum_phase": 29,
+      "minimum_setup": 1185
+    },
+    "u_startup/divided_clock_active": {
+      "captures": 860,
+      "minimum_hold": 12,
+      "minimum_phase": 29,
+      "minimum_setup": 43
+    },
+    "u_startup/reset_pulse_received": {
+      "captures": 32,
+      "minimum_hold": 48,
+      "minimum_phase": 29,
+      "minimum_setup": 10
+    },
+    "u_startup/reset_pulse_request": {
+      "captures": 860,
+      "minimum_hold": 18,
+      "minimum_phase": 29,
+      "minimum_setup": 25
+    },
+    "u_step/issued_ticket": {
+      "captures": 32,
+      "minimum_hold": 45,
+      "minimum_phase": 29,
+      "minimum_setup": 1805
+    },
+    "u_step/request_ticket": {
+      "captures": 1,
+      "minimum_hold": 4214,
+      "minimum_phase": 119,
+      "minimum_setup": 22135
+    }
+  },
+  "reset_width": 94,
+  "samples": 68014,
+  "scenario": "066535a0c7cf51676a7b0c67252d4debb0e9c6f24e4128103f8a7b22500de688",
+  "scope": "Controller and both physical replies. Divider opportunities and remote ticket are supplied.",
+  "settled": true,
+  "signals": 78,
+  "stream": "aed9c83189256e602b6cf5e941913f917e41e2eea85da0b0a59b27e1f54a24dc",
+  "trace": "266f5025889bacd2257e8211211ab01b4c80f21e3c05ae2fe51210167a419012",
+  "world_generated": false
+}

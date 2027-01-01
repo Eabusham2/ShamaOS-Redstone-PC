@@ -49,7 +49,8 @@ def _check_packed(controller,counter,east):
     extra = opening(bounds,east=east,approach=True)
     rails = {}
     for blob,source in ((controller,clock),(counter,raw)):
-        if sha256(blob).hexdigest()!=source.TALL_SHA:
+        allowed = (raw.TALL_SHA,raw.TALL_58_SHA) if source is raw else (clock.TALL_SHA,)
+        if sha256(blob).hexdigest() not in allowed:
             raise ValueError("stack bay requires both pinned tall clock templates")
         head,records = lzma.decompress(blob).split(b"\n",1)
         if len(records)!=json.loads(head)["assigned"]*source.RECORD.size:

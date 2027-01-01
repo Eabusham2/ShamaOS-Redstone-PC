@@ -78,7 +78,22 @@ def test_clock_change_updates_routing_and_raw_sampler_in_the_same_frame():
     assert rows["u_panel_sample"]["status"]=="violation" and "period_ticks" not in original
 
 
-@pytest.mark.parametrize("period,rotation",[(70,0),(64,0),(64,1),(64,3)])
+def test_both_short_ring_reservations_and_capture_phases_are_real():
+    origin = Vec3(-116,-56,3060)
+    old = tuple(iter_clock(origin))
+    links = RoutingInterfaces({},old,{},(),-60)
+    new = system_build._oscillator_contract(links,origin,58)
+    assert new.obstacles==tuple(iter_clock(origin,raw_period_ticks=58))
+    sites = {a.pos for a,b in zip(old,new.obstacles,strict=True) if a!=b}
+    assert sites=={origin.offset(31,1,12),origin.offset(32,1,7)}
+    for p in sites:
+        with pytest.raises(ValueError,match="stage"):
+            system_build._oscillator_contract(replace(links,obstacles=tuple(a for a in old if a.pos!=p)),origin,58)
+    timing = InputSchedule(4,8,58)
+    assert timing.capture==1856 and timing.queue==29696
+
+
+@pytest.mark.parametrize("period,rotation",[(70,0),(64,0),(64,1),(64,3),(58,0),(58,1),(58,3)])
 def test_shipped_keyboard_and_controller_sampler_at_full_rate(tmp_path,period,rotation):
     from pathlib import Path
     from shamaos import direct_tiles, machine_build
@@ -140,10 +155,17 @@ def test_shipped_keyboard_and_controller_sampler_at_full_rate(tmp_path,period,ro
             steps.append(dict(ticks=period//2,drive=dict(clock=True,**{
                 f"in{i}":bool(mask&(1<<i)) for i in range(26)})))
             steps.append(dict(ticks=period//2,drive={"clock":False}))
+        # The final falling edge crosses 29 matched wire ticks followed
+        # by three ticks of internal release. Observe that last edge all
+        # the way through. Keep every active high and low phase intact.
+        drain = max(0,taps+3-period//2)
+        assert drain==(3 if period==58 else 0)
+        if drain:
+            steps.append(dict(ticks=drain,drive={"clock":False}))
         result = run_case(states,drivers,receivers,steps,capture_trace=True)
         for i,ticks in times.items():
             expected = [False]*(ticks-1)+[bool(mask & (1<<i)) for mask in masks for _ in range(period)]
-            assert result["traces"][f"out{i}"]==expected[:len(masks)*period]
+            assert result["traces"][f"out{i}"]==expected[:len(masks)*period]+[False]*drain
         assert not result["has_pending_ticks_after_scenario"]
     finally:
         part.close()

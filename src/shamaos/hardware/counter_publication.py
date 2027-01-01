@@ -140,7 +140,7 @@ def _pins(header,roles):
 @lru_cache(maxsize=3)
 def _trace(blob,roles):
     digest = sha256(blob).hexdigest()
-    if digest not in (raw_counter.FOLDED_SHA, raw_counter.COMPACT_SHA, raw_counter.NARROW_SHA, raw_counter.TALL_SHA):
+    if digest not in (raw_counter.FOLDED_SHA, raw_counter.COMPACT_SHA, raw_counter.NARROW_SHA, raw_counter.TALL_SHA, raw_counter.TALL_58_SHA):
         raise ValueError("unrecognized counter publication circuit")
     data,records = lzma.decompress(blob).split(b"\n",1)
     header = json.loads(data)

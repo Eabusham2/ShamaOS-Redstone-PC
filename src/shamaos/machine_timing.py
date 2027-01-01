@@ -302,7 +302,7 @@ def qualify_interconnect(logic):
 
 def power_paths(prepared):
     """Follow the switch to both the enable input and the startup receiver."""
-    from .hardware.clock import clock_ports, FAST_PERIOD
+    from .hardware.clock import clock_ports, oscillator_half_period, RAW_PERIOD, FAST_PERIOD, PROFILE_58
     from .hardware.route_timing import delay_reader
     logic = prepared.logic
     wiring = logic.shell.wiring
@@ -337,7 +337,9 @@ def power_paths(prepared):
         raise ValueError("missing startup receiver")
     # First rising edges observed at the output pins in the native
     # phase sweep, measured from the drive at the oscillator enable.
-    startup = 151 if wiring.panel_schedule.raw_period_ticks==FAST_PERIOD else 157
+    raw = wiring.panel_schedule.raw_period_ticks
+    oscillator_half_period(raw)
+    startup = {RAW_PERIOD:157, FAST_PERIOD:151, PROFILE_58:145}[raw]
     lead = enable.ticks+startup+receivers["clock"]-receivers["power"]
     return dict(enable_wire_ticks=enable.ticks,oscillator_start_ticks=startup,
                 power_wire_ticks=receivers["power"],clock_wire_ticks=receivers["clock"],

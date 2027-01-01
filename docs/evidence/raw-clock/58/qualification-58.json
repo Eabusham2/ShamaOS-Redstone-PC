@@ -1,0 +1,239 @@
+{
+  "complete_counter": {
+    "captures": 3169,
+    "high": {
+      "minimum": 12,
+      "ticks": 29,
+      "witness": "0"
+    },
+    "hold": {
+      "minimum": 2,
+      "ticks": 28,
+      "witness": "1"
+    },
+    "low": {
+      "minimum": 12,
+      "ticks": 29,
+      "witness": "0"
+    },
+    "registers": 337,
+    "setup": {
+      "minimum": 8,
+      "ticks": 9,
+      "witness": "digit0.ring4.phase0"
+    }
+  },
+  "controller_power_lead": 1163,
+  "controller_reply": {
+    "captures": 5561,
+    "high": {
+      "minimum": 12,
+      "ticks": 29,
+      "witness": "ack0"
+    },
+    "hold": {
+      "minimum": 2,
+      "ticks": 11,
+      "witness": "ackticket"
+    },
+    "low": {
+      "minimum": 12,
+      "ticks": 29,
+      "witness": "ack0"
+    },
+    "registers": 11,
+    "setup": {
+      "minimum": 8,
+      "ticks": 9,
+      "witness": "u_counter_release/issue"
+    }
+  },
+  "controller_reset_width": 94,
+  "controller_trace": "266f5025889bacd2257e8211211ab01b4c80f21e3c05ae2fe51210167a419012",
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "exclusive_retimer_56_rejected": {
+    "cells": [
+      "digit0.ring4.phase0",
+      "digit0.ring4.phase1",
+      "digit0.ring4.phase3",
+      "digit0.ring8.phase0"
+    ],
+    "required": 8,
+    "setup": 7
+  },
+  "first_edge": 145,
+  "full_machine_verified": false,
+  "low_digit": {
+    "captures": 656,
+    "high": {
+      "minimum": 12,
+      "ticks": 29,
+      "witness": "digit0.carry.arm"
+    },
+    "hold": {
+      "minimum": 2,
+      "ticks": 34,
+      "witness": "digit0.carry.arm"
+    },
+    "low": {
+      "minimum": 12,
+      "ticks": 29,
+      "witness": "digit0.carry.arm"
+    },
+    "registers": 16,
+    "setup": {
+      "minimum": 8,
+      "ticks": 9,
+      "witness": "digit0.ring4.phase0"
+    }
+  },
+  "paths": {
+    "constant_inhibits": 16,
+    "driven_contacts": 1364,
+    "driver_arrivals_sha256": "79a4cf0151614bd0adc29335bc50f350e73f6dc6753f92404e68853b5932f6ec",
+    "drivers": 660,
+    "longest_dust_run": 14,
+    "pins": 2040,
+    "positions": 807377,
+    "retimed_contacts": 7
+  },
+  "physical": {
+    "blocks": 1936404,
+    "bounds": {
+      "x": 3920,
+      "y": 342,
+      "z": 2170
+    },
+    "proof": {
+      "complete_machine_runtime_verified": false,
+      "half_period_ticks": 29,
+      "oscillator_sha256": "bf413156d3cc1c8668a0bbed8535540daa9d10961d02787e030292c2e68bac6a",
+      "raw_period_ticks": 58,
+      "startup_sha256": "02eb8a309d9c2173e949a4ee7985d261db37c98f9ca174aa3c12157dd8b0b0ac"
+    },
+    "publication": {
+      "latency_ticks": 14313,
+      "layout": "a65cd9a8cae008be41e6514fbdad6a627b324723ebb0d9e82d643d897ba4aeb5",
+      "longest_dust_run": 13,
+      "output_ticks": 4,
+      "register_ticks": 7,
+      "registers": 64,
+      "runtime_verified": false,
+      "skew_ticks": 0,
+      "source_to_clock_ticks": 14302,
+      "traced_positions": 192572
+    }
+  },
+  "publication_assertions": 256,
+  "pulse_width": 29,
+  "raw_period": 58,
+  "receiver": {
+    "power": {
+      "captures": 13166,
+      "high": {
+        "minimum": 12,
+        "ticks": 29,
+        "witness": "clock_hold"
+      },
+      "hold": {
+        "minimum": 2,
+        "ticks": 6,
+        "witness": "divided_clock_active"
+      },
+      "low": {
+        "minimum": 12,
+        "ticks": 29,
+        "witness": "clock_hold"
+      },
+      "phases": 58,
+      "registers": 4,
+      "scenario": "44dfba86e7df8421662d7f3c19292841cebc4e5c0bbd863246902829532bac95",
+      "setup": {
+        "minimum": 8,
+        "ticks": 10,
+        "witness": "reset_pulse_received"
+      },
+      "stream": "cbe72139e2ee66ccaa1405970d89578a8732c5fc276f933f73a394ba1d1269d9"
+    },
+    "reset": {
+      "119": {
+        "captures": 9587,
+        "guard_width": 791,
+        "high": {
+          "minimum": 12,
+          "ticks": 29,
+          "witness": "clock_hold"
+        },
+        "hold": {
+          "minimum": 2,
+          "ticks": 11,
+          "witness": "divided_clock_active"
+        },
+        "low": {
+          "minimum": 12,
+          "ticks": 29,
+          "witness": "clock_hold"
+        },
+        "phase_pairs": 46,
+        "phases": 58,
+        "registers": 4,
+        "scenario": "e47c5794155f70503aa7183f0194a3d745d6064141c4e152559ab028e64d568d",
+        "setup": {
+          "minimum": 8,
+          "ticks": 10,
+          "witness": "reset_pulse_received"
+        },
+        "stream": "cbe72139e2ee66ccaa1405970d89578a8732c5fc276f933f73a394ba1d1269d9"
+      },
+      "94": {
+        "captures": 9562,
+        "guard_width": 766,
+        "high": {
+          "minimum": 12,
+          "ticks": 29,
+          "witness": "clock_hold"
+        },
+        "hold": {
+          "minimum": 2,
+          "ticks": 11,
+          "witness": "divided_clock_active"
+        },
+        "low": {
+          "minimum": 12,
+          "ticks": 29,
+          "witness": "clock_hold"
+        },
+        "phase_pairs": 37,
+        "phases": 58,
+        "registers": 4,
+        "scenario": "4db9e918f7281f5d562d9fc2f4e0d6e0613648229c5a80e7d2836ba45d80b606",
+        "setup": {
+          "minimum": 8,
+          "ticks": 10,
+          "witness": "reset_pulse_received"
+        },
+        "stream": "cbe72139e2ee66ccaa1405970d89578a8732c5fc276f933f73a394ba1d1269d9"
+      }
+    }
+  },
+  "scope": "Clock components only with supplied divider and STEP return at controller pins",
+  "source_sha256": {
+    "board-start-58": "d07af94ba433571b7f76b3b48f6f2c71069cb6abdc70ea6b3c3cb07580d688ab",
+    "buttons-58": "4ca366cb86ac8c52283ddd34e8335f49e0074b0501f1b4e758f4cc7f34a15576",
+    "counter-replay": "c2be05d7549fed0c7ba48f4a796b2c9768c64911c6f76a76d8ba5a5f3e66e55f",
+    "digit-28": "4f4095dfabd49f295a1cc6e5f754716b1bb190893cb6d60a3393db1c2f9a863e",
+    "digit-29": "fec2a6101392ff1c92e161359bf53d2e782fa4167d5af7c183b104f7086ceb39",
+    "full-29": "8b4eba14f50b5e0fb8758ecc049bfbe1e1d89c4a94a2fcfe3bf01886e908ef65",
+    "guard-58-119": "c91cabed726a66a373857691eb4073008860707da9b9d3c34777e7122be0dea5",
+    "guard-58-94": "eb5dd4752c6600fc44548a4234e148dbd900b9758d23c1e9cc6ff167d2eb3097",
+    "join-29-22-860-1163-94": "566f88e06ee5cf1000413469bb6819abbb8148ce2e2bc1164e5b419bf02f7ce0",
+    "osc": "f6b6f5b1d7a73331b6620056ceddefc046e3ced349ed161b0b9a795dc23900f4",
+    "parallel-58": "49e82625b06064462bc7b7595df03b793b920fc32edc069ddf1f4b8697b786cc",
+    "paths-58": "e52740fe7e576e3de21669d4f2ac9ee725e239aa69687004bcfa057da36a9e87",
+    "production": "9faf160a488b11bcc1514a197a5acd2db569bd659cb5ffeac99a4270126fe38a",
+    "reset-22-30-2-29-58-145-119": "3b0e2bafd3f613e1a45879765bfba90fca5293806dfebc2b435a7b33df5de8b2",
+    "reset-22-30-2-29-58-145-94": "4ac103b3cfdf48a345e61ab23160f1d65ae62ecd30aeb3204002bff0611d912e",
+    "wake-22-30-2-29-58-145": "090aabfcbb7792c3ba558b3894629ae16c63d7ade06ae40cc2beb688e3c5fc3d"
+  },
+  "world_generated": false
+}

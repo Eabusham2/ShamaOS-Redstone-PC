@@ -14,7 +14,7 @@ from struct import Struct
 from ..bounded_system import StartupPartition
 from ..model import BlockState, Box, Placement, Vec3
 from ..worldio import validate_position
-from .clock import FAST_PERIOD, RAW_PERIOD, oscillator_half_period
+from .clock import FAST_PERIOD, PROFILE_58, RAW_PERIOD, oscillator_half_period
 from .interfaces import RoutingInterfaces
 from .logic import template_for
 from .memory import DUST, SUPPORT, repeater
@@ -403,6 +403,65 @@ class FastStartupPartition(JoinedStartupPartition):
                                        added_redstone_ticks=2)}
 
 
+class Startup58Partition(FastStartupPartition):
+    """Keep the request and sampled reply on isolated 58-tick clock branches."""
+
+    @property
+    def expected_native_geometry_sha256(self):
+        return "02eb8a309d9c2173e949a4ee7985d261db37c98f9ca174aa3c12157dd8b0b0ac"
+
+    def _clock_edits(self, role, extra):
+        # Program the existing exclusive Z runs, never shared tracks.
+        occupied = {p for p,_,_ in JoinedStartupPartition.timing_overrides(self)}
+        tile,net,sink,flat,allowed = self._receiver_clock(role)
+        origin,_,_ = self.exclusive_receiver_delay(sink.name, "C")
+        candidates = [p for p,b in flat.items() if p in allowed and p not in occupied
+                      and b in (DUST,repeater("south"))]
+        if role=="reset_pulse_request":
+            candidates = [p for p in candidates if p.z>origin.z]
+        else:
+            # Spend existing diode capacity before using alternate dust
+            # sites. Use local parity so translation preserves the order.
+            candidates.sort(key=lambda p:(flat[p]==DUST,(p.z-origin.z+1)%2))
+        changes = []
+        for p in candidates:
+            if not extra:
+                break
+            old = flat[p]
+            current = 0 if old==DUST else 1
+            added = min(extra,4-current)
+            changes.append((p,old,repeater("south",delay=current+added)))
+            extra -= added
+        if extra:
+            raise ValueError("insufficient private 58-tick receiver delay")
+        sites = {p for p,_,_ in changes}
+        for other in tile.physical.nets:
+            for end in (other.source,*other.sinks):
+                if (other.bit,end)!=(net.bit,sink) and any(
+                        op.pos in sites for op in tile.endpoint_route(other,end)[1]):
+                    raise ValueError("shared 58-tick receiver adjustment")
+        return tuple(changes)
+
+    def mode_repeater(self):
+        stage, = self._clock_edits("divided_clock_active",2)
+        return stage
+
+    def handshake_repeaters(self):
+        return (*self._clock_edits("reset_pulse_request",22),
+                *self._clock_edits("reset_pulse_received",30))
+
+    def manifest(self):
+        report = super().manifest()
+        report["startup_handshake_delay"].update(request_extra_ticks=22,receipt_extra_ticks=30)
+        report["planned_clock_matching_scope"] = (
+            "58-tick local startup timing. Complete machine timing remains unverified.")
+        return report
+
+
+def _startup_type(period):
+    return {RAW_PERIOD:JoinedStartupPartition,FAST_PERIOD:FastStartupPartition,PROFILE_58:Startup58Partition}[period]
+
+
 def _binding(module):
     expected_ports = {
         **{name: ("input", 1) for name in (
@@ -693,10 +752,10 @@ class ClockControlPartition:
             from .clock_bay import check_bay
             check_bay(self)
         oscillator_half_period(self.raw_period_ticks)
-        fast = self.raw_period_ticks==FAST_PERIOD
+        fast = self.raw_period_ticks in (FAST_PERIOD,PROFILE_58)
         if fast and not self.tall_clock:
-            raise ValueError("64 ticks requires the tall controller")
-        startup = FastStartupPartition if fast else JoinedStartupPartition
+            raise ValueError("short periods require the tall controller")
+        startup = _startup_type(self.raw_period_ticks)
         parts = dict(self.children)
         if (len(self.children)!=len(CHILD_TOPS) or parts.keys()!=CHILD_TOPS.keys()
                 or type(parts["u_startup"]) is not startup
@@ -861,7 +920,7 @@ class ClockControlPartition:
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
                 "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock,self.tall_clock)[1],
-                **({"tall_clock":True,"counter_layout_sha256":raw_counter.TALL_SHA,
+                **({"tall_clock":True,"counter_layout_sha256":children["u_raw_counter"]["layout_sha256"],
                     "control_overpass":self.metadata["overpass"]} if self.tall_clock else {}),
                 **({"narrow_clock":True,"counter_layout_sha256":raw_counter.NARROW_SHA}
                    if self.narrow_clock else {}),
@@ -931,8 +990,8 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     from ..bounded_system import place_startup_control, place_step_control
 
     oscillator_half_period(raw_period_ticks)
-    if raw_period_ticks==FAST_PERIOD and tall_clock is not True:
-        raise ValueError("64 ticks requires the tall controller")
+    if raw_period_ticks in (FAST_PERIOD,PROFILE_58) and tall_clock is not True:
+        raise ValueError("short periods require the tall controller")
     if type(tall_clock) is not bool or (tall_clock and narrow_clock):
         raise ValueError("select only one compact counter pose")
     if narrow_clock or tall_clock:
@@ -980,7 +1039,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
             factory = place_startup_control if name == "u_startup" else place_step_control
             child = factory(children[name], surface_y=surface_y, maximum_y=maximum_y)
             if name == "u_startup":
-                receiver = FastStartupPartition if raw_period_ticks==FAST_PERIOD else JoinedStartupPartition
+                receiver = _startup_type(raw_period_ticks)
                 child = receiver(child.graph, child.plan, child.placed, child.surface_y, child.maximum_y)
             old = child.bounds.min
             child = child.translated(Vec3(point.x-old.x, point.y-old.y, point.z-old.z))
@@ -1015,6 +1074,8 @@ def check_clock_rate(control, raw_period_ticks):
             raise ValueError("conflicting oscillator states")
     stamp = startup_geometry_fingerprint(states,vars(clock_ports(origin)),schema="raw-oscillator-v1")
     expected = "02b605a18dc21a8a32ec9493a6e1b5bd2a947f3ca79cfa080a56485b25a8a1a9" if raw_period_ticks==FAST_PERIOD else "7485433256292721f32616c25c586c36ba2c56c38f596adfae9a67e3516798ee"
+    if raw_period_ticks==PROFILE_58:
+        expected = "bf413156d3cc1c8668a0bbed8535540daa9d10961d02787e030292c2e68bac6a"
     if stamp!=expected:
         raise ValueError("raw oscillator changed after timing review")
     return dict(raw_period_ticks=raw_period_ticks, half_period_ticks=half, oscillator_sha256=stamp,

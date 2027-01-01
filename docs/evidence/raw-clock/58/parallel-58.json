@@ -1,0 +1,25 @@
+{
+  "assertions": 256,
+  "blocks": 391800,
+  "edges": 4,
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "phase": 29,
+  "samples": 14514,
+  "settled": true,
+  "signal_sha256": "c6a8bac67d38ec2f16574131cb9530bfe3ca2a52d4bae4acee46df9013984ca9",
+  "signals": 128,
+  "static": {
+    "latency_ticks": 14313,
+    "layout": "a65cd9a8cae008be41e6514fbdad6a627b324723ebb0d9e82d643d897ba4aeb5",
+    "longest_dust_run": 13,
+    "output_ticks": 4,
+    "register_ticks": 7,
+    "registers": 64,
+    "runtime_verified": false,
+    "skew_ticks": 0,
+    "source_to_clock_ticks": 14302,
+    "traced_positions": 192572
+  },
+  "stimulus_sha256": "0f704b79a5c19c24b67016720e5247e0370f0ddbb52989e7f63778f82558591c",
+  "stream_sha256": "58d7ae04c90ad4c3f44270e6c43cb9be997b7e3e56731f4063a650af725aec61"
+}

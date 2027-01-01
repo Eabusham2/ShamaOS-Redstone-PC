@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from typing import Iterator
 
-from .hardware.clock import RAW_PERIOD, clock_ports, iter_clock, system_clock_origin
+from .hardware.clock import PROFILE_58, RAW_PERIOD, clock_ports, iter_clock, system_clock_origin
 from .hardware.controls import control_ports
 from .hardware.debug import debug_ports,iter_debug_panel
 from .hardware.display import LampPanelSpec, panel_ports
@@ -646,7 +646,11 @@ def _oscillator_contract(routing, origin, period):
             raise ValueError("oscillator settings changed the wiring footprint")
         if before!=after:
             changes[before] = after
-    if len(changes)!=1 or not changes.keys() <= set(routing.obstacles):
+    sites = {origin.offset(31,1,12)}
+    if period==PROFILE_58:
+        sites.add(origin.offset(32,1,7))
+    if (len(changes)!=len(sites) or {p.pos for p in changes}!=sites
+            or not changes.keys() <= set(routing.obstacles)):
         raise ValueError("missing or unexpected oscillator timing stage")
     return replace(routing,obstacles=tuple(changes.get(b,b) for b in routing.obstacles))
 

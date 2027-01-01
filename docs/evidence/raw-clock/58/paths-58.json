@@ -1,0 +1,10 @@
+{
+  "constant_inhibits": 16,
+  "driven_contacts": 1364,
+  "driver_arrivals_sha256": "79a4cf0151614bd0adc29335bc50f350e73f6dc6753f92404e68853b5932f6ec",
+  "drivers": 660,
+  "longest_dust_run": 14,
+  "pins": 2040,
+  "positions": 807377,
+  "retimed_contacts": 7
+}

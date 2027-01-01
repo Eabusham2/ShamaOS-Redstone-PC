@@ -1,0 +1,2098 @@
+{
+  "backend": "interpreted",
+  "complete_machine_runtime_verified": false,
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "full_counter": {
+    "assertions": 0,
+    "blocks": 1660938,
+    "captures": 3169,
+    "events": "2c7215b0712a57a403ce8afc62d22234588393fed4a0e29023b87f458adf5242",
+    "probes": 1077,
+    "raw_edges": 26,
+    "registers": {
+      "0": {
+        "captures": 26,
+        "minimum_hold": 29,
+        "minimum_phase": 29,
+        "minimum_setup": 29
+      },
+      "1": {
+        "captures": 5,
+        "minimum_hold": 28,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "10": {
+        "captures": 4,
+        "minimum_hold": 6581,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "11": {
+        "captures": 4,
+        "minimum_hold": 5756,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "12": {
+        "captures": 4,
+        "minimum_hold": 4931,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "13": {
+        "captures": 4,
+        "minimum_hold": 4106,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "14": {
+        "captures": 4,
+        "minimum_hold": 3281,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "15": {
+        "captures": 4,
+        "minimum_hold": 2456,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "18": {
+        "captures": 4,
+        "minimum_hold": 2004,
+        "minimum_phase": 29,
+        "minimum_setup": 14028
+      },
+      "2": {
+        "captures": 4,
+        "minimum_hold": 898,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "21": {
+        "captures": 26,
+        "minimum_hold": 34,
+        "minimum_phase": 29,
+        "minimum_setup": 24
+      },
+      "22": {
+        "captures": 26,
+        "minimum_hold": 34,
+        "minimum_phase": 29,
+        "minimum_setup": 24
+      },
+      "23": {
+        "captures": 26,
+        "minimum_hold": 36,
+        "minimum_phase": 29,
+        "minimum_setup": 22
+      },
+      "24": {
+        "captures": 26,
+        "minimum_hold": 37,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "25": {
+        "captures": 26,
+        "minimum_hold": 34,
+        "minimum_phase": 29,
+        "minimum_setup": 24
+      },
+      "26": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "27": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "28": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "29": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "3": {
+        "captures": 4,
+        "minimum_hold": 12356,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "30": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "31": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "32": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "33": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "34": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "35": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "36": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "37": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "38": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "39": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "4": {
+        "captures": 4,
+        "minimum_hold": 11531,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "40": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "41": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "42": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "43": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "44": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "45": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "46": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "47": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "48": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "49": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "5": {
+        "captures": 4,
+        "minimum_hold": 10706,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "50": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "51": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "52": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "53": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "54": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "55": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "56": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "57": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "58": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "59": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "6": {
+        "captures": 4,
+        "minimum_hold": 9881,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "60": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "61": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "62": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "63": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "64": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "65": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "66": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "67": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "68": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "69": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "7": {
+        "captures": 4,
+        "minimum_hold": 9056,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "70": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "71": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "72": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "73": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "74": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "75": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "76": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "77": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "78": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "79": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "8": {
+        "captures": 4,
+        "minimum_hold": 8231,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "80": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "81": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "82": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "83": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "84": {
+        "captures": 26,
+        "minimum_hold": 757,
+        "minimum_phase": 29,
+        "minimum_setup": 15101
+      },
+      "9": {
+        "captures": 4,
+        "minimum_hold": 7406,
+        "minimum_phase": 29,
+        "minimum_setup": 30
+      },
+      "digit0.carry.arm": {
+        "captures": 26,
+        "minimum_hold": 34,
+        "minimum_phase": 29,
+        "minimum_setup": 10
+      },
+      "digit0.ring1.phase0": {
+        "captures": 26,
+        "minimum_hold": 38,
+        "minimum_phase": 29,
+        "minimum_setup": 11
+      },
+      "digit0.ring2.phase0": {
+        "captures": 26,
+        "minimum_hold": 35,
+        "minimum_phase": 29,
+        "minimum_setup": 10
+      },
+      "digit0.ring2.phase1": {
+        "captures": 26,
+        "minimum_hold": 34,
+        "minimum_phase": 29,
+        "minimum_setup": 11
+      },
+      "digit0.ring4.phase0": {
+        "captures": 26,
+        "minimum_hold": 34,
+        "minimum_phase": 29,
+        "minimum_setup": 9
+      },
+      "digit0.ring4.phase1": {
+        "captures": 26,
+        "minimum_hold": 35,
+        "minimum_phase": 29,
+        "minimum_setup": 9
+      },
+      "digit0.ring4.phase2": {
+        "captures": 26,
+        "minimum_hold": 34,
+        "minimum_phase": 29,
+        "minimum_setup": 10
+      },
+      "digit0.ring4.phase3": {
+        "captures": 26,
+        "minimum_hold": 49,
+        "minimum_phase": 29,
+        "minimum_setup": 9
+      },
+      "digit0.ring8.phase0": {
+        "captures": 26,
+        "minimum_hold": 36,
+        "minimum_phase": 29,
+        "minimum_setup": 9
+      },
+      "digit0.ring8.phase1": {
+        "captures": 26,
+        "minimum_hold": 36,
+        "minimum_phase": 29,
+        "minimum_setup": 10
+      },
+      "digit0.ring8.phase2": {
+        "captures": 26,
+        "minimum_hold": 36,
+        "minimum_phase": 29,
+        "minimum_setup": 11
+      },
+      "digit0.ring8.phase3": {
+        "captures": 26,
+        "minimum_hold": 43,
+        "minimum_phase": 29,
+        "minimum_setup": 15
+      },
+      "digit0.ring8.phase4": {
+        "captures": 26,
+        "minimum_hold": 45,
+        "minimum_phase": 29,
+        "minimum_setup": 13
+      },
+      "digit0.ring8.phase5": {
+        "captures": 26,
+        "minimum_hold": 45,
+        "minimum_phase": 29,
+        "minimum_setup": 13
+      },
+      "digit0.ring8.phase6": {
+        "captures": 26,
+        "minimum_hold": 44,
+        "minimum_phase": 29,
+        "minimum_setup": 14
+      },
+      "digit0.ring8.phase7": {
+        "captures": 26,
+        "minimum_hold": 48,
+        "minimum_phase": 29,
+        "minimum_setup": 10
+      },
+      "digit1.carry.arm": {
+        "captures": 5,
+        "minimum_hold": 13554,
+        "minimum_phase": 29,
+        "minimum_setup": 2478
+      },
+      "digit1.ring1.phase0": {
+        "captures": 5,
+        "minimum_hold": 47,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit1.ring2.phase0": {
+        "captures": 5,
+        "minimum_hold": 212,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit1.ring2.phase1": {
+        "captures": 5,
+        "minimum_hold": 44,
+        "minimum_phase": 29,
+        "minimum_setup": 24
+      },
+      "digit1.ring4.phase0": {
+        "captures": 5,
+        "minimum_hold": 212,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit1.ring4.phase1": {
+        "captures": 5,
+        "minimum_hold": 47,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit1.ring4.phase2": {
+        "captures": 5,
+        "minimum_hold": 13622,
+        "minimum_phase": 29,
+        "minimum_setup": 2410
+      },
+      "digit1.ring4.phase3": {
+        "captures": 5,
+        "minimum_hold": 13622,
+        "minimum_phase": 29,
+        "minimum_setup": 2410
+      },
+      "digit1.ring8.phase0": {
+        "captures": 5,
+        "minimum_hold": 211,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit1.ring8.phase1": {
+        "captures": 5,
+        "minimum_hold": 47,
+        "minimum_phase": 29,
+        "minimum_setup": 22
+      },
+      "digit1.ring8.phase2": {
+        "captures": 5,
+        "minimum_hold": 13622,
+        "minimum_phase": 29,
+        "minimum_setup": 2410
+      },
+      "digit1.ring8.phase3": {
+        "captures": 5,
+        "minimum_hold": 13622,
+        "minimum_phase": 29,
+        "minimum_setup": 2410
+      },
+      "digit1.ring8.phase4": {
+        "captures": 5,
+        "minimum_hold": 13622,
+        "minimum_phase": 29,
+        "minimum_setup": 2410
+      },
+      "digit1.ring8.phase5": {
+        "captures": 5,
+        "minimum_hold": 13622,
+        "minimum_phase": 29,
+        "minimum_setup": 2410
+      },
+      "digit1.ring8.phase6": {
+        "captures": 5,
+        "minimum_hold": 13622,
+        "minimum_phase": 29,
+        "minimum_setup": 2410
+      },
+      "digit1.ring8.phase7": {
+        "captures": 5,
+        "minimum_hold": 13622,
+        "minimum_phase": 29,
+        "minimum_setup": 2410
+      },
+      "digit10.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 6129,
+        "minimum_phase": 29,
+        "minimum_setup": 9903
+      },
+      "digit10.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit10.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit10.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit10.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit10.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit10.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 6197,
+        "minimum_phase": 29,
+        "minimum_setup": 9835
+      },
+      "digit11.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 5304,
+        "minimum_phase": 29,
+        "minimum_setup": 10728
+      },
+      "digit11.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit11.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit11.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit11.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit11.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit11.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 5372,
+        "minimum_phase": 29,
+        "minimum_setup": 10660
+      },
+      "digit12.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 4479,
+        "minimum_phase": 29,
+        "minimum_setup": 11553
+      },
+      "digit12.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit12.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit12.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit12.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit12.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit12.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 4547,
+        "minimum_phase": 29,
+        "minimum_setup": 11485
+      },
+      "digit13.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 3654,
+        "minimum_phase": 29,
+        "minimum_setup": 12378
+      },
+      "digit13.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit13.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit13.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit13.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit13.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit13.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 3722,
+        "minimum_phase": 29,
+        "minimum_setup": 12310
+      },
+      "digit14.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 2829,
+        "minimum_phase": 29,
+        "minimum_setup": 13203
+      },
+      "digit14.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit14.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit14.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit14.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit14.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit14.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 2897,
+        "minimum_phase": 29,
+        "minimum_setup": 13135
+      },
+      "digit15.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit15.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit15.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit15.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit15.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit15.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 2072,
+        "minimum_phase": 29,
+        "minimum_setup": 13960
+      },
+      "digit2.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 12729,
+        "minimum_phase": 29,
+        "minimum_setup": 3303
+      },
+      "digit2.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit2.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit2.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit2.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit2.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit2.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 12797,
+        "minimum_phase": 29,
+        "minimum_setup": 3235
+      },
+      "digit3.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 11904,
+        "minimum_phase": 29,
+        "minimum_setup": 4128
+      },
+      "digit3.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit3.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit3.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit3.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit3.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit3.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 11972,
+        "minimum_phase": 29,
+        "minimum_setup": 4060
+      },
+      "digit4.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 11079,
+        "minimum_phase": 29,
+        "minimum_setup": 4953
+      },
+      "digit4.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit4.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit4.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit4.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit4.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit4.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 11147,
+        "minimum_phase": 29,
+        "minimum_setup": 4885
+      },
+      "digit5.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 10254,
+        "minimum_phase": 29,
+        "minimum_setup": 5778
+      },
+      "digit5.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit5.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit5.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit5.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit5.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit5.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 10322,
+        "minimum_phase": 29,
+        "minimum_setup": 5710
+      },
+      "digit6.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 9429,
+        "minimum_phase": 29,
+        "minimum_setup": 6603
+      },
+      "digit6.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit6.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit6.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit6.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit6.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit6.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 9497,
+        "minimum_phase": 29,
+        "minimum_setup": 6535
+      },
+      "digit7.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 8604,
+        "minimum_phase": 29,
+        "minimum_setup": 7428
+      },
+      "digit7.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit7.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit7.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit7.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit7.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit7.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 8672,
+        "minimum_phase": 29,
+        "minimum_setup": 7360
+      },
+      "digit8.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 7779,
+        "minimum_phase": 29,
+        "minimum_setup": 8253
+      },
+      "digit8.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit8.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit8.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit8.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit8.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit8.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 7847,
+        "minimum_phase": 29,
+        "minimum_setup": 8185
+      },
+      "digit9.carry.arm": {
+        "captures": 4,
+        "minimum_hold": 6954,
+        "minimum_phase": 29,
+        "minimum_setup": 9078
+      },
+      "digit9.ring1.phase0": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit9.ring2.phase0": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit9.ring2.phase1": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring4.phase0": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      },
+      "digit9.ring4.phase1": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring4.phase2": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring4.phase3": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring8.phase0": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 21
+      },
+      "digit9.ring8.phase1": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring8.phase2": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring8.phase3": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring8.phase4": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring8.phase5": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring8.phase6": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "digit9.ring8.phase7": {
+        "captures": 4,
+        "minimum_hold": 7022,
+        "minimum_phase": 29,
+        "minimum_setup": 9010
+      },
+      "ticket": {
+        "captures": 26,
+        "minimum_hold": 38,
+        "minimum_phase": 29,
+        "minimum_setup": 20
+      }
+    },
+    "samples": 17308,
+    "settled": true,
+    "stream": "49583b8f90291fa62aea90ada70a578c1955e4a80ba28075b795af3e302c2c24",
+    "trace": "5dacb619a3c9baa0495c5d24d9258ab373e8377f7d028da7c9d2ded615b5ee8c",
+    "values": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      0,
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "publication": {
+    "assertions": 256,
+    "blocks": 391800,
+    "events": "0f704b79a5c19c24b67016720e5247e0370f0ddbb52989e7f63778f82558591c",
+    "masks": [
+      12297829382473034410,
+      6148914691236517205,
+      18446744073709551615,
+      0
+    ],
+    "probes": 128,
+    "samples": 14514,
+    "settled": true,
+    "static": {
+      "latency_ticks": 14313,
+      "layout": "a65cd9a8cae008be41e6514fbdad6a627b324723ebb0d9e82d643d897ba4aeb5",
+      "longest_dust_run": 13,
+      "output_ticks": 4,
+      "register_ticks": 7,
+      "registers": 64,
+      "runtime_verified": false,
+      "skew_ticks": 0,
+      "source_to_clock_ticks": 14302,
+      "traced_positions": 192572
+    },
+    "stream": "58d7ae04c90ad4c3f44270e6c43cb9be997b7e3e56731f4063a650af725aec61",
+    "trace": "8d17bce4197e4ba8190718c97c7b95287c1082d6929c279239118900eeadceef"
+  },
+  "world_generated": false
+}

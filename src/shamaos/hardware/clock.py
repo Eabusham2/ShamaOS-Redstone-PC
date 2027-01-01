@@ -13,6 +13,7 @@ LAMP = BlockState.of("minecraft:redstone_lamp", lit="false")
 CLOCK_HALF_PERIOD = 35
 RAW_PERIOD = 2 * CLOCK_HALF_PERIOD
 FAST_PERIOD = 64
+PROFILE_58 = 58
 CLOCK_BOUNDS = ((0, 0, -30), (96, 10, 12))
 
 
@@ -78,9 +79,9 @@ def _clock_delay_line(start: Vec3, stages: int, *, idle_high: bool, component: s
 
 
 def oscillator_half_period(raw_period_ticks):
-    """Select one of the two physically checked feedback settings."""
-    if type(raw_period_ticks) is not int or raw_period_ticks not in (RAW_PERIOD, FAST_PERIOD):
-        raise ValueError("expected a 70 or 64 tick raw clock")
+    """Select one of the physically checked feedback settings."""
+    if type(raw_period_ticks) is not int or raw_period_ticks not in (RAW_PERIOD, FAST_PERIOD, PROFILE_58):
+        raise ValueError("expected a 70, 64 or 58 tick raw clock")
     return raw_period_ticks // 2
 
 
@@ -89,7 +90,7 @@ def iter_clock(origin: Vec3, *, component: str = "system-clock",
     """Phase-safe clock with a separate clean-shutdown hold request.
 
     A NAND/repeater oscillator supplies equal high and low phases.
-    The original ring uses 35 ticks. The 32-tick option requires the
+    The original ring uses 35 ticks. The 32- and 29-tick options require the
     matching tall controller and a new timing check on the entire board.
     A DFF samples (enable OR hold) on the phase that starts the exported low
     interval. Its delayed, isolated Q reaches the output AND gate while that
@@ -124,12 +125,14 @@ def iter_clock(origin: Vec3, *, component: str = "system-clock",
         yield from wire(0,z,repeater("north") if z in (-9,-17) else DUST)
     yield from emit_dff(origin.offset(0,0,-20),component)
 
-    # Seven delay-four stages and the NAND supply 31 ticks. Change
-    # only the westbound corner diode, leaving all three taps in place.
+    # The NAND and six fixed stages contribute 27 ticks. Adjust the
+    # final southbound and corner diodes only. Both retain their taps.
+    south = 1 if raw_period_ticks==PROFILE_58 else 4
+    west = half - 27 - south
     yield from emit_nand(origin.offset(16,0,0),component)
     for z in range(1,13):
-        yield from wire(32,z,repeater("south",delay=4) if z in (1,3,5,7) else DUST)
-    yield from wire(31,12,repeater("west",delay=half-31))
+        yield from wire(32,z,repeater("south",delay=south if z==7 else 4) if z in (1,3,5,7) else DUST)
+    yield from wire(31,12,repeater("west",delay=west))
     for x in range(24,31):
         yield from wire(x,12)
     for z in range(11,0,-1):

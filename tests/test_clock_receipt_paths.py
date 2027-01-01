@@ -13,6 +13,34 @@ from tools.check_counter_publication import REVISION
 EVIDENCE = Path(__file__).resolve().parents[1]/"docs/evidence/raw-clock"
 
 
+def test_shorter_ring_replays_full_counter_and_both_reset_pulse_widths():
+    root = EVIDENCE/"58"
+    record = json.loads((root/"qualification-58.json").read_bytes())
+    assert record["engine"]==REVISION
+    assert record["full_machine_verified"] is record["world_generated"] is False
+    assert record["first_edge"]==145
+    for key,digest in record["source_sha256"].items():
+        assert sha256((root/(key+".json")).read_bytes()).hexdigest()==digest
+    assert record["complete_counter"]["captures"]==3169
+    assert record["controller_reply"]["captures"]==5561
+    assert record["complete_counter"]["registers"]==337
+    dff = template_for("DFF")
+    for group in ("complete_counter","controller_reply","low_digit"):
+        sample = record[group]
+        assert sample["setup"]["ticks"]>=dff.setup_ticks
+        assert sample["hold"]["ticks"]>=dff.hold_ticks
+        assert sample["high"]["ticks"]==sample["low"]["ticks"]==29
+    assert record["publication_assertions"]==256
+    assert record["raw_period"]==58 and record["pulse_width"]==29
+    assert set(record["receiver"]["reset"])=={"94","119"}
+    for phases in (record["receiver"]["power"],*record["receiver"]["reset"].values()):
+        assert phases["phases"]==58
+        assert phases["setup"]["ticks"]>=dff.setup_ticks
+        assert phases["hold"]["ticks"]>=dff.hold_ticks
+    failed = record["exclusive_retimer_56_rejected"]
+    assert failed["setup"]<dff.setup_ticks==failed["required"]
+
+
 def test_raw_evidence_includes_power_and_the_two_clock_receipt_paths():
     summary = json.loads((EVIDENCE/"qualification.json").read_bytes())
     assert summary["engine"]==REVISION

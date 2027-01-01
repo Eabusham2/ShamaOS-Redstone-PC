@@ -1,0 +1,27 @@
+{
+  "proof": {
+    "raw_period_ticks": 58,
+    "half_period_ticks": 29,
+    "oscillator_sha256": "bf413156d3cc1c8668a0bbed8535540daa9d10961d02787e030292c2e68bac6a",
+    "startup_sha256": "02eb8a309d9c2173e949a4ee7985d261db37c98f9ca174aa3c12157dd8b0b0ac",
+    "complete_machine_runtime_verified": false
+  },
+  "bounds": {
+    "x": 3920,
+    "y": 342,
+    "z": 2170
+  },
+  "publication": {
+    "layout": "a65cd9a8cae008be41e6514fbdad6a627b324723ebb0d9e82d643d897ba4aeb5",
+    "registers": 64,
+    "source_to_clock_ticks": 14302,
+    "register_ticks": 7,
+    "output_ticks": 4,
+    "latency_ticks": 14313,
+    "skew_ticks": 0,
+    "traced_positions": 192572,
+    "longest_dust_run": 13,
+    "runtime_verified": false
+  },
+  "blocks": 1936404
+}
