@@ -1,0 +1,116 @@
+"""Compile shorter handoffs into a private prewired CPU or GPU placement.
+
+Input and output use existing bounded placement receipts. The caller chooses
+a fresh destination and can pass the returned pins to circuit_library.export_chip.
+No synthesis or change to the physical cell or template formats is involved.
+"""
+from __future__ import annotations
+
+from array import array
+from pathlib import Path
+
+from . import bounded_checkpoint as cp, placement_restart as restart
+from .bounded_system import BoundedPartition
+from .geometry_archive import ChunkedWriter
+from .hardware import nested_tracks, processor_gap, stair_handoffs, terminal_handoffs
+from .hardware.deferred_translation import _move_owned
+from .hardware.local_router import ClockCapacityError
+from .hardware.partition_placement import PlacementError
+from .hardware.route_timing import iter_route_delays
+from .model import Vec3
+from .placement_footprint import ChunkFootprint
+from .port_shelf import _preserves_projections, _preserves_timing, _timing
+
+
+def _measure(part):
+    mask = ChunkFootprint()
+    part.add_footprint(mask)
+    report = mask.report()
+    chunks = report["occupied_horizontal_chunks"]
+    empty = report["chunk_width"]*report["chunk_depth"]-chunks
+    return part.placed.unique_blocks, chunks, empty
+
+
+def _route(ctx, root):
+    candidate = terminal_handoffs.shift_handoffs(ctx, root)
+    candidate = stair_handoffs.reflect(ctx, candidate)
+    candidate = stair_handoffs.lift(ctx, candidate)
+    candidate = nested_tracks.nest(ctx, candidate)
+    result = processor_gap.close(ctx, candidate)
+    if result.bounds.min.z:
+        _move_owned(result, Vec3(0, 0, -result.bounds.min.z), {})
+    return result
+
+
+def optimize(ctx, graph, root, ceiling, name):
+    """Consume an audited private processor. Check all mapped paths in plan order."""
+    if (name not in ("u_cpu", "u_gpu") or root.cluster_id != ctx.plan["root_cluster"]
+            or not ctx.compact_routes or not ctx.low_profile or not root.packing.get("interior_rows")):
+        raise PlacementError("expected a complete processor with fitted interior rows")
+    placed = BoundedPartition(graph, ctx.plan, root, ctx.minimum_y-1, ceiling)
+    placed.audit()
+    old = _measure(placed)
+    bounds = root.bounds
+    pins = dict(root.exposed_ports)
+    native = placed.native_cell_counts()
+    clocks = placed.input_clock_loads()
+    before = _timing(ctx.plan, root, name)
+    # Both iterators traverse the same graph in its original mapped sink
+    # order. Record complete path times across the two halves
+    # of a movable contact.
+    budget = array("Q", (a.ticks for a in iter_route_delays(ctx.plan, root)))
+    candidate = _route(ctx, root)
+    replay = BoundedPartition(graph, ctx.plan, candidate, ctx.minimum_y-1, ceiling)
+    replay.audit()
+    restart._verify_subtree(ctx, candidate, candidate.cluster_id, ceiling)
+    delta = candidate.bounds.max.z-bounds.max.z
+    if (replay.native_cell_counts() != native or
+            candidate.exposed_ports != {k:p.offset(dz=delta) for k,p in pins.items()}):
+        raise PlacementError("processor refresh moved an external lane or replaced a cell")
+    new = _measure(replay)
+    if (new[0] >= old[0] or new[1] > old[1] or new[2] > old[2] or
+            any(getattr(candidate.bounds.size, axis) > getattr(bounds.size, axis) for axis in "xyz")):
+        raise PlacementError("processor refresh failed its footprint comparison")
+    for earlier, path in zip(budget, iter_route_delays(ctx.plan, candidate), strict=True):
+        if path.ticks > earlier:
+            raise PlacementError(f"processor refresh lengthened mapped signal {path.bit}")
+    after = _timing(ctx.plan, candidate, name)
+    arrivals = replay.input_clock_loads()
+    if (not _preserves_timing(before, after) or not _preserves_projections(before, after)
+            or clocks.keys() != arrivals.keys() or any(arrivals[k][1] != count or arrivals[k][0] > delay
+                                                     for k,(delay,count) in clocks.items())):
+        raise PlacementError("processor refresh lost a clock load or timing margin")
+    return candidate
+
+
+def refresh(pins, name, destination, *, reserve_bytes=8 << 30):
+    """Return the same chip inputs with the geometry and digest replaced."""
+    if name not in ("u_cpu", "u_gpu") or pins["top"] != "shama_"+name[2:]:
+        raise ValueError("processor refresh requires a CPU or GPU receipt")
+    output = Path(destination).resolve()
+    if output.exists() or output in {Path(pins[k]).resolve() for k in ("mapped", "graph_plan", "artifact")}:
+        raise ValueError("processor refresh needs a new destination")
+    with cp.serial_lease():
+        cp.verify_loaded_sources()
+        cp.verify_producer(pins["emitter_source_sha256"])
+        source = {**cp.BOOT_SOURCES, str(pins["mapped"]):pins["mapped_sha256"],
+                  str(pins["graph_plan"]):pins["graph_plan_sha256"],
+                  str(pins["artifact"]):pins["expected_sha256"]}
+        cp.verify_files(source)
+        graph, plan = restart.load_plan(pins["mapped"], pins["mapped_sha256"], pins["top"],
+                                        pins["graph_plan"], pins["graph_plan_sha256"])
+        path = Path(pins["artifact"])
+        root = restart._read(path, pins["expected_sha256"], cp.geometry_reader(path.stat().st_size, path))
+        floor, roof = pins["surface_y"], pins["maximum_y"]
+        ctx = restart._routing_context(plan, floor, roof, low_profile=True, dense_logic=True,
+                                       compact_io=True, compact_wiring=True, clock_only_padding=True,
+                                       group_port_nets=True)
+        ctx.native_layout = ctx.stacked_rows = True
+        try:
+            result = optimize(ctx, graph, root, roof, name)
+        except ClockCapacityError as error:
+            raise PlacementError("processor refresh could not match the clock") from error
+        cp.verify_files(source)
+        restart._publish(output, lambda stream: ChunkedWriter(stream, protocol=5).dump(result), reserve_bytes)
+        cp.verify_files(source)
+    return dict(pins, artifact=output, expected_sha256=cp.sha(output))

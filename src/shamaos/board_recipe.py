@@ -101,6 +101,9 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
             from .port_shelf import recenter
             record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve,
                               fold=fold,middle=middle,pin_array=pin_array,processor_rows=processor_rows,interior_rows=interior_rows)
+            if interior_rows:
+                from .processor_refresh import refresh
+                record = refresh(record,name,Path(scratch)/(name+"-contacts.pickle"),reserve_bytes=reserve)
         part = cp.seal_placement(**record,cache=Path(scratch)/name,
                                  reuse_geometry=True,period_ticks=period_for(name))
     stack.callback(part.close)

@@ -1,0 +1,491 @@
+{
+  "records": {
+    "u_cpu": {
+      "shipped": {
+        "width": 13569,
+        "height": 346,
+        "depth": 1811,
+        "blocks": 45468593,
+        "occupied": 84157,
+        "empty": 12629,
+        "period": 9619,
+        "hold": 22,
+        "clock": 1532,
+        "registers": 2012,
+        "ports": 1388
+      },
+      "refreshed": {
+        "width": 13398,
+        "height": 346,
+        "depth": 1771,
+        "blocks": 44452497,
+        "occupied": 81639,
+        "empty": 11490,
+        "period": 9443,
+        "hold": 22,
+        "clock": 1480,
+        "registers": 2012,
+        "ports": 1388
+      },
+      "removed": {
+        "width": 171,
+        "height": 0,
+        "depth": 40,
+        "blocks": 1016096,
+        "occupied": 2518,
+        "empty": 1139,
+        "period": 176,
+        "hold": 0,
+        "clock": 52,
+        "registers": 0,
+        "ports": 0
+      },
+      "ports": {
+        "input_to_register": {
+          "pins": 651,
+          "faster": 616,
+          "original_max": 7509,
+          "new_max": 7351,
+          "largest_reduction": 438
+        },
+        "register_to_output": {
+          "pins": 734,
+          "faster": 630,
+          "original_max": 9059,
+          "new_max": 8889,
+          "largest_reduction": 520
+        },
+        "input_to_output": {
+          "pins": 463,
+          "faster": 328,
+          "original_max": 6957,
+          "new_max": 6805,
+          "largest_reduction": 562
+        }
+      },
+      "combinational": {
+        "status": "passed",
+        "active_inputs": 523,
+        "active_outputs": 463,
+        "joins": 2954,
+        "arcs_longer": 0,
+        "pairs_longer": 0,
+        "arcs": 6371,
+        "arcs_equal": 4905,
+        "arcs_shorter": 1466,
+        "pairs": 21138,
+        "pairs_shorter": 20679,
+        "largest_pair_reduction_ticks": 804,
+        "pairs_equal": 459
+      },
+      "verified": {
+        "base_chip": {
+          "bytes": 6965251,
+          "identity": "339cdbcb49d6d9dd9b3a6ab726b8e010e14593396fcdc3b53d149407bdfe84c6",
+          "native": "3b761467836620feefaabc81c982ef116df4ab2fc89aaca8d10ed13f786a7fa8",
+          "sha256": "880200a12572af3f70b335f0e216ae7c44e6162d0a3842b0d9362b2f45acb997"
+        },
+        "replacement": {
+          "identity": "339cdbcb49d6d9dd9b3a6ab726b8e010e14593396fcdc3b53d149407bdfe84c6",
+          "native": "3b761467836620feefaabc81c982ef116df4ab2fc89aaca8d10ed13f786a7fa8",
+          "bytes": 6973623,
+          "sha256": "1230efda82f064b3201a18779e820798d1da3f8fda5e0b677b766e8b7d8b1afc"
+        },
+        "source": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7",
+        "selection": "release",
+        "verified": {
+          "blocks": 44452497,
+          "footprint": {
+            "occupied_horizontal_chunks": 81639,
+            "occupied_regions": 108,
+            "minimum_anvil_bytes": 335278080,
+            "chunk_width": 839,
+            "chunk_depth": 111,
+            "chunk_x_min": 2,
+            "chunk_x_max": 840,
+            "chunk_z_min": 0,
+            "chunk_z_max": 110
+          },
+          "bounds": {
+            "min": {
+              "x": 46,
+              "y": -60,
+              "z": 0
+            },
+            "max": {
+              "x": 13443,
+              "y": 285,
+              "z": 1770
+            }
+          },
+          "size": {
+            "x": 13398,
+            "y": 346,
+            "z": 1771
+          },
+          "local_minimum_ticks": 9443,
+          "hold_margin_ticks": 22,
+          "clock": "{('clk', 0): (1480, 2012)}",
+          "native_blocks": 819576,
+          "geometry": "eb985018fc3431f42de6dbe9a5ac4bf7f9593cd7913f9399c5d9fe3ed174ad4b",
+          "baseline": "f9a47a820707b26d189bc43c834f6eea7931cc565c3294067228f6afcbb9cf65",
+          "trial_geometry": "a0afc55696f1a0cf76a076f7f297950493a37d7d66a5e69d6de5f746c287b3c1",
+          "mapped_paths": 39608,
+          "paths": {
+            "clock_faster": 2012,
+            "clock_delta": 104624,
+            "data_faster": 9143,
+            "data_delta": 314490,
+            "data_equal": 28453
+          },
+          "delta_z": -40,
+          "checked_stages": true,
+          "hot_signals": [
+            [
+              3233,
+              599
+            ],
+            [
+              2847,
+              581
+            ],
+            [
+              4371,
+              550
+            ],
+            [
+              2517,
+              527
+            ],
+            [
+              11298,
+              470
+            ],
+            [
+              2209,
+              467
+            ],
+            [
+              3275,
+              455
+            ],
+            [
+              105,
+              440
+            ],
+            [
+              952,
+              418
+            ],
+            [
+              4202,
+              418
+            ],
+            [
+              3228,
+              409
+            ],
+            [
+              12439,
+              406
+            ]
+          ],
+          "registers": 2012,
+          "map": "47b32a7f3af8a100df87fb35695a1870314d1fc0c4e1b87505b83c3a3014cb87",
+          "graph_plan": "acbc553302496cf5b59b45e622edf2074cde7c1e7a1e60a4bebc96fa1b41177f",
+          "ports": 1388,
+          "board_verified": false,
+          "world_written": false
+        },
+        "period": 18350080,
+        "ports": 1388,
+        "registers": 2012,
+        "unchanged_schema": true,
+        "matched_inventory": true,
+        "transfer_timing_replayed": true,
+        "board_verified": false,
+        "world_generated": false
+      }
+    },
+    "u_gpu": {
+      "shipped": {
+        "width": 10725,
+        "height": 346,
+        "depth": 1515,
+        "blocks": 30713873,
+        "occupied": 52539,
+        "empty": 11206,
+        "period": 9282,
+        "hold": 22,
+        "clock": 1142,
+        "registers": 1607,
+        "ports": 486
+      },
+      "refreshed": {
+        "width": 10642,
+        "height": 346,
+        "depth": 1503,
+        "blocks": 30059471,
+        "occupied": 51745,
+        "empty": 10859,
+        "period": 8618,
+        "hold": 22,
+        "clock": 1104,
+        "registers": 1607,
+        "ports": 486
+      },
+      "removed": {
+        "width": 83,
+        "height": 0,
+        "depth": 12,
+        "blocks": 654402,
+        "occupied": 794,
+        "empty": 347,
+        "period": 664,
+        "hold": 0,
+        "clock": 38,
+        "registers": 0,
+        "ports": 0
+      },
+      "ports": {
+        "input_to_register": {
+          "pins": 212,
+          "faster": 120,
+          "original_max": 2720,
+          "new_max": 2638,
+          "largest_reduction": 306
+        },
+        "register_to_output": {
+          "pins": 268,
+          "faster": 242,
+          "original_max": 3468,
+          "new_max": 3409,
+          "largest_reduction": 321
+        },
+        "input_to_output": {
+          "pins": 85,
+          "faster": 85,
+          "original_max": 2253,
+          "new_max": 2190,
+          "largest_reduction": 105
+        }
+      },
+      "combinational": {
+        "status": "passed",
+        "active_inputs": 84,
+        "active_outputs": 85,
+        "joins": 795,
+        "arcs_longer": 0,
+        "pairs_longer": 0,
+        "arcs": 1675,
+        "arcs_shorter": 473,
+        "arcs_equal": 1202,
+        "pairs": 1166,
+        "pairs_shorter": 1153,
+        "largest_pair_reduction_ticks": 134,
+        "pairs_equal": 13
+      },
+      "verified": {
+        "base_chip": {
+          "bytes": 5162906,
+          "identity": "5924db8d47cf22ec0dd04c3c04742a7f76ce4226645774451162780918c878f2",
+          "native": "933bdf65a6de6b3cad059cdf0451bb83a3f1da530ec90e2d154cddbf7b5aa0a1",
+          "sha256": "28241cdea8c7c8c1b9fb025661f3a531503865a72f44e121991cec34faffba6e"
+        },
+        "replacement": {
+          "identity": "5924db8d47cf22ec0dd04c3c04742a7f76ce4226645774451162780918c878f2",
+          "native": "933bdf65a6de6b3cad059cdf0451bb83a3f1da530ec90e2d154cddbf7b5aa0a1",
+          "bytes": 5168945,
+          "sha256": "acff9aec27f1582ef4ea3a446d0310c58cc9e43f32b2915da789745630c89c14"
+        },
+        "source": "bf399c76a08ed19326792d06e110cb4bbf40c1925698286a3d370f5f330db5e7",
+        "selection": "release",
+        "verified": {
+          "blocks": 30059471,
+          "footprint": {
+            "occupied_horizontal_chunks": 51745,
+            "occupied_regions": 63,
+            "minimum_anvil_bytes": 212463616,
+            "chunk_width": 666,
+            "chunk_depth": 94,
+            "chunk_x_min": 1,
+            "chunk_x_max": 666,
+            "chunk_z_min": 0,
+            "chunk_z_max": 93
+          },
+          "bounds": {
+            "min": {
+              "x": 17,
+              "y": -60,
+              "z": 0
+            },
+            "max": {
+              "x": 10658,
+              "y": 285,
+              "z": 1502
+            }
+          },
+          "size": {
+            "x": 10642,
+            "y": 346,
+            "z": 1503
+          },
+          "local_minimum_ticks": 8618,
+          "hold_margin_ticks": 22,
+          "clock": "{('clk', 0): (1104, 1607)}",
+          "native_blocks": 733097,
+          "geometry": "4944477c47dd7bebf52b18cc12df4c597f88118b1860757721c8bb7d39e86c98",
+          "baseline": "59e03b116df62c8816611c4008139d79a6c1c3bba07c9164a6fdd87ead2d4ebf",
+          "trial_geometry": "b65866eace7422b572c5f137533d6182fb8f455d96660bb7a5c97ac231090ccd",
+          "mapped_paths": 35989,
+          "paths": {
+            "clock_faster": 1607,
+            "clock_delta": 61066,
+            "data_faster": 6965,
+            "data_delta": 211521,
+            "data_equal": 27417
+          },
+          "delta_z": -12,
+          "checked_stages": true,
+          "hot_signals": [
+            [
+              613,
+              683
+            ],
+            [
+              7661,
+              452
+            ],
+            [
+              615,
+              447
+            ],
+            [
+              10332,
+              444
+            ],
+            [
+              985,
+              441
+            ],
+            [
+              1001,
+              437
+            ],
+            [
+              3751,
+              425
+            ],
+            [
+              1206,
+              414
+            ],
+            [
+              3673,
+              406
+            ],
+            [
+              634,
+              401
+            ],
+            [
+              678,
+              392
+            ],
+            [
+              3765,
+              368
+            ]
+          ],
+          "registers": 1607,
+          "map": "158b690acc50cbe4acd715d9306c79dd01dbd807f8a7b8a60afa117a4ba92ca4",
+          "graph_plan": "fe319968e8c634105c92f271e8d016cbb74e9eb34ef080665026ad34503e8f34",
+          "ports": 486,
+          "board_verified": false,
+          "world_written": false
+        },
+        "period": 18350080,
+        "ports": 486,
+        "registers": 1607,
+        "unchanged_schema": true,
+        "matched_inventory": true,
+        "transfer_timing_replayed": true,
+        "board_verified": false,
+        "world_generated": false
+      }
+    }
+  },
+  "trace": {
+    "segments": [
+      {
+        "source": "CPU register",
+        "sink": [
+          "rf_select_d",
+          2
+        ],
+        "previous": 1903,
+        "updated": 1880,
+        "saved": 23
+      },
+      {
+        "source": [
+          "rf_read_d",
+          24
+        ],
+        "sink": [
+          "mem_addr",
+          15
+        ],
+        "previous": 6585,
+        "updated": 6323,
+        "saved": 262
+      },
+      {
+        "source": [
+          "mmio_valid",
+          0
+        ],
+        "sink": [
+          "mmio_rdata",
+          17
+        ],
+        "previous": 1481,
+        "updated": 1469,
+        "saved": 12
+      },
+      {
+        "source": [
+          "mem_rdata",
+          17
+        ],
+        "sink": "CPU register",
+        "previous": 7272,
+        "updated": 7021,
+        "saved": 251
+      }
+    ],
+    "total_chip_reduction": 548,
+    "previous_other_ticks": 10199,
+    "reference_total": 27440,
+    "same_external_delays_only": 26892,
+    "motherboard_reconnected": false
+  },
+  "focused_tests": 62,
+  "native_case": {
+    "status": "passed",
+    "engine": "MCHPRS",
+    "lanes": 8,
+    "registers": 16,
+    "words": 16,
+    "steps": 80,
+    "ticks_per_step": 451,
+    "initial_ticks": 902,
+    "old_blocks": 47894,
+    "new_blocks": 44870,
+    "old_clock": 166,
+    "clock": 151,
+    "pending": false
+  },
+  "world_generated": false,
+  "integrated_board_qualified": false
+}
