@@ -82,6 +82,41 @@ def test_vram_moves_to_the_gpu_without_reordering_cpu_memory():
         replace(closer,processor_flash=False)
 
 
+def test_high_queue_wires_can_cross_flash_only_after_the_actual_rise():
+    from shamaos.hardware.graphics_socket import _check_socket, _socket_bands, _points, _inside
+    from shamaos.hardware.external_router import _climb_headroom
+    base = Vec3(2430,58,-3341)
+    banks = _queue(base)
+    gpu = Box(Vec3(-3873,-60,-4725), Vec3(6768,285,-3347))
+    arms,folded = placed_exits(banks,gpu,299,(-3508,1887))
+    assert len(folded)==len(arms)==292
+    zones = _socket_bands(banks,arms.values(),299)
+    geometry = with_memory_outlets(_base(),cache=(-1656,-1980),vram=(-1640,-3341),
+                                  processor_ram=True,processor_flash=True,graphics_socket=True)
+    flash = memory_specs(geometry)[2].collision_bounds(default_origins(geometry).flash)
+    _check_socket(zones,flash,(),(),236,299)
+    by_y = {}
+    for zone in zones:
+        for y in range(zone.min.y,zone.max.y+1):
+            by_y.setdefault(y,[]).append(zone)
+    def protected(p):
+        return any(_inside(p,box) for box in by_y[p.y])
+    overlap = False
+    for arm in arms.values():
+        points = _points(arm,299)
+        assert all(protected(p) and protected(p.offset(dy=-1)) for p in points)
+        # A new wire needs a support. It may not put it over a stair.
+        assert all(protected(p.offset(dy=-1)) for p in _climb_headroom(points))
+        overlap |= any(b.min.x<=p.x<=b.max.x and b.min.z<=p.z<=b.max.z
+                       for b in flash for p in points if p.y>b.max.y)
+    assert overlap
+    pin = max((p for a in arms.values() for p in _points(a,299)),key=lambda p:p.z)
+    with pytest.raises(ValueError,match="memory circuit"):
+        _check_socket(zones,(*flash,Box(pin,pin)),(),(),236,299)
+    with pytest.raises(ValueError,match="memory incline"):
+        _check_socket(zones,flash,(),(next(iter(arms.values())),),236,299)
+
+
 def test_four_physical_command_banks_store_different_words_and_hold_other_addresses():
     qs = _queue(Vec3(32,9,32),8)
     pins,outputs = {},{}

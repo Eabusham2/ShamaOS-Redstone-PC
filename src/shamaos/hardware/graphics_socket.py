@@ -6,6 +6,7 @@ approaches, and only at explicitly cleared crossings.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import replace
 
 from ..model import Box,Vec3
@@ -40,6 +41,49 @@ def placed_exits(banks,gate,level,limits):
     return routes,folded
 
 
+def _socket_bands(banks,climbs,high):
+    """Keep the queue bodies and rising wires separate from the space under them.
+
+    A flat box around the entire climb reserves the air under its high
+    end all the way to the floor. Flash can stand in that space. Include
+    every stair tread, its support and the block over its lower step
+    before applying the normal two-block electrical clearance.
+    """
+    rows = {}
+    for edge in climbs:
+        for p in _points(edge,high):
+            band = p.y//8
+            if band not in rows:
+                rows[band] = [p.x,p.x,p.z,p.z]
+            else:
+                row = rows[band]
+                row[0],row[1] = min(row[0],p.x),max(row[1],p.x)
+                row[2],row[3] = min(row[2],p.z),max(row[3],p.z)
+    return (*(b.bounds for b in banks),
+            *(Box(Vec3(left,8*k-1,back),Vec3(right,8*k+8,front))
+              for k,(left,right,back,front) in sorted(rows.items())))
+
+
+def _check_socket(zones,obstacles,lower,upper,low,high):
+    if not isolated(zones,obstacles):
+        raise ValueError("the GPU command slot overlaps a memory circuit")
+    rows = defaultdict(list)
+    for zone in zones:
+        shell = padded(zone)
+        for y in range(shell.min.y,shell.max.y+1):
+            rows[y].append(shell)
+    back = min(b.min.z for b in zones)-2
+    front = max(b.max.z for b in zones)+2
+    for edges,height in ((lower,low),(upper,high)):
+        for edge in edges:
+            # The last stair section can extend six steps beyond escape_z.
+            z = edge.endpoint.z
+            if min(z,edge.escape_z)-6>front or max(z,edge.escape_z)+6<back:
+                continue
+            if any(_inside(p,b) for p in _points(edge,height) for b in rows.get(p.y,())):
+                raise ValueError("a memory incline enters the GPU command slot")
+
+
 def clear_socket(parts,offset,limits,low,high,links,lower,upper):
     """Prove a free volume above the arrays, excluding the checked bus planes."""
     gate = parts["u_gpu"].translated(offset).bounds
@@ -47,22 +91,8 @@ def clear_socket(parts,offset,limits,low,high,links,lower,upper):
     if any(b.bounds.max.y>low-5 for b in banks):
         raise ValueError("queue cell enters the low bus planes")
     climbs,folded = placed_exits(banks,gate,high,limits)
-    points = [p for b in banks for p in (b.bounds.min,b.bounds.max)]
-    for edge in climbs.values():
-        points.extend(_points(edge,high))
-    zone = Box(Vec3(*(min(getattr(p,k) for p in points) for k in "xyz")),
-               Vec3(*(max(getattr(p,k) for p in points) for k in "xyz")))
-    if not isolated((zone,),links.obstacle_bounds):
-        raise ValueError("the GPU command slot overlaps a memory circuit")
-    shell = padded(zone)
-    for edges,height in ((lower,low),(upper,high)):
-        for edge in edges.values():
-            # A prefix travels only along these two horizontal axes.
-            p = edge.endpoint
-            if (min(p.z,edge.escape_z)-6>shell.max.z or max(p.z,edge.escape_z)+6<shell.min.z):
-                continue
-            if any(_inside(q,shell) for q in _points(edge,height)):
-                raise ValueError("a memory incline enters the GPU command slot")
+    zones = _socket_bands(banks,climbs.values(),high)
+    _check_socket(zones,links.obstacle_bounds,lower.values(),upper.values(),low,high)
     return climbs,folded
 
 

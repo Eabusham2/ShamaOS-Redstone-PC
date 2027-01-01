@@ -89,7 +89,8 @@ def test_reject_misaligned_or_colliding_processor_stores():
         default_origins(with_memory_outlets(_base(),cache=(-795,-640),vram=(-779,-880),processor_ram=True))
 
 
-def test_two_broadcast_branches_share_command_latency_and_keep_independent_read_drivers():
+@pytest.mark.parametrize("scheduled",[False,True])
+def test_two_broadcast_branches_share_command_latency_and_keep_independent_read_drivers(scheduled):
     nets = []
     for i,field in enumerate(("bank_select[0]","row_address[0]","read_enable","write_commit",
                              "write_data[0]","selected_word[0]")):
@@ -103,11 +104,19 @@ def test_two_broadcast_branches_share_command_latency_and_keep_independent_read_
         match_bus_routes(raw,offsets,align_commands=("vram",))
     with pytest.raises(ValueError,match="repeated"):
         match_bus_routes(raw,offsets,align_commands=("ram","ram"))
-    before = processor_rows(raw,(),(),offsets,("ram",))
+    kwargs = {"north":-256} if scheduled else {}
+    before = processor_rows(raw,(),(),offsets,("ram",),**kwargs)
     assert before.track_spacing==3
     crossing = [Placement(Vec3(before.escapes[nets[3].source].branch_x+10,23,before.track_zs[3]),
                           DUST,"upper-lead")]
-    after = processor_rows(raw,crossing,(),offsets,("ram",))
+    after = processor_rows(raw,crossing,(),offsets,("ram",),**kwargs)
+    if scheduled:
+        from shamaos.hardware.bank_rows import _scheduled
+        candidate = _scheduled(raw,crossing,(),offsets,("ram",),-256)
+        assert candidate and candidate[1].bounds.min.z>=-256
+        _check_emission(candidate[1])
+        _check_isolation(candidate[1],crossing)
+        assert processor_rows(raw,crossing,(),offsets,("ram",),north=1) is None
     assert after.track_zs[3]!=before.track_zs[3]
     assert after.nets==raw.nets and after.escapes==raw.escapes
     _check_emission(after)

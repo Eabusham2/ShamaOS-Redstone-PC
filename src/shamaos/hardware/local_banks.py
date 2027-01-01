@@ -203,7 +203,11 @@ def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold
         from .bank_rows import processor_rows
         if names==ALL_STORES:
             plan = replace(plan,column_pitch=2)
-        final = processor_rows(plan,crossing,boxes,offsets,names)
+        north = None
+        if queue is not None and pitch==2:
+            # Leave two clear blocks at the actual processor edge.
+            north = parts["u_gpu"].bounds.max.z+offset.z+3
+        final = processor_rows(plan,crossing,boxes,offsets,names,north=north)
     if final is None:
         _check_upper(plan,crossing,[])
         final = match_bus_routes(plan,offsets,obstacles=crossing,obstacle_bounds=boxes)
