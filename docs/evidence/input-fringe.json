@@ -1,0 +1,95 @@
+{
+  "components": {
+    "u_input": {
+      "after": {
+        "blocks": 8914591,
+        "branch_steps": 2138167,
+        "direct_steps": 442041,
+        "domain_steps": 3329794,
+        "leaf_steps": 1044991,
+        "minimum_period_ticks": 4889,
+        "nets": 11024,
+        "occupied_at_local_origin": 9989,
+        "port_steps": 2168,
+        "size": [
+          3794,
+          346,
+          836
+        ],
+        "tiles": 154,
+        "total_steps": 4376953,
+        "trunk_steps": 1796745
+      },
+      "before": {
+        "blocks": 8957771,
+        "branch_steps": 2158001,
+        "direct_steps": 443797,
+        "domain_steps": 3351384,
+        "leaf_steps": 1044991,
+        "minimum_period_ticks": 4927,
+        "nets": 11024,
+        "occupied_at_local_origin": 10150,
+        "port_steps": 2168,
+        "size": [
+          3794,
+          346,
+          858
+        ],
+        "tiles": 154,
+        "total_steps": 4398543,
+        "trunk_steps": 1796745
+      },
+      "chip_sha256": "3e208cb369a40c2c5613949595eef844caa470e7e22f3c8fb60cb18160b1290a",
+      "longer": 0,
+      "paths": 8856,
+      "saved_steps": 21590,
+      "shorter": 2453
+    },
+    "u_input_capture": {
+      "after": {
+        "blocks": 4498398,
+        "branch_steps": 1258299,
+        "direct_steps": 181427,
+        "domain_steps": 1416450,
+        "leaf_steps": 751306,
+        "minimum_period_ticks": 1196,
+        "nets": 8580,
+        "occupied_at_local_origin": 4310,
+        "port_steps": 1395,
+        "size": [
+          2703,
+          302,
+          504
+        ],
+        "tiles": 123,
+        "total_steps": 2169151,
+        "trunk_steps": 729425
+      },
+      "before": {
+        "blocks": 4499466,
+        "branch_steps": 1258291,
+        "direct_steps": 181427,
+        "domain_steps": 1416984,
+        "leaf_steps": 751306,
+        "minimum_period_ticks": 1196,
+        "nets": 8580,
+        "occupied_at_local_origin": 4328,
+        "port_steps": 1395,
+        "size": [
+          2842,
+          302,
+          504
+        ],
+        "tiles": 123,
+        "total_steps": 2169685,
+        "trunk_steps": 729967
+      },
+      "chip_sha256": "253b32a0ef6c9331b7cbd0dcfce1667e3816da21abe8addfb88c92d88a10c67e",
+      "longer": 0,
+      "paths": 9295,
+      "saved_steps": 534,
+      "shorter": 2
+    }
+  },
+  "scope": "Unrotated physical inputs before assembly"
+}

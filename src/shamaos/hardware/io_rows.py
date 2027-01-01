@@ -233,5 +233,7 @@ def connect(ctx, root):
     result = _visit(ctx, root, fit)
     if not mixed:
         result = _cut(ctx, result, interior=True)
+        from .io_fringe import fit as inset
+        result = inset(ctx, result)
     io_compaction._check_inventories(ctx, result, facade._match_subtree(ctx, result))
     return result
