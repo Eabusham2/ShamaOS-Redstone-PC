@@ -23,7 +23,7 @@ from typing import Iterator
 
 from ..model import BlockState, Box, Placement, Vec3
 from ..worldio import validate_position
-from .clock import PROFILE_56
+from .clock import PROFILE_42, PROFILE_56
 from .interfaces import RoutingInterfaces
 from .logic import REDSTONE_BLOCK, _pose_block, template_for
 from .memory import DUST, SUPPORT, repeater
@@ -406,6 +406,20 @@ def _design():
                    tuple(tile.cells.items()),tuple(tile.probes.items()),frozenset(cells))
 
 
+@lru_cache(maxsize=1)
+def _short_interval():
+    """Keep the 56 tick spatial stage spacing while overlapping pulses.
+
+    Pulse i+1 follows pulse i by 42 ticks on every wire. Recalculate
+    every feedback setup and same-wave hold using that actual interval.
+    """
+    from .binary_timing import trace_counter
+    tile = _build()
+    if sha256(_canonical(tile)).hexdigest()!=_design().fingerprint:
+        raise ValueError("timer recheck differs from the emitted geometry")
+    return json.dumps(trace_counter(tile,_inventory(tile),period=PROFILE_42),sort_keys=True)
+
+
 def _records():
     meta,data = lzma.decompress(_design().layout).split(b"\n",1)
     palette = [BlockState.of(v["name"],**v["properties"]) for v in json.loads(meta)["palette"]]
@@ -435,7 +449,7 @@ class BinaryCounterPartition:
 
     top = TOP
     literal_blocks = LITERAL_BLOCKS
-    raw_period_ticks = PROFILE_56
+    raw_period_ticks: int = PROFILE_56
 
     @property
     def bounds(self):
@@ -490,6 +504,10 @@ class BinaryCounterPartition:
         points = [p for ports in (self.input_ports,self.output_ports) for bus in ports.values() for p in bus]
         if len(set(points))!=69 or any(p.z!=box.max.z for p in points):
             raise ValueError("missing or aliased binary timer pin")
+        if type(self.raw_period_ticks) is not int or self.raw_period_ticks not in (PROFILE_56,PROFILE_42):
+            raise ValueError("unknown binary counter interval")
+        if self.raw_period_ticks==PROFILE_42:
+            _short_interval()
         if _design().fingerprint!=_GEOMETRY_SHA256:
             raise ValueError("unrecognized binary timer")
 
@@ -533,7 +551,7 @@ class BinaryCounterPartition:
         self.audit()
         geometry = _design()
         return dict(layout=sha256(geometry.layout).hexdigest(),geometry_sha256=geometry.fingerprint,
-                    **json.loads(geometry.proof))
+                    **json.loads(geometry.proof if self.raw_period_ticks==PROFILE_56 else _short_interval()))
 
     def manifest(self):
         proof = self.publication()
@@ -544,7 +562,7 @@ class BinaryCounterPartition:
                     input_ports={k:[asdict(p) for p in bus] for k,bus in self.input_ports.items()},
                     output_ports={k:[asdict(p) for p in bus] for k,bus in self.output_ports.items()},
                     publication=proof,complete_machine_runtime_verified=False,
-                    native_timing=dict(raw_period_redstone_ticks=PROFILE_56,raw_high_redstone_ticks=28,
+                    native_timing=dict(raw_period_redstone_ticks=self.raw_period_ticks,raw_high_redstone_ticks=self.raw_period_ticks//2,
                         sample_clock_relative_redstone_ticks={"cleared_ticket/C":15,"value":3703,
                             "cleared_valid":3922,"cleared_ticket":3843},
                         routed_warm_raw_counter_input_redstone_ticks={"cleared_valid/C":26,
@@ -569,13 +587,13 @@ class BinaryCounterPartition:
                     maximum_single_net_delay_lower_bound_redstone_ticks=0)}
 
 
-def place_binary_counter(mapped,*,origin=Vec3(0,-60,0),surface_y=-61,maximum_y=285):
+def place_binary_counter(mapped,*,origin=Vec3(0,-60,0),surface_y=-61,maximum_y=285,raw_period_ticks=PROFILE_56):
     """Check the complete original timer map before selecting the binary macro."""
     path = Path(mapped).resolve()
     identity = _identity(path)
     module,source = load_mapped_module(path,TOP)
     roles = _counter_cells(module)
     result = BinaryCounterPartition(path,identity,source["container_sha256"],len(roles),
-                                     origin,surface_y,maximum_y)
+                                     origin,surface_y,maximum_y,raw_period_ticks)
     result.audit()
     return result

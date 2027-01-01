@@ -20,7 +20,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from shamaos.hardware import clock_control as clock, raw_counter as raw, counter_publication as pub
-from shamaos.hardware.clock import PROFILE_56, PROFILE_58
+from shamaos.hardware.clock import PROFILE_42, PROFILE_56, PROFILE_58
 from shamaos.hardware.logic import _pose_block, template_for
 from shamaos.hardware.partition_planner import load_mapped_module
 from shamaos.hardware.shell_clock import _check_step_source
@@ -152,6 +152,12 @@ def _scenario(control,stream,lead,width):
                 initial_ticks=1800,capture_trace=True),probes,len(blocks)
 
 
+def _edge_count(period):
+    # Cover the full delayed valid reply even when pulses arrive closer
+    # together. Hold the test time horizon beyond the second reset.
+    return 1072 if period==PROFILE_42 else 860
+
+
 def _stimuli(period,lead,width):
     if type(lead) is not int or lead<0 or type(width) is not int or width not in (94,119):
         raise ValueError("expected a measured nonnegative power lead and a 94- or 119-tick reset")
@@ -159,7 +165,7 @@ def _stimuli(period,lead,width):
     def event(t,**drives):
         events.setdefault(t,{}).update(drives)
     event(0,power_switch=True)
-    for n in range(860):
+    for n in range(_edge_count(period)):
         event(lead+period*n,clk=True)
         event(lead+period*n+period//2,clk=False)
     # Preserve time for the physical acknowledgment even at very long leads.
@@ -215,13 +221,13 @@ def _check(traces,probes,lead,width,period=PROFILE_58,*,plate=False):
     # The stacked guard adds one input diode and takes that tick back
     # on both branches. Assert the shifted midpoint AND both exact arrivals.
     offset = int(plate)
-    if type(plate) is not bool or plate and period!=PROFILE_56:
-        raise ValueError("the stacked guard needs the 56-tick control rows")
+    if type(plate) is not bool or plate and period not in (PROFILE_56,PROFILE_42) or period==PROFILE_42 and not plate:
+        raise ValueError("unqualified selector and control period")
     regs = {name:register_receipt(traces,name) for name in sorted({n.rsplit("_",1)[0] for n in probes})}
     for source,sink,delay,edges in (
-            ("main.clk","u_raw_counter.clk",258,1720),
-            ("main.clk","u_counter_release.raw",540,1720),
-            ("main.clk","u_startup.clk",615,1720),
+            ("main.clk","u_raw_counter.clk",258,2*_edge_count(period)),
+            ("main.clk","u_counter_release.raw",540,2*_edge_count(period)),
+            ("main.clk","u_startup.clk",615,2*_edge_count(period)),
             ("selector","u_step.divider_high",460-offset,10),
             ("selector","u_startup.divider_high",463-offset,10),
             ("u_raw_counter.cleared_valid","u_counter_release.cleared_valid",287,4),

@@ -1,4 +1,4 @@
-"""Exercise the complete stacked 56 RT clock, including all 64 timer bits.
+"""Exercise the complete stacked clock, including all 64 timer bits.
 
 The raw input, manual switches, divider opportunities and remote STEP reply
 are test drives. Startup, release, counter, timer publication, reset, speed
@@ -15,13 +15,13 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from shamaos.hardware.clock import PROFILE_56
+from shamaos.hardware.clock import PROFILE_42, PROFILE_56
 from shamaos.hardware.clock_control import check_clock_rate
 from shamaos.hardware.plate_clock import place_plate_clock
 from shamaos.hardware.binary_counter import PUBLICATION_TICKS, TICKET_TICKS, VALID_TICKS
 from shamaos.system_build import clock_control_artifacts
 
-from tools.check_clock_rate_58 import _changes, _check, _stimuli
+from tools.check_clock_rate_58 import _changes, _check, _edge_count, _stimuli
 from tools.check_counter_publication import stream_case, REVISION
 
 
@@ -29,16 +29,18 @@ def _xyz(p):
     return p.x, p.y, p.z
 
 
-def _fixture(control, stream, lead, width):
+def _fixture(control, stream, lead, width, *, control_only=False):
     control.audit()
     palette = {}
     blocks = {}
     for op in control.iter_placements():
+        if control_only and op.pos.y > control.counter.origin.y + 8:
+            continue
         key = _xyz(op.pos)
         if key in blocks:
             raise ValueError("duplicate clock block")
         blocks[key] = palette.setdefault(op.block, len(palette))
-    if len(blocks) != control.manifest()["literal_blocks"]:
+    if not control_only and len(blocks) != control.manifest()["literal_blocks"]:
         raise ValueError("truncated clock emitter")
     inputs = {name: _xyz(bus[0]) for name, bus in control.input_ports.items()}
     outputs = {"main." + key: pt for key, pt in inputs.items()}
@@ -68,18 +70,18 @@ def _fixture(control, stream, lead, width):
     case = dict(
         inputs=inputs,
         outputs=outputs,
-        steps=_stimuli(PROFILE_56, lead, width),
+        steps=_stimuli(control.raw_period_ticks, lead, width),
         initial_ticks=1800,
         capture_trace=True,
     )
     return case, registers, len(blocks)
 
 
-def _publications(traces):
+def _publications(traces, period=PROFILE_56):
     """Reconstruct each low-to-high clock transaction, including its two replies."""
     clock = traces["u_raw_counter.clk"]
     edges = [i for i in _changes(clock) if clock[i]]
-    if len(edges) != 860:
+    if len(edges) != _edge_count(period):
         raise ValueError("incomplete timer pulse train")
     before = 0
     last_valid = last_ticket = False
@@ -112,9 +114,9 @@ def _publications(traces):
     )
 
 
-def compare(mapped, runner, lead, width):
-    control = place_plate_clock(mapped, clock_control_artifacts(mapped))
-    clock = check_clock_rate(control, PROFILE_56)
+def compare(mapped, runner, lead, width, period=PROFILE_56):
+    control = place_plate_clock(mapped, clock_control_artifacts(mapped), raw_period_ticks=period)
+    clock = check_clock_rate(control, period)
     with TemporaryDirectory() as root:
         stream, events = Path(root) / "circuit.jsonl", Path(root) / "scenario.json"
         case, registers, count = _fixture(control, stream, lead, width)
@@ -139,8 +141,8 @@ def compare(mapped, runner, lead, width):
     traces = result["traces"]
     if traces.keys() != case["outputs"].keys() or any(len(v) != samples for v in traces.values()):
         raise ValueError("missing or truncated timing trace")
-    captures = _check(traces, registers, lead, width, PROFILE_56, plate=True)
-    words = _publications(traces)
+    captures = _check(traces, registers, lead, width, period, plate=True)
+    words = _publications(traces, period)
     reset = _changes(traces["reset.source"])
     if len(reset) != 2 or reset[1] - reset[0] != width + 672:
         raise ValueError("reset pulse lost a delay stage")
@@ -151,7 +153,7 @@ def compare(mapped, runner, lead, width):
         backend="interpreted",
         samples=samples,
         contacts=len(traces),
-        raw_period=PROFILE_56,
+        raw_period=period,
         power_lead_ticks=lead,
         reset_width=width,
         captures=sum(row["captures"] for row in captures.values()),
@@ -176,11 +178,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mapped", type=Path, required=True)
     parser.add_argument("--runner", type=Path, required=True)
+    parser.add_argument("--raw-period", type=int, choices=(PROFILE_42, PROFILE_56), default=PROFILE_56)
     parser.add_argument("--power-lead", type=int, required=True)
     parser.add_argument("--reset-width", type=int, choices=(94, 119), default=94)
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
-    report = compare(args.mapped, args.runner, args.power_lead, args.reset_width)
+    report = compare(args.mapped, args.runner, args.power_lead, args.reset_width, args.raw_period)
     args.report.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(report["captures"], "captures across", report["blocks"], "generated blocks")
 

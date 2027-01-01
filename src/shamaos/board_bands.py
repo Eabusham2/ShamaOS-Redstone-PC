@@ -156,6 +156,7 @@ _SHELVES = replace(_HUB, cpu_x=-6921, gpu_x=-3041, latch_y=116,
 
 _PROCESSOR_BANDS = {
     "tight-bus-graphics-shelves": _SHELVES,
+    "tight-bus-graphics-array": replace(_SHELVES,panel=(6648,5900),capture_z=630),
     "tight-bus-core": _ProcessorBand((-5480,735),(-350,640),310,991,952,930),
     "tight-bus-core-short": _ProcessorBand((-5220,727),(-350,542),278,971,910,867,(-280,160)),
     "tight-bus-core-east": _ProcessorBand((-5520,760),(-520,750),348,1070,1040,1030,east=True),
@@ -528,8 +529,11 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
             continue
         if inner or label in _ONBOARD and _ONBOARD[label].side:
             from .hardware.side_ports import SidePorts
+            from .hardware.capture_matrix import CaptureMatrix
+            capture = base["u_input_capture"]
             active = dict(base,u_input=SidePorts(base["u_input"],1),
-                          u_input_capture=SidePorts(base["u_input_capture"],1))
+                          u_input_capture=(capture.turned(1) if type(capture) is CaptureMatrix
+                                           else SidePorts(capture,1)))
         if inner:
             if inner.latch_y is not None:
                 from .hardware.input_latch_bank import COMPACT_PITCH,InputLatchBank

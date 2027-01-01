@@ -12,7 +12,7 @@ from pathlib import Path
 from ..model import Box, Placement, Vec3
 from ..worldio import validate_position
 from .binary_counter import BinaryCounterPartition, place_binary_counter
-from .clock import PROFILE_56
+from .clock import PROFILE_42, PROFILE_56
 from .clock_taps import TIMING
 from .clock_binding import bind_row, verify_phases
 from .clock_control import CHILD_TOPS, TOP, _binding
@@ -24,7 +24,14 @@ from .raw_counter import _identity
 
 SIZE = Vec3(253, 310, FACE + 1)
 PLATE_SHA = "925ca1dcd4eee6f6e8d6e870606f49f074fe57f1040e530759ad62ee70486adf"
+PLATE_42_SHA = "382a366c358f06a3e66c0ccfc2a7524b5112188a80efcfbad44b7eeff6997883"
 HEIGHT_SPLIT = TIMER_FLOOR + 3
+
+
+def plate_digest(period):
+    if type(period) is not int or period not in (PROFILE_42, PROFILE_56):
+        raise ValueError("unsupported clock shelf timing")
+    return PLATE_42_SHA if period == PROFILE_42 else PLATE_SHA
 
 
 @dataclass(frozen=True)
@@ -40,12 +47,12 @@ class _Rows:
     longest: int
 
 
-@lru_cache(maxsize=1)
-def _rows():
+@lru_cache(maxsize=2)
+def _rows(period):
     """Check the emitted blocks and all phase contracts before exposing the pins."""
-    board = unit()
+    board = unit(period)
     conductors, longest = board.check()
-    pins = verify_phases(board)
+    pins = verify_phases(board, period)
     if len(board.templates) != 79 or pins != 148:
         raise ValueError("incomplete clock-controller gates")
     shared = {q for k, q in board.contacts.items() if k.startswith("u_raw_counter.")}
@@ -68,7 +75,7 @@ def _rows():
         digest.update(f"{q}:{b.name}:{b.properties}\n".encode())
     for inventory in (board.templates, board.contacts, board.proof):
         digest.update(json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode())
-    if digest.hexdigest() != PLATE_SHA:
+    if digest.hexdigest() != plate_digest(period):
         raise ValueError(f"unexpected controller geometry {digest.hexdigest()}")
     return _Rows(
         records,
@@ -122,7 +129,11 @@ class PlateClock:
     surface_y: int
     maximum_y: int
     top = TOP
-    raw_period_ticks = PROFILE_56
+
+    @property
+    def raw_period_ticks(self):
+        return self.counter.raw_period_ticks
+
     plate_clock = True
 
     @property
@@ -142,7 +153,7 @@ class PlateClock:
 
     @property
     def probes(self):
-        return {name: self.origin.offset(*pt) for name, pt in _rows().contacts}
+        return {name: self.origin.offset(*pt) for name, pt in _rows(self.raw_period_ticks).contacts}
 
     @property
     def input_ports(self):
@@ -157,13 +168,18 @@ class PlateClock:
     @property
     def cell_types(self):
         kinds = {"u_raw_counter/" + name: kind for name, kind in self.counter.cell_types.items()}
-        kinds.update({name: record[0] for name, record in _rows().gates})
+        kinds.update({name: record[0] for name, record in _rows(self.raw_period_ticks).gates})
         return kinds
 
     @property
     def cell_origins(self):
         origins = {"u_raw_counter/" + k: p for k, p in self.counter.cell_origins.items()}
-        origins.update({name: self.origin.offset(x, y - 1, z) for name, (_, x, y, z, *_) in _rows().gates})
+        origins.update(
+            {
+                name: self.origin.offset(x, y - 1, z)
+                for name, (_, x, y, z, *_) in _rows(self.raw_period_ticks).gates
+            }
+        )
         return origins
 
     def audit(self):
@@ -184,8 +200,8 @@ class PlateClock:
         validate_position(self.bounds.max)
         if not (-64 <= self.surface_y < self.origin.y and self.bounds.max.y <= self.maximum_y <= 319):
             raise ValueError("clock island leaves build limits")
-        rows = _rows()
-        if rows.digest != PLATE_SHA:
+        rows = _rows(self.raw_period_ticks)
+        if rows.digest != plate_digest(self.raw_period_ticks):
             raise ValueError("unrecognized controller timing")
         pins = self.probes
         for name, bus in (self.counter.input_ports | self.counter.output_ports).items():
@@ -231,7 +247,7 @@ class PlateClock:
 
     def iter_placements(self, *, component="clock-control"):
         self.audit()
-        for pt, b in _rows().records:
+        for pt, b in _rows(self.raw_period_ticks).records:
             yield Placement(self.origin.offset(*pt), b, component)
         yield from self.counter.iter_placements(component=component)
         self.audit()
@@ -239,18 +255,20 @@ class PlateClock:
     def add_footprint(self, footprint):
         self.audit()
         self.counter.add_footprint(footprint)
-        for (x, _, z), _ in _rows().records:
+        for (x, _, z), _ in _rows(self.raw_period_ticks).records:
             footprint.point(self.origin.x + x, self.origin.z + z)
 
     def _native_cell_inventory(self):
         cells, kinds, _ = self.counter._native_cell_inventory()
-        rows = _rows()
+        rows = _rows(self.raw_period_ticks)
         cells.update(self.origin.offset(*p) for p in rows.native)
         kinds.update(rec[0] for _, rec in rows.gates)
         return cells, kinds, len(cells)
 
     def native_cell_counts(self):
-        native = self.counter.native_cell_counts()["literal_unique_cell_blocks"] + len(_rows().native)
+        native = self.counter.native_cell_counts()["literal_unique_cell_blocks"] + len(
+            _rows(self.raw_period_ticks).native
+        )
         kinds = Counter(self.cell_types.values())
         return dict(
             cells=sum(kinds.values()),
@@ -262,7 +280,7 @@ class PlateClock:
 
     def manifest(self):
         self.audit()
-        rows = _rows()
+        rows = _rows(self.raw_period_ticks)
         counter = self.counter.manifest()
         return dict(
             top=TOP,
@@ -328,7 +346,9 @@ class PlateClock:
         }
 
 
-def place_plate_clock(mapped, children, *, origin=Vec3(0, -60, 0), surface_y=-61, maximum_y=285):
+def place_plate_clock(
+    mapped, children, *, origin=Vec3(0, -60, 0), surface_y=-61, maximum_y=285, raw_period_ticks=PROFILE_56
+):
     if set(children) != set(CHILD_TOPS):
         raise ValueError("need the complete mapped clock controller")
     source, count = _bind(mapped)
@@ -336,6 +356,7 @@ def place_plate_clock(mapped, children, *, origin=Vec3(0, -60, 0), surface_y=-61
     timer = place_binary_counter(
         children["u_raw_counter"],
         origin=origin.offset(dy=TIMER_FLOOR),
+        raw_period_ticks=raw_period_ticks,
         surface_y=surface_y,
         maximum_y=maximum_y,
     )

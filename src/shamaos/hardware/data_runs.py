@@ -152,7 +152,7 @@ def accelerate(wiring):
     return candidate
 
 
-def fit_data_runs(logic):
+def fit_data_runs(logic, *, allow_setup_repair=False):
     """Choose only after computing setup and hold across component boundaries."""
     from ..machine_timing import qualify_interconnect
     shell = logic.shell
@@ -161,7 +161,20 @@ def fit_data_runs(logic):
     candidate = accelerate(shell.wiring)
     if candidate is shell.wiring:
         return logic
-    original = qualify_interconnect(logic)
+    if allow_setup_repair:
+        # This is an intermediate wire grid. A setup miss may disappear
+        # when the final repeater positions are programmed. Only permit
+        # changes to inter-component setup, with every original hold valid.
+        from ..machine_timing import interconnect_timing,_handoffs
+        result,_ = interconnect_timing(logic)
+        original = _handoffs(result)
+        misses = {f"shell-bit-{r['clock_bit']}" for r in original
+                  if r["setup_ok"] is False and r["hold_ok"] and type(r["period_ticks"]) is int}
+        if (not misses or set(result["static_violations"])!=misses
+                or any(r["hold_ok"] is not True for r in original)):
+            return logic
+    else:
+        original = qualify_interconnect(logic)
     summary = dict(candidate.resources["data_runs"])
     source = dict(shell.source,data_runs=summary)
     trial = replace(logic,shell=replace(shell,source=source,wiring=candidate))

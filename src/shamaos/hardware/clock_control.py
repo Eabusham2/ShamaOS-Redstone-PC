@@ -14,7 +14,7 @@ from struct import Struct
 from ..bounded_system import StartupPartition
 from ..model import BlockState, Box, Placement, Vec3
 from ..worldio import validate_position
-from .clock import FAST_PERIOD, PROFILE_56, PROFILE_58, RAW_PERIOD, oscillator_half_period
+from .clock import FAST_PERIOD, PROFILE_42, PROFILE_56, PROFILE_58, RAW_PERIOD, oscillator_half_period
 from .interfaces import RoutingInterfaces
 from .logic import template_for
 from .memory import DUST, SUPPORT, repeater
@@ -1039,6 +1039,8 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     from ..bounded_system import place_startup_control, place_step_control
 
     oscillator_half_period(raw_period_ticks)
+    if raw_period_ticks==PROFILE_42:
+        raise ValueError("42 ticks requires the stacked binary clock")
     if raw_period_ticks in (FAST_PERIOD,PROFILE_58,PROFILE_56) and tall_clock is not True:
         raise ValueError("short periods require the tall controller")
     if type(tall_clock) is not bool or (tall_clock and narrow_clock):
@@ -1126,7 +1128,7 @@ def check_clock_rate(control, raw_period_ticks):
     from .shell_clock import _check_step_source
 
     half = oscillator_half_period(raw_period_ticks)
-    from .plate_clock import PlateClock, PLATE_SHA
+    from .plate_clock import PlateClock, plate_digest
     if type(control) not in (ClockControlPartition,PlateClock) or control.raw_period_ticks!=raw_period_ticks:
         raise ValueError("oscillator and physical controller rates differ")
     control.audit()
@@ -1142,9 +1144,11 @@ def check_clock_rate(control, raw_period_ticks):
         expected = "bf413156d3cc1c8668a0bbed8535540daa9d10961d02787e030292c2e68bac6a"
     if raw_period_ticks==PROFILE_56:
         expected = "bd498ba75263cb90d0abd316edf83f024181451b1e5f07c34d7d1b01d0810bdf"
+    if raw_period_ticks==PROFILE_42:
+        expected = '6ee5612e04f0502fadf32412a7e1f2bfe70de221a231b405f35fccef0bd3df10'
     if stamp!=expected:
         raise ValueError("raw oscillator changed after timing review")
     return dict(raw_period_ticks=raw_period_ticks, half_period_ticks=half, oscillator_sha256=stamp,
-                startup_sha256=(PLATE_SHA if type(control) is PlateClock else
+                startup_sha256=(plate_digest(raw_period_ticks) if type(control) is PlateClock else
                                 dict(control.children)["u_startup"].expected_native_geometry_sha256),
                 complete_machine_runtime_verified=False)

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from .clock_taps import TIMING
+from .clock import PROFILE_42, PROFILE_56
 from .clock_shelves import SHELVES
 from .logic import template_for
+
+ADMITTED_TICKS = 877
 
 
 def _pins(kind):
@@ -129,7 +132,7 @@ def _walk_taps(graph, drivers, receivers):
     return result
 
 
-def verify_phases(board):
+def verify_phases(board, period=PROFILE_56):
     """Compare gate-to-gate arrivals, independent of which tap moved."""
     drivers = {"reset.source", "u_raw_counter.cleared_ticket", "u_raw_counter.cleared_valid"}
     drivers.update(k for k in board.contacts if k.startswith("in.") and k != "in.reset_button")
@@ -148,6 +151,16 @@ def verify_phases(board):
         return shifts.get(key.rsplit(".", 1)[0], 0)
 
     expected = {a: {b: t + phase(b) - phase(a) for b, t in sinks.items()} for a, sinks in old.items()}
+    if type(period) is not int or period not in (PROFILE_42, PROFILE_56):
+        raise ValueError("unsupported clock qualification")
+    if period == PROFILE_42:
+        # Independent deltas on the complete physical transfers. The
+        # request C lead includes both the wrapper and the local arm.
+        expected["u_counter_release/c9.Q"]["u_counter_release/c5.B"] -= 15
+        expected["u_counter_release/c12.Q"]["u_counter_release/c10.B"] += 20
+        expected["u_startup/c19.Y"]["u_startup/c18.C"] -= 4
+        expected["in.clk"]["u_startup/c28.C"] += 32
+        expected["u_startup/c28.Q"]["u_startup/c20.D"] -= 12
     if actual != expected:
         bad = next(k for k in set(expected) | set(actual) if actual.get(k) != expected.get(k))
         raise ValueError(f"clock phase changed on {bad}")
@@ -158,4 +171,19 @@ def verify_phases(board):
         or core["u_step/c16.C"] - core["out.core_clk"] != 609
     ):
         raise ValueError("STEP issue or receipt phase changed")
+    # The two phase guards each contain a three-tick input diode,
+    # two-tick write guard and one-tick output diode. The two-diode
+    # OR has no feedback. Bound the admitted divider pulse without
+    # charging it for separate reset, power and receipt branches.
+    chain = (
+        actual["in.fast_tap"]["speed/guard.A"],
+        6,
+        actual["speed/guard.Y"]["u_startup/c24.A"],
+        6,
+        actual["u_startup/c24.Y"]["u_startup/c21.B"],
+        2,
+        actual["u_startup/c21.Y"]["out.core_clk"],
+    )
+    if chain != (1, 6, 657, 6, 25, 2, 180) or sum(chain) != ADMITTED_TICKS:
+        raise ValueError("changed admitted core clock delay")
     return sum(map(len, actual.values()))

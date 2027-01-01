@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from . import bounded_checkpoint as cp, machine_build as machine
 from . import generator, placement_restart as restart, system_build as system
 from .component_build import place_component
-from .hardware.clock import RAW_PERIOD, PROFILE_56, PROFILE_58, oscillator_half_period
+from .hardware.clock import RAW_PERIOD, PROFILE_42, PROFILE_56, PROFILE_58, oscillator_half_period
 from .hardware.clock_control import place_clock_control
 from .hardware.local_router import ClockCapacityError
 from .hardware.partition_placement import PlacementError
@@ -74,8 +74,13 @@ def map_for(maps,name,mode):
 def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve,
               fold=False, middle=False, narrow_clock=False, tall_clock=False, pin_array=False, dense=False,
               library=None, export=None, processor_rows=False, interior_rows=False, raw_period_ticks=RAW_PERIOD,return_clock=False,
-              raised_clock=False, plate_clock=False):
+              raised_clock=False, plate_clock=False, capture_matrix=False):
     settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
+    if top=="shama_input_capture" and capture_matrix:
+        if type(capture_matrix) is not bool or mode=="reference" or export is not None:
+            raise ValueError("the capture matrix needs the compact input map and its native generator")
+        from .hardware.capture_matrix import place_capture_matrix
+        return place_capture_matrix(path,origin=Vec3(0,geometry.surface_y+1,0),**settings)
     if top=="shama_register_bank":
         return place_register_bank(**settings)
     if top=="shama_stack_bank":
@@ -85,10 +90,10 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
         if type(plate_clock) is not bool:
             raise ValueError("invalid plate clock option")
         if plate_clock:
-            if raw_period_ticks!=PROFILE_56 or narrow_clock or tall_clock or return_clock or raised_clock or mode=="reference":
-                raise ValueError("the stacked binary controller requires its 56-tick oscillator")
+            if raw_period_ticks not in (PROFILE_42,PROFILE_56) or narrow_clock or tall_clock or return_clock or raised_clock or mode=="reference":
+                raise ValueError("the stacked binary controller needs its 42- or 56-tick oscillator")
             from .hardware.plate_clock import place_plate_clock
-            return place_plate_clock(path,system.clock_control_artifacts(path),
+            return place_plate_clock(path,system.clock_control_artifacts(path),raw_period_ticks=raw_period_ticks,
                 origin=Vec3(0,geometry.surface_y+1,0),**settings)
         return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
             compact_clock=mode!="reference",narrow_clock=narrow_clock,tall_clock=tall_clock,
@@ -268,11 +273,15 @@ def load_choice(config,root):
         tall = row.get("tall_clock",False)
         period = row["clock"].get("raw_period_ticks",RAW_PERIOD)
         oscillator_half_period(period)
+        matrix = row.get("capture_matrix",False)
+        if type(matrix) is not bool or matrix and mode=="reference":
+            return None
         plate = row.get("plate_clock",False)
         folded_return = row.get('return_clock',False)
-        if type(plate) is not bool or plate and (period!=PROFILE_56 or narrow or tall or folded_return or mode=="reference"):
+        if type(plate) is not bool or plate and (period not in (PROFILE_42,PROFILE_56) or narrow or tall or folded_return or mode=="reference"):
             return None
         if (type(folded_return) is not bool or folded_return and period not in (PROFILE_58,PROFILE_56)
+                or period==PROFILE_42 and not plate
                 or period==PROFILE_56 and not (folded_return or plate)):
             return None
         raised = row.get("raised_clock",False)
@@ -332,7 +341,7 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                                  interior_rows=name in row.get("interior_rows",()),
                                  raw_period_ticks=row["clock"].get("raw_period_ticks",RAW_PERIOD),
                                  return_clock=row.get("return_clock",False),raised_clock=row.get("raised_clock",False),
-                                 plate_clock=row.get("plate_clock",False),
+                                 plate_clock=row.get("plate_clock",False),capture_matrix=row.get("capture_matrix",False),
                                  dense=name in row["dense"],library=library)
                 size = part.bounds.size
                 parts[name] = part
@@ -343,7 +352,7 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                                        row.get("tall_clock",False),row.get("pin_arrays",[]),row.get("processor_rows",[]),
                                        row.get("interior_rows",[]),
                                        row["clock"].get("raw_period_ticks",RAW_PERIOD),row.get("return_clock",False),
-                                       row.get("raised_clock",False),row.get("plate_clock",False),row.get("seed")])
+                                       row.get("raised_clock",False),row.get("plate_clock",False),row.get("capture_matrix",False),row.get("seed")])
             output.mkdir(exist_ok=True,parents=True)
             # Retiming can shorten data trunks on the already placed board.
             # Seed the original search and rerun it with its frozen geometry.

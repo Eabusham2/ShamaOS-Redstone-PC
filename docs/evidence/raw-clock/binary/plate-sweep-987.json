@@ -1,0 +1,1030 @@
+{
+  "captures": 191262,
+  "cases": [
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15945,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "736a920b5cf170b39526e3eb081a1b1d5188357494c0d740b378df0c0e75854c",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 17
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 12
+        },
+        "u_startup/c20": {
+          "captures": 196,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 14
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4148,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 196,
+          "minimum_hold": 15389,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106793,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 94
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15935,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "a41f7fd4b2e34363f6fe34097f58d20d3e8cf2f261c882972cad6d8829c67609",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 13
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 23
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 10
+        },
+        "u_startup/c20": {
+          "captures": 191,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 12
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4155,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 191,
+          "minimum_hold": 15396,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106800,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 94
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15931,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "cd774dcedef739541ecbd9bdced3fc0fd10b3719e19320769b1805b85ea3cf19",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 29
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 23
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 26
+        },
+        "u_startup/c20": {
+          "captures": 189,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 28
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4162,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 189,
+          "minimum_hold": 15403,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106807,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 94
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15931,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "00b62c714eff336286a5a9dc2a610d84628c0d579174217b9ef961594bd51438",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 29
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 23
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 26
+        },
+        "u_startup/c20": {
+          "captures": 189,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 25
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4169,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 189,
+          "minimum_hold": 15410,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106814,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 94
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15931,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "da39e2654a665bf1e7d977ed7f7ed35415e63405fa834c85eb0273feccca6f6c",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 29
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 23
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 26
+        },
+        "u_startup/c20": {
+          "captures": 189,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4176,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 189,
+          "minimum_hold": 15417,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106821,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 94
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15933,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "25111148ecdd108148e856c42001aa0d6ef2577728ca91ea58ed7c87fb8849d7",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 24
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 21
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 19
+        },
+        "u_startup/c20": {
+          "captures": 190,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 12
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4183,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 190,
+          "minimum_hold": 15382,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106828,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 94
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15945,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "39b86afae5efd843276b30ffbc70ff57f4b72ac62839583ff148f4f0dda0736a",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 17
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 12
+        },
+        "u_startup/c20": {
+          "captures": 196,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 14
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4148,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 196,
+          "minimum_hold": 15389,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106793,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 119
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15935,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "68cbbae8154189cfcafbb2a590a4459de1c52a40549ced687d6d420207d61e28",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 13
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 23
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 10
+        },
+        "u_startup/c20": {
+          "captures": 191,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 12
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4155,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 191,
+          "minimum_hold": 15396,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106800,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 119
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15941,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "6f1f966457a84ce23bfaf68475b239f306fff61245455819ea6dc58df51c671e",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 29
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 23
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 26
+        },
+        "u_startup/c20": {
+          "captures": 194,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 12
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4162,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 194,
+          "minimum_hold": 15361,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106807,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 119
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15945,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "812a0c39943c196091a9ac4cbe5b0dfa807c4c3f3883350acfacec23bf697755",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 29
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 23
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 26
+        },
+        "u_startup/c20": {
+          "captures": 196,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 28
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4169,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 196,
+          "minimum_hold": 15368,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106814,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 119
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15945,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "e980a059220dede75db200ba94b75877ead85d0e6a7b1e3b5ab7931c984acc0d",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 29
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 8,
+          "minimum_phase": 21,
+          "minimum_setup": 23
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 26
+        },
+        "u_startup/c20": {
+          "captures": 196,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 28
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4176,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 196,
+          "minimum_hold": 15375,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106821,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 119
+    },
+    {
+      "assertions": 7,
+      "blocks": 51838,
+      "captures": 15945,
+      "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+      "events": "676994864e6bcf182e2aadf260fa69080bca2154b6bce9316e234cca7eb47856",
+      "final_reset": false,
+      "lead": 987,
+      "phases": [
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41
+      ],
+      "registers": {
+        "gate/ticket": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 27
+        },
+        "gate/valid": {
+          "captures": 2401,
+          "minimum_hold": 13,
+          "minimum_phase": 21,
+          "minimum_setup": 24
+        },
+        "u_counter_release/c16": {
+          "captures": 7,
+          "minimum_hold": 48,
+          "minimum_phase": 168,
+          "minimum_setup": 12552
+        },
+        "u_counter_release/c7": {
+          "captures": 1140,
+          "minimum_hold": 11,
+          "minimum_phase": 21,
+          "minimum_setup": 31
+        },
+        "u_counter_release/c9": {
+          "captures": 2401,
+          "minimum_hold": 15,
+          "minimum_phase": 21,
+          "minimum_setup": 21
+        },
+        "u_startup/c18": {
+          "captures": 2401,
+          "minimum_hold": 5,
+          "minimum_phase": 21,
+          "minimum_setup": 19
+        },
+        "u_startup/c20": {
+          "captures": 196,
+          "minimum_hold": 24,
+          "minimum_phase": 21,
+          "minimum_setup": 18
+        },
+        "u_startup/c28": {
+          "captures": 2401,
+          "minimum_hold": 6,
+          "minimum_phase": 21,
+          "minimum_setup": 21
+        },
+        "u_startup/c7": {
+          "captures": 2401,
+          "minimum_hold": 4183,
+          "minimum_phase": 21,
+          "minimum_setup": 1009
+        },
+        "u_step/c16": {
+          "captures": 196,
+          "minimum_hold": 15382,
+          "minimum_phase": 21,
+          "minimum_setup": 2616
+        }
+      },
+      "reply_edges": 7,
+      "samples": 106828,
+      "settled": true,
+      "stream": "f71ab9d17a0875291852714b8a36f468cf0271edbced6faf94814ea15312a422",
+      "width": 119
+    }
+  ],
+  "complete_machine_runtime_verified": false,
+  "period": 42,
+  "reset_count": 84,
+  "scope": "Physical control rows and timer reply paths, raw clock and user input driven",
+  "world_generated": false
+}

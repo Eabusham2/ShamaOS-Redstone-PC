@@ -153,8 +153,11 @@ def _label(record):
                 "stack-east":"East graphics","parallel":"Paired lanes",
                 "parallel-east":"Paired lanes east","overpass":"Queue over flash",
                 "inward":"Short storage bay","hub":"Central bus","hub-front":"Central bus with apron",
-                "layers":"Two-block latch bank","layers-high":"Raised latch bank"
+                "layers":"Two-block latch bank","layers-high":"Raised latch bank",
+                "shelves":"Stacked clock","array":"Stacked control and input"
                 }.get(key,key.replace("-"," ").title())
+        if record.get("plate_clock"):
+            return f"{name} · {record['timing']['nominal_raw_period_ticks']} RT"
         if record["hardware"].get("register_panel"):
             name += " · local registers"
         if record.get("raised_clock"):
@@ -298,7 +301,7 @@ def summarize(record, *, root=ROOT):
                 fold=record.get("fold",[]),
                 middle=record.get("middle",[]),narrow_clock=record.get("narrow_clock",False),
                 return_clock=record.get("return_clock",False),raised_clock=record.get("raised_clock",False),
-                plate_clock=record.get("plate_clock",False),
+                plate_clock=record.get("plate_clock",False),capture_matrix=record.get("capture_matrix",False),
                 tall_clock=record.get("tall_clock",False),pin_arrays=record.get("pin_arrays",[]),
                 processor_rows=record.get("processor_rows",[]),interior_rows=record.get("interior_rows",[]),
                 stacks=storage_columns(record["hardware"]),

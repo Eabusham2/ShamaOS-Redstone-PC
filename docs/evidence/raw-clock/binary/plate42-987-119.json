@@ -1,0 +1,226 @@
+{
+  "backend": "interpreted",
+  "blocks": 234395,
+  "captures": 6804,
+  "complete_machine_runtime_verified": false,
+  "contacts": 139,
+  "controller": {
+    "complete_machine_runtime_verified": false,
+    "half_period_ticks": 21,
+    "oscillator_sha256": "6ee5612e04f0502fadf32412a7e1f2bfe70de221a231b405f35fccef0bd3df10",
+    "raw_period_ticks": 42,
+    "startup_sha256": "382a366c358f06a3e66c0ccfc2a7524b5112188a80efcfbad44b7eeff6997883"
+  },
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "power_lead_ticks": 987,
+  "publication": {
+    "bits": 64,
+    "final_word": 200,
+    "skew_ticks": 0,
+    "ticket": [
+      35858
+    ],
+    "valid": [
+      5193,
+      11031,
+      35307,
+      41817
+    ],
+    "words": 1072
+  },
+  "raw_period": 42,
+  "registers": {
+    "gate/ticket": {
+      "captures": 1072,
+      "minimum_hold": 15,
+      "minimum_phase": 21,
+      "minimum_setup": 27
+    },
+    "gate/valid": {
+      "captures": 1072,
+      "minimum_hold": 13,
+      "minimum_phase": 21,
+      "minimum_setup": 29
+    },
+    "u_counter_release/c16": {
+      "captures": 1,
+      "minimum_hold": 48,
+      "minimum_phase": 168,
+      "minimum_setup": 31150
+    },
+    "u_counter_release/c7": {
+      "captures": 282,
+      "minimum_hold": 11,
+      "minimum_phase": 21,
+      "minimum_setup": 31
+    },
+    "u_counter_release/c9": {
+      "captures": 1072,
+      "minimum_hold": 9,
+      "minimum_phase": 21,
+      "minimum_setup": 23
+    },
+    "u_startup/c18": {
+      "captures": 1072,
+      "minimum_hold": 5,
+      "minimum_phase": 21,
+      "minimum_setup": 26
+    },
+    "u_startup/c20": {
+      "captures": 44,
+      "minimum_hold": 24,
+      "minimum_phase": 21,
+      "minimum_setup": 18
+    },
+    "u_startup/c28": {
+      "captures": 1072,
+      "minimum_hold": 6,
+      "minimum_phase": 21,
+      "minimum_setup": 28
+    },
+    "u_startup/c7": {
+      "captures": 1072,
+      "minimum_hold": 16163,
+      "minimum_phase": 21,
+      "minimum_setup": 1009
+    },
+    "u_step/c11": {
+      "captures": 1,
+      "minimum_hold": 4214,
+      "minimum_phase": 119,
+      "minimum_setup": 22135
+    },
+    "u_step/c16": {
+      "captures": 44,
+      "minimum_hold": 45,
+      "minimum_phase": 21,
+      "minimum_setup": 1805
+    }
+  },
+  "reset_width": 119,
+  "samples": 62990,
+  "scenario": "99033b7a0a15cf234461036c6f37ba1efc284b8e3c50afcd3b50f9b70ad99dee",
+  "scope": "Generated controller with external switch, raw clock, divider and receipt drives",
+  "settled": true,
+  "signals": {
+    "main.core_clk": [
+      2007,
+      2028,
+      2049,
+      2070,
+      2091,
+      2112,
+      2133,
+      2154,
+      2175,
+      2196,
+      2217,
+      2238,
+      2259,
+      2280,
+      2301,
+      2322,
+      2343,
+      2364,
+      2385,
+      2406,
+      2427,
+      2448,
+      2469,
+      2490,
+      2511,
+      2532,
+      2553,
+      2574,
+      19726,
+      20526,
+      21576,
+      22376,
+      23426,
+      24226,
+      25276,
+      26076,
+      31071,
+      31092,
+      31113,
+      31134,
+      31155,
+      31176,
+      31197,
+      31218,
+      31239,
+      31260,
+      31281,
+      31302,
+      31323,
+      31344,
+      31365,
+      31386,
+      31407,
+      31428,
+      31449,
+      31470,
+      31491,
+      31512,
+      31533,
+      31554,
+      31575,
+      31596,
+      31617,
+      31638,
+      31659,
+      31680,
+      31701,
+      31722,
+      31743,
+      31764,
+      31785,
+      31806,
+      31827,
+      31848,
+      31869,
+      31890,
+      31911,
+      31932,
+      31953,
+      31974,
+      31995,
+      32016,
+      32037,
+      32058,
+      32079,
+      32100,
+      32121,
+      32142
+    ],
+    "main.rst": [
+      6259,
+      30530,
+      37045
+    ],
+    "main.step_issue_ticket": [
+      22376,
+      37916,
+      37930
+    ],
+    "selector": [
+      18856,
+      19656,
+      20706,
+      21506,
+      22556,
+      23356,
+      24406,
+      25206,
+      26256,
+      27056
+    ]
+  },
+  "stream": "d45d3064e16d9faf4df9ee5ca9547b841482f98b3394437a16875f6f03b20003",
+  "stretched_reset": [
+    30501,
+    31292
+  ],
+  "trace": "292b7731864554eabc830ca8a3e1f2b027620e2308285c50d4f5af4ec5076ebc",
+  "world_generated": false
+}

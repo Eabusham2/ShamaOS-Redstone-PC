@@ -15,6 +15,7 @@ RAW_PERIOD = 2 * CLOCK_HALF_PERIOD
 FAST_PERIOD = 64
 PROFILE_58 = 58
 PROFILE_56 = 56
+PROFILE_42 = 42
 CLOCK_BOUNDS = ((0, 0, -30), (96, 10, 12))
 
 
@@ -81,8 +82,8 @@ def _clock_delay_line(start: Vec3, stages: int, *, idle_high: bool, component: s
 
 def oscillator_half_period(raw_period_ticks):
     """Select one of the physically checked feedback settings."""
-    if type(raw_period_ticks) is not int or raw_period_ticks not in (RAW_PERIOD, FAST_PERIOD, PROFILE_58, PROFILE_56):
-        raise ValueError("expected a 70, 64, 58 or 56 tick raw clock")
+    if type(raw_period_ticks) is not int or raw_period_ticks not in (RAW_PERIOD, FAST_PERIOD, PROFILE_58, PROFILE_56, PROFILE_42):
+        raise ValueError("expected a 70, 64, 58, 56 or 42 tick raw clock")
     return raw_period_ticks // 2
 
 
@@ -91,8 +92,9 @@ def iter_clock(origin: Vec3, *, component: str = "system-clock",
     """Phase-safe clock with a separate clean-shutdown hold request.
 
     A NAND/repeater oscillator supplies equal high and low phases.
-    The original ring uses 35 ticks. The 32-, 29- and 28-tick options require the
-    matching tall controller and a new timing check on the entire board.
+    The original ring uses 35 ticks. The 32-, 29- and 28-tick alternatives
+    have their own controllers. The 21-tick half-cycle requires the binary
+    counter, matched startup shelves and a new timing check on the board.
     A DFF samples (enable OR hold) on the phase that starts the exported low
     interval. Its delayed, isolated Q reaches the output AND gate while that
     interval is still low. Power changes therefore admit or suppress complete
@@ -126,15 +128,17 @@ def iter_clock(origin: Vec3, *, component: str = "system-clock",
         yield from wire(0,z,repeater("north") if z in (-9,-17) else DUST)
     yield from emit_dff(origin.offset(0,0,-20),component)
 
-    # The NAND and five fixed stages contribute 23 ticks. The
-    # final two southbound stages and corner retain their positions.
-    first = 3 if raw_period_ticks==PROFILE_56 else 4
-    south = 1 if raw_period_ticks in (PROFILE_58,PROFILE_56) else 4
-    west = half - 23 - first - south
+    # The NAND and the northbound return contribute 15 ticks. Keep
+    # every contact and all eight feedback diodes in the same places.
+    if raw_period_ticks==PROFILE_42:
+        south = (2,1,1,1)
+    else:
+        south = (4,4,3 if raw_period_ticks==PROFILE_56 else 4,
+                 1 if raw_period_ticks in (PROFILE_58,PROFILE_56) else 4)
+    west = half - 15 - sum(south)
     yield from emit_nand(origin.offset(16,0,0),component)
     for z in range(1,13):
-        delay = first if z==5 else south if z==7 else 4
-        yield from wire(32,z,repeater("south",delay=delay) if z in (1,3,5,7) else DUST)
+        yield from wire(32,z,repeater("south",delay=south[z//2]) if z in (1,3,5,7) else DUST)
     yield from wire(31,12,repeater("west",delay=west))
     for x in range(24,31):
         yield from wire(x,12)

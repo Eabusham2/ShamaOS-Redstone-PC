@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 
 from ..model import Vec3
-from .clock import PROFILE_56
+from .clock import PROFILE_42,PROFILE_56
 from .counter_publication import _DIRECTIONS, _Y, _key, _walk
 from .logic import REDSTONE_BLOCK, template_for
 from .memory import DUST, SUPPORT
@@ -85,9 +85,11 @@ def _routes(tile,cell_blocks):
     return delays,len(seen),longest
 
 
-def trace_counter(tile,cell_blocks):
+def trace_counter(tile,cell_blocks,*,period=PROFILE_56):
     """Check both centered captures and the coherent, unregistered output tails."""
     from .binary_counter import PUBLICATION_TICKS,VALID_TICKS,TICKET_TICKS
+    if type(period) is not int or period not in (PROFILE_42,PROFILE_56):
+        raise ValueError("unsupported binary timer pulse interval")
     routes,sites,longest = _routes(tile,cell_blocks)
     c = routes["gate/clk"]
     reset_pair = c["gate/valid.C"],routes["gate/rst"]["gate/valid.D"]
@@ -105,9 +107,9 @@ def trace_counter(tile,cell_blocks):
         # An incoming transfer is captured by the delayed copy of the
         # very same edge, including the longer turn to the eastern stack.
         launch = c[source+".C"]
-        capture = c[target+".C"] + (PROFILE_56 if local else 0)
+        capture = c[target+".C"] + (period if local else 0)
         setup = capture-launch-_Q-path
-        hold = PROFILE_56-setup
+        hold = period-setup
         captures.append((setup,hold,source,target))
 
     arrivals,clocks,tails = [],[],[]
@@ -140,14 +142,14 @@ def trace_counter(tile,cell_blocks):
     dff = template_for("DFF",packed=True,folded=True)
     setup = min(row[0] for row in captures)
     hold = min(row[1] for row in captures)
-    if (setup<dff.setup_ticks or hold<dff.hold_ticks or PROFILE_56//2<dff.minimum_clock_half_period
+    if (setup<dff.setup_ticks or hold<dff.hold_ticks or period//2<dff.minimum_clock_half_period
             or len(captures)!=382 or set(arrivals)!={PUBLICATION_TICKS}):
         raise ValueError("binary timer does not meet the physical capture window")
     return dict(registers=64,source_to_clock_ticks=clocks,output_ticks=tails,register_ticks=_Q,
                 latency_ticks=arrivals[0],skew_ticks=max(arrivals)-min(arrivals),
                 traced_positions=sites,longest_dust_run=longest,drivers=len(routes),
                 driven_contacts=sum(map(len,routes.values())),storage_registers=len(c),
-                raw_period_ticks=PROFILE_56,minimum_setup=setup,minimum_hold=hold,
+                raw_period_ticks=period,minimum_setup=setup,minimum_hold=hold,
                 internal_capture_paths=len(captures),valid_clock_data=reset_pair,ticket_clock_data=ticket_pair,
                 cleared_valid_ticks=valid,cleared_ticket_ticks=ticket,
                 arrival_digest=sha256(json.dumps(routes,sort_keys=True).encode()).hexdigest(),

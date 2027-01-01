@@ -56,6 +56,18 @@ def local_clock_limits(parts):
     return bounds
 
 
+def _admitted_delay(controller):
+    from .hardware.plate_clock import PlateClock
+    if type(controller) is PlateClock:
+        from .hardware.clock_binding import ADMITTED_TICKS
+        # The stacked emitter requires both the phase proof and its
+        # matching immutable block inventory. Other controllers retain
+        # their own full-corridor allowance.
+        controller.audit()
+        return ADMITTED_TICKS
+    return WRAPPER_RESERVE+lead_delays()[1]
+
+
 def _selector_floor(controller):
     """Bound the pre-route trials using only the actual counter template.
 
@@ -65,13 +77,13 @@ def _selector_floor(controller):
     """
     from .hardware.counter_publication import publication
     proof = publication(controller)
-    inhibit,pulse = lead_delays()
+    inhibit,_ = lead_delays()
     if proof is None:
         return 2*(PUBLICATION_RESERVE+inhibit+12)
     if (proof["registers"]!=64 or type(proof["skew_ticks"]) is not int
             or proof["skew_ticks"]<0):
         raise ValueError("incomplete physical time counter publication")
-    return 2*(proof["skew_ticks"]+max(inhibit,WRAPPER_RESERVE+pulse+STEP_HIGH)+12)
+    return 2*(proof["skew_ticks"]+max(inhibit,_admitted_delay(controller)+STEP_HIGH)+12)
 
 
 def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0, raw_period_ticks=RAW,
@@ -238,8 +250,17 @@ def restore_compact_routes(logic, *, layered=False):
         try:
             qualify_interconnect(trial)
         except ValueError as error:
-            rejected.append(dict(method=label,reason=str(error)[:300]))
-            continue
+            # A shorter divider interval can require the final diode
+            # program on an otherwise valid grid. Recheck the entire
+            # repaired assembly before the candidate enters selection.
+            from .hardware.data_runs import fit_data_runs
+            repaired = fit_data_runs(trial,allow_setup_repair=True)
+            if repaired is trial:
+                rejected.append(dict(method=label,reason=str(error)[:300]))
+                continue
+            qualify_interconnect(repaired)
+            trial = repaired
+            wiring,source = trial.shell.wiring,trial.shell.source
         source["clock_wire_refit"] = dict(selected=label, rejected=rejected,
             prior_chunks=baseline[0], wire_chunks=size(wiring)[0],
             prior_placements=baseline[1], wire_placements=size(wiring)[1])
@@ -280,7 +301,8 @@ def selector_paths(logic, reports):
         raise ValueError("missing physical clock tap or timestamp connection")
     fast = measured[selector["fast_tap"][0]]
     phase = measured[selector["phase_tap"][0]]
-    control, pulse = lead_delays()
+    control, _ = lead_delays()
+    admitted = _admitted_delay(gate)
     # The phase and upper timestamp bits change on a falling fast edge.
     # Both must settle with margin before the next possible rising edge.
     # A matched publication delays both the data launch and its clock
@@ -302,11 +324,12 @@ def selector_paths(logic, reports):
         # Both the preceding setup and following hold matter. Bound both
         # extremes of the additional delay inside the startup/STEP island.
         skew = max(skew, measured[cpu[i]]+row["max_ticks"]-fast-clock,
-                   fast+clock+WRAPPER_RESERVE+pulse+STEP_HIGH-measured[cpu[i]]-row["min_ticks"])
+                   fast+clock+admitted+STEP_HIGH-measured[cpu[i]]-row["min_ticks"])
     ticket = wires.timing["step"]
     if ticket["source_to_tag_c_ticks"] != ticket["source_to_tag_d_ticks"]:
         raise ValueError("STEP ticket not phase matched")
     return dict(fast_wire_ticks=fast, phase_wire_ticks=phase, timer_bits=63-bit,
+                admitted_delay_bound_ticks=admitted,
                 publication=word, publication_skew_bound_ticks=publication_skew,
                 phase_half_ticks=guard, timer_half_ticks=publication_skew+skew+12,
                 step_half_ticks=STEP_HIGH+ticket["source_to_tag_c_ticks"]+ticket["tag_q_return_wire_ticks"],

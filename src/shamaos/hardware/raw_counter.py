@@ -211,6 +211,8 @@ LITERAL_BLOCKS = 2088968
 
 
 def _layout(folded, compact_clock, narrow_clock=False, tall_clock=False, raw_period_ticks=RAW_PERIOD, raised_clock=False):
+    if raw_period_ticks not in (RAW_PERIOD,FAST_PERIOD,PROFILE_58,PROFILE_56):
+        raise ValueError("unqualified raw clock for the phase-digit counter")
     if type(raised_clock) is not bool or raised_clock and (not tall_clock or raw_period_ticks!=PROFILE_56):
         raise ValueError("raised rows require the 56-tick tall counter")
     if tall_clock:

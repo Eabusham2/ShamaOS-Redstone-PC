@@ -152,3 +152,40 @@ def test_setup_recovery_reconnects_the_pinned_geometry_and_keeps_all_guards(monk
     assert retry([initial],[],native_search=False,qualify=qualify) is None
     with pytest.raises(PlacementError,match="interface timing"):
         retry([initial],[],native_search=True,qualify=lambda _:qualify(initial))
+
+
+def test_setup_only_retry_needs_the_programmed_route_and_full_hold_checks(monkeypatch):
+    from shamaos import machine_timing
+    from shamaos.bounded_system import BoundedShell, BoundedSystemLogic
+    base,links = _rack(layers=3,pitch=2,clocks=True)
+    wired = _data(retune_shell(base,links))
+    shell = BoundedShell(wired.tile.physical,links,{"height_buses":"central-rows"},319,None,wired)
+    initial = BoundedSystemLogic(shell,())
+    original = dict(clock_bit=9,period_ticks=500,minimum_period_ticks=513,
+                    minimum_hold_margin_ticks=12,hold_ok=True,setup_ok=False)
+    violations = ["shell-bit-9"]
+    def measure(logic):
+        assert logic is initial
+        return dict(direct_register_handoffs=dict(domains=[]),
+                    combinational_handoffs=dict(domains=[original]),static_violations=violations),{}
+    def qualified(logic):
+        assert logic is not initial
+        assert logic.shell.wiring.routes.long_lines
+        return [dict(original,setup_ok=True,minimum_period_ticks=473)]
+    monkeypatch.setattr(machine_timing,"interconnect_timing",measure)
+    monkeypatch.setattr(machine_timing,"qualify_interconnect",qualified)
+    def trial():
+        return data_runs.fit_data_runs(initial,allow_setup_repair=True)
+    repaired = trial()
+    assert repaired.shell.source["data_runs"]["after_ticks"]==473
+    assert not initial.shell.wiring.routes.long_lines
+    violations.append("u_input")
+    assert trial() is initial
+    violations.pop()
+    original["hold_ok"] = False
+    assert trial() is initial
+    original["hold_ok"] = True
+    def delayed(logic):
+        raise ValueError("the final clock period still fails")
+    monkeypatch.setattr(machine_timing,"qualify_interconnect",delayed)
+    assert trial() is initial

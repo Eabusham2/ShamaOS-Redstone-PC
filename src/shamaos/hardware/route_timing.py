@@ -284,6 +284,12 @@ def iter_route_delays(plan: dict, placed: PlacedCluster, *,
     Constant ties and unused ports have no mapped source-to-sink wire. Memory
     holds module references, port totals, a bounded tile cache and one signal.
     """
+    if plan.get("direct_capture") is True:
+        from .capture_matrix import _MatrixRoutes
+        if type(placed) is not _MatrixRoutes:
+            raise PlacementError("capture route timing requires the bound matrix")
+        yield from placed.iter_route_delays(plan,clock_inputs_only=clock_inputs_only)
+        return
     if placed.cluster_id != plan["root_cluster"] or not plan["summary"]["all_signal_records_retained"]:
         raise PlacementError("route timing requires a complete root and retained signal plan")
     modules = placed.all_modules()

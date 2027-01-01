@@ -13,6 +13,7 @@ from ..model import Vec3
 from .binary_counter import counter_ports
 from .clock_rails import Board, along, design, diode, move, stretch
 from .clock_taps import TIMING
+from .clock import PROFILE_42, PROFILE_56
 from .logic import template_for
 from .memory import DUST
 
@@ -61,9 +62,9 @@ SHELVES = {
 }
 
 
-def child(name, board, offsets):
+def child(name, board, offsets, timing):
     y, ports = SHELVES[name]
-    header = TIMING[name]
+    header = timing[name]
     xs = set(ports.values())
 
     def node(n):
@@ -182,10 +183,24 @@ def reset(board):
     board.optional.add("in.reset_button")
 
 
-def unit():
-    """Emit the controls at the same physical origin as the timer's lower shelf."""
-    outer = TIMING["control"]
-    wires = deepcopy(outer["wires"])
+def unit(period=PROFILE_56):
+    """Emit all controls, retiming only the affected local branches."""
+    if type(period) is not int or period not in (PROFILE_42, PROFILE_56):
+        raise ValueError("unsupported controller interval")
+    timing = deepcopy(TIMING)
+    if period == PROFILE_42:
+        # Close the release gate before the next pulse so a held reset
+        # issues one ticket. Shift the observation into the hold window.
+        timing["u_counter_release"]["wires"]["c9.Q"]["c5.B"] = 15
+        timing["u_counter_release"]["wires"]["c12.Q"]["c10.B"] = 38
+        # Put request, acknowledgment and the mode transition in their
+        # own setup windows. These are measured wire delays, in RT.
+        startup = timing["u_startup"]["wires"]
+        startup["c19.Y"]["c18.C"] = 18
+        startup["in.clk"]["c28.C"] = 302
+        startup["c28.Q"]["c20.D"] = 37
+    outer = timing["control"]
+    wires = outer["wires"]
     b = Board()
     paths = {}
     offsets = {}
@@ -194,7 +209,7 @@ def unit():
     # ticks toward their receivers. The core split is four ticks before
     # the public pad. Compensate each shift on both sides of its tap.
     for name, (y, ports) in SHELVES.items():
-        header = TIMING[name]
+        header = timing[name]
         for label, x in ports.items():
             title = name + "." + label
             incoming = "in." + label in header["wires"]
@@ -210,7 +225,7 @@ def unit():
                 "u_startup.core_clk": 4,
             }.get(title, 0)
             partkeys[title] = (*names, series, incoming)
-        child(name, b, offsets)
+        child(name, b, offsets, timing)
     del wires["in.step_delivered_ticket"]
     for title, (src, dst, series, incoming) in partkeys.items():
         b.contact(dst, series[-1])

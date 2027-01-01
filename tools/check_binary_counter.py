@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from shamaos.hardware.binary_counter import (
     PUBLICATION_TICKS, TICKET_TICKS, VALID_TICKS, place_binary_counter,
 )
-from shamaos.hardware.clock import PROFILE_56
+from shamaos.hardware.clock import PROFILE_42, PROFILE_56
 from shamaos.model import Vec3
 
 if __package__:
@@ -96,7 +96,7 @@ def _fixture(counter,seed):
     return states,blocks,inputs|hooks,outputs,keys,hooks
 
 
-def _scenario(inputs,outputs,hooks,events,seed):
+def _scenario(inputs,outputs,hooks,events,seed,period=PROFILE_56):
     steps,rises,sampled = [],[],[]
     elapsed = 0
 
@@ -109,16 +109,16 @@ def _scenario(inputs,outputs,hooks,events,seed):
         drive(156,rst=True,**dict.fromkeys(hooks,True))
         rises.append(elapsed)
         sampled.append((True,False))
-        drive(28,clk=True)
+        drive(period//2,clk=True)
         drive(4300,clk=False)
         drive(240,rst=False,**dict.fromkeys(hooks,False))
     drive(800,rst=events[0][0],request_ticket=events[0][1])
     for i,(reset,ticket,extra) in enumerate(events):
         rises.append(elapsed)
         sampled.append((reset,ticket))
-        drive(PROFILE_56//2,clk=True)
+        drive(period//2,clk=True)
         rst,tag,_ = events[min(i+1,len(events)-1)]
-        drive(PROFILE_56//2+extra,clk=False,rst=rst,request_ticket=tag)
+        drive(period//2+extra,clk=False,rst=rst,request_ticket=tag)
     drive(4500)
     return dict(inputs=inputs,outputs=outputs,steps=steps,initial_ticks=0,capture_trace=True),rises,sampled
 
@@ -129,7 +129,7 @@ def _verify(traces,keys,rises,sampled,seed,proof):
     due.update({f"{i}/{role}":delay for i,delay in enumerate(clocks) for role in ("q","emit","delay")})
     registers = {}
     for key in keys:
-        expected = [t+due[key]-1+d for t in rises for d in (0,28)]
+        expected = [t+due[key]-1+d for t in rises for d in (0,proof['raw_period_ticks']//2)]
         if _changes(traces[key+"_C"])!=expected:
             raise ValueError(f"incomplete or mistimed receiver clock at {key}")
         registers[key] = register_receipt(traces,key)
@@ -169,7 +169,7 @@ def _verify(traces,keys,rises,sampled,seed,proof):
 
 def replay(counter,runner,events,*,seed=None):
     states,blocks,inputs,outputs,keys,hooks = _fixture(counter,seed)
-    case,rises,sampled = _scenario(inputs,outputs,hooks,events,seed)
+    case,rises,sampled = _scenario(inputs,outputs,hooks,events,seed,counter.raw_period_ticks)
     proof = counter.publication()
     with TemporaryDirectory() as folder:
         root = Path(folder)
@@ -179,8 +179,8 @@ def replay(counter,runner,events,*,seed=None):
                 test_only_drives=len(hooks),raw_edges=rises)
 
 
-def compare(mapped,runner):
-    timer = place_binary_counter(mapped,origin=Vec3(0,0,0))
+def compare(mapped,runner,period=PROFILE_56):
+    timer = place_binary_counter(mapped,origin=Vec3(0,0,0),raw_period_ticks=period)
     cold = [(True,False,0)]*2+[(False,False,0)]*19+[(True,True,0)]*2+[(False,True,0)]*3
     long_carry = [(False,False,0)]*10+[(True,True,0)]*2+[(False,True,0)]*5
     pause = [(False,False,0),(False,False,4050),(False,False,0),(True,True,600),
@@ -196,10 +196,11 @@ def compare(mapped,runner):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raw-period",type=int,choices=(PROFILE_42,PROFILE_56),default=PROFILE_56)
     parser.add_argument("--mapped",type=Path,required=True)
     parser.add_argument("--runner",type=Path,required=True)
     parser.add_argument("--report",type=Path,required=True)
     args = parser.parse_args()
-    data = compare(args.mapped,args.runner.resolve())
+    data = compare(args.mapped,args.runner.resolve(),args.raw_period)
     args.report.parent.mkdir(exist_ok=True,parents=True)
     args.report.write_text(json.dumps(data,sort_keys=True,indent=2)+"\n")

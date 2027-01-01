@@ -20,7 +20,7 @@ from shamaos.board_recipe import SCHEDULES, map_board, recipe, map_for, open_par
 from shamaos.cli import _planning_geometry
 from shamaos.component_build import place_component
 from shamaos.component_metrics import component_metrics
-from shamaos.hardware.clock import RAW_PERIOD, FAST_PERIOD, PROFILE_58, PROFILE_56
+from shamaos.hardware.clock import RAW_PERIOD, FAST_PERIOD, PROFILE_58, PROFILE_56, PROFILE_42
 from shamaos.placement_footprint import ChunkFootprint
 from shamaos.register_links import register_qualification
 from shamaos.workloads import read_workloads
@@ -156,23 +156,23 @@ class Study:
         return pins
 
     def open(self,name,scratch,stack,*,dense=False,center=False,fold=False,middle=False,narrow_clock=False,tall_clock=False,
-             pin_array=False,processor_rows=False,interior_rows=False,raw_period_ticks=RAW_PERIOD,return_clock=False,raised_clock=False,plate_clock=False):
+             pin_array=False,processor_rows=False,interior_rows=False,raw_period_ticks=RAW_PERIOD,return_clock=False,raised_clock=False,plate_clock=False,capture_matrix=False):
         top,path = self.maps[name]
         geometry = generator.geometry_from_config(self.config)
         return open_part(name,top,path,geometry,self.mode,lambda n:self.pins(n,dense=dense),
                          scratch,stack,center=center,fold=fold,middle=middle,
                          narrow_clock=narrow_clock,tall_clock=tall_clock,pin_array=pin_array,
                          processor_rows=processor_rows,interior_rows=interior_rows,reserve=RESERVE,
-                         raw_period_ticks=raw_period_ticks,return_clock=return_clock,raised_clock=raised_clock,plate_clock=plate_clock,
+                         raw_period_ticks=raw_period_ticks,return_clock=return_clock,raised_clock=raised_clock,plate_clock=plate_clock,capture_matrix=capture_matrix,
                          dense=dense,library=self.library,export=self.exporter)
 
     def measure_one(self,name,*,dense=False,center=False,fold=False,middle=False,narrow_clock=False,tall_clock=False,
-                    pin_array=False,processor_rows=False,interior_rows=False,raw_period_ticks=RAW_PERIOD,return_clock=False,raised_clock=False,plate_clock=False):
+                    pin_array=False,processor_rows=False,interior_rows=False,raw_period_ticks=RAW_PERIOD,return_clock=False,raised_clock=False,plate_clock=False,capture_matrix=False):
         """Run the fresh single-component audit even when a placement cache exists."""
         with TemporaryDirectory(dir=self.directory) as temp, ExitStack() as stack:
             part = self.open(name,temp,stack,dense=dense,center=center,fold=fold,
                              middle=middle,narrow_clock=narrow_clock,tall_clock=tall_clock,pin_array=pin_array,
-                             processor_rows=processor_rows,interior_rows=interior_rows,raw_period_ticks=raw_period_ticks,return_clock=return_clock,raised_clock=raised_clock,plate_clock=plate_clock)
+                             processor_rows=processor_rows,interior_rows=interior_rows,raw_period_ticks=raw_period_ticks,return_clock=return_clock,raised_clock=raised_clock,plate_clock=plate_clock,capture_matrix=capture_matrix)
             mask = ChunkFootprint()
             part.add_footprint(mask)
             native = part.native_cell_counts()
@@ -200,7 +200,12 @@ class Study:
                 data["raw_period_ticks"] = raw_period_ticks
                 data["return_clock"] = return_clock
                 data["raised_clock"] = raised_clock
-            if self.maps[name][1] is not None and name!="u_clock_control":
+            if name=="u_input_capture" and capture_matrix:
+                data["capture_matrix"] = True
+                data["clock_receivers"] = sum(n for _,n in part.input_clock_loads().values())
+                if data["clock_receivers"]!=data["registers"]:
+                    raise ValueError("unmatched capture clock")
+            elif self.maps[name][1] is not None and name!="u_clock_control":
                 data["recipe"] = recipe(name,dense=dense)
                 data["centered_ports"] = center or fold
                 if fold:
@@ -221,7 +226,7 @@ class Study:
 
     def route(self,layouts=None,*,dense=(),center=(),fold=(),middle=(),narrow_clock=False,tall_clock=False,
               overlay=False,seed=None,pin_arrays=(),processor_rows=(),interior_rows=(),
-              probe_buses=None,raw_period_ticks=RAW_PERIOD,return_clock=False,raised_clock=False,plate_clock=False):
+              probe_buses=None,raw_period_ticks=RAW_PERIOD,return_clock=False,raised_clock=False,plate_clock=False,capture_matrix=False):
         """Connect all processors, interfaces, power controls and fixed devices."""
         # Isolated geometry can be measured in parallel with the application
         # runs. It cannot enter a board comparison without the paired traces.
@@ -232,7 +237,7 @@ class Study:
         sources = generator.source_provenance()
         assembly = self.directory/"connect"/self.mode/machine._digest(
             [asdict(geometry),layouts,sorted(dense),sorted(center),sorted(fold),sorted(middle),narrow_clock,tall_clock,
-             sorted(pin_arrays),sorted(processor_rows),sorted(interior_rows),raw_period_ticks,return_clock,raised_clock,plate_clock,asdict(seed) if seed else None])
+             sorted(pin_arrays),sorted(processor_rows),sorted(interior_rows),raw_period_ticks,return_clock,raised_clock,plate_clock,capture_matrix,asdict(seed) if seed else None])
         assembly.mkdir(parents=True,exist_ok=True)
         with restart._writer_lock(assembly), TemporaryDirectory(dir=assembly) as temp, ExitStack() as stack:
             parts = {}
@@ -241,7 +246,7 @@ class Study:
                                  middle=name in middle,narrow_clock=narrow_clock,tall_clock=tall_clock,
                                  pin_array=name in pin_arrays,processor_rows=name in processor_rows,
                                  interior_rows=name in interior_rows,
-                                 raw_period_ticks=raw_period_ticks,return_clock=return_clock,raised_clock=raised_clock,plate_clock=plate_clock)
+                                 raw_period_ticks=raw_period_ticks,return_clock=return_clock,raised_clock=raised_clock,plate_clock=plate_clock,capture_matrix=capture_matrix)
                 report("placed", name=name, size=asdict(part.bounds.size))
                 parts[name] = part
                 gc.collect()
@@ -261,7 +266,7 @@ class Study:
                 hardware=asdict(generator.geometry_from_config(config)), layout=prepared.logic.shell.source["layout"],
                 workload_ticks={k:v*period for k,v in samples["cycles"][schedule].items()},
                 layout_filter=layouts,dense=sorted(dense),center=sorted(center),fold=sorted(fold),
-                middle=sorted(middle),narrow_clock=narrow_clock,tall_clock=tall_clock,return_clock=return_clock,raised_clock=raised_clock,plate_clock=plate_clock,
+                middle=sorted(middle),narrow_clock=narrow_clock,tall_clock=tall_clock,return_clock=return_clock,raised_clock=raised_clock,plate_clock=plate_clock,capture_matrix=capture_matrix,
                 pin_arrays=sorted(pin_arrays),processor_rows=sorted(processor_rows),interior_rows=sorted(interior_rows),
                 seed=asdict(seed) if seed else None,complete_connection=True,
                 world_generated=False, native_runtime_verified=False)
@@ -310,6 +315,8 @@ def main():
                        help="mount all 106 banks between the processors with RAM nearest the CPU")
     tiers.add_argument("--graphics-socket",action="store_true",
                        help="bring VRAM to the GPU face and stack the four command banks across its width")
+    parser.add_argument("--capture-matrix",action="store_true",
+                        help="repeat the original input ring over low capture layers")
     parser.add_argument("--column-decoder",action="store_true",
                         help="share memory row mismatch lines across stacked layers")
     parser.add_argument("--register-panel",action="store_true",
@@ -328,7 +335,7 @@ def main():
     counter.add_argument("--plate-clock",action="store_true",help="use the stacked binary timer and three control shelves")
     parser.add_argument("--return-clock",action="store_true",help="fold the 58- or 56-tick controller below its upper counter")
     parser.add_argument("--raised-clock",action="store_true",help="fold both outer counter rows into the high slots")
-    parser.add_argument("--raw-period",type=int,choices=(RAW_PERIOD,FAST_PERIOD,PROFILE_58,PROFILE_56),default=RAW_PERIOD,
+    parser.add_argument("--raw-period",type=int,choices=(RAW_PERIOD,FAST_PERIOD,PROFILE_58,PROFILE_56,PROFILE_42),default=RAW_PERIOD,
                         help="oscillator period in redstone ticks, including the matching controller")
     parser.add_argument("--pin-arrays",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="align processor pins directly with the matched internal landing rows")
@@ -354,14 +361,18 @@ def main():
         parser.error("pin arrays require --middle and --fold on the same processors. The bridge needs both")
     if args.return_clock and (not args.tall_clock or args.raw_period not in (PROFILE_58,PROFILE_56)):
         parser.error("the clock return needs --tall-clock with --raw-period 58 or 56")
-    if args.plate_clock and args.raw_period!=PROFILE_56:
-        parser.error("--plate-clock requires --raw-period 56")
+    if args.plate_clock and args.raw_period not in (PROFILE_42,PROFILE_56):
+        parser.error("--plate-clock requires --raw-period 42 or 56")
+    if args.raw_period==PROFILE_42 and not args.plate_clock:
+        parser.error("42 ticks requires --plate-clock")
     if args.raw_period==PROFILE_56 and not (args.return_clock or args.plate_clock):
         parser.error("--raw-period 56 requires --plate-clock or both --return-clock and --tall-clock")
     if args.raised_clock and (not args.return_clock or args.raw_period!=PROFILE_56):
         parser.error("--raised-clock requires --raw-period 56 --return-clock --tall-clock")
     if args.raw_period!=RAW_PERIOD and not (args.tall_clock or args.plate_clock):
         parser.error("the shorter oscillator requires --tall-clock")
+    if args.capture_matrix and (args.schedule=="reference" or args.export_chips):
+        parser.error("the capture matrix needs a compact schedule without chip export")
     if args.column_decoder and not (args.graphics_socket or args.processor_storage):
         parser.error("--column-decoder requires processor storage")
     if (args.narrow_clock or args.tall_clock or args.plate_clock) and args.schedule=="reference":
@@ -407,7 +418,7 @@ def main():
                                               narrow_clock=args.narrow_clock,tall_clock=args.tall_clock,
                                               pin_array=part in args.pin_arrays,processor_rows=part in args.processor_rows,
                                               interior_rows=part in args.interior_rows,
-                                              raw_period_ticks=args.raw_period,return_clock=args.return_clock,raised_clock=args.raised_clock,plate_clock=args.plate_clock)
+                                              raw_period_ticks=args.raw_period,return_clock=args.return_clock,raised_clock=args.raised_clock,plate_clock=args.plate_clock,capture_matrix=args.capture_matrix)
             gc.collect()
         result = dict(schedule=study.mode, source=generator.source_provenance(), parts=records,
                       complete_connection=False, world_generated=False, native_runtime_verified=False)
@@ -418,7 +429,7 @@ def main():
                              middle=args.middle,narrow_clock=args.narrow_clock,tall_clock=args.tall_clock,overlay=args.overlay,seed=seed,
                              pin_arrays=args.pin_arrays,processor_rows=args.processor_rows,interior_rows=args.interior_rows,
                              probe_buses=args.probe_buses,
-                             raw_period_ticks=args.raw_period,return_clock=args.return_clock,raised_clock=args.raised_clock,plate_clock=args.plate_clock)
+                             raw_period_ticks=args.raw_period,return_clock=args.return_clock,raised_clock=args.raised_clock,plate_clock=args.plate_clock,capture_matrix=args.capture_matrix)
     if args.export:
         study.save_receipts(args.export)
     if args.export_chips:

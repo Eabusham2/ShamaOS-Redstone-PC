@@ -1,0 +1,228 @@
+{
+  "backend": "interpreted",
+  "blocks": 2766774,
+  "cases": {
+    "burst": {
+      "full_at": 40622,
+      "minimum_hold": null,
+      "minimum_setup": null,
+      "overflow": [
+        42449
+      ],
+      "probes": 1212,
+      "queue_reset": [
+        182,
+        12517
+      ],
+      "reader_edges": [
+        {
+          "issued": 0,
+          "presented": 0,
+          "received": 0,
+          "tick": 1646
+        },
+        {
+          "issued": 0,
+          "presented": 0,
+          "received": 0,
+          "tick": 5230
+        },
+        {
+          "issued": 0,
+          "presented": 0,
+          "received": 0,
+          "tick": 8814
+        },
+        {
+          "issued": 0,
+          "presented": 0,
+          "received": 0,
+          "tick": 12398
+        },
+        {
+          "issued": 4294967295,
+          "presented": 0,
+          "received": 0,
+          "tick": 44654
+        },
+        {
+          "issued": 4294967295,
+          "presented": 0,
+          "received": 0,
+          "tick": 48238
+        },
+        {
+          "issued": 4294967295,
+          "presented": 29121982,
+          "received": 1,
+          "tick": 51822
+        },
+        {
+          "issued": 4294967294,
+          "presented": 32271001,
+          "received": 3,
+          "tick": 55406
+        },
+        {
+          "issued": 4294967294,
+          "presented": 35485556,
+          "received": 7,
+          "tick": 58990
+        }
+      ],
+      "registers": 1156,
+      "sampled_captures": 0,
+      "samples": 63342,
+      "scenario": "f37eeaba384c42207e31c6803fa89510c3737aa3011ed8acc856a0d4f611470b",
+      "settled": true,
+      "source": "8382d2c7c93ad27d489ec742d6474075fbcfc93e487a5f38ae2ea703030e59fc",
+      "trace": "d04aafc236a4ab83aab6ced818e4c4a466d4f157087e9260e7d381776958e779"
+    },
+    "routed": {
+      "full_at": null,
+      "minimum_hold": null,
+      "minimum_setup": null,
+      "overflow": [],
+      "probes": 1212,
+      "queue_reset": [
+        182,
+        66501
+      ],
+      "reader_edges": [
+        {
+          "issued": 0,
+          "presented": 0,
+          "received": 0,
+          "tick": 1870
+        },
+        {
+          "issued": 3,
+          "presented": 0,
+          "received": 0,
+          "tick": 23374
+        },
+        {
+          "issued": 7,
+          "presented": 0,
+          "received": 0,
+          "tick": 44878
+        },
+        {
+          "issued": 7,
+          "presented": 0,
+          "received": 0,
+          "tick": 66382
+        },
+        {
+          "issued": 7,
+          "presented": 0,
+          "received": 0,
+          "tick": 87886
+        },
+        {
+          "issued": 7,
+          "presented": 0,
+          "received": 0,
+          "tick": 109390
+        },
+        {
+          "issued": 7,
+          "presented": 198660,
+          "received": 1,
+          "tick": 130894
+        },
+        {
+          "issued": 7,
+          "presented": 0,
+          "received": 3,
+          "tick": 152398
+        },
+        {
+          "issued": 7,
+          "presented": 33554945,
+          "received": 7,
+          "tick": 173902
+        }
+      ],
+      "registers": 1156,
+      "sampled_captures": 0,
+      "samples": 186764,
+      "scenario": "fa82fe48ff684e78343f15ea873f240acc3c6e0ea483504b721b1f7a7839f024",
+      "settled": true,
+      "source": "8382d2c7c93ad27d489ec742d6474075fbcfc93e487a5f38ae2ea703030e59fc",
+      "trace": "b6197c7c14d80fbd0ad527002f599015221bf90be11b4c14184abb375c19cf58"
+    },
+    "transfer": {
+      "full_at": null,
+      "minimum_hold": 16,
+      "minimum_setup": 391,
+      "overflow": [],
+      "probes": 3524,
+      "queue_reset": [
+        182,
+        12517
+      ],
+      "reader_edges": [
+        {
+          "issued": 0,
+          "presented": 0,
+          "received": 0,
+          "tick": 1646
+        },
+        {
+          "issued": 0,
+          "presented": 0,
+          "received": 0,
+          "tick": 5230
+        },
+        {
+          "issued": 1,
+          "presented": 0,
+          "received": 0,
+          "tick": 8814
+        },
+        {
+          "issued": 3,
+          "presented": 0,
+          "received": 0,
+          "tick": 12398
+        },
+        {
+          "issued": 7,
+          "presented": 0,
+          "received": 0,
+          "tick": 15982
+        },
+        {
+          "issued": 31,
+          "presented": 0,
+          "received": 0,
+          "tick": 19566
+        },
+        {
+          "issued": 31,
+          "presented": 66049,
+          "received": 1,
+          "tick": 23150
+        },
+        {
+          "issued": 31,
+          "presented": 0,
+          "received": 3,
+          "tick": 26734
+        }
+      ],
+      "registers": 1156,
+      "sampled_captures": 33896,
+      "samples": 31624,
+      "scenario": "a01bd8ef03f934fd09b0fbbea3de54a24fccb035bddc05dd65850be82005d00a",
+      "settled": true,
+      "source": "8382d2c7c93ad27d489ec742d6474075fbcfc93e487a5f38ae2ea703030e59fc",
+      "trace": "c62a0dd0d80c558b37eeb3a57a4ec51c33c8d2e22a16da66e8da20fca479c7aa"
+    }
+  },
+  "complete_machine_runtime_verified": false,
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "scope": "Physical capture array with externally driven contacts",
+  "world_generated": false
+}
