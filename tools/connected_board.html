@@ -355,11 +355,13 @@ function draw(){
   const title=v.name;
   const fs=Math.min(24,Math.max(12,Math.floor(w/13)),Math.max(12,Math.floor(h/6)));
   ctx.font='650 '+fs+'px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';
-  const tw=ctx.measureText(title).width+16,th=fs+10;
+  const showSize=(k==='u_cpu'||k==='u_gpu')&&w>=210&&h>=54;
+  const dimensions=showSize?fmt(v.x)+' × '+fmt(v.z)+' chunks':'';
+  const tw=Math.max(ctx.measureText(title).width+16,showSize?130:0),th=fs+(showSize?28:10);
   if(right-left<tw||bottom-top<(compact?1:th))continue;
   const anchor=(left+right)/2;
   const pos={cache:.31,vram:.71,ram:.68,flash:.31}[k]||.5;
-  labels.push({title,cx:compact?Math.min(right-tw/2,Math.max(left+tw/2,left+pos*(right-left))):anchor,cz:Math.min(H-th/2-3,Math.max(th/2+3,(top+bottom)/2)),tw,th,fs,area:w*h,k,compact});
+  labels.push({title,dimensions,cx:compact?Math.min(right-tw/2,Math.max(left+tw/2,left+pos*(right-left))):anchor,cz:Math.min(H-th/2-3,Math.max(th/2+3,(top+bottom)/2)),tw,th,fs,area:w*h,k,compact});
  }
  ctx.globalAlpha=1;
  if(!selection&&!filter&&layerMode!=='wires'){
@@ -370,11 +372,21 @@ function draw(){
   const {cx,cz,tw,th,fs,title}=label;
   if(filled.some(o=>Math.abs(cx-o.cx)*2<tw+o.tw+10&&Math.abs(cz-o.cz)*2<th+o.th+7))continue;
   ctx.fillStyle='#102b30df';ctx.beginPath();ctx.roundRect(cx-tw/2,cz-th/2,tw,th,5);ctx.fill();
-  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='650 '+fs+'px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';ctx.fillStyle='#fff';ctx.fillText(title,cx,cz+.5);filled.push(label)
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='650 '+fs+'px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';ctx.fillStyle='#fff';ctx.fillText(title,cx,cz+(label.dimensions?-8:.5));
+  if(label.dimensions){
+   ctx.font='550 12px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';ctx.fillStyle='#d1ebdf';
+   ctx.fillText(label.dimensions,cx,cz+fs/2+2)
+  }
+  filled.push(label)
  }
  if(W>575&&zoom===1&&!selection&&!filter&&layerMode!=='wires'){
-  const notes={u_call_stack:'Stacks',u_registers:'Registers',u_display_bridge:'Display bridge',u_gpu_queue_2:'Command queue',u_input_capture:'Input capture',u_input:'Input queue',u_shell_logic:'Bus logic',screen:'Display',controls:'Controls',debug_panel:'Debug'};
+  const notes={u_clock_control:'Clock controller',u_call_stack:'Stacks',u_registers:'Registers',u_display_bridge:'Display bridge',u_gpu_queue_2:'Command queue',u_input_capture:'Input capture',u_input:'Input queue',u_shell_logic:'Bus logic',screen:'Display',controls:'Controls',debug_panel:'Debug',clock:'Oscillator'};
+  if(W>880)Object.assign(notes,{u_cache:'Cache control',u_ram:'RAM control',u_vram:'VRAM control',u_flash:'Flash control',u_panel_sample:'Input sampler',u_panel_pulse:'Input latches'});
   ctx.font='600 12px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';
+  const tips=Object.keys(notes).filter(k=>images[k]&&active()[k]).map(k=>{
+   const v=active()[k],point=images[k].anchor;
+   return {k,cx:x+(v.min_x+point[0]+.5)*step,cz:z+(v.min_z+point[1]+.5)*step}
+  });
   for(const [k,title] of Object.entries(notes)){
    const v=active()[k];
    if(!v||!images[k]||filled.some(l=>l.k===k))continue;
@@ -384,11 +396,12 @@ function draw(){
    const sign=ax<W/2?-1:1,dy=az<H/2?-1:1;
    const spots=[[sign,0],[0,dy],[0,-dy],[-sign,0],[sign,dy],[sign,-dy],[-sign,dy],[-sign,-dy]];
    let spot;
-   for(const spread of [12,30,48,66]){
+   for(const spread of [12,30,48,66,84]){
     for(const [sx,sy] of spots){
      const cx=ax+sx*(tw/2+spread),cz=az+sy*(th/2+spread);
      if(cx-tw/2<6||cx+tw/2>W-6||cz-th/2<4||cz+th/2>H-4)continue;
      if(filled.some(o=>Math.abs(cx-o.cx)*2<tw+o.tw+8&&Math.abs(cz-o.cz)*2<th+o.th+6))continue;
+     if(tips.some(o=>o.k!==k&&Math.abs(cx-o.cx)*2<tw+12&&Math.abs(cz-o.cz)*2<th+12))continue;
      spot={cx,cz,tw,th,k};
      break;
     }
@@ -406,6 +419,7 @@ function draw(){
    filled.push(spot);
   }
  }
+ canvas.labels=filled;
 }
 function fit(row=current.board){
  shadowX=row.min_x+row.x/2;shadowZ=row.min_z+row.z/2;
@@ -515,7 +529,15 @@ canvas.addEventListener('wheel',e=>{if(!e.ctrlKey&&Math.abs(e.deltaY)>50&&zoom==
 canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,u:shadowX,v:shadowZ};clickOrigin=drag;canvas.setPointerCapture(e.pointerId);canvas.classList.add('dragging');el('popup').hidden=true};
 canvas.onpointermove=e=>{if(!drag){tip(e);return}shadowX=drag.u-(e.clientX-drag.x)/step;shadowZ=drag.v-(e.clientY-drag.y)/step;draw()};
 canvas.onpointerleave=()=>el('popup').hidden=true;
-canvas.onpointerup=e=>{drag=null;canvas.classList.remove('dragging');if(clickOrigin&&Math.hypot(e.clientX-clickOrigin.x,e.clientY-clickOrigin.y)<4)tip(e);clickOrigin=null};
+canvas.onpointerup=e=>{
+ drag=null;canvas.classList.remove('dragging');
+ if(clickOrigin&&Math.hypot(e.clientX-clickOrigin.x,e.clientY-clickOrigin.y)<4){
+  const p=canvas.getBoundingClientRect();
+  const item=(canvas.labels||[]).find(l=>Math.abs(e.clientX-p.left-l.cx)<=l.tw/2&&Math.abs(e.clientY-p.top-l.cz)<=l.th/2);
+  if(item&&!selection)select(item.k,null,true);else tip(e)
+ }
+ clickOrigin=null
+};
 canvas.onpointercancel=()=>{drag=clickOrigin=null;canvas.classList.remove('dragging')};
 canvas.onkeydown=e=>{if(e.key==='+'||e.key==='=')scale(1.5);else if(e.key==='-')scale(1/1.5);else if(e.key==='Escape')select();else return;e.preventDefault()};
 el('export').onclick=()=>{

@@ -1,0 +1,171 @@
+{
+  "AMOGUS": {
+    "archive": "8767d1e8d962e49721fccd30423eee35e96980e36e0c5a7225efd2c555c6a09a",
+    "blocks": {
+      "comparator": 100332,
+      "redstone_block": 8360,
+      "redstone_lamp": 24783,
+      "redstone_torch": 7944,
+      "redstone_wall_torch": 79969,
+      "redstone_wire": 605318,
+      "repeater": 357319,
+      "target": 9471
+    },
+    "maximum": [
+      28,
+      229,
+      32
+    ],
+    "minimum": [
+      -223,
+      18,
+      -214
+    ],
+    "occupied_active_chunks": 270,
+    "repetitions": {
+      "comparator": {
+        "runs_at_pitch_two": {
+          "1": 3940,
+          "14": 9,
+          "15": 77,
+          "16": 780,
+          "17": 16,
+          "2": 42,
+          "3": 30,
+          "4": 1094,
+          "5": 133,
+          "6": 152,
+          "64": 430,
+          "7": 66,
+          "8": 5993,
+          "9": 34
+        },
+        "same_facing_two_above": 87536
+      },
+      "repeater": {
+        "runs_at_pitch_two": {
+          "1": 31333,
+          "10": 2,
+          "14": 95,
+          "15": 250,
+          "16": 1792,
+          "17": 32,
+          "2": 2212,
+          "3": 581,
+          "32": 2,
+          "4": 1994,
+          "5": 397,
+          "6": 500,
+          "63": 6,
+          "64": 2203,
+          "7": 216,
+          "8": 16042,
+          "9": 140
+        },
+        "same_facing_two_above": 299522
+      }
+    },
+    "size": [
+      252,
+      212,
+      247
+    ],
+    "source": "https://www.mediafire.com/file/fbkuwo2aqg8gigj/3D+Minecraft+in+Minecraft.zip/file"
+  },
+  "IRIS": {
+    "archive": "ebcedf4f814a48bc052410084b45da4aab5537a69397a295720a01567c3a912c",
+    "blocks": {
+      "comparator": 45036,
+      "iron_trapdoor": 49211,
+      "redstone_block": 1316,
+      "redstone_lamp": 1376,
+      "redstone_torch": 142093,
+      "redstone_wall_torch": 139121,
+      "redstone_wire": 3226985,
+      "repeater": 333124,
+      "target": 180279
+    },
+    "maximum": [
+      47,
+      310,
+      538
+    ],
+    "minimum": [
+      -448,
+      -63,
+      98
+    ],
+    "occupied_active_chunks": 615,
+    "repetitions": {
+      "comparator": {
+        "runs_at_pitch_two": {
+          "1": 109,
+          "10": 12,
+          "11": 1,
+          "12": 2,
+          "13": 3,
+          "15": 5,
+          "16": 17,
+          "17": 8,
+          "18": 2,
+          "2": 64,
+          "20": 3,
+          "22": 1,
+          "25": 1,
+          "27": 1,
+          "29": 1,
+          "3": 40,
+          "4": 42,
+          "5": 48,
+          "6": 102,
+          "7": 97,
+          "8": 103,
+          "96": 430
+        },
+        "same_facing_two_above": 43944
+      },
+      "repeater": {
+        "runs_at_pitch_two": {
+          "1": 54322,
+          "10": 17,
+          "11": 4,
+          "12": 5,
+          "13": 5,
+          "14": 2,
+          "15": 4,
+          "16": 26,
+          "17": 4,
+          "2": 614,
+          "21": 2,
+          "23": 3,
+          "24": 1,
+          "25": 3,
+          "29": 2,
+          "3": 641,
+          "31": 2,
+          "32": 136,
+          "39": 6,
+          "4": 164,
+          "40": 1,
+          "48": 1,
+          "5": 282,
+          "56": 1,
+          "6": 113,
+          "64": 24,
+          "7": 881,
+          "72": 1,
+          "8": 23031,
+          "9": 57,
+          "96": 775
+        },
+        "same_facing_two_above": 251994
+      }
+    },
+    "size": [
+      496,
+      374,
+      441
+    ],
+    "source": "https://drive.google.com/file/d/1ty4R3TPPf4gbtWCKj2QRdHJr5MXafZWi/view"
+  }
+}
