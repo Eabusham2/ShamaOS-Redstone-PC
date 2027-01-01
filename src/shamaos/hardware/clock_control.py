@@ -514,6 +514,8 @@ class ClockControlPartition:
     narrow_clock: bool = False
     tall_clock: bool = False
     raw_period_ticks: int = RAW_PERIOD
+    stack_bay: bool = False
+    east_stack_bay: bool = False
     top = TOP
 
     @property
@@ -546,6 +548,10 @@ class ClockControlPartition:
         an extended low corridor for the southbound counter wires. Both
         options still need the full endpoint and stair checks.
         """
+        if getattr(self,"stack_bay",False):
+            from .clock_bay import check_bay, protected_boxes
+            check_bay(self)
+            return protected_boxes(self.bounds,east=self.east_stack_bay)
         if getattr(self,"tall_clock",False):
             # The final digit occupies the area above the STEP circuit.
             return (self.bounds,)
@@ -603,6 +609,10 @@ class ClockControlPartition:
     def _counter_interfaces(self, child):
         """Match the routing obstacles to the verified occupied heights."""
         interface = child.routing_interfaces()
+        if getattr(self,"stack_bay",False):
+            from .clock_bay import check_bay, counter_interface
+            rails = check_bay(self)
+            return counter_interface(child,interface,east=self.east_stack_bay,rails=rails)
         if getattr(self,"tall_clock",False) or not self.share_counter_space:
             return interface
         raw = child.bounds
@@ -676,6 +686,12 @@ class ClockControlPartition:
         return updated
 
     def audit(self):
+        if (type(self.stack_bay) is not bool or type(self.east_stack_bay) is not bool
+                or self.east_stack_bay and not self.stack_bay):
+            raise ValueError("east stack bay requires the stack bay option")
+        if self.stack_bay:
+            from .clock_bay import check_bay
+            check_bay(self)
         oscillator_half_period(self.raw_period_ticks)
         fast = self.raw_period_ticks==FAST_PERIOD
         if fast and not self.tall_clock:
@@ -834,6 +850,9 @@ class ClockControlPartition:
         child_blocks = self.metadata["child_blocks"] | {"u_raw_counter": dict(self.children)["u_raw_counter"].literal_blocks}
         return {"top": self.top, "strategy": "native-clock-control-island", "bounds": asdict(self.bounds),
                 "shared_counter_space": self.share_counter_space,
+                **({"stack_bay": True, "east_stack_bay": self.east_stack_bay,
+                    "collision_boxes": [asdict(b) for b in self.collision_boxes]}
+                   if self.stack_bay else {}),
                 "compact_controller_corridors": self.metadata.get("corridors"),
                 "compact_controller_runtime_verified": False,
                 "counter_underpass": self.counter_underpass,
