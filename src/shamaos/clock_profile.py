@@ -56,7 +56,26 @@ def local_clock_limits(parts):
     return bounds
 
 
-def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0, raw_period_ticks=RAW):
+def _selector_floor(controller):
+    """Bound the pre-route trials using only the actual counter template.
+
+    A matched publication shifts both the clock source and all timestamp
+    bits by the same duration. Keep the receiver and STEP allowances.
+    External differences are measured again on the assembled clock tree.
+    """
+    from .hardware.counter_publication import publication
+    proof = publication(controller)
+    inhibit,pulse = lead_delays()
+    if proof is None:
+        return 2*(PUBLICATION_RESERVE+inhibit+12)
+    if (proof["registers"]!=64 or type(proof["skew_ticks"]) is not int
+            or proof["skew_ticks"]<0):
+        raise ValueError("incomplete physical time counter publication")
+    return 2*(proof["skew_ticks"]+max(inhibit,WRAPPER_RESERVE+pulse+STEP_HIGH)+12)
+
+
+def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0, raw_period_ticks=RAW,
+                         controller=None):
     """Try the first period which can fit every measured local circuit.
 
     Do not use the far-end phase, STEP or external storage margins as
@@ -71,7 +90,9 @@ def first_local_schedule(capture, fifo, limits, *, delivery=0, feedback=0, raw_p
                  u_input_capture=capture["minimum_period_ticks"]["queue_clk"])
     needs["capture reserve"] = 4*sampler.capture
     needs["input delivery"] = delivery
-    needs["selector guard"] = 2*(PUBLICATION_RESERVE+lead_delays()[0]+12)
+    if controller is not None and getattr(controller,"raw_period_ticks",RAW)!=raw_period_ticks:
+        raise ValueError("controller rate differs from the clock search")
+    needs["selector guard"] = _selector_floor(controller)
     if any(type(n) is not int or n < 0 for n in needs.values()):
         raise ValueError("invalid local clock requirement")
     earliest = {}
@@ -111,7 +132,7 @@ def connect_local_clock(bridge, fifo, parts, connect, *, seed=None):
     history = []
     while True:
         requested, report = first_local_schedule(bridge,fifo,fixed,delivery=delivery,feedback=feedback,
-                                                 raw_period_ticks=raw)
+                                                 raw_period_ticks=raw,controller=parts.get("u_clock_control"))
         # A previous physical measurement can avoid spending an entire
         # route on a known capture miss. It never lowers a measured floor.
         # Rebind and check the candidate, including final faster tap trials.
@@ -373,7 +394,7 @@ def identify(schedule, bounds):
             "native_runtime_verified":False}
 
 
-def faster_candidates(timing):
+def faster_candidates(timing, *, controller=None):
     """Internal paths cannot be improved by moving only the clock contacts."""
     if timing.get("static_violations") or not timing.get("clock_profile"):
         return
@@ -381,7 +402,7 @@ def faster_candidates(timing):
     # All primary domains are bound again after the change. Use the fastest
     # possible tap allowed by immutable local paths and the capture ratio.
     fixed = max([profile["local_minimum_ticks"]["capture reserve"],
-                 2*(PUBLICATION_RESERVE+12),
+                 _selector_floor(controller),
                  *(v for name,v in profile["local_minimum_ticks"].items() if name.startswith("u_"))])
     for bit in range(profile["capture_bit"]+2,profile["core_bit"]):
         schedule=InputSchedule(profile["capture_bit"],bit,profile.get("raw_period_ticks",RAW))
@@ -437,7 +458,9 @@ def select_routed_profile(original, reconnect):
             raise ValueError("a routed clock needs an eligible timing profile")
         current = InputSchedule.from_report(speed)
         _require_profile(timing, current)
-        candidates = faster_candidates(timing)
+        logic = getattr(original[0],"logic",None)
+        controller = dict(getattr(logic,"partitions",())).get("u_clock_control")
+        candidates = faster_candidates(timing,controller=controller)
         trials = []
 
     before = footprint["computer"]

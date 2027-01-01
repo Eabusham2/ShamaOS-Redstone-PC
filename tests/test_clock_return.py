@@ -1,7 +1,9 @@
 """A south return under the fixed 58-tick clock and two processor stacks."""
 from dataclasses import replace
 from hashlib import sha256
+import json
 import lzma
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -47,6 +49,8 @@ def clocks(mapped):
 
 
 def test_all_contacts_routes_and_sizes(clocks):
+    from shamaos.clock_profile import _selector_floor, PUBLICATION_RESERVE, WRAPPER_RESERVE, STEP_HIGH
+    from shamaos.hardware.speed_selector import lead_delays
     old,new = clocks
     assert old.bounds.size==Vec3(3920,342,2170) and new.bounds.size==Vec3(3920,342,1817)
     assert old.input_ports==new.input_ports and old.output_ports==new.output_ports
@@ -60,6 +64,12 @@ def test_all_contacts_routes_and_sizes(clocks):
     footprint = clock_size(tall_clock=True,return_clock=True)
     assert (footprint["blocks_x"],footprint["blocks_y"],footprint["blocks_z"])==(3920,342,1817)
     assert clock_size(tall_clock=True)["blocks_z"]==2170
+    # The measured publication is common to all 64 timestamp bits.
+    # A missing or merely claimed publication cannot lower the estimate.
+    assert _selector_floor(new)==_selector_floor(old)==2*(WRAPPER_RESERVE+STEP_HIGH+lead_delays()[1]+12)
+    assert _selector_floor(SimpleNamespace(skew_ticks=0))==_selector_floor(None)
+    assert _selector_floor(None)==2*(PUBLICATION_RESERVE+lead_delays()[0]+12)
+    assert _selector_floor(new)<_selector_floor(None)
 
 
 def test_return_requires_the_58_tick_tall_source(mapped,clocks):
@@ -75,6 +85,26 @@ def test_return_requires_the_58_tick_tall_source(mapped,clocks):
             bad.audit()
     with pytest.raises(ValueError,match="return routing"):
         clock_size(return_clock=True)
+
+
+def test_return_replay_uses_both_the_selected_ring_and_physical_return(clocks):
+    from shamaos.hardware.logic import template_for
+    from tools.check_counter_publication import REVISION
+    record = json.loads((Path(__file__).resolve().parents[1]/
+                         "docs/evidence/raw-clock/return/power-688.json").read_bytes())
+    proof = clock.check_clock_rate(clocks[1],58)
+    assert record["controller"]==dict(proof,return_routing_sha256=clock.RETURN_SHA)
+    assert record["engine"]==REVISION and record["settled"]
+    assert record["power_lead_ticks"]==688 and record["reset_width"]==94
+    assert record["world_generated"] is record["complete_machine_runtime_verified"] is False
+    assert record["signals"]==78 and record["raw_edges"]==860
+    regs = record["registers"]
+    assert len(regs)==11 and sum(r["captures"] for r in regs.values())==record["captures"]==5560
+    gate = template_for("DFF")
+    for r in regs.values():
+        assert r["captures"]>0 and r["minimum_setup"]>=gate.setup_ticks
+        assert r["minimum_hold"]>=gate.hold_ticks
+        assert r["minimum_phase"]>=gate.minimum_clock_half_period
 
 
 def test_exposed_clock_face_routes_both_stacks_and_registers(clocks):
