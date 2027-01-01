@@ -100,6 +100,11 @@ class _ProcessorBand:
     gpu_x: int = -3490
     queue_offset: int = 0
     logic: tuple[int,int] = (-6970,416)
+    # The transverse command array grows in Y and Z from this corner.
+    queue: tuple[int,int,int,int] | None = None
+    clock: tuple[int,int] = (-8280,-2025)
+    sampler: tuple[int,int,int] = (5880,6140,-680)
+    panel: tuple[int,int] = (7450,6630)
 
 
 _PROCESSOR_BANDS = {
@@ -108,12 +113,17 @@ _PROCESSOR_BANDS = {
     "tight-bus-core-east": _ProcessorBand((-5520,760),(-520,750),348,1070,1040,1030,east=True),
     "tight-bus-storage": _ProcessorBand((-5400,749),(-350,645),-2450,1140,1020,1090,
         ram=(-3770,125),gpu_x=-3890,gpu_z=-3440,queue_offset=-40,storage=True),
+    "tight-bus-graphics": _ProcessorBand((-5370,749),(420,418),-2450,1140,1020,1090,
+        ram=(-3770,125),gpu_x=-3873,gpu_z=-3800,storage=True,queue=(2430,75,-3730,16)),
+    "tight-bus-graphics-flat": _ProcessorBand((-5370,749),(420,418),-2450,1140,1020,1090,
+        ram=(-3770,125),gpu_x=-3873,gpu_z=-3800,storage=True,queue=(2600,76,-3300,16)),
 }
 
 
 def wiring_options(label,center):
     if label in _PROCESSOR_BANDS:
-        kind = "processor-storage" if _PROCESSOR_BANDS[label].storage else "processor-ram"
+        band = _PROCESSOR_BANDS[label]
+        kind = "graphics-row" if band.queue else "processor-storage" if band.storage else "processor-ram"
         return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses=kind)
     if label in _ONBOARD:
         return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses="local-banks")
@@ -169,9 +179,9 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
 
     if elevated in _PROCESSOR_BANDS:
         band = _PROCESSOR_BANDS[elevated]
-        place("cpu",-8320,-40)
+        place("cpu",-8274 if band.queue else -8320,-80 if band.queue else -40)
         place("registers",*band.registers)
-        cx,cz = -8280,-2025
+        cx,cz = band.clock
         clock = place("clock_control",cx,cz)
         # Interleave the data and call stack decoders in the upper
         # opening. Their storage cells and control towers stay separate.
@@ -180,22 +190,30 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
             depth = parts["u_"+key].bounds.size.z
             place(key,cx+start+16*i,cz-clock.z+574+depth,lower+step*i)
         gpu = place("gpu",band.gpu_x,band.gpu_z)
-        qx = band.gpu_x+gpu.x+25
-        qz = band.gpu_z+band.queue_offset
-        second = stack("gpu_queue_0","gpu_queue_1",qx,qz)
-        stack("gpu_queue_2","gpu_queue_3",second,qz)
+        if band.queue:
+            qx,y,qz,rise = band.queue
+            for i in range(4):
+                key = f"gpu_queue_{i}"
+                depth = parts["u_"+key].bounds.size.z
+                place(key,qx,qz+16*i+depth-1,y-minimum_y+rise*i)
+        else:
+            qx = band.gpu_x+gpu.x+25
+            qz = band.gpu_z+band.queue_offset
+            second = stack("gpu_queue_0","gpu_queue_1",qx,qz)
+            stack("gpu_queue_2","gpu_queue_3",second,qz)
         place("cache",-2890,-2250,140)
         if band.storage:
             # The five transverse columns occupy the same processor gap.
             # Address and data enter from opposite ends. Two adapters on
             # each side leave room for independent rises over the cells.
             place("ram",band.ram[0],-2260,band.ram[1])
-            place("vram",5550,-2420,118)
+            place("vram",5550,-3000 if band.queue else -2420,118)
             place("flash",6320,band.flash_z,136)
-            place("input",7450,band.input_z)
-            place("input_capture",6630,band.capture_z,19)
-            place("panel_sample",5880,-680,135)
-            place("panel_pulse",6140,-680,84)
+            place("input",band.panel[0],band.input_z)
+            place("input_capture",band.panel[1],band.capture_z,19)
+            sample,pulse,edge = band.sampler
+            place("panel_sample",sample,edge,135)
+            place("panel_pulse",pulse,edge,84)
         else:
             place("ram",band.ram[0],-2680,band.ram[1])
             place("vram",5180,-2250,118)
@@ -430,6 +448,9 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
         if inner:
             active["u_clock_control"] = replace(base["u_clock_control"],stack_bay=True,
                                                 east_stack_bay=inner.east)
+            if inner.queue:
+                from .hardware.command_banks import QUEUES,QueueBank
+                active.update({key:QueueBank(base[key]) for key in QUEUES})
         targets = _positions(active, minimum_y, **options)
         if any(targets[k].y + p.bounds.size.y - 1 > min(roof, p.maximum_y)
                for k, p in active.items()):
@@ -444,7 +465,8 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
         def boxes(part):
             return part.collision_boxes if part is group["u_clock_control"] else (part.bounds,)
         def overlaps(left,right):
-            if type(left) is type(right) is StackBank:
+            from .hardware.command_banks import QueueBank
+            if type(left) is type(right) and type(left) in (StackBank,QueueBank):
                 return not left.isolated_from(right)
             return any(a.intersects(b) for a in boxes(left) for b in boxes(right))
         if not any(overlaps(a,b) for a,b in combinations(group.values(), 2)):

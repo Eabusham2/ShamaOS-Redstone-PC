@@ -125,7 +125,8 @@ def _columns(taps,host,edges,level,high,limits,sides):
     return columns
 
 
-def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold_limit=None):
+def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold_limit=None,
+                queue=None):
     """Construct the two independent signal planes in a single pin order."""
     taps = {p for row in ports.values() for p in row}
     leaves = set(links.access)-host-taps
@@ -182,9 +183,14 @@ def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold
                         _bounds(local,rows,level,level+4))
     # The private inclines were checked together. Also protect the high
     # stairs where they pierce either of the two horizontal bus layers.
+    graphics,folded = {},frozenset()
+    if queue is not None:
+        from .graphics_socket import clear_socket
+        parts,offset = queue
+        graphics,folded = clear_socket(parts,offset,limits,level,high,links,local,upper)
     crossing = []
-    for p,e in upper.items():
-        for q in _escape_points(p,e.escape_z,e.branch_x,high):
+    for p,e in (upper|graphics).items():
+        for q in _escape_points(p,e.escape_z,e.branch_x,high,e.escape_x):
             if level-2<=q.y<=level+6:
                 crossing.append(Placement(q,DUST,"upper-climb"))
     offsets = dict.fromkeys(taps,0)
@@ -201,7 +207,7 @@ def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold
     if final.bus_timing.keys()!={name+"_"+k for name in names for k in (
             "address","read_enable","write_commit","write_data","selected_word")}:
         raise ValueError("incomplete local timing groups")
-    return final,upper
+    return final,upper,graphics,folded
 
 
 @dataclass(frozen=True)
@@ -213,6 +219,8 @@ class LocalBanks:
     leads: tuple
     keepout: Box
     names: tuple[str,...] = NAMES
+    queue_leads: tuple = ()
+    folded_queue: frozenset = frozenset()
 
     def reserve(self,points,pool,boxes,owners,high):
         """Add the upper half of the joint escape program to the shell pool.
@@ -223,7 +231,8 @@ class LocalBanks:
         """
         from .external_router import _VolumeIndex, _climb_headroom
 
-        volumes = _VolumeIndex(tuple(b for b in boxes if b!=self.keepout))
+        bodies = tuple(b for b in boxes if b!=self.keepout)
+        volumes = _VolumeIndex(bodies)
         result = {}
         for e in self.leads:
             p = e.endpoint
@@ -249,6 +258,12 @@ class LocalBanks:
             pool.reserved.update(path)
         if len(result)!=CONTACTS[self.names][0]:
             raise ValueError("incomplete upper memory climbs")
+        if self.queue_leads:
+            from .graphics_socket import reserve_socket
+            commands = reserve_socket(self.queue_leads,self.folded_queue,pool,high,owners,bodies)
+            if len(commands)!=292 or not commands.keys()<=points or not result.keys().isdisjoint(commands):
+                raise ValueError("missing or repeated GPU command pin")
+            result.update(commands)
         return result
 
 
@@ -279,22 +294,29 @@ def fit(geometry,parts,offset,high,limits,*,level=89):
     links = merge_interfaces(*fixtures)
     if (len(host),len(links.access))!=CONTACTS[names]:
         raise ValueError("local memory interface count changed")
-    # Fold only those flash rises whose full travel fits before the
-    # first VRAM data row. Recheck the actual stair and low bus turns.
-    fold_limit = geometry.origin.z+geometry.memory_outlets[1][1]+60
-    lower,upper = split_leads(nets,links,sockets,host,level,high,limits,sides,names,fold_limit=fold_limit)
+    # Fold a rise only when its complete run fits behind the RAM row.
+    from .command_banks import QUEUES
+    from .graphics_socket import move_exit
+    fold_limit = geometry.origin.z+geometry.memory_outlets[0][1]-ram.group_stride_x+60
+    queue = (parts,offset) if geometry.graphics_socket else None
+    lower,upper,graphics,folded = split_leads(nets,links,sockets,host,level,high,limits,sides,names,
+                                             fold_limit=fold_limit,queue=queue)
     low = (*links.obstacle_bounds,lower.bounds)
     box = Box(Vec3(*(min(getattr(b.min,k) for b in low) for k in "xyz")),
               Vec3(*(max(getattr(b.max,k) for b in low) for k in "xyz")))
     delta = Vec3(-offset.x,0,-offset.z)
     keepout = move_box(box,delta)
     for key,part in parts.items():
+        if graphics and key in QUEUES:
+            # This interleave was checked against all individual control
+            # bodies, bus cells and rises in clear_socket and _check_upper.
+            continue
         if key not in shifted and not isolated((keepout,),getattr(part,"collision_boxes",(part.bounds,))):
             raise ValueError(f"the memory deck overlaps {key}")
-    leads = tuple(replace(e,endpoint=p.offset(delta.x,0,delta.z),
-                          branch_x=e.branch_x+delta.x,escape_z=e.escape_z+delta.z)
-                  for p,e in upper.items())
-    return LocalBanks(offset,lower,leads,keepout,names)
+    leads = tuple(move_exit(e,delta) for e in upper.values())
+    commands = tuple(move_exit(e,delta) for e in graphics.values())
+    return LocalBanks(offset,lower,leads,keepout,names,commands,
+                      frozenset(p.offset(delta.x,0,delta.z) for p in folded))
 
 
 def aligned_banks(geometry,parts,physical,high):

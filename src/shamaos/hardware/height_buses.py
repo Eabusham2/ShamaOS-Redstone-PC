@@ -240,7 +240,7 @@ def _ordered_rows(lines, columns, level, targets):
 
 
 def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maximum_y,*,first_z,
-                 targets=None,tiers=None,flexible=False,short_rises=False):
+                 targets=None,tiers=None,flexible=False,short_rises=False,row_outputs=frozenset()):
     """Reserve independent X runs in stacked layers of a south-facing connector.
 
     An unsuccessful attempt cannot claim a pin or change a reservation. All
@@ -274,6 +274,8 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
     volumes = _VolumeIndex(boxes)
     edge = max(p.z for p in lines)
     def heading(p):
+        if flexible and p in row_outputs and p in targets and targets[p].branch_x<p.x:
+            return -1
         return 1 if columns[p]>p.x else -1
     def order(p):
         return -p.y,heading(p),-p.x*heading(p),-p.z

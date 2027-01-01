@@ -83,9 +83,10 @@ def seat(logic):
     delta = local.offset
     moved = _shift_logic(logic,delta)
     placed = moved.shell.wiring.routes.escapes
-    for e in local.leads:
+    from .hardware.graphics_socket import move_exit
+    for e in (*local.leads,*local.queue_leads):
         p = e.endpoint.offset(delta.x,0,delta.z)
-        if placed.get(p)!=replace(e,endpoint=p,escape_z=e.escape_z+delta.z,branch_x=e.branch_x+delta.x):
+        if placed.get(p)!=move_exit(e,delta):
             raise ValueError("upper memory connection moved independently of its bus")
     if move_box(local.keepout,delta) not in moved.shell.routing.obstacle_bounds:
         raise ValueError("missing reserved memory volume")

@@ -444,6 +444,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         raise ValueError("shell routing planes do not clear every bounded partition above grass")
     boxes = [part.bounds for part in partitions.values()]
     from .hardware.stack_bank import StackBank
+    from .hardware.command_banks import QueueBank
     from .hardware.clock_control import ClockControlPartition
     from .bounded_checkpoint import FileBackedPartition
     from .hardware.contours import isolated
@@ -454,7 +455,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
                 if not isolated(getattr(first, "collision_boxes", (first.bounds,)),
                                 getattr(second, "collision_boxes", (second.bounds,))):
                     raise ValueError("interlocked partition clearance lost")
-            elif type(first) is StackBank and type(second) is StackBank:
+            elif type(first) is type(second) and type(first) in (StackBank,QueueBank):
                 if not first.isolated_from(second):
                     raise ValueError("private bank decoder or storage isolation lost")
             elif type(first) is ClockControlPartition or type(second) is ClockControlPartition:
@@ -473,12 +474,13 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         physical = receipt_row(physical)
     if close_tracks:
         physical = replace(physical, track_pitch=3)
-    docked = height_buses in ("local-banks","processor-ram","processor-storage")
+    docked = height_buses in ("local-banks","processor-ram","processor-storage","graphics-row")
     banks = None
     if docked:
         from .hardware.local_banks import connect_at_adapter,local_stores
         if ((height_buses!="local-banks")!=getattr(device_geometry,"processor_ram",False)
-                or (height_buses=="processor-storage")!=getattr(device_geometry,"processor_flash",False)):
+                or (height_buses in ("processor-storage","graphics-row"))!=getattr(device_geometry,"processor_flash",False)
+                or (height_buses=="graphics-row")!=getattr(device_geometry,"graphics_socket",False)):
             raise ValueError("processor storage placement differs from its connector group")
         physical = connect_at_adapter(physical,partitions,local_stores(device_geometry))
     local = tuple(physical._iter_local_placements("shell-native"))
@@ -538,7 +540,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
                                 compact_links=compact_links, from_east=from_east,
                                 clock_first=west_front, column_center=column_center, column_pitch=column_pitch,
-                                height_buses=("short-tiers" if height_buses in ("processor-ram","processor-storage") else
+                                height_buses=("graphics-row" if height_buses=="graphics-row" else
+                                              "short-tiers" if height_buses in ("processor-ram","processor-storage") else
                                               "tiers" if docked else height_buses),local_banks=banks)
         except ValueError as exc:
             if docked:

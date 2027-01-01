@@ -107,6 +107,7 @@ class Approach:
     side_faces: tuple = ()
     short_rises: bool = False
     stack_contacts: frozenset = frozenset()
+    row_outputs: frozenset = frozenset()
 
 
 def processor_approach(parts,origin,*,layered=False,nets=()):
@@ -114,9 +115,9 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
     front = origin.z-50 if layered else None
     from .column_pairs import contacts
     pairs = contacts(nets) if layered=="paired" else ()
-    short_rises = layered=="short-tiers"
+    short_rises = layered in ("short-tiers","graphics-row")
     tiers = (origin.y-70,origin.z+590) if layered=="tiers" or short_rises else None
-    ordered = layered in ("ordered","paired","tiers","short-tiers")
+    ordered = layered in ("ordered","paired","tiers") or short_rises
     rear = None
     if layered and parts["u_gpu"].bounds.max.z < parts["u_cpu"].bounds.max.z:
         rear = parts["u_gpu"].bounds.max.z
@@ -136,9 +137,15 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
                            for pins in ports.values() for p in pins)
         if len(stacks)!=146 or not short_rises:
             raise ValueError("incomplete clock bay contacts")
+    rows = frozenset()
+    if layered=="graphics-row":
+        # The low display strips put data on the west and GPU feeds
+        # on the east. Keep this order when joining the front outputs.
+        display = parts["u_display_bridge"]
+        rows = frozenset(p for p in display.output_ports["row_data"] if p.y<=display.bounds.min.y+150)
     return Approach(first,west,front,pairs,rear,ordered,tiers,
                     high_first=getattr(clock,"tall_clock",False),short_rises=short_rises,
-                    stack_contacts=stacks)
+                    stack_contacts=stacks,row_outputs=rows)
 
 
 def align_columns(columns,level,front):
@@ -350,7 +357,7 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         stacked = height_buses(free,columns,access,branch_y,endpoint_bounds,boxes,pool,
                                minimum_y,maximum_y,first_z=approach.front-(30 if approach.tiers else 0),
                                targets=targets or None,tiers=approach.tiers,flexible=flexible,
-                               short_rises=approach.short_rises)
+                               short_rises=approach.short_rises,row_outputs=approach.row_outputs)
         free = [p for p in free if p not in stacked]
         exits.update(stacked)
     # If a facing approach has a blocked turn, give it another private X

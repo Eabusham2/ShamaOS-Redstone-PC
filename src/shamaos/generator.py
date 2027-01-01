@@ -386,8 +386,9 @@ def geometry_from_config(config: dict) -> MachineGeometry:
         return geometry_from_hardware(dict(vars(geometry),memory_outlets=m["outlets"],
                                             stacked_outlets=m.get("stacked_outlets",False),
                                             processor_ram=m.get("processor_ram",False),
-                                            processor_flash=m.get("processor_flash",False)))
-    if m.keys() & {"stacked_outlets","processor_ram","processor_flash"}:
+                                            processor_flash=m.get("processor_flash",False),
+                                            graphics_socket=m.get("graphics_socket",False)))
+    if m.keys() & {"stacked_outlets","processor_ram","processor_flash","graphics_socket"}:
         raise ValueError("specify the storage outlet coordinates before stacking them")
     return geometry
 
@@ -399,12 +400,13 @@ def build_plan(config: dict) -> BuildPlan:
 def bind_component_bounds(plan, logic):
     """Use real placed logic bounds in the manifest, preserving the physical fabric checks."""
     from .hardware.stack_bank import StackBank
+    from .hardware.command_banks import QueueBank
     from .hardware.clock_control import ClockControlPartition
     from .bounded_checkpoint import FileBackedPartition
     resolved = BuildPlan([c for c in plan.components if c.kind != "synthesized-logic"])
     for name, part in logic.partitions:
         resolved.add(ComponentPlan(name, part.bounds, "synthesized-logic",
-            collision_boxes=part.collision_boxes if (type(part) in (StackBank,ClockControlPartition)
+            collision_boxes=part.collision_boxes if (type(part) in (StackBank,QueueBank,ClockControlPartition)
                 or type(part) is FileBackedPartition and part.use_contours) else (),
             metadata={"mapped_top": part.top, "geometry_source": "routed-component",
                       "native_cells": len(part.cell_types)}))

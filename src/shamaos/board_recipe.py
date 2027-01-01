@@ -198,7 +198,7 @@ def load_choice(config,root):
     g = config["generator"]
     if (g.get("profile")!="balanced" or g.get("bounded_logic") or g.get("logic_backend")!="bounded"
             or config["memory"].keys() & {"staggered","decoder_branches","bit_pitch","bank_bit_pitch",
-                                          "outlets","stacked_outlets","processor_ram","processor_flash"}):
+                                          "outlets","stacked_outlets","processor_ram","processor_flash","graphics_socket"}):
         return None
     path = root/"docs/evidence/connected-comparison.json"
     if not path.is_file():
@@ -217,6 +217,7 @@ def load_choice(config,root):
             storage["stacked_outlets"] = bounds.get("stacked_outlets",False)
             storage["processor_ram"] = bounds.get("processor_ram",False)
             storage["processor_flash"] = bounds.get("processor_flash",False)
+            storage["graphics_socket"] = bounds.get("graphics_socket",False)
         if type(storage["staggered"]) is not bool or storage["decoder_branches"] not in (1,16,32):
             return None
         selected = dict(config,memory=dict(config["memory"],**storage))

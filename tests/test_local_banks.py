@@ -28,6 +28,13 @@ def test_complete_socket_placement(label):
         parts["u_"+name].bounds.size = Vec3(*shape)
     internal = label in bands._PROCESSOR_BANDS
     storage = internal and bands._PROCESSOR_BANDS[label].storage
+    video = internal and bands._PROCESSOR_BANDS[label].queue is not None
+    queues = tuple(f"u_gpu_queue_{i}" for i in range(4))
+    if video:
+        parts["u_cpu"].bounds.size = Vec3(13398,346,1771)
+        parts["u_gpu"].bounds.size = Vec3(10642,346,1503)
+        for k in queues:
+            parts[k].bounds.size = Vec3(1565,89,209)
     if internal or bands._ONBOARD[label].side:
         for k in ("u_input","u_input_capture"):
             s = parts[k].bounds.size
@@ -43,7 +50,10 @@ def test_complete_socket_placement(label):
     if internal:
         # The two physical stack shapes are checked in test_clock_bay.
         neighbors = ("u_clock_control","u_call_stack","u_data_stack")
-        assert overlaps=={frozenset(pair) for pair in combinations(neighbors,2)}
+        pairs = {frozenset(pair) for pair in combinations(neighbors,2)}
+        if video:
+            pairs.update(frozenset(pair) for pair in combinations(queues,2))
+        assert overlaps==pairs
     else:
         assert not overlaps
     gpu,cpu = boxes["u_gpu"],boxes["u_cpu"]
@@ -54,16 +64,22 @@ def test_complete_socket_placement(label):
     assert boxes["u_cache"].max.x < boxes["u_vram"].min.x
     for i in (0,2):
         lo,hi = (boxes[f"u_gpu_queue_{n}"] for n in (i,i+1))
-        qz = gpu.max.z+(bands._PROCESSOR_BANDS[label].queue_offset if internal else 0)
-        assert lo.min.x==hi.min.x and lo.max.z==hi.max.z==qz
-        assert lo.max.y+3==hi.min.y
+        if video:
+            assert lo.min.x==hi.min.x
+            assert hi.min.z-lo.min.z==16 and hi.min.y-lo.min.y==bands._PROCESSOR_BANDS[label].queue[3]
+        else:
+            qz = gpu.max.z+(bands._PROCESSOR_BANDS[label].queue_offset if internal else 0)
+            assert lo.min.x==hi.min.x and lo.max.z==hi.max.z==qz
+            assert lo.max.y+3==hi.min.y
     assert bands.initial_clearance(label)>=16
-    expected = "processor-storage" if storage else "processor-ram" if internal else "local-banks"
+    expected = "graphics-row" if video else "processor-storage" if storage else "processor-ram" if internal else "local-banks"
     assert bands.wiring_options(label,0)["height_buses"]==expected
     if internal:
         from shamaos.layout import with_memory_outlets,default_origins,memory_specs,vram_spec
         from test_storage_outlets import _base
-        g = with_memory_outlets(_base(),cache=(-1656,-2110),vram=(-1640,-2350),processor_ram=True,processor_flash=storage)
+        g = with_memory_outlets(_base(),cache=(-1656,-2080 if video else -2110),
+            vram=(-1640,gpu.max.z+6 if video else -2350),processor_ram=True,processor_flash=storage,
+            graphics_socket=video)
         locations = default_origins(g)
         cache,ram,flash = memory_specs(g)
         for name,store in (("cache",cache),("ram",ram),("vram",vram_spec(g))):
@@ -71,6 +87,12 @@ def test_complete_socket_placement(label):
             assert gpu.max.z<body.min.z<body.max.z<cpu.min.z
             assert not any(body.intersects(v) for v in boxes.values())
         assert cpu.min.z-ram.bounds(locations.ram).max.z<=36
+        if video:
+            assert cpu.min.z-cache.bounds(locations.cache).max.z==6
+            assert cpu.min.z-ram.bounds(locations.ram).max.z==6
+            frame = vram_spec(g).bounds(locations.vram)
+            assert frame.min.z-gpu.max.z==6
+            assert frame.max.z<flash.bounds(locations.flash).min.z
         if storage:
             a = flash.bounds(locations.flash)
             assert gpu.max.z<a.min.z<a.max.z<ram.bounds(locations.ram).min.z

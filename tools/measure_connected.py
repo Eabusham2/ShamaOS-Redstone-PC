@@ -304,6 +304,8 @@ def main():
                        help="mount all 32 RAM banks above cache and VRAM between the processors")
     tiers.add_argument("--processor-storage",action="store_true",
                        help="mount all 106 banks between the processors with RAM nearest the CPU")
+    tiers.add_argument("--graphics-socket",action="store_true",
+                       help="bring VRAM to the GPU face and stack the four command banks across its width")
     parser.add_argument("--dense",nargs="+",default=(),help="use ordinary dense routing for named logic")
     parser.add_argument("--center",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="reconnect selected processors with elevated front contacts")
@@ -344,13 +346,14 @@ def main():
     if (args.narrow_clock or args.tall_clock) and args.schedule=="reference":
         parser.error("the reference layout keeps its original counter")
     study=Study.setup(args.work,args.schedule,yosys=args.yosys,branches=args.branches)
-    if (args.stacked_outlets or args.processor_ram or args.processor_storage) and args.outlets is None:
+    if (args.stacked_outlets or args.processor_ram or args.processor_storage or args.graphics_socket) and args.outlets is None:
         parser.error("stacked storage requires --outlets")
     if args.outlets is not None:
         study.config["memory"]["outlets"] = (tuple(args.outlets[:2]),tuple(args.outlets[2:]))
         study.config["memory"]["stacked_outlets"] = args.stacked_outlets
-        study.config["memory"]["processor_ram"] = args.processor_ram or args.processor_storage
-        study.config["memory"]["processor_flash"] = args.processor_storage
+        study.config["memory"]["processor_ram"] = args.processor_ram or args.processor_storage or args.graphics_socket
+        study.config["memory"]["processor_flash"] = args.processor_storage or args.graphics_socket
+        study.config["memory"]["graphics_socket"] = args.graphics_socket
         generator.geometry_from_config(study.config)
     study.load_receipts(args.reuse)
     from shamaos.circuit_library import CircuitLibrary,export_chip,publish_index

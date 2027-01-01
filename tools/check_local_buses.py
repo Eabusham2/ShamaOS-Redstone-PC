@@ -119,16 +119,23 @@ def _probe(prepared):
     level = wiring.routes.branch_y
     owners = dict(logic.partitions)
     sources = {p for k in banks.names for group in owners["u_"+k].output_ports.values() for p in group}
-    for i,lead in enumerate(banks.leads):
+    if banks.queue_leads:
+        from shamaos.hardware.command_banks import command_stack
+        queues = command_stack(owners)
+        sources.update(p for bank in queues for p in bank.output_ports["selected_word"])
+        if len(banks.queue_leads)!=292:
+            raise ValueError("incomplete GPU command queue approaches")
+        leads += 292
+    for i,lead in enumerate((*banks.leads,*banks.queue_leads)):
         p = lead.endpoint.offset(banks.offset.x,0,banks.offset.z)
         arm = wiring.tile.escapes[p]
         upper = Vec3(arm.branch_x,level,arm.escape_z-6)
-        if (arm.wall_lead_z is not None or arm.escape_x is not None
+        if (arm.wall_lead_z is not None or (arm.escape_x is not None)!=(i>=len(banks.leads))
                 or arm.branch_direction!=-1 or arm.early_rise):
             raise ValueError("unexpected controller approach")
         ticks = 0
         for op in _endpoint_path(p,arm.escape_z,arm.branch_x,level,upper.z-1,
-                                 source=p in sources,component="controller-contact"):
+                                 source=p in sources,component="controller-contact",escape_x=arm.escape_x):
             q = op.pos
             state = wiring.tile.overrides.get(q,op.block)
             put((q.x,q.y,q.z),state,op.component)
@@ -218,6 +225,7 @@ def measure(prepared,runner):
     samples = verify(receipt["traces"],signals,case["steps"])
     return dict(backend="interpreted",engine=REVISION,signals=len(signals),samples=samples,
                 controller_approaches=len(prepared.logic.shell.local_banks.leads),
+                command_approaches=len(prepared.logic.shell.local_banks.queue_leads),
                 device_wires=len(prepared.fabric_routes.local.nets),blocks=count,settled=True,
                 stream_sha256=receipt["imported_stream_sha256"],scenario_sha256=receipt["scenario_sha256"],
                 trace_sha256=sha256(json.dumps(receipt["traces"],sort_keys=True).encode()).hexdigest(),

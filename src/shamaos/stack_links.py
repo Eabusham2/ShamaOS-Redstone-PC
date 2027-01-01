@@ -4,6 +4,7 @@ from collections import defaultdict
 from .hardware.logic import template_for
 from .hardware.route_timing import delay_reader
 from .hardware.stack_bank import STACK_PHASE_TICKS, StackBank
+from .hardware.command_banks import QueueBank
 
 
 def _links(owner, lane):
@@ -115,7 +116,7 @@ def stack_timing(logic, timing_report, *, period, owner="u_cpu"):
         last = max(rows[name]["latest"] for name in ("row_address", "write_data"))
         reserve = STACK_PHASE_TICKS
         local_paths = {}
-        if isinstance(bank, StackBank):
+        if isinstance(bank, (StackBank,QueueBank)):
             from .memory_timing import _local_paths
             local_paths = dict(_local_paths(bank.fabric))
             if local_paths["combined_reserve_ticks"] > reserve:

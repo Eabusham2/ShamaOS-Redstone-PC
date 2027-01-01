@@ -33,8 +33,12 @@ def validate_outlets(g):
     if type(g.stacked_outlets) is not bool or (g.stacked_outlets and
             pairs[1]!=(pairs[0][0],pairs[0][1]+g.decoder_lane)):
         raise ValueError("stacked outlets require coincident banks and separate decoder lanes")
+    if type(g.graphics_socket) is not bool or g.graphics_socket and (
+            not g.processor_flash or pairs[0][1]-pairs[1][1]<=208+2*g.decoder_lane):
+        raise ValueError("a graphics socket requires VRAM beside the GPU")
     if type(g.processor_ram) is not bool or g.processor_ram and (
-            g.stacked_outlets or pairs[0]!=(pairs[1][0]-16,pairs[1][1]+208+2*g.decoder_lane)):
+            g.stacked_outlets or not g.graphics_socket and
+            pairs[0]!=(pairs[1][0]-16,pairs[1][1]+208+2*g.decoder_lane)):
         raise ValueError("processor RAM requires a separate low store beneath each RAM column")
     if type(g.processor_flash) is not bool or g.processor_flash and not g.processor_ram:
         raise ValueError("processor flash requires both processor RAM columns")
@@ -92,7 +96,12 @@ def _processor_origins(g, normal, cache, ram, flash, video):
     operator = default_origins(normal)
     (cx,cz),(vx,vz) = g.memory_outlets
     b = _extent(video,g.storage_origin_y)
-    base = g.origin.offset(vx-b.min.x,0,vz-b.min.z)
+    video_base = g.origin.offset(vx-b.min.x,0,vz-b.min.z)
+    base = video_base
+    if g.graphics_socket:
+        # Keep the RAM bank numbers and column pitch identical while
+        # moving only the graphics store to the GPU side of flash.
+        base = g.origin.offset(cx+ram.column_stagger_z-b.min.x,0,cz-ram.group_stride_x-b.min.z)
     if g.processor_flash:
         # Continue the stagger in reverse. Leave a full layer pitch
         # clear between the control faces of VRAM and the flash tail.
@@ -106,7 +115,7 @@ def _processor_origins(g, normal, cache, ram, flash, video):
     if (cache.bounds(near).min!=g.origin.offset(cx,-4,cz) or ram.group_count!=2
             or ram.bank_count!=32 or ram.layers!=16):
         raise ValueError("processor storage location or capacity changed")
-    sections = ((flash,rear.flash),(ram,top),(cache,near),(video,base))
+    sections = ((flash,rear.flash),(ram,top),(cache,near),(video,video_base))
     occupied = ()
     for spec,anchor in sections:
         bodies = spec.collision_bounds(anchor)
@@ -117,7 +126,7 @@ def _processor_origins(g, normal, cache, ram, flash, video):
                     or any(_near(box,earlier) for earlier in occupied)):
                 raise ValueError("a processor memory stack enters another store or exceeds its height")
         occupied += bodies
-    return replace(rear,cache=near,vram=base,ram=top)
+    return replace(rear,cache=near,vram=video_base,ram=top)
 
 
 @lru_cache(maxsize=16)
