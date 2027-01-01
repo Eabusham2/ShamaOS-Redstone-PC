@@ -110,6 +110,19 @@ class _ProcessorBand:
     program: tuple[int,int] = (6320,136)
     direct: bool = False
     paired_controllers: bool = False
+    storage_span: int | None = None
+    cache_z: int = -2250
+    ram_z: int = -2260
+
+    def against_cpu(self, edge):
+        """Move both sides of a storage bay from the actual processor edge."""
+        if self.storage_span is None:
+            return self
+        gpu = edge-self.storage_span
+        x,y,_,pitch = self.queue
+        return replace(self, gpu_z=gpu, queue=(x,y,gpu+6,pitch),
+                       clock=(self.clock[0],edge-175),cache_z=edge-400,ram_z=edge-410,
+                       video=(self.video[0],gpu+180,self.video[2]),flash_z=edge+self.flash_z)
 
 
 _ADJACENT = _ProcessorBand((-5400,750),(-350,418),-2590,1140,991,1090,
@@ -122,6 +135,10 @@ _ADJACENT = _ProcessorBand((-5400,750),(-350,418),-2590,1140,991,1090,
 _FLUSH = replace(_ADJACENT,clock=(-8230,-2025),front=1055,capture_z=1016,bridge=(-350,374))
 _PARALLEL = replace(_FLUSH,queue=(2430,58,-3634,16),video=(5475,-3460,175),
                     program=(5475,160),panel=(6646,6040),paired_controllers=True)
+# The high part of the four queue approaches now passes over the far
+# flash column. The last pass verifies every actual stair in both bundles.
+_CROSSING = replace(_PARALLEL,clock=(-8200,-1925),panel=(6648,6040),
+                    storage_span=1576,flash_z=-740)
 
 
 _PROCESSOR_BANDS = {
@@ -144,6 +161,8 @@ _PROCESSOR_BANDS = {
     "tight-bus-graphics-stack-east": replace(_FLUSH,queue=(2490,58,-3634,16)),
     "tight-bus-graphics-parallel": _PARALLEL,
     "tight-bus-graphics-parallel-east": replace(_PARALLEL,clock=(-8200,-2025),panel=(6648,6040)),
+    "tight-bus-graphics-overpass": _CROSSING,
+    "tight-bus-graphics-inward": replace(_CROSSING,storage_span=1566,flash_z=-720),
 }
 
 
@@ -211,6 +230,7 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
     if elevated in _PROCESSOR_BANDS:
         band = _PROCESSOR_BANDS[elevated]
         place("cpu",band.cpu_x if band.queue else -8320,-80 if band.queue else -40)
+        band = band.against_cpu(poses["u_cpu"].z)
         place("registers",*band.registers)
         cx,cz = band.clock
         clock = place("clock_control",cx,cz)
@@ -233,11 +253,11 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
             qz = band.gpu_z+band.queue_offset
             second = stack("gpu_queue_0","gpu_queue_1",qx,qz)
             stack("gpu_queue_2","gpu_queue_3",second,qz)
-        place("cache",-2890,-2250,140)
+        place("cache",-2890,band.cache_z,140)
         if band.storage:
             # The stores occupy the gap between processors. Addresses
             # and data enter from opposite ends, with independent rises.
-            place("ram",band.ram[0],-2260,band.ram[1])
+            place("ram",band.ram[0],band.ram_z,band.ram[1])
             place("vram",*(band.video if band.queue else (5550,-2420,118)))
             place("flash",band.program[0],band.flash_z,band.program[1])
             place("input",band.panel[0],band.input_z)

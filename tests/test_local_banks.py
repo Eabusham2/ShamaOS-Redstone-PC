@@ -37,6 +37,13 @@ def test_complete_socket_placement(label):
         parts["u_input_capture"].bounds.size = Vec3(2842,302,504)
         parts["u_display_bridge"].bounds.size = Vec3(1500,287,268)
         parts["u_shell_logic"].bounds.size = Vec3(3206,260,325)
+        if bands._PROCESSOR_BANDS[label].storage_span:
+            parts["u_cpu"].bounds.size = Vec3(13398,346,1671)
+            parts["u_gpu"].bounds.size = Vec3(10642,346,1379)
+            parts["u_input"].bounds.size = Vec3(3794,346,836)
+            parts["u_input_capture"].bounds.size = Vec3(2703,302,504)
+            parts["u_clock_control"].bounds.size = Vec3(3920,342,1817)
+            parts["u_clock_control"].return_clock = True
         for k in queues:
             parts[k].bounds.size = Vec3(1565,89,209)
     if internal or bands._ONBOARD[label].side:
@@ -85,7 +92,7 @@ def test_complete_socket_placement(label):
     if internal:
         from shamaos.layout import with_memory_outlets,default_origins,memory_specs,vram_spec
         from test_storage_outlets import _base
-        g = with_memory_outlets(_base(),cache=(-1656,-2080 if video else -2110),
+        g = with_memory_outlets(_base(),cache=(-1656,cpu.min.z-230 if video else -2110),
             vram=(-1640,gpu.max.z+6 if video else -2350),processor_ram=True,processor_flash=storage,
             graphics_socket=video)
         locations = default_origins(g)
@@ -101,6 +108,11 @@ def test_complete_socket_placement(label):
             frame = vram_spec(g).bounds(locations.vram)
             assert frame.min.z-gpu.max.z==6
             assert frame.max.z<flash.bounds(locations.flash).min.z
+            if span:=bands._PROCESSOR_BANDS[label].storage_span:
+                assert cpu.min.z-gpu.max.z==span
+                assert boxes["u_gpu_queue_0"].min.z==frame.min.z
+                assert boxes["u_gpu_queue_0"].min.y==frame.max.y+6
+                assert boxes["u_input_capture"].min.z>ram.bounds(locations.ram).max.z
         if storage:
             a = flash.bounds(locations.flash)
             assert gpu.max.z<a.min.z<a.max.z<ram.bounds(locations.ram).min.z
