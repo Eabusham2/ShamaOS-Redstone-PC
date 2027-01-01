@@ -54,3 +54,27 @@ def test_every_published_precomputed_tile_is_pinned(tmp_path):
     (tmp_path/"u_input.chip").write_bytes(b"tampered")
     with pytest.raises(ValueError,match="changed"):
         publish_index(tmp_path,index["source"],{"u_input":index["circuits"]["u_input"]},reserve=0)
+
+
+@pytest.mark.parametrize("name",("u_cpu","u_gpu"))
+def test_processor_rows_are_bound_to_the_lowered_design_and_recipe(tmp_path,name):
+    from shamaos.circuit_library import _identity
+    from shamaos.hardware.array_fold import valid_folds
+    source = machine_build._digest(machine_build._sources(Path(__file__).resolve().parents[1]))
+    library = CircuitLibrary.open(source)
+    path = tmp_path/"mapped.json"
+    with (FOLDER/(name+".chip")).open("rb") as stream:
+        records = direct_tiles._Records(stream)
+        header = direct_tiles._header(records)
+        path.write_bytes(records.read(b"M"))
+    assert valid_folds([name],[name],[name],[name])
+    assert not valid_folds([name],[name],[],[name])
+    options = dict(dense=False,center=False,fold=True,middle=True,pin_array=True)
+    top = "shama_"+name[2:]
+    expected = library.entries[name]["identity"]
+    assert _identity(source,name,top,path,processor_rows=True,**options)[0]==expected
+    assert _identity(source,name,top,path,**options)[0]!=expected
+    assert header["inventory"]["minimum_ticks"] < (10544 if name=="u_cpu" else 9839)
+    for invalid in (dict(fold=False),dict(middle=False),dict(dense=True),dict(pin_array=False)):
+        with pytest.raises(ValueError,match="folded"):
+            _identity(source,name,top,path,processor_rows=True,**(options|invalid))

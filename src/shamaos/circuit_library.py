@@ -18,11 +18,16 @@ from .machine_timing import period_for
 FOLDER = Path(__file__).with_name("hardware") / "data" / "wired"
 
 
-def _identity(source, name, top, path, *, dense, center, fold, middle, pin_array):
+def _identity(source, name, top, path, *, dense, center, fold, middle, pin_array, processor_rows=False):
     if not (name.startswith("u_") and name.isidentifier() and
             top in ("shama_"+name[2:], "shama_"+name[2:]+"_adapter")):
         raise ValueError("unrecognized prewired circuit")
     options = dict(dense=dense,center=center,fold=fold,middle=middle,pin_array=pin_array)
+    if type(processor_rows) is not bool or (processor_rows and not (
+            name in ("u_cpu","u_gpu") and fold and middle and pin_array and not dense and not center)):
+        raise ValueError("compacted processor rows need folded, aligned processor pins")
+    if processor_rows:
+        options["processor_rows"] = True
     if any(type(flag) is not bool for flag in options.values()):
         raise ValueError("prewired circuit selection must use Boolean options")
     native = sha256(direct_tiles._map_bytes(path,top)).hexdigest()

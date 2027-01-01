@@ -133,7 +133,48 @@ def pin_array_root(ctx, graph, middle, ceiling, name):
     return candidate, cost, updated
 
 
-def _compact(pins, name, *, fold=False, middle=False, pin_array=False):
+def _preserves_projections(before, after):
+    """Compare maximum path times for every original bit, including aliases."""
+    for key in ("input_to_register", "register_to_output", "input_to_output"):
+        old, new = ({(r["port"], r["index"]):r["max_ticks"] for r in report[key]}
+                    for report in (before, after))
+        if old.keys() != new.keys() or any(new[k] > v for k,v in old.items()):
+            return False
+    return before["constant_outputs"] == after["constant_outputs"]
+
+
+def processor_row_root(ctx, graph, aligned, ceiling, name):
+    """Consume a private matched pin array after measuring its original routes."""
+    part = BoundedPartition(graph, ctx.plan, aligned, ctx.minimum_y-1, ceiling)
+    part.audit()
+    return _checked_rows(ctx, graph, aligned, ceiling, name, io._measure(aligned),
+                         _timing(ctx.plan, aligned, name))
+
+
+def _checked_rows(ctx, graph, aligned, ceiling, name, prior, timing):
+    """Compare against the audited aligned candidate, including port projections."""
+    from .hardware.processor_array import connect
+    part = BoundedPartition(graph, ctx.plan, aligned, ctx.minimum_y-1, ceiling)
+    clocks = part.input_clock_loads()
+    size = aligned.bounds.size
+    candidate = connect(ctx, aligned, ceiling, name)
+    result = BoundedPartition(graph, ctx.plan, candidate, ctx.minimum_y-1, ceiling)
+    result.audit()
+    cost = io._measure(candidate)
+    if (cost[0] > prior[0] or cost[1] >= prior[1] or cost[2] > prior[2] or
+            any(getattr(candidate.bounds.size, a) > getattr(size, a) for a in "xyz")):
+        raise PlacementError("processor rows increased the array footprint")
+    updated = _timing(ctx.plan, candidate, name)
+    arrivals = result.input_clock_loads()
+    if (not _preserves_timing(timing, updated) or not _preserves_projections(timing, updated)
+            or clocks.keys() != arrivals.keys() or any(arrivals[k][1] != count or arrivals[k][0] > delay
+                                                     for k, (delay, count) in clocks.items())):
+        raise PlacementError("processor rows lost load or timing margin")
+    candidate.packing.update(pin_array_occupied_chunks=prior[0], pin_array_blocks=prior[1])
+    return candidate, cost, updated
+
+
+def _compact(pins, name, *, fold=False, middle=False, pin_array=False, processor_rows=False):
     graph, plan = restart.load_plan(pins["mapped"],pins["mapped_sha256"],pins["top"],
                                     pins["graph_plan"],pins["graph_plan_sha256"])
     artifact = Path(pins["artifact"])
@@ -189,6 +230,8 @@ def _compact(pins, name, *, fold=False, middle=False, pin_array=False):
         trial = shorten_groups(ctx,trial)
     if pin_array:
         trial, after, verified = pin_array_root(ctx, graph, trial, roof, name)
+        if processor_rows:
+            trial, after, verified = _checked_rows(ctx, graph, trial, roof, name, after, verified)
     else:
         after = io._measure(trial)
     if after[1]>=prior[1] or after[0]>prior[0] or after[2]>prior[2] or (
@@ -214,9 +257,11 @@ def _compact(pins, name, *, fold=False, middle=False, pin_array=False):
 
 
 def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle=False,
-             pin_array=False):
+             pin_array=False, processor_rows=False):
     """Return new inputs for seal_placement. Never change the producer's files."""
     from .hardware.array_fold import valid_folds
+    if type(processor_rows) is not bool or (processor_rows and pin_array is not True):
+        raise ValueError("processor rows require an aligned pin array")
     if type(pin_array) is not bool or (pin_array and (middle is not True or name not in ("u_cpu", "u_gpu"))):
         raise ValueError("pin arrays require a complete middle-stack placement")
     if (type(fold) is not bool or type(middle) is not bool or
@@ -234,7 +279,8 @@ def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle
                    str(pins["graph_plan"]):pins["graph_plan_sha256"],str(pins["artifact"]):pins["expected_sha256"]}
         cp.verify_files(sources)
         try:
-            result = _compact(pins,name,fold=fold,middle=middle,pin_array=pin_array)
+            result = _compact(pins,name,fold=fold,middle=middle,pin_array=pin_array,
+                              processor_rows=processor_rows)
         except ClockCapacityError as error:
             raise PlacementError("new clock contact has no safe matched path") from error
         restart._publish(target,lambda stream:ChunkedWriter(stream,protocol=5).dump(result),reserve_bytes)

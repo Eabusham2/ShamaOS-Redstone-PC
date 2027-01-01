@@ -53,10 +53,10 @@ FOLDABLE = frozenset(PATTERNS) | MIDDLE_ONLY
 REFITTABLE = frozenset(MIDDLE_PATTERNS) | MIDDLE_ONLY
 
 
-def valid_folds(folded, middle, pin_arrays=()):
+def valid_folds(folded, middle, pin_arrays=(), processor_rows=()):
     folded, middle, pins = set(folded), set(middle), set(pin_arrays)
     return (folded <= FOLDABLE and middle <= folded and middle <= REFITTABLE
-            and pins <= middle and pins <= {"u_cpu", "u_gpu"}
+            and set(processor_rows) <= pins <= middle and pins <= {"u_cpu", "u_gpu"}
             and not (folded - middle) & MIDDLE_ONLY)
 
 
