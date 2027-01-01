@@ -33,6 +33,10 @@ def test_complete_socket_placement(label):
     if video:
         parts["u_cpu"].bounds.size = Vec3(13398,346,1771)
         parts["u_gpu"].bounds.size = Vec3(10642,346,1503)
+        parts["u_input"].bounds.size = Vec3(3794,346,858)
+        parts["u_input_capture"].bounds.size = Vec3(2842,302,504)
+        parts["u_display_bridge"].bounds.size = Vec3(1500,287,268)
+        parts["u_shell_logic"].bounds.size = Vec3(3206,260,325)
         for k in queues:
             parts[k].bounds.size = Vec3(1565,89,209)
     if internal or bands._ONBOARD[label].side:
@@ -75,6 +79,8 @@ def test_complete_socket_placement(label):
     expected = "graphics-row" if video else "processor-storage" if storage else "processor-ram" if internal else "local-banks"
     if video and bands._PROCESSOR_BANDS[label].direct:
         expected = "direct-rows"
+    if video and bands._PROCESSOR_BANDS[label].paired_controllers:
+        expected = "parallel-rows"
     assert bands.wiring_options(label,0)["height_buses"]==expected
     if internal:
         from shamaos.layout import with_memory_outlets,default_origins,memory_specs,vram_spec
@@ -100,7 +106,7 @@ def test_complete_socket_placement(label):
             assert gpu.max.z<a.min.z<a.max.z<ram.bounds(locations.ram).min.z
             assert not any(a.intersects(v) for v in boxes.values())
             assert boxes["u_ram"].max.x<boxes["u_cache"].min.x
-            if label=="tight-bus-graphics-close":
+            if bands._PROCESSOR_BANDS[label].program[0]<boxes["u_vram"].max.x:
                 assert boxes["u_vram"].max.z<boxes["u_flash"].min.z
                 assert 0<boxes["u_vram"].min.z-gpu.max.z<=30
             else:

@@ -474,7 +474,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         physical = receipt_row(physical)
     if close_tracks:
         physical = replace(physical, track_pitch=3)
-    graphics = height_buses in ("graphics-row","direct-rows")
+    graphics = height_buses in ("graphics-row","direct-rows","parallel-rows")
     docked = graphics or height_buses in ("local-banks","processor-ram","processor-storage")
     banks = None
     if docked:
@@ -531,7 +531,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         routing = merge_interfaces(*contracts, RoutingInterfaces(native_access, local, {}, (), minimum))
         if docked:
             from .hardware.local_banks import aligned_banks
-            banks = aligned_banks(device_geometry,partitions,physical,branch_y)
+            banks = aligned_banks(device_geometry,partitions,physical,branch_y,
+                                  pitch=2 if height_buses=="parallel-rows" else 3)
             routing = replace(routing,obstacle_bounds=(*routing.obstacle_bounds,banks.keepout))
             source["local_storage_signals"] = len(banks.routes.nets)
         if not compact_routes:
@@ -541,7 +542,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
                                 compact_links=compact_links, from_east=from_east,
                                 clock_first=west_front, column_center=column_center, column_pitch=column_pitch,
-                                height_buses=(height_buses if graphics else
+                                height_buses=("direct-rows" if height_buses=="parallel-rows" else
+                                              height_buses if graphics else
                                               "short-tiers" if height_buses in ("processor-ram","processor-storage") else
                                               "tiers" if docked else height_buses),local_banks=banks)
         except ValueError as exc:

@@ -97,9 +97,11 @@ def connect_at_adapter(physical,parts,names=NAMES):
         output_ports={k:v for k,v in physical.output_ports.items() if k not in outputs})
 
 
-def _columns(taps,host,edges,level,high,limits,sides):
+def _columns(taps,host,edges,level,high,limits,sides,*,pitch=3):
     """Place low Z lines around the steps of every upper climb."""
-    occupied = _Columns(3)
+    if type(pitch) is not int or pitch not in (2,3):
+        raise ValueError("controller columns require one or two clear blocks")
+    occupied = _Columns(pitch)
     for e in edges.values():
         occupied.reserve(e.branch_x)
     avoid = set()
@@ -126,7 +128,7 @@ def _columns(taps,host,edges,level,high,limits,sides):
 
 
 def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold_limit=None,
-                queue=None):
+                queue=None,pitch=3):
     """Construct the two independent signal planes in a single pin order."""
     taps = {p for row in ports.values() for p in row}
     leaves = set(links.access)-host-taps
@@ -159,7 +161,9 @@ def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold
         local = side_exits(leaves,level,fold_limit,**args)
     else:
         local = _plan_escapes(leaves,level,**args)
-    columns = _columns(taps,host,local,level,high,limits,sides)
+    if pitch==2 and names!=ALL_STORES:
+        raise ValueError("two-block controller lanes require the complete lower deck")
+    columns = _columns(taps,host,local,level,high,limits,sides,pitch=pitch)
     upper = {}
     row = sorted(host|taps,key=lambda p:(-p.y,-p.x,p.z))
     for _,group in groupby(row,key=lambda p:p.y):
@@ -167,7 +171,7 @@ def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold
         for subset,y,assignment in ((host,high,upper),(taps,level,local)):
             selected = [p for p in points if p in subset]
             if selected:
-                assignment.update(_plan_escapes(selected,y,branch_columns=columns,half_pitch=True,
+                assignment.update(_plan_escapes(selected,y,branch_columns=columns,half_pitch=True,close_columns=pitch==2,
                                                compact_faces=True,outward_first=True,**args))
     # When adapters sit over the cells their high inclines can cross
     # earlier than the far storage approaches. Stop each X row short
@@ -267,7 +271,7 @@ class LocalBanks:
         return result
 
 
-def fit(geometry,parts,offset,high,limits,*,level=89):
+def fit(geometry,parts,offset,high,limits,*,level=89,pitch=3):
     from ..bounded_checkpoint import move_box
     from ..bounded_system import merge_interfaces
     from ..layout import OutletGeometry,default_origins,memory_specs,vram_spec
@@ -300,7 +304,7 @@ def fit(geometry,parts,offset,high,limits,*,level=89):
     fold_limit = geometry.origin.z+geometry.memory_outlets[0][1]-ram.group_stride_x+60
     queue = (parts,offset) if geometry.graphics_socket else None
     lower,upper,graphics,folded = split_leads(nets,links,sockets,host,level,high,limits,sides,names,
-                                             fold_limit=fold_limit,queue=queue)
+                                             fold_limit=fold_limit,queue=queue,pitch=pitch)
     low = (*links.obstacle_bounds,lower.bounds)
     box = Box(Vec3(*(min(getattr(b.min,k) for b in low) for k in "xyz")),
               Vec3(*(max(getattr(b.max,k) for b in low) for k in "xyz")))
@@ -319,7 +323,7 @@ def fit(geometry,parts,offset,high,limits,*,level=89):
                       frozenset(p.offset(delta.x,0,delta.z) for p in folded))
 
 
-def aligned_banks(geometry,parts,physical,high):
+def aligned_banks(geometry,parts,physical,high,*,pitch=3):
     """Fix the motherboard frame at the same time as both local memory planes."""
     from ..layout import default_origins, memory_specs
     from .device_columns import device_columns, _reach as device_reach
@@ -341,4 +345,4 @@ def aligned_banks(geometry,parts,physical,high):
     # turning in Z. Leave the whole range clear at the high plane.
     columns = [p.x+offset.x+_reach(p,high) for p in slots]
     low = 236 if geometry.processor_ram else max(89,max(parts["u_"+name].bounds.max.y for name in NAMES)+9)
-    return fit(geometry,parts,offset,high,(min(columns),max(columns)),level=low)
+    return fit(geometry,parts,offset,high,(min(columns),max(columns)),level=low,pitch=pitch)

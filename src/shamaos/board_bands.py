@@ -109,6 +109,19 @@ class _ProcessorBand:
     video: tuple[int,int,int] = (5550,-3000,118)
     program: tuple[int,int] = (6320,136)
     direct: bool = False
+    paired_controllers: bool = False
+
+
+_ADJACENT = _ProcessorBand((-5400,750),(-350,418),-2590,1140,991,1090,
+    ram=(-3770,125),gpu_x=-3873,gpu_z=-3640,storage=True,queue=(2430,75,-3570,16),
+    direct=True,cpu_x=-8120,clock=(-8130,-2025),panel=(6960,6040),sampler=(5490,5740,-680),
+    video=(5530,-3460,175),program=(5540,160))
+
+# Keep the panel-side pins fixed as the input and bridge bodies get
+# shallower. The shortest connector must still clear every vertical rise.
+_FLUSH = replace(_ADJACENT,clock=(-8230,-2025),front=1055,capture_z=1016,bridge=(-350,374))
+_PARALLEL = replace(_FLUSH,queue=(2430,58,-3634,16),video=(5475,-3460,175),
+                    program=(5475,160),panel=(6646,6040),paired_controllers=True)
 
 
 _PROCESSOR_BANDS = {
@@ -123,10 +136,14 @@ _PROCESSOR_BANDS = {
         ram=(-3770,125),gpu_x=-3873,gpu_z=-3800,storage=True,queue=(2600,76,-3300,16)),
     "tight-bus-graphics-row": _ProcessorBand((-5400,750),(-350,418),-2450,1140,1020,1090,
         ram=(-3770,125),gpu_x=-3873,gpu_z=-3640,storage=True,queue=(2430,75,-3570,16),direct=True),
-    "tight-bus-graphics-close": _ProcessorBand((-5400,750),(-350,418),-2590,1140,1020,1090,
-        ram=(-3770,125),gpu_x=-3873,gpu_z=-3640,storage=True,queue=(2430,75,-3570,16),
-        direct=True,cpu_x=-8120,clock=(-8130,-2025),panel=(6960,6040),sampler=(5490,5740,-680),
-        video=(5530,-3460,175),program=(5540,160)),
+    "tight-bus-graphics-close": _ADJACENT,
+    "tight-bus-graphics-return": replace(_ADJACENT,clock=(-8280,-2025),cpu_x=-8274),
+    "tight-bus-graphics-inset": replace(_FLUSH,front=1100,capture_z=1040,bridge=(-350,418)),
+    "tight-bus-graphics-flush": _FLUSH,
+    "tight-bus-graphics-stack": replace(_FLUSH,queue=(2430,58,-3634,16)),
+    "tight-bus-graphics-stack-east": replace(_FLUSH,queue=(2490,58,-3634,16)),
+    "tight-bus-graphics-parallel": _PARALLEL,
+    "tight-bus-graphics-parallel-east": replace(_PARALLEL,clock=(-8200,-2025),panel=(6648,6040)),
 }
 
 
@@ -136,6 +153,8 @@ def wiring_options(label,center):
         kind = "graphics-row" if band.queue else "processor-storage" if band.storage else "processor-ram"
         if band.direct:
             kind = "direct-rows"
+        if band.paired_controllers:
+            kind = "parallel-rows"
         return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses=kind)
     if label in _ONBOARD:
         return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses="local-banks")

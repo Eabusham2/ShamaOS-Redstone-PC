@@ -1,0 +1,67 @@
+{
+  "hardware": {
+    "bank_word_bits": 32,
+    "bank_words": 1024,
+    "banks_per_row": 16,
+    "cache_bytes": 8192,
+    "compact_regular_layout": true,
+    "display_height": 180,
+    "display_orientation": "upright",
+    "display_width": 320,
+    "flash_bytes": 262144,
+    "graphics_socket": true,
+    "memory_across": true,
+    "memory_base_y": null,
+    "memory_binary_rows": true,
+    "memory_control_ceiling": 307,
+    "memory_decoder_branches": 1,
+    "memory_layer_pitch": 12,
+    "memory_layers": null,
+    "memory_outlets": [
+      [
+        -795,
+        -3583
+      ],
+      [
+        -779,
+        -5137
+      ]
+    ],
+    "memory_share_small_tile": true,
+    "memory_staggered": true,
+    "origin": {
+      "x": 0,
+      "y": -56,
+      "z": 0
+    },
+    "pixel_pitch_x": 3,
+    "pixel_pitch_y": 2,
+    "processor_flash": true,
+    "processor_ram": true,
+    "ram_bytes": 131072,
+    "stacked_outlets": false,
+    "surface_y": -61,
+    "vram_bytes": 32768
+  },
+  "layout": "tight-bus-graphics-parallel-reflow-through",
+  "probe": {
+    "backend": "interpreted",
+    "blocks": 6538602,
+    "command_approaches": 292,
+    "complete_machine_runtime_verified": false,
+    "controller_approaches": 347,
+    "device_wires": 410,
+    "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+    "samples": 1656,
+    "scenario_sha256": "f73aa521efac4de6c2584475a73c42d3af9f8baccbb8f241c005f14f6c7b5dde",
+    "scope": "Isolated crossing wires and embedded buses with driven contacts",
+    "settled": true,
+    "signals": 1277,
+    "stream_sha256": "3e364b97d10b9a612f2f91dc0de950451bc7a5d6ffda44c59ead435ba58c2319",
+    "trace_sha256": "e033f594d91e09a2e0df37f4063fb8754bd256d1695d534225e38f69d93752d1",
+    "world_generated": false
+  },
+  "scope": "Two-block controller columns across both planes and four GPU queue banks at their connector pins",
+  "whole_machine_qualified": false,
+  "world_generated": false
+}
