@@ -1,14 +1,15 @@
 # ShamaOS generator optimization
 
-[Board and wiring map](evidence/chunk-map.html) · [Component sizes](evidence/chunk-sizes.csv) · [Before and after](evidence/optimization-comparison.json) · [Speed calculator](evidence/performance.html)
+[Connected board](evidence/connected-board.html) · [Component sizes](evidence/connected-sizes.csv) · [Before and after](evidence/connected-current.md) · [Speed calculator](evidence/performance.html)
 
 The default generator now searches for a compact, fast implementation.
 It compares two CPU/GPU schedules, native gate and register layouts, clock
 corridors, memory geometries, and connected motherboard routes. A result
 needs physical routing and timing checks before it can replace the reference.
-The measurements committed here cover software execution, isolated circuits
-and a device interface fixture. There is no completed world or measured
-whole-machine clock yet.
+The [routed comparison](evidence/connected-current.md) covers processor
+placements, all device contacts, wiring and static clock constraints.
+Isolated signal replays and RTL application runs provide additional checks.
+A complete in-game boot and sustained whole-machine speed remain unverified.
 
 ## Design basis
 
@@ -25,6 +26,32 @@ figures are specific to their own machines.
 | MIPS pipeline techniques | Forwarding, interlocks, speculative fetch, branch recovery and memory locality. ShamaOS keeps its own instruction encoding. |
 
 ## What the generator can select
+
+### Connected alternatives
+
+The same lowered design can use different connector positions, vertical
+storage arrangements, input orientation and clock settings. The eleven
+[prewired circuits](../src/shamaos/hardware/data/wired/index.json) contain
+the mapped gate connectivity, placement and physical route instructions.
+The library compares the mapper output and recipe, then reconstructs and
+audits the full hierarchy. A mismatch cannot authorize a different circuit.
+The selected design is routed again at generation time.
+
+The [processor history](evidence/processor-layouts.csv) separates the
+effects of aligning pins, moving crossings and removing excess space around
+inclines. Within the last pass 24,901 CPU and 16,401 GPU internal links
+became shorter. No data link grew. Rematching added delay on 16 local CPU
+clock branches and 12 GPU branches while reducing each processor's common
+arrival time. See the [per-processor checks](evidence/interior-rows.json).
+
+A new orientation turns the queue and capture arrays so their narrow edges
+face the CPU. The generator rotates dust connections, repeaters and torches
+with the individual contacts. The shared cache and VRAM column sits below
+the adapter wiring, with matched local buses crossing the processor leads on
+separate levels. Each driver keeps its own receiving pin. The router can
+join opposite ends of one signal in a single column and turn the last climb
+toward the receiver, provided the shift stays inside the prior wiring
+footprint and every changed path retains or improves its delay.
 
 ### CPU, SHA and registers
 

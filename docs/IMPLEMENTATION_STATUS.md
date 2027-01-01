@@ -7,13 +7,18 @@ feature contract; [VALIDATION.md](VALIDATION.md) defines the evidence required.
 
 ## Current completion work
 
-The [whole-PC forecast](CHUNK_ESTIMATE.md) is 2,964 × 2,367 chunks with
-3,816,788 occupied on the same density assumptions as the prior design.
-The generator derives the starting tap from the placed
-local paths, then rechecks the connected circuit and both clock settings.
-The [timing report](PERFORMANCE.md) separates core cycle counts from elapsed
-time. Full-machine timing, wiring integrity and a running Minecraft save
-still require verification.
+The [connected generator measurement](evidence/connected-current.md) is
+**1,092 × 519 chunks with 365,700 occupied**. The generator checks 1,948
+external signals, 2,177 device contacts and 6,557 clocked receivers. The
+64-tick ring at tap 8 gives a 32,768-tick Turbo cycle against a
+29,319-tick static minimum. The [timing report](PERFORMANCE.md) separates
+core cycle counts from elapsed time.
+
+The isolated memory wiring check drove 332 signals on 1,828,020 blocks.
+The [startup replay](evidence/raw-clock/board-start.json) includes both
+physical counter replies and the measured 1,190-tick power lead. Whole-world
+emission, readback, loaded-chunk behavior, full electrical boot, interactive
+programs and fresh-process persistence still require verification.
 
 The production CPU resets into [flash firmware](FLASH_OS.md). Boot,
 lifecycle services, GUI drawing requests, ShamaFS and assembly share

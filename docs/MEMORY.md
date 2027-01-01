@@ -154,7 +154,18 @@ also shorten shared wiring if the bank-selection, data and read-return
 backbones are redesigned around the stack.
 
 The default world has grass at Y=-61 and the lowest circuit support at Y=-60.
-The **106 banks** share four horizontal columns. Starting farthest from
+The [connected design](evidence/connected-current.md) uses five columns.
+Two cache banks use cell heights Y=−53 and −41. Eight VRAM banks above them
+use Y=−25 through 59. Each store has its own decoder, read and write controls.
+The two adapters sit just north of the stack at Y=85, five blocks above
+the top of the decoders. Their wires cross the bank footprint on the way
+to the motherboard. Flash occupies two 27-bank stacks and a ten-bank
+tail. Sixteen RAM banks sit over the tail, and a second stack holds the
+other sixteen. All 106 banks retain independent addresses.
+
+### Four-column comparison
+
+In the four-column arrangement, starting farthest from
 the operator, the first two columns each contain 30 flash banks. Four
 flash banks sit below 26 RAM banks in the third column. Its RAM decoder
 is inset 32 blocks so the two sets of control circuits clear one another.
@@ -211,7 +222,7 @@ zero-byte mask commits once, preserving the word. The controller phase
 counts describe the logical interface. Physical clock limits depend on
 the final route, decoder and storage timing.
 
-### Balanced planning geometry
+### Four-column device comparison
 
 The [device report](evidence/storage-options.json) compares the same four
 memory capacities and their independent controls. The balanced plan uses

@@ -105,6 +105,43 @@ def bounds(layer):
                 empty=layer["chunk_width"]*layer["chunk_depth"]-layer["occupied_horizontal_chunks"])
 
 
+def empty_chunks(layers, board):
+    """Partition genuinely unoccupied X/Z positions without summing overlaps."""
+    bodies,occupied = ChunkFootprint(),ChunkFootprint()
+    for key,mask in layers.items():
+        occupied.merge(mask)
+        if GROUP[key]=="wires":
+            continue
+        box = mask.report()
+        for z in range(box["chunk_z_min"],box["chunk_z_max"]+1):
+            bodies.horizontal(z*16,box["chunk_x_min"]*16,box["chunk_x_max"]*16)
+    interior = sum((bits & ~occupied.regions.get(k,0)).bit_count() for k,bits in bodies.regions.items())
+    actual = bounds(occupied.report())
+    if actual!=board or not 0<=interior<=board["empty"]:
+        raise ValueError("empty space does not match the full physical coverage")
+    return dict(inside_component_bounds=interior,elsewhere=board["empty"]-interior)
+
+
+def _label(record):
+    mode = record["schedule"]
+    if mode!="registers":
+        return {"reference":"Reference","balanced":"Balanced"}[mode]
+    label = record["layout"]
+    if label.startswith("tight-bus-local-side"):
+        return "Rotated · "+str(record["timing"]["nominal_raw_period_ticks"])+" RT"
+    if label.startswith("tight-bus-local-stacked"):
+        return "Stacked · "+str(record["timing"]["nominal_raw_period_ticks"])+" RT"
+    if label.startswith("tight-bus-local"):
+        return "Local memory"
+    if label.startswith("tight-bus-tiered"):
+        return "Tiered"
+    if label.startswith("tight-bus-inline"):
+        return "Inline"
+    if record.get("fold"):
+        return "Folded"
+    return "Shared registers"
+
+
 def _cost(table):
     row = table["board"]
     return Cost(row["occupied"],row["x"],row["z"],tuple(sorted(table["workload_ticks"].items())),
@@ -165,7 +202,15 @@ def summarize(record, *, root=ROOT):
             links[key]!=sum(row.get(key,0) for row in links["groups"])
             for key in ("steps","nets","receivers","joined_columns","stacked_leads")):
         raise ValueError("incomplete pin connection inventory")
-    schedule = InputSchedule(clock["capture_bit"],clock["core_bit"])
+    devices = record.get("device_links")
+    if devices is not None:
+        if (devices["nets"]!=record["devices"]["external_nets"] or
+                any(devices[k]!=sum(group[k] for group in devices["groups"])
+                    for k in ("steps","nets","receivers","direct")) or
+                any(group["steps"]!=sum(group[k] for k in ("approach","branch","trunk"))
+                    for group in devices["groups"])):
+            raise ValueError("device wiring lengths do not match the routed signal inventory")
+    schedule = InputSchedule.from_report(clock)
     _require_profile(timing,schedule)
     measurements = read_workloads(root)
     cycles = measurements["cycles"]["reference" if mode=="reference" else "balanced"]
@@ -201,15 +246,18 @@ def summarize(record, *, root=ROOT):
             if name in layers:
                 mask.merge(layers[name])
         groups[label] = bounds(mask.report())
-    return dict(schedule=mode,layout=record["layout"],clock=clock,
+    return dict(schedule=mode,layout=record["layout"],label=_label(record),clock=clock,
+                empty_positions=empty_chunks(layers,bounds(fp["computer"])),
+                devices=record["devices"],device_links=devices,bus_probe=record.get("bus_probe"),
+                oscillator=timing.get("oscillator"),power_paths=timing.get("power_paths"),
                 links=links,publication=timing["selector_paths"].get("publication"),
                 fold=record.get("fold",[]),
                 middle=record.get("middle",[]),narrow_clock=record.get("narrow_clock",False),
                 tall_clock=record.get("tall_clock",False),pin_arrays=record.get("pin_arrays",[]),
-                processor_rows=record.get("processor_rows",[]),
+                processor_rows=record.get("processor_rows",[]),interior_rows=record.get("interior_rows",[]),
                 stacks=storage_columns(record["hardware"]),
                 seed=record.get("seed") or {k:timing["local_clock_plan"]["initial"][k]
-                                            for k in ("capture_bit","core_bit")},
+                                            for k in ("capture_bit","core_bit","raw_period_ticks")},
                 sources=_digest(record["source"]["files_sha256"]),hardware=record["hardware"],
                 layout_filter=record["layout_filter"],dense=record["dense"],center=record["center"],
                 board=bounds(fp["computer"]),layers=parts,groups=groups,
@@ -230,14 +278,93 @@ def table(records):
     writer.writerow(["Schedule","Group","Component","X chunks","Z chunks","Occupied chunks",
                      "Empty chunks","West chunk","North chunk","Circuit blocks","Native blocks",
                      "Wire and interface blocks","Device placements","Wire placements",
-                     "Registers","Redstone ticks","Timing measure","Key"])
+                     "Registers","Redstone ticks","Timing measure","Key","Design","Layout"])
     for rec in records:
         for key, row in rec["layers"].items():
-            writer.writerow([rec["schedule"],row["group"],row["name"],*(row.get(k) for k in fields),key])
+            writer.writerow([rec["schedule"],row["group"],row["name"],*(row.get(k) for k in fields),
+                             key,rec["label"],rec["layout"]])
         for key,row in [*rec["groups"].items(),("whole_pc",rec["board"])]:
             writer.writerow([rec["schedule"],"Union",key.replace("_"," ").title(),
-                             *(row.get(k) for k in fields),key])
+                             *(row.get(k) for k in fields),key,rec["label"],rec["layout"]])
     return out.getvalue()
+
+
+def overview(summary):
+    """Render a readable, reproducible dimensional ledger for the chosen board."""
+    results = summary["designs"]
+    best = results[summary["selected"]]
+    full,clock,split = best["board"],best["clock"],best["split"]
+    area = full["x"]*full["z"]
+    lines = ["# Connected ShamaOS computer","",
+        f"**{full['x']:,} × {full['z']:,} chunks** enclose {full['occupied']:,} occupied chunks. "
+        f"The footprint covers {100*full['occupied']/area:.2f}% of this rectangle.","",
+        "[Interactive map](connected-board.html) · [Component data](connected-sizes.csv) · "
+        "[Measurements](connected-comparison.json) · [Clock calculator](performance.html)","",
+        "These are routed X/Z footprints from the generator. Each measured chunk contains at least one "
+        "circuit position. Terrain, glass casing and the walking platform are outside the count. "
+        "Full-world generation, readback and gameplay remain unverified.","",
+        "## Selection","",
+        "| Layout | Chunks X × Z | Occupied | Empty | Minimum ticks | Turbo ticks | Capture ticks |",
+        "|---|---:|---:|---:|---:|---:|---:|"]
+    for i,row in enumerate(results):
+        dim,c = row["board"],row["clock"]
+        label = "**"+row["label"]+"**" if i==summary["selected"] else row["label"]
+        lines.append(f"| {label} | {dim['x']:,} × {dim['z']:,} | {dim['occupied']:,} | {dim['empty']:,} "
+                     f"| {c['minimum_period_ticks']:,} | {c['turbo_period_ticks']:,} | {c['capture_period_ticks']:,} |")
+    lines += ["",f"The selected design uses the `{best['layout']}` layout. Its {clock['raw_period_ticks']:,}-tick "
+        f"oscillator drives divider tap {clock['core_bit']}. Normal takes {clock['normal_period_ticks']:,} ticks. "
+        f"Turbo leaves {clock['turbo_margin_ticks']:,} ticks of static timing margin. At a sustained 10 redstone "
+        f"ticks per second, one Turbo cycle would take {clock['turbo_period_ticks']/600:,.2f} minutes.","",
+        "## Footprint","",
+        "| Chunk contents | Chunks | Share of enclosing area |","|---|---:|---:|"]
+    gaps = best["empty_positions"]
+    categories = [("Components alone",split["only_components"]),("Components and connections",split["shared"]),
+                  ("Connections alone",split["only_wires"]),
+                  ("Empty inside component bounds",gaps["inside_component_bounds"]),
+                  ("Empty elsewhere",gaps["elsewhere"])]
+    if sum(n for _,n in categories)!=area:
+        raise ValueError("coverage categories do not reproduce the enclosing area")
+    lines += [f"| {name} | {n:,} | {100*n/area:.2f}% |" for name,n in categories]
+    lines += ["", "## Component measurements","",
+        "Each row counts all chunks occupied by that layer. Overlapping layers count once in the total. "
+        "Empty counts are relative to that layer’s own bounds. Timing columns distinguish local circuit "
+        "limits from clock periods and the repeater delay along a single wire.","",
+        "| Component | Chunks X × Z | Occupied | Empty | Redstone ticks | Measurement |",
+        "|---|---:|---:|---:|---:|---|"]
+    for group,keys in GROUPS.items():
+        for key in keys:
+            row = best["layers"].get(key)
+            if row is None:
+                continue
+            timing = f"{row['ticks']:,}" if row["ticks"] is not None else "Passive"
+            lines.append(f"| {row['name']} | {row['x']:,} × {row['z']:,} | {row['occupied']:,} "
+                         f"| {row['empty']:,} | {timing} | {row['timing']} |")
+    lines += ["","## Wiring and storage",""]
+    direct,device = best["links"],best["device_links"]
+    if direct and device:
+        lines += [f"Motherboard wiring spans {direct['steps']:,} horizontal steps on {direct['nets']:,} nets. "
+            f"Device wiring adds {device['steps']:,} steps. The two totals count every trunk once, including "
+            f"shared fanout, and include stair treads. {direct['joined_columns']:,} motherboard connections "
+            f"use opposing ends of the same column. {device['direct']:,} device connections use direct columns.",""]
+    lines += ["All 106 banks store 4 KiB each. The coordinates below are the first bank origins, in blocks. "
+              "The Y interval gives the lowest and highest cell layers in that group.","",
+              "| Stack | Store | Capacity | X | Z | Cell Y |","|---:|---|---:|---:|---:|---:|"]
+    for n,column in enumerate(best["stacks"],1):
+        for bank in column:
+            label = {"ram":"RAM","flash":"Flash","cache":"Cache","vram":"VRAM"}[bank["key"]]
+            lines.append(f"| {n} | {label} | {bank['kib']} KiB | {bank['x']:,} | {bank['z']:,} "
+                         f"| {bank['first_cell']} to {bank['last_cell']} |")
+    pins = best["devices"]
+    lines += ["","## Check coverage","",
+        f"The mapped controller and device interfaces connect {pins['shell_bits']:,} external bits to "
+        f"{pins['device_contacts']:,} device contacts. {pins['unwired_shell_bits']:,} bits are unwired. "
+        f"Clock matching covers {best['matched_receivers']:,} receivers.",""]
+    if probe := best.get("bus_probe"):
+        lines += [f"The isolated interpreter replay covered {probe['blocks']:,} physical blocks, "
+                  f"{probe['signals']:,} signals and {probe['samples']:,} samples per signal. "
+                  "It drove the exposed wire contacts directly. Whole-machine electrical behavior "
+                  "still requires a loaded-world test.",""]
+    return "\n".join(lines)
 
 
 def publish(paths, target):
@@ -271,6 +398,7 @@ def publish(paths, target):
             del layer["image"]
     (target/"connected-comparison.json").write_text(
         json.dumps(summary,indent=2,sort_keys=True,ensure_ascii=False)+"\n",encoding="utf8")
+    (target/"connected-current.md").write_text(overview(summary),encoding="utf8")
     return summary["designs"][selected]["board"]
 
 

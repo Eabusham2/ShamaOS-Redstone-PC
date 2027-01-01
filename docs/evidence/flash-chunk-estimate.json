@@ -185,7 +185,7 @@
     "u_shell_logic": 2275.9499999999994,
     "u_vram": 245.75000000000003
   },
-  "planning_digest": "358fc7cc74ac631cc5bc899753ecc6da271e9d3807617209bcbd3359006414c9",
+  "planning_digest": "75e61de57780f50b0db4b5ad3343ed33013b6aacf5c3a9cf18b8f83da9337e88",
   "register_charge": {
     "bank_chunks": 28,
     "method": "Full register-file fixture with SHA, trap taps and a terminal strip inside CPU projection",

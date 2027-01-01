@@ -2,14 +2,18 @@
 
 A programmable Minecraft Java redstone computer, its ShamaOS software, and the
 tools that generate its physical circuitry. Python and Yosys construct the
-machine; the design performs CPU, SHA, graphics, memory and filesystem work in
-redstone after generation.
+machine. Redstone circuits perform the CPU, SHA, graphics and memory operations,
+and the CPU runs the filesystem and applications from flash.
 
-**Status: implementation and validation in progress.** Firmware/RTL execution,
-actual redstone fixtures, saved-world readback, full synthesis, and complete-world
-boot are separate checks. A verified complete ShamaOS Minecraft world has not yet
-been released. See [implementation status](docs/IMPLEMENTATION_STATUS.md) and the
-[requirements and release gates](docs/REQUIREMENTS.md).
+**The generator routes the complete computer and checks static timing.**
+Generating a world, reading its blocks back and booting the computer in
+Minecraft are separate milestones. A complete world has yet to be certified.
+See [implementation status](docs/IMPLEMENTATION_STATUS.md) and the
+[release checks](docs/REQUIREMENTS.md).
+
+[Connected board and per-component measurements](docs/evidence/connected-current.md) ·
+[Interactive layout](docs/evidence/connected-board.html) ·
+[Download the measurements](docs/evidence/connected-sizes.csv)
 
 ## Generate the computer
 
@@ -30,20 +34,18 @@ The first command checks the configuration, firmware, Yosys libraries and
 destination. If the checkpoint drive falls below its 8 GiB reserve, the
 report includes the shortfall in bytes. Passing this check does not
 establish full disk capacity for the final machine. The second command
-reports fixed-device dimensions. When the layout, hardware
-and planner match the saved estimate, it also shows the whole PC and
-per-module chunk counts. Neither command creates a world. The [balanced design](docs/OPTIMIZATION.md)
-projects the staggered memory banks and shorter clock corridors.
-The fixed devices occupy **23,323 chunks in a 389 × 107 rectangle**.
-Together with the two stored clock templates, they give a lower bound
-of **39,719 occupied chunks** and **1,275 × 243 enclosing chunks**.
+reports the complete circuit and per-component counts when the saved
+measurement matches the checkout. A changed configuration can instead get
+a lower bound or a [density forecast](docs/CHUNK_ESTIMATE.md).
+Neither command creates a world.
 
-The [density forecast](docs/CHUNK_ESTIMATE.md) for the shared-write
-layout is **2,964 × 2,367 chunks**. Its modeled occupancy is 3,816,788
-chunks, or 3,769,827 with the four measured controller shapes. The model
-uses broad area assumptions for gate arrays. The [interactive forecast](docs/evidence/chunk-map.html)
-also shows how 13 test circuits perform in the interpreted redstone engine.
-The physical generator checks the actual connected layout before emission.
+The connected layout spans **1,092 × 519 chunks**, including both processors,
+all storage, the 57,600 lamps and connecting wires. It occupies **365,700
+chunks**. Connecting wires share 135,042 of these chunks with components.
+Another 164,306 have connecting wires alone. These generator measurements
+exclude the decorative enclosure, terrain and spawn platform.
+
+![ShamaOS processor, storage and wiring layout](docs/evidence/connected-layout.png)
 
 To generate the Java 1.20.4 machine in a new save, run
 
@@ -52,14 +54,15 @@ shamaos generate --world build/ShamaOS
 ```
 
 This command uses the [compact bounded generator](docs/BOUNDED_BACKEND.md).
-The default `--profile balanced` compares the reference and optimized
-processors on complete routes. Use `--profile compare` to refresh all
-candidates and stop before writing a save, or `--route-only` to reuse
-a matching shortlist. Both require full placement and can be expensive.
+The default `--profile balanced` replays the winning [connected comparison](docs/OPTIMIZATION.md)
+when its sources match. Eleven prewired circuits speed up placement.
+It verifies each against fresh maps, reconnects them and checks the resulting
+dimensions and timing. Use `--route-only` for that check without a save.
+Use `--profile compare` for the broader placement search.
 The generator groups gates by shared signals, connects aligned pins directly and
 fits whole stacks into rows around their busiest connections. The clock
 can reuse freed lanes if every receiver retains its original arrival
-time. The screen and diagnostic panel have 1,504 direct connections. The
+time. The exterior harness has 1,504 direct connections. The
 [logic and wiring measurements](docs/COMPACT_WIRING.md) cover the CPU,
 shared SHA, input, display, memory buses and STEP circuit.
 It measures the routed alternatives and checks clock and data timing
@@ -98,7 +101,10 @@ The four hex views let you inspect memory contents.
 
 The generator uses local timing bounds to select the first clock tap to
 route. It checks both settings against the connected paths. The pink Turbo lever admits every eligible pulse. Normal admits
-alternate pulses. A usable in-game frequency remains unverified. See
+alternate pulses. The selected 64-tick oscillator gives a **32,768-tick Turbo**
+cycle and a **65,536-tick Normal** cycle. One Turbo cycle would take about
+54 minutes 37 seconds at 10 redstone ticks per second. Gameplay speed and
+loaded-world operation remain unverified. See
 [cycle measurements and timing limits](docs/PERFORMANCE.md).
 
 ## Captured screens
@@ -232,50 +238,37 @@ Run `shamaos software-usage --report build/usage.json` to reproduce
 ### Component footprints
 
 The lowest support sits at Y=−60, one block above the default grass.
-The regular devices reach Y=304. The four columns behind the controls
-hold 30, 30, 30 and 16 banks. The third stacks RAM over flash and the
-fourth places RAM between cache and VRAM. Their decoders, selectors and
-read-return wires are included below. The balanced planning candidate saves 14 rows of chunks behind the
-console. Unchanged reference banks remain available to the router.
+Overhead connections reach Y=319. The five storage columns contain
+106 four-KiB banks. Cache and VRAM share a column between the CPU and
+GPU. The 32 RAM banks and 64 persistent flash banks occupy four other
+columns. The [full measurements](docs/evidence/connected-current.md)
+include the controllers, stacks, keyboard, lamps and wiring.
 
-| Component | Physical capacity | Bank modules | Occupied X/Z chunks |
-|---|---:|---:|---:|
-| Main RAM | 128 KiB | 32 | 11,570 |
-| VRAM | 32 KiB | 8 | 5,399 |
-| Cache | 8 KiB | 2 | 6,170 |
-| Flash and local wiring | 256 KiB | 64 | 16,197 |
-| **All memory, counting overlap once** | **424 KiB** | **106** | **23,142** |
-| Screen | 320×180 pixels | — | 108 |
-| Keyboard / controller circuitry | — | — | 47 |
-| Diagnostic panel | — | — | 9 |
-| Oscillator | — | — | 17 |
-| **Measured regular-component subtotal** | **424 KiB memory** | **106** | **23,323** |
-| CPU, GPU, controllers, private stores and routes | — | — | See [estimates](docs/CHUNK_ESTIMATE.md) |
+| Component | Horizontal chunks | Occupied chunks |
+|---|---:|---:|
+| CPU + SHA | 849 × 114 | 83,442 |
+| GPU | 671 × 96 | 53,001 |
+| Clock controller | 246 × 137 | 9,505 |
+| Input queue | 68 × 243 | 11,991 |
+| Input capture | 42 × 182 | 5,292 |
+| Display bridge | 94 × 19 | 1,361 |
+| 128 KiB RAM | 387 × 28 | 10,798 |
+| 8 KiB cache | 387 × 15 | 5,786 |
+| 256 KiB flash | 388 × 42 | 16,197 |
+| 32 KiB VRAM | 387 × 14 | 5,401 |
+| Motherboard wiring | 1,075 × 409 | 266,631 |
+| Device wiring | 481 × 402 | 43,183 |
 
-The generator connects **18 hardware modules** around the shell. The former
-OS services, GUI controller, filesystem and assembler circuits and both
-dedicated symbol banks are absent. The software runs on the same processor
-as the apps. The [historical measurements](docs/IMPLEMENTATION_STATUS.md#latest-component-checkpoint)
-for the older circuits do not describe this machine.
+Each layer is measured at its actual chunk alignment. Multiple components
+and their wiring can share the same X/Z position at different heights.
+The operator interface, memory arrays and display require 242,444,035
+placement operations before synthesized logic and external wiring.
+Some operations revisit an existing support or terminal.
 
-The earlier regular components occupied an envelope of **3,331×6,388×365 blocks**
-(width × depth × height),
-or **209×400 = 83,600 chunks** including gaps. Four-block bit columns and
-isolated write-data towers remove 10,031,104 placement operations and 1,931
-occupied chunks from the five-block-pitch layout. The resulting subtotal is
-**190,035,905 placement operations**. Physical capacity, the upright screen and
-the 79 original controls are included in the [earlier geometry report](docs/evidence/four-block-memory-preflight.json).
-The current [regular components](docs/MEMORY.md) include the Turbo lever and
-SHA indicator. They require 242,542,339 placement operations including the
-additional storage. Flash accounts for 144,046,124 of these operations.
-The count includes repeat writes to the same coordinate and excludes the
-synthesized logic and global wires.
-
-General bounded routing now tries compact child rows and nearby exterior
-contacts, and can use two separate horizontal prefix banks after ordinary
-one-bank cuts fail. Each bank keeps the 4,096-terminal limit; extra banks do
-not remove routes or increase the allowed build height. A full bounded-machine
-footprint has not yet been established.
+ShamaOS services, GUI control, ShamaFS and the assembler execute as
+flash software. The CPU and SHA engine share a physical body. The
+register bank, the two private stacks and the four command banks have
+independent circuitry.
 
 All 79 input actuators fit a connected, walkable **16×16 activation area**;
 47 chunks is the separate backend circuitry. A nearby walking lip provides the
@@ -456,8 +449,9 @@ covers setup, controls, tick speed, simulation/render distance and the
 acceleration/viewing tools below. Large downloads are split and checked.
 
 The packaging and installer are implemented and tested with clearly identified
-small fixtures. **Complete-world publication remains blocked** while full routing,
-timing, screen viewing and the whole-computer acceptance runner are unfinished.
+small fixtures. **Complete-world publication remains blocked** pending
+full block readback, electrical execution, screen viewing and the
+whole-computer acceptance run.
 There is no verified complete-world download yet. See the
 [release workflow and remaining gates](docs/RELEASES.md).
 

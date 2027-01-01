@@ -19,7 +19,11 @@ flowchart TD
 
 ## Timing
 
-The 70-redstone-tick oscillator drives the input sampler and the binary counter.
+The physical oscillator drives the input sampler and the binary counter.
+The original ring takes 70 redstone ticks. The faster candidate uses a
+64-tick ring with a matching startup receiver in the tall clock. The
+generator checks that both circuits, the sampler and the timing report
+agree on the period before emitting the oscillator.
 The generator selects a separate input capture tap, then matches local clock
 branches across the CPU, GPU, queue, memory and display. These components share
 synchronous transactions. Each branch must reach its registers in the same
@@ -41,9 +45,13 @@ budget nor the accelerated RTL test divider establishes real playing speed.
 
 The default machine has 106 full 4 KiB banks (1,024 × 32-bit words each).
 Two hold the executable cache, 32 hold RAM, 64 hold flash and eight hold VRAM.
-The 424 KiB fit in four horizontal columns with up to 30 banks each. Two
-columns hold flash alone. The third holds four flash banks below 26 RAM banks.
-The last holds two cache banks, six RAM banks and eight VRAM banks, in that order.
+The embedded layout puts two cache banks below eight VRAM banks between
+the processors. Separate address decoders and buses retain independent
+access. Behind the console, 27 + 27 + 10 banks store flash. Sixteen RAM
+banks sit over the ten-bank flash tail and the other sixteen use the next
+column. The generator also retains the four-column arrangement for comparison.
+[The connected layout](evidence/connected-current.md) gives the actual bank
+origins and heights.
 
 The history journal stages one 128-byte record in reserved metadata.
 This preserves the 8 KiB limit on temporary copies without needing an extra

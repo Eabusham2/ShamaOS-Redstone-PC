@@ -1,8 +1,44 @@
 # ShamaOS footprint and placement
 
-[Interactive map](evidence/chunk-map.html) · [34 sizes](evidence/chunk-sizes.csv) · [Planning model](evidence/flash-chunk-estimate.json) · [Controller routes](evidence/controller-routes.json) · [Optimization guide](OPTIMIZATION.md)
+[Whole PC and component dimensions](evidence/connected-current.md) · [Interactive map](evidence/connected-board.html) · [CSV](evidence/connected-sizes.csv) · [Optimization guide](OPTIMIZATION.md)
+
+## Routed footprint
+
+The selected computer spans **1,092 × 519 chunks**. The generator counts
+**365,700 occupied chunks** and **201,048 empty positions** inside that
+rectangle. The count uses horizontal X/Z coverage of routed components and
+wires before terrain, glass and the spawn platform. Each occupied chunk
+counts once, even where several layers share it.
+
+![Measured connected layout](evidence/connected-layout.png)
+
+| Region | Chunks X × Z | Occupied chunks |
+|---|---:|---:|
+| CPU with integrated SHA | 849 × 114 | 83,442 |
+| GPU | 671 × 96 | 53,001 |
+| Clock controller | 246 × 137 | 9,505 |
+| Input queue | 68 × 243 | 11,991 |
+| Input capture | 42 × 182 | 5,292 |
+| Display bridge | 94 × 19 | 1,361 |
+| RAM | 387 × 28 | 10,798 |
+| Flash | 388 × 42 | 16,197 |
+| Cache | 387 × 15 | 5,786 |
+| VRAM | 387 × 14 | 5,401 |
+| Motherboard wiring | 1,075 × 409 | 266,631 |
+| Device wiring | 481 × 402 | 43,183 |
+
+The [full table](evidence/connected-current.md) also lists all controllers,
+queues, stacks and timing limits. Motherboard and device wires together
+occupy 299,348 chunks. Of those, 135,042 overlap a component. Inside the
+component bounds, 29,863 positions have no circuitry on any layer. Another
+171,185 unoccupied positions fall outside all component bounds.
 
 ## Estimating a board before routing
+
+The following four-column model is useful for estimating a new layout
+before it has any routed gates. Its densities and geometry are independent
+of the connected results above. [Planning model](evidence/flash-chunk-estimate.json) ·
+[Controller fixture](evidence/controller-routes.json) · [Earlier map](evidence/chunk-map.html)
 
 The density model estimates **2,964 × 2,367 chunks** (47,424 × 37,872
 blocks in X and Z) for the shared-write candidate. The [earlier

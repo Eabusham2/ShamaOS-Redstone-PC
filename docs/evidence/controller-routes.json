@@ -603,7 +603,7 @@
   },
   "memory_links": 410,
   "native_timing_verified": false,
-  "planning_digest": "358fc7cc74ac631cc5bc899753ecc6da271e9d3807617209bcbd3359006414c9",
+  "planning_digest": "75e61de57780f50b0db4b5ad3343ed33013b6aacf5c3a9cf18b8f83da9337e88",
   "projected_with_measured_controllers": {
     "area_scale": 1.0,
     "aspect_scale": 1.0,
@@ -2121,7 +2121,7 @@
         },
         "track_pitch": 3
       },
-      "geometry": "2d68d6e7c10af74297a62736ca3cb93ed49b0f7bdaf48afeb3077524d417449c"
+      "geometry": "0a17aa507dab0a016d9b0dc89dab919ba1508f761014e6cfb3bb1ae7115a3d47"
     },
     "staggered-1": {
       "bank_phases": {
@@ -2557,7 +2557,7 @@
         },
         "track_pitch": 3
       },
-      "geometry": "358fc7cc74ac631cc5bc899753ecc6da271e9d3807617209bcbd3359006414c9"
+      "geometry": "75e61de57780f50b0db4b5ad3343ed33013b6aacf5c3a9cf18b8f83da9337e88"
     },
     "staggered-16": {
       "bank_phases": {
@@ -2993,7 +2993,7 @@
         },
         "track_pitch": 3
       },
-      "geometry": "c0cdff8fce62970ee23136f1f1b9afda4b7aa8c5510c3626e0aa19717cc5a384"
+      "geometry": "5b565a415ce0907f6caa42b0f5c4530f8cac830c629e062d090e7e07b791fad7"
     },
     "staggered-32": {
       "bank_phases": {
@@ -3429,7 +3429,7 @@
         },
         "track_pitch": 3
       },
-      "geometry": "fe55ff43ba1c9b23616c878b1868ab5c72d881c3eb437e9c42958ca7ca8796c1"
+      "geometry": "bc7339e8ce9d9bdd92543b2dfb599c56166610250d157fc56ddc032184e4877e"
     }
   },
   "tool_sha256": "82984d2deb8362420c96d8780ef3aaad582d9d91cc6097b91f3547b8c5dda6fa",

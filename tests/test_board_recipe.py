@@ -137,6 +137,22 @@ def test_portable_chunk_raster_tracks_negative_coordinates():
             if raw[10*z+1+x//8] & (128 >> (x%8))}==expected
 
 
+def test_empty_positions_never_charge_interlocking_bounds_twice():
+    from tools.connected_report import empty_chunks, bounds
+    from shamaos.placement_footprint import ChunkFootprint
+    layers = {}
+    total = ChunkFootprint()
+    for name,pins in {"u_cpu":[(-2,0),(0,2)],"u_gpu":[(-2,2),(0,0)],
+                      "shell":[(-2,1),(2,2)]}.items():
+        mask = layers[name] = ChunkFootprint()
+        for x,z in pins:
+            mask.point(x*16,z*16)
+        total.merge(mask)
+    assert empty_chunks(layers,bounds(total.report()))==dict(inside_component_bounds=4,elsewhere=5)
+    with pytest.raises(ValueError,match="space"):
+        empty_chunks(layers,dict(bounds(total.report()),empty=13))
+
+
 @pytest.mark.parametrize("profile",["reference","balanced"])
 def test_memory_preview_places_every_physical_bank_at_its_own_height(profile):
     from collections import Counter

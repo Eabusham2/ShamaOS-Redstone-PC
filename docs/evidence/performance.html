@@ -33,18 +33,18 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 </style></head><body><main>
 <header><b>ShamaOS</b><span>REDSTONE PC &nbsp; / &nbsp; PERFORMANCE</span></header>
 <h1>What sets the speed?</h1>
-<p>Two things determine elapsed time. Each operation takes a number of core cycles, and each cycle takes time to propagate through the computer. The simulator measured the first part. The complete circuit still needs physical timing checks.</p>
+<p>The simulator counts core cycles. The selected clock converts them to estimated time. Published clock settings come from the connected circuit's static timing checks.</p>
 <div class="grid">
 <section class="controls"><h2>Clock scenario</h2>
 <div class="mode" role="group" aria-label="Clock setting">
 <button id="normal" aria-pressed="false">Normal</button><button id="turbo" aria-pressed="true">Turbo</button>
 </div>
 <label>Processor schedule<select id="schedule"><option value="balanced">Balanced</option><option value="reference">Reference</option></select></label>
-<label>Example divider tap<select id="tap"></select></label>
+<label>Divider tap<select id="tap"></select></label>
 <label>Redstone ticks per second<input type="number" id="rate" min="0.000001" max="1000000000000" step="any" value="10" required></label>
 <small>10 is the nominal baseline. Higher rates assume the host can sustain them.</small>
 <label class="file">Load a local wired-timing.json<input type="file" accept=".json,application/json" id="file"></label>
-<small id="source" style="overflow-wrap:anywhere" role="status">Examples only. No tap is confirmed for the complete PC.</small>
+<small id="source" style="overflow-wrap:anywhere" role="status"></small>
 </section>
 <div class="box dark" aria-live="polite">
 <span class="eyebrow" id="setting">EXAMPLE</span>
@@ -71,12 +71,12 @@ details{margin-top:16px}summary{font-weight:650;cursor:pointer}details p{margin-
 <p id="overlap"></p>
 <p class="note">The Miner samples cover one ordinary non-winning interval each, with the display warmed up. The rate on the actual dashboard covers the hashing section only and uses raw periods per hash.</p>
 <details><summary>How the clock calculation works</summary>
-<p>Turbo uses 70 × 2<sup>tap + 1</sup> redstone ticks per core cycle. Normal admits alternate pulses and takes twice as long. The examples illustrate the effect of the tap. A lower tap is usable only if the rerouted circuit passes its clock, storage, STEP and signal checks.</p>
+<p>Turbo uses the raw oscillator period × 2<sup>tap + 1</sup> redstone ticks per core cycle. Normal admits alternate pulses and takes twice as long. The examples illustrate the effect of the tap. A lower tap is usable only if the rerouted circuit passes its clock, storage, STEP and signal checks.</p>
 <p>Use a timing file from the intended generator run. This viewer checks its reported period, margins and static status locally. It cannot independently verify the physical layout or the speed of a server.</p>
 </details></section>
 <footer><span id="revision"></span><span>OFFLINE CALCULATOR</span></footer></main>
 <script>
-const samples={"reference":{"raw":70,"firmware":"2fa0337098a6","sources":"bf399c76a08e","startup":191204,"program":1712198,"apps":2154344,"keys":[2994,3008,2936],"rows":[10,10,10],"intervals":{"native":[279696,224],"software":[333505,4]},"overlap":{"native":[43,42,8316,49535],"software":[1,0,9270,49359]}},"balanced":{"raw":70,"firmware":"2fa0337098a6","sources":"bf399c76a08e","startup":167088,"program":1430490,"apps":1653431,"keys":[1921,1911,1911],"rows":[10,10,10],"intervals":{"native":[277760,226],"software":[331099,4]},"overlap":{"native":[21,20,3960,23289],"software":[1,0,4524,23113]}}};
+const samples={"reference":{"raw":70,"firmware":"2fa0337098a6","sources":"bf399c76a08e","startup":191204,"program":1712198,"apps":2154344,"keys":[2994,3008,2936],"rows":[10,10,10],"intervals":{"native":[279696,224],"software":[333505,4]},"overlap":{"native":[43,42,8316,49535],"software":[1,0,9270,49359]},"wired":{"capture_bit":5,"capture_period_ticks":4480,"clock_tree":"phase-matched core branches with independent mailbox capture","core_bit":10,"critical":"combinational_handoffs","electrical_timing_verified":false,"event_slots":16,"high_ticks":71680,"local_minimum_ticks":{"cache transactions":4019,"capture reserve":17920,"combinational_handoffs":97656,"direct_register_handoffs":52327,"flash transactions":4345,"input acknowledgment":11113,"input delivery":1671,"panel latches":419,"phase_half_ticks":1736,"ram transactions":4176,"step_half_ticks":21000,"timer_half_ticks":36820,"u_cache":269,"u_call_stack":14322,"u_cpu":63041,"u_data_stack":23341,"u_display_bridge":573,"u_flash":397,"u_gpu":11808,"u_gpu_queue_0":7640,"u_gpu_queue_1":7453,"u_gpu_queue_2":8399,"u_gpu_queue_3":8171,"u_input":8120,"u_input_capture":1923,"u_ram":507,"u_shell_logic":1708,"u_vram":349,"vram transactions":3995},"minimum_period_ticks":97656,"native_runtime_verified":false,"normal_margin_ticks":189064,"normal_period_ticks":286720,"queue_clock":"core_clk","queue_period_ticks":143360,"raw_period_ticks":70,"statically_eligible":true,"transition_slots":32,"trials":[{"core_bit":9,"rejected":"static timing failure: ['shell-bit-3835']"},{"core_bit":10,"selected":true}],"turbo_margin_ticks":45704,"turbo_period_ticks":143360}},"balanced":{"raw":70,"firmware":"2fa0337098a6","sources":"bf399c76a08e","startup":167088,"program":1430490,"apps":1653431,"keys":[1921,1911,1911],"rows":[10,10,10],"intervals":{"native":[277760,226],"software":[331099,4]},"overlap":{"native":[21,20,3960,23289],"software":[1,0,4524,23113]},"wired":{"capture_bit":4,"capture_period_ticks":2048,"clock_tree":"phase-matched core branches with independent mailbox capture","core_bit":8,"critical":"combinational_handoffs","electrical_timing_verified":false,"event_slots":16,"high_ticks":16384,"local_minimum_ticks":{"cache transactions":3208,"capture reserve":8192,"combinational_handoffs":29319,"direct_register_handoffs":13228,"flash transactions":3621,"input acknowledgment":7268,"input delivery":633,"panel latches":597,"phase_half_ticks":64,"ram transactions":3384,"step_half_ticks":11270,"timer_half_ticks":26526,"u_cache":269,"u_call_stack":10354,"u_cpu":9619,"u_data_stack":6850,"u_display_bridge":486,"u_flash":397,"u_gpu":9282,"u_gpu_queue_0":3149,"u_gpu_queue_1":3620,"u_gpu_queue_2":3169,"u_gpu_queue_3":3447,"u_input":5232,"u_input_capture":1248,"u_ram":507,"u_registers":24,"u_shell_logic":1594,"u_vram":349,"vram transactions":3334},"minimum_period_ticks":29319,"native_runtime_verified":false,"normal_margin_ticks":36217,"normal_period_ticks":65536,"queue_clock":"core_clk","queue_period_ticks":32768,"raw_period_ticks":64,"statically_eligible":true,"transition_slots":32,"trials":[{"core_bit":8,"selected":true}],"turbo_margin_ticks":3449,"turbo_period_ticks":32768}}};
 const el=id=>document.getElementById(id), output=(id,value)=>{el(id).textContent=value};
 const fmt=(v,d=0)=>v.toLocaleString('en-US',{maximumFractionDigits:d});
 const precise=v=>v<.001||v>=1e6?v.toExponential(3):v.toLocaleString('en-US',{maximumSignificantDigits:5});
@@ -87,7 +87,8 @@ const duration=t=>{
 };
 let turbo=true, imported=null, request=0;
 for(let i=8;i<=17;i++) el('tap').add(new Option('Tap '+i+(i===17?' · conservative ceiling':''),String(i)));
-el('tap').value='17';
+const published=()=>samples[el('schedule').value].wired;
+el('tap').value=String(published()?.core_bit??17);
 const rows=(id,items)=>{
  el(id).replaceChildren();
  for(const line of items){
@@ -100,13 +101,15 @@ const scenarios=[['Boot to Desktop','startup'],['Editor to program return','prog
 function update(){
  const schedule=el('schedule').value, data=samples[schedule];
  const k=Number(el('tap').value), rate=el('rate').valueAsNumber;
- const ticks=data.raw*2**(k+1)*(turbo?1:2);
+ const wired=data.wired;
+ const raw=imported?.raw_period_ticks??wired?.raw_period_ticks??data.raw;
+ const ticks=raw*2**(k+1)*(turbo?1:2);
  const valid=el('rate').checkValidity() && Number.isFinite(rate);
  const at=n=>valid?duration(n*ticks/rate):'—';
- output('setting',(imported?'LOADED PROFILE':'EXAMPLE')+' / '+schedule.toUpperCase()+' / TAP '+k+' / '+(turbo?'TURBO':'NORMAL'));
+ output('setting',(imported?'LOADED PROFILE':wired?.core_bit===k?'ROUTED PROFILE':'EXAMPLE')+' / '+schedule.toUpperCase()+' / TAP '+k+' / '+(turbo?'TURBO':'NORMAL'));
  output('period',valid?at(1)+' per cycle':'Enter a valid rate');
  output('ticks',fmt(ticks));output('hz',valid?precise(rate/ticks)+' Hz':'—');
- output('relation',turbo?'Every complete fast pulse reaches the core.':'One of every two fast pulses reaches the core.');
+ output('relation','Raw period '+raw+' ticks. '+(turbo?'Every complete fast pulse reaches the core.':'One of every two fast pulses reaches the core.'));
  for(const key of ['normal','turbo'])el(key).setAttribute('aria-pressed',String((key==='turbo')===turbo));
  rows('runs',scenarios.map(([title,a,b])=>[title,fmt(a),fmt(b),fmt((1-b/a)*100,1)+'%',at(schedule==='balanced'?b:a)]));
  for(const [i,[,a,b]] of scenarios.entries()){
@@ -123,12 +126,17 @@ output('overlap','While the GPU drew the new dashboard, the CPU started '+fmt(da
 output('revision','RTL '+data.sources+' / FLASH '+data.firmware);
 }
 function example(message){
- imported=null;request++;output('source',message||'Examples only. No tap is confirmed for the complete PC.');
+ const p=published();
+ const label=p&&p.core_bit===Number(el('tap').value)
+   ?'Published static profile. Turbo has '+fmt(p.turbo_margin_ticks)+' ticks of margin. The limiting path is '+p.critical.replaceAll('_',' ')+'.'
+   :'Example tap. This setting needs its own routing and clock checks.';
+ imported=null;request++;output('source',message||label);
  update();
 }
 el('turbo').onclick=()=>{turbo=true;update()};
 el('normal').onclick=()=>{turbo=false;update()};
-el('rate').oninput=update;el('tap').onchange=el('schedule').onchange=()=>example();
+el('rate').oninput=update;el('tap').onchange=()=>example();
+el('schedule').onchange=()=>{el('tap').value=String(published()?.core_bit??17);example()};
 el('file').onchange=async event=>{
  const file=event.target.files[0];if(!file)return;
  const task=++request;event.target.value='';
@@ -137,23 +145,26 @@ el('file').onchange=async event=>{
    if(task!==request)return;
    const schedule=doc.architecture??'reference';
    if(!['reference','balanced'].includes(schedule)) throw new Error();
-   const data=samples[schedule],k=p.core_bit, fast=data.raw*2**(k+1);
+   const raw=p.raw_period_ticks,k=p.core_bit,fast=raw*2**(k+1);
+   if(![64,70].includes(raw) || raw===64&&(
+      doc.oscillator?.raw_period_ticks!==64||doc.oscillator.half_period_ticks!==32||
+      !Number.isSafeInteger(doc.power_paths?.power_lead_ticks)||doc.power_paths.power_lead_ticks<0))throw new Error();
    const limits=Object.values(p.local_minimum_ticks);
    if(!limits.length || limits.some(x=>!Number.isSafeInteger(x)||x<0) ||
       p.local_minimum_ticks[p.critical]!==p.minimum_period_ticks ||
       !limits.every(x=>x<=p.minimum_period_ticks) || doc.nominal_core_period_ticks!==fast ||
-      doc.nominal_raw_period_ticks!==data.raw || !Number.isInteger(p.capture_bit) ||
-      p.capture_bit<0 || p.capture_bit>k-2 || p.capture_period_ticks!==data.raw*2**(p.capture_bit+1))
+      doc.nominal_raw_period_ticks!==raw || !Number.isInteger(p.capture_bit) ||
+      p.capture_bit<0 || p.capture_bit>k-2 || p.capture_period_ticks!==raw*2**(p.capture_bit+1))
       throw new Error();
    if(!Array.isArray(doc.static_violations)||doc.static_violations.length||p.statically_eligible!==true||
-      !Number.isInteger(k)||k<8||k>17||p.raw_period_ticks!==data.raw||p.turbo_period_ticks!==fast||
+      !Number.isInteger(k)||k<8||k>17||p.turbo_period_ticks!==fast||
       p.normal_period_ticks!==fast*2||!Number.isInteger(p.minimum_period_ticks)||p.minimum_period_ticks<=0||
       p.minimum_period_ticks>fast||p.turbo_margin_ticks!==fast-p.minimum_period_ticks||
       p.normal_margin_ticks!==fast*2-p.minimum_period_ticks)throw new Error();
    imported=p;el('tap').value=String(k);el('schedule').value=schedule;
    output('source','Loaded static profile for '+schedule+'. The limiting path is '+p.critical+'. Turbo margin is '+fmt(p.turbo_margin_ticks)+' redstone ticks. No file was uploaded.');
    update();
- }catch{if(task===request)example('Could not confirm a safe static profile. Showing an example.')}
+ }catch{if(task===request)example('Could not confirm a safe static profile. Using the selected schedule and tap.')}
 };
-update();
+example();
 </script></body></html>

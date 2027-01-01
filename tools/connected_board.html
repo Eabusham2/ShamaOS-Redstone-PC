@@ -106,6 +106,14 @@ code{font-family:ui-monospace,"SFMono-Regular",monospace}
 .physical canvas{height:100%;position:absolute;inset:0}
 #plot{min-height:clamp(385px,38vw,640px)}
 #variants{flex-wrap:wrap}
+.rack.wide{gap:4px}
+.rack.wide .slab{font-size:11px;letter-spacing:-.25px;padding:0}
+.rack.wide .shaft span{font-size:11px}
+#wireStats{padding-top:8px}
+#wireStats .line{grid-template-columns:minmax(160px,2fr) minmax(40px,3fr) minmax(84px,1fr)}
+#wireStats .bar{background:#bd562d}
+#wireStats .line span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:460px){#wireStats .line{grid-template-columns:minmax(113px,2fr) minmax(32px,1fr) 80px;gap:6px}}
 @media(max-width:1050px){.physical{grid-template-columns:1fr}#storage{grid-template-columns:minmax(247px,1fr) 1fr;align-items:center;border-left:none}#stackDetail{min-height:0}.rack{grid-column:2;grid-row:1/4;margin:0;height:185px}.stackkeys{grid-column:1}.stackkeys button{justify-content:center}}
 @media(max-width:540px){#plot{min-height:clamp(206px,58vw,278px)}#storage{padding:14px;display:flex;flex-direction:column;gap:10px;align-items:stretch}#storage h3{font-size:16px}.rack{height:205px;order:1}#stackDetail{order:2}.choice button{white-space:nowrap}#variants{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#variants button{font-size:12px;padding:5px}}
 </style>
@@ -115,7 +123,7 @@ code{font-family:ui-monospace,"SFMono-Regular",monospace}
 <div id="warning" hidden></div>
 <section class="box summary" id="summary"></section>
 <section class="box" id="map">
-<div class="tools"><h3>Chunk map</h3><div class="controls"><div class="choice" id="mapMode" aria-label="Layers"><button data-value="all">All layers</button><button data-value="chips">Components</button><button data-value="wires">Wiring</button></div><div class="controls zoom"><button id="minus" aria-label="Zoom out">−</button><span id="scale">100%</span><button id="plus" aria-label="Zoom in">+</button></div><button id="reset">Fit board</button></div></div>
+<div class="tools"><h3>Chunk map</h3><div class="controls"><div class="choice" id="mapMode" aria-label="Layers"><button data-value="all">All layers</button><button data-value="chips">Components</button><button data-value="wires">Wiring</button></div><div class="controls zoom"><button id="minus" aria-label="Zoom out">−</button><span id="scale">100%</span><button id="plus" aria-label="Zoom in">+</button></div><button id="reset">Fit board</button><button id="saveMap">Save PNG</button></div></div>
 <div class="physical">
 <div id="plot"><canvas id="board" tabindex="0" aria-label="Top view of connected components. Select a component from the table for its exact contribution."></canvas><div id="popup" hidden></div></div>
 <aside id="storage">
@@ -133,6 +141,12 @@ code{font-family:ui-monospace,"SFMono-Regular",monospace}
 <div class="table-wrap"><table><thead><tr><th>Component</th><th><button data-sort="x">X × Z</button></th><th><button data-sort="occupied">Occupied ↓</button></th><th><button data-sort="empty">Empty</button></th><th><button data-sort="blocks">Circuit blocks</button></th><th>Wire + port blocks</th><th>Placements</th><th>Timing in ticks</th><th>Δ occupied</th></tr></thead><tbody id="partList"></tbody></table></div>
 <p class="note tableFoot">Circuit blocks are unique within each component. Device and routing counts are placement operations and may share contacts. Δ compares occupied chunks with the reference schedule. Select a name to zoom to that part.</p>
 </section>
+<section id="wiring" class="box detail" hidden>
+<div class="flex"><div><h2>Where the wiring goes</h2><p class="note" id="wireSummary"></p></div>
+<button id="traceWires">Locate wiring</button></div>
+<div id="wireStats" class="readout"></div>
+<p class="note tableFoot" id="wireFoot"></p>
+</section>
 <section id="speed" class="compare">
 <article class="box detail"><h2>Clock limits</h2><p class="note" id="period"></p><div id="clocks" class="readout"></div><p class="note">The longest required period sets the limit. Setup, hold, device timing and safe clock switching must also pass.</p></article>
 <article class="box detail"><h2>Work per program</h2><p class="note">Each comparison uses the same work at the routed Turbo period.</p><div class="table-wrap"><table><thead><tr><th>Task</th><th>CPU cycles</th><th>Speed vs reference</th></tr></thead><tbody id="programs"></tbody></table></div><p class="note tableFoot" id="latches"></p></article>
@@ -147,7 +161,7 @@ const designName={registers:'Shared registers',balanced:'Balanced',reference:'Re
 const groups={processor:'CPU + SHA',video:'Graphics',memory:'Storage',input:'Input',control:'Clock and bus',wires:'Connections'};
 const colors={processor:'#156650',video:'#235482',memory:'#a66920',input:'#806199',control:'#465963',wires:'#df4b29'};
 const names={boot:'Boot to Desktop',editor_input:'Type ABC',save_reopen:'Save and reopen',assemble_run_exit:'Assemble, run, exit',other_apps:'Six other apps',miner_native:'Hardware mining',miner_software:'Software mining'};
-let current,images={},generation=0,selection=null,filter=null,layerMode='all',sorting='occupied',desc=true;
+let current,images={},overlaps=[],generation=0,selection=null,filter=null,layerMode='all',sorting='occupied',desc=true;
 let W,H,step,base,shadowX=0,shadowZ=0,zoom=1,drag=null,clickOrigin=null;
 const reference=report.designs[0];
 const active=()=>current.layers;
@@ -158,13 +172,30 @@ function storage(){
  const low=Math.min(...units.map(v=>v.bottom)),top=Math.max(...units.map(v=>v.top));
  const range=top-low+5;
  el('memoryKeys').innerHTML=Object.keys(memory).map(k=>'<button data-memory="'+k+'" aria-pressed="'+(k===mem)+'"><i class="dot" style="background:'+color(k)+'"></i>'+active()[k].name+'</button>').join('');
+ const separate=current.stacks.length>4;
+ el('rack').classList.toggle('wide',separate);
  el('rack').innerHTML=current.stacks.map((group,index)=>'<div class="shaft">'+group.map(v=>{
   const k=v.key,label=memory[k][0],desc=label+' · '+v.kib+' KiB · '+v.banks+' banks · Cell levels Y '+v.first_cell+' to '+v.last_cell;
   const style='bottom:'+((v.bottom-low)*100/range)+'%;height:'+(v.banks*v.pitch-1)*100/range+'%;background-color:'+color(k)+';background-size:100% '+100/v.banks+'%';
   return '<button class="slab'+(mem?k===mem?' active':' dim':'')+'" data-memory="'+k+'" style="'+style+'" title="'+desc+'" aria-label="'+desc+'">'+label+'</button>';
- }).join('')+'<span>Stack '+(index+1)+'</span></div>').join('');
+ }).join('')+'<span>'+(separate?'#':'Stack ')+(index+1)+'</span></div>').join('');
  const present=current.stacks.flatMap((stack,i)=>stack.filter(v=>v.key===mem).map(v=>v.kib+' KiB in stack '+(i+1)+' · Y '+v.first_cell+' to '+v.last_cell));
  el('stackDetail').innerHTML=mem?'<strong>'+active()[mem].name+' · cell heights</strong><br>'+present.join('<br>'):'Each stripe is one 4 KiB bank. Select a memory type to locate it on the map and see its cell heights.';
+}
+function wiringSummary(){
+ const s=current.links,d=current.device_links;
+ el('wiring').hidden=!s;
+ if(!s)return;
+ const title=k=>active()[k]?.name||({'port.debug':'Debug wall','port.display':'Display','port.ram':'RAM','port.flash':'Flash','port.cache':'Cache','port.vram':'VRAM','bus.registers':'Bus registers'}[k])||k.replace('port.','').replaceAll('_',' ');
+ const total=s.steps+(d?.steps||0);
+ el('wireSummary').textContent=fmt(s.steps)+' motherboard steps'+(d?' and '+fmt(d.steps)+' device steps':'')+'. Each stair advances one block horizontally. Shared branches count once.';
+ const bars=s.groups.map(g=>[g.circuits.map(title).join(' · '),g.steps]);
+ if(d)for(const g of d.groups)bars.push([(memory[g.group]?.[0]||g.group.replace(/^./,c=>c.toUpperCase()))+(g.deck==='embedded'?' · embedded banks':' · device wiring'),g.steps]);
+ bars.sort((a,b)=>b[1]-a[1]);
+ const ranked=bars.slice(0,10);
+ if(bars.length>ranked.length)ranked.push(['All other connections',total-ranked.reduce((a,r)=>a+r[1],0)]);
+ el('wireStats').innerHTML=ranked.map(([k,n])=>'<div class="line"><span title="'+k+'">'+k+'</span><div class="track"><span class="bar" style="width:'+100*n/Math.max(...ranked.map(r=>r[1]))+'%"></span></div><b>'+fmt(n)+'</b></div>').join('');
+ el('wireFoot').textContent=fmt(s.stacked_leads)+' stacked approaches and '+fmt(s.joined_columns)+' opposing pairs on the motherboard.'+(d?' '+fmt(d.direct)+' device signals share the column of their own destination.':'')+(current.bus_probe?' Isolated redstone test passed on '+fmt(current.bus_probe.signals)+' memory and controller wires.':'');
 }
 function pct(n){return n.toFixed(1)+'%'}
 function compared(a,b){
@@ -191,7 +222,7 @@ function update(){
  }).join('');
  el('latches').textContent=fmt(current.matched_receivers)+' clocked receivers. Input sampling takes '+fmt(t.capture_period_ticks)+' ticks, with '+fmt(current.feedback)+' ticks of feedback setup margin.';
  el('foot').textContent='All figures describe the connected redstone circuitry in the generator. Timing is a static bound. The program estimates combine simulated CPU cycles with the physical clock period. No Minecraft save, in-game speed or live electrical result is claimed. Layout '+current.layout+' · RTL '+current.rtl.slice(0,12);
- legend(); details(); table();
+ legend(); details(); table(); wiringSummary();
 }
 function legend(){
  el('legend').innerHTML=Object.entries(groups).map(([k,g])=>'<button data-group="'+k+'" aria-pressed="'+(k===filter)+'"><i class="dot" style="background:'+colors[k]+'"></i>'+g+'</button>').join('');
@@ -204,7 +235,8 @@ function details(){
  const pos=selection&&row.origin?' · Block origin ('+[row.origin.x,row.origin.y,row.origin.z].map(fmt).join(', ')+') · Y '+fmt(row.origin.y)+' to '+fmt(row.origin.y+row.size_blocks.y-1):'';
  const detail=selection||filter?'<strong>'+fmt(row.empty)+'</strong> empty chunks within this layer’s bounds'+pos:
  '<strong>'+fmt(s.only_wires)+'</strong> chunks contain only connecting wires. <strong>'+fmt(s.shared)+'</strong> carry wiring above components. Another <strong>'+fmt(s.only_components)+'</strong> contain components alone.';
- el('selectionDetail').innerHTML=detail;
+ const empty=current.empty_positions;
+ el('selectionDetail').innerHTML=detail+(!selection&&!filter&&empty?' Of the empty chunks, '+fmt(empty.inside_component_bounds)+' fall inside component bounds and '+fmt(empty.elsewhere)+' lie outside.':'');
 }
 function ordered(){
  const q=el('find').value.toLowerCase().trim();
@@ -240,31 +272,71 @@ function draw(){
  for(let i=z%grid;i<H;i+=grid){ctx.moveTo(0,i);ctx.lineTo(W,i)}ctx.stroke();
  const b=current.board;
  ctx.fillStyle='#fafbf9';ctx.fillRect(x+b.min_x*step,z+b.min_z*step,b.x*step,b.z*step);
- const keys=Object.keys(images).filter(k=>k in active()&&show(k)).sort((a,b2)=>Number(a===selection)-Number(b2===selection)||Number(a in memory)-Number(b2 in memory)||Number(active()[a].group==='wires')-Number(active()[b2].group==='wires')||active()[b2].occupied-active()[a].occupied);
+ const keys=Object.keys(images).filter(k=>k in active()&&show(k)).sort((a,b2)=>Number(a===selection)-Number(b2===selection)||Number(a in memory)-Number(b2 in memory)||Number(active()[b2].group==='wires')-Number(active()[a].group==='wires')||active()[b2].occupied-active()[a].occupied);
  const labels=[];
  for(const k of keys){
   const v=active()[k],hot=selection?selection===k:filter?filter===v.group:true;
   const isWire=v.group==='wires';
-  ctx.globalAlpha=hot?(isWire&&layerMode==='all'&&!selection&&!filter?0.29:1):.08;
+  ctx.globalAlpha=hot?(isWire&&layerMode==='all'&&!selection&&!filter ? .35 : 1):.08;
   const xx=x+v.min_x*step,zz=z+v.min_z*step,w=v.x*step,h=v.z*step;
   ctx.imageSmoothingEnabled=step<1;
   ctx.drawImage(images[k],xx,zz,w,h);
-  if(!hot||isWire&&!filter&&layerMode!=='wires'&&!selection||w<88||h<25)continue;
+  const compact=k in memory&&zoom===1;
+  if(!hot||isWire&&!filter&&layerMode!=='wires'&&!selection||w<74||h<(compact?2:19))continue;
   const left=Math.max(8,xx),right=Math.min(W-8,xx+w),top=Math.max(8,zz),bottom=Math.min(H-8,zz+h);
-  const title=k in memory&&!selection&&zoom===1?'Memory · 424 KiB':v.name;
+  const title=v.name;
   const fs=Math.min(24,Math.max(12,Math.floor(w/13)),Math.max(12,Math.floor(h/6)));
   ctx.font='650 '+fs+'px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';
   const tw=ctx.measureText(title).width+16,th=fs+10;
-  if(right-left<tw||bottom-top<th)continue;
-  labels.push({title,cx:(left+right)/2,cz:(top+bottom)/2,tw,th,fs,area:w*h,k});
+  if(right-left<tw||bottom-top<(compact?1:th))continue;
+  const anchor=(left+right)/2;
+  const pos={cache:.31,vram:.71,ram:.68,flash:.31}[k]||.5;
+  labels.push({title,cx:compact?Math.min(right-tw/2,Math.max(left+tw/2,left+pos*(right-left))):anchor,cz:Math.min(H-th/2-3,Math.max(th/2+3,(top+bottom)/2)),tw,th,fs,area:w*h,k,compact});
  }
  ctx.globalAlpha=1;
+ if(!selection&&!filter&&layerMode!=='wires'){
+  for(const item of overlaps)ctx.drawImage(item.im,x+item.x*step,z+item.z*step,item.im.width*step,item.im.height*step);
+ }
  const filled=[];
  for(const label of labels.sort((a,b)=>b.area-a.area)){
   const {cx,cz,tw,th,fs,title}=label;
   if(filled.some(o=>Math.abs(cx-o.cx)*2<tw+o.tw+10&&Math.abs(cz-o.cz)*2<th+o.th+7))continue;
   ctx.fillStyle='#102b30df';ctx.beginPath();ctx.roundRect(cx-tw/2,cz-th/2,tw,th,5);ctx.fill();
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='650 '+fs+'px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';ctx.fillStyle='#fff';ctx.fillText(title,cx,cz+.5);filled.push(label)
+ }
+ if(W>575&&zoom===1&&!selection&&!filter&&layerMode!=='wires'){
+  const notes={u_call_stack:'Stacks',u_registers:'Registers',u_display_bridge:'Display bridge',u_gpu_queue_2:'Command queue',u_input_capture:'Input capture',u_input:'Input queue',u_shell_logic:'Bus logic',screen:'Display',controls:'Controls',debug_panel:'Debug'};
+  ctx.font='600 12px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';
+  for(const [k,title] of Object.entries(notes)){
+   const v=active()[k];
+   if(!v||!images[k]||filled.some(l=>l.k===k))continue;
+   const point=images[k].anchor;
+   const ax=x+(v.min_x+point[0]+.5)*step,az=z+(v.min_z+point[1]+.5)*step;
+   const th=22,tw=ctx.measureText(title).width+15;
+   const sign=ax<W/2?-1:1,dy=az<H/2?-1:1;
+   const spots=[[sign,0],[0,dy],[0,-dy],[-sign,0],[sign,dy],[sign,-dy],[-sign,dy],[-sign,-dy]];
+   let spot;
+   for(const spread of [12,30,48,66]){
+    for(const [sx,sy] of spots){
+     const cx=ax+sx*(tw/2+spread),cz=az+sy*(th/2+spread);
+     if(cx-tw/2<6||cx+tw/2>W-6||cz-th/2<4||cz+th/2>H-4)continue;
+     if(filled.some(o=>Math.abs(cx-o.cx)*2<tw+o.tw+8&&Math.abs(cz-o.cz)*2<th+o.th+6))continue;
+     spot={cx,cz,tw,th,k};
+     break;
+    }
+    if(spot)break;
+   }
+   if(!spot)continue;
+   const {cx,cz}=spot;
+   ctx.beginPath();ctx.moveTo(ax,az);ctx.lineTo(cx,cz);
+   ctx.strokeStyle='#345556';ctx.lineWidth=1;ctx.stroke();
+   ctx.beginPath();ctx.arc(ax,az,3.3,0,2*Math.PI);
+   ctx.fillStyle=color(k);ctx.fill();ctx.strokeStyle='#fff';ctx.stroke();
+   ctx.fillStyle='#ffffffec';ctx.strokeStyle='#b8c9c7';
+   ctx.beginPath();ctx.roundRect(cx-tw/2,cz-th/2,tw,th,5);ctx.fill();ctx.stroke();
+   ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#143134';ctx.fillText(title,cx,cz+.5);
+   filled.push(spot);
+  }
  }
 }
 function fit(row=current.board){
@@ -301,16 +373,47 @@ function tip(e){
 }
 async function change(index){
  const token=++generation;
- current=report.designs[index];images={};selection=filter=null;layerMode='all';el('find').value='';
+ el('saveMap').disabled=true;
+ current=report.designs[index];images={};overlaps=[];selection=filter=null;layerMode='all';el('find').value='';
  update();resize();fit();
  const pieces=await Promise.all(Object.entries(active()).map(async([key,item])=>{
   const im=new Image();im.src='data:image/png;base64,'+item.image;await im.decode();
   if(im.width!==item.x||im.height!==item.z)throw Error('Invalid layer dimensions');
   const surface=document.createElement('canvas');surface.width=im.width;surface.height=im.height;
   const c=surface.getContext('2d',{willReadFrequently:true});c.drawImage(im,0,0);c.globalCompositeOperation='source-in';c.fillStyle=color(key);c.fillRect(0,0,im.width,im.height);
+  // Leaders land on a measured chunk. A sparse layer's center can be air.
+  if(item.group!=='wires'){
+   const bitmap=c.getImageData(0,0,im.width,im.height).data;
+   let best=Infinity;
+   for(let i=0;i<im.width*im.height;i++){
+    if(!bitmap[4*i+3])continue;
+    const px=i%im.width,pz=Math.floor(i/im.width);
+    const cost=(px+.5-im.width/2)**2+(pz+.5-im.height/2)**2;
+    if(cost<best){best=cost;surface.anchor=[px,pz]}
+   }
+   if(!surface.anchor)throw Error('Empty physical layer');
+  }
   return [key,surface]
  }));
- if(token===generation){images=Object.fromEntries(pieces);draw()}
+ if(token===generation){
+  images=Object.fromEntries(pieces);
+  const stores=Object.keys(memory);
+  for(let i=0;i<stores.length;i++)for(const second of stores.slice(i+1)){
+   const first=stores[i],a=active()[first],b=active()[second];
+   const x=Math.max(a.min_x,b.min_x),z=Math.max(a.min_z,b.min_z);
+   const width=Math.min(a.min_x+a.x,b.min_x+b.x)-x,depth=Math.min(a.min_z+a.z,b.min_z+b.z)-z;
+   if(width<=0||depth<=0)continue;
+   const im=document.createElement('canvas');im.width=width;im.height=depth;
+   const c=im.getContext('2d');
+   c.drawImage(images[first],a.min_x-x,a.min_z-z);
+   c.globalCompositeOperation='destination-in';c.drawImage(images[second],b.min_x-x,b.min_z-z);
+   c.globalCompositeOperation='source-atop';c.fillStyle=color(second);
+   for(let j=0;j<depth;j++)for(let k=-j%12;k<width;k+=12)c.fillRect(k,j,6,1);
+   overlaps.push({x,z,im});
+  }
+  el('saveMap').disabled=false;
+  draw()
+ }
 }
 el('variants').innerHTML=report.designs.map((r,i)=>'<button data-index="'+i+'">'+(r.label||designName[r.schedule])+(i===report.selected?' ✓':'')+'</button>').join('');
 el('storage').onclick=e=>{const b=e.target.closest('button[data-memory]');if(!b)return;const k=b.dataset.memory;select(k===selection?null:k,null,k!==selection);if(W<540)el('plot').scrollIntoView({block:'start'})};
@@ -319,6 +422,20 @@ el('find').oninput=table;
 el('partList').onclick=e=>{const b=e.target.closest('button');if(b){select(b.dataset.key,null,true);el('map').scrollIntoView({block:'nearest'})}};
 el('legend').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.group;select(null,filter===k?null:k,filter!==k)};
 el('mapMode').onclick=e=>{const b=e.target.closest('button');if(!b)return;select();layerMode=b.dataset.value;legend();draw()};
+el('saveMap').onclick=()=>{
+ const out=document.createElement('canvas'),c=out.getContext('2d');
+ const ratio=canvas.width/W;
+ out.width=canvas.width;out.height=canvas.height+Math.round(126*ratio);
+ c.scale(ratio,ratio);c.fillStyle='#fff';c.fillRect(0,0,W,H+126);
+ c.fillStyle='#12332c';c.font='bold '+(W>540?24:17)+'px -apple-system, sans-serif';
+ c.fillText('ShamaOS  /  '+(current.label||designName[current.schedule]),16,32,W-32);
+ c.font='500 '+(W>540?15:12)+'px -apple-system, sans-serif';
+ c.fillText(fmt(current.board.x)+' × '+fmt(current.board.z)+' chunks   ·   '+fmt(current.board.occupied)+' occupied',16,58,W-32);
+ c.drawImage(canvas,0,76,W,H);c.fillStyle='#36544c';
+ c.fillText(el('selection').textContent.split(' · ')[0]+'   /   Static circuit layout   /   Java 1.20.4',16,H+106,W-32);
+ const link=document.createElement('a');link.href=out.toDataURL('image/png');link.download='ShamaOS-'+current.layout+'.png';link.click()
+};
+el('traceWires').onclick=()=>{select(null,'wires',true);el('map').scrollIntoView({block:'nearest'})};
 el('reset').onclick=()=>select();
 el('plus').onclick=()=>scale(1.5);el('minus').onclick=()=>scale(1/1.5);
 document.querySelectorAll('[data-sort]').forEach(b=>{
@@ -337,7 +454,7 @@ el('export').onclick=()=>{
  const lines=[['Component','X','Z','Occupied','Empty','Circuit blocks','Wire and port blocks','Device placements','Route placements','Redstone ticks','Timing measure']];
  for(const k of ordered()){const v=active()[k];lines.push([v.name,v.x,v.z,v.occupied,v.empty,v.blocks,v.wire_blocks,v.placements,v.route_placements,v.ticks,v.timing])}
  const file=lines.map(row=>row.map(n=>'"'+String(n??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',file],{type:'text/csv'}));a.download='ShamaOS-'+current.schedule+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',file],{type:'text/csv'}));a.download='ShamaOS-'+(current.label||current.schedule).replaceAll(' ','-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 };
 new ResizeObserver(()=>{if(current)resize()}).observe(canvas);
 change(report.selected).catch(e=>{el('warning').hidden=false;el('warning').textContent=e.message});

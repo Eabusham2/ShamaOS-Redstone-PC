@@ -4,7 +4,7 @@ The complete acceptance checklist is [REQUIREMENTS.md](REQUIREMENTS.md). This
 workflow distinguishes a small saved-world fixture from a full physical computer.
 Consult [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) before treating any
 world as a release candidate. See [the CPU supervisor](FLASH_OS.md) for
-boot and system calls and [the whole-PC estimate](CHUNK_ESTIMATE.md) for
+boot and system calls and [the connected measurements](evidence/connected-current.md) for
 per-component chunk dimensions without generating a world.
 
 ## 1. Python setup
@@ -218,12 +218,12 @@ shamaos generate --world build/ShamaOS --check-only
 shamaos plan --chunks
 ```
 
-The planning table gives X and Z spans in chunks and the number actually
-occupied by each fixed device. The device union counts shared columns once.
-The lower bound includes the two stored clock templates. The alternate
-whole-PC estimate uses four independently routed memory controllers.
-The complete machine dimensions appear in `wired-footprint.json` after
-logic placement and wiring.
+The planning table gives X and Z spans in chunks. On the matching
+checkout, look for **Connected circuit measurements**. This section counts
+the complete machine and every component, with shared positions counted once
+in the total. A changed design can instead show a lower bound or a planning
+estimate. After the generator reconnects the board, `wired-footprint.json`
+reports the current measurement.
 
 For a complete routing and static timing pass with no save, use
 `shamaos generate --world build/ShamaOS --route-only --manifest build/routed.json`.
@@ -247,10 +247,13 @@ The [optimization guide](OPTIMIZATION.md) explains these three choices.
   ranks up to eight combinations including the reference, reconnects each
   to its actual shell, clock and devices, and writes `layout-comparison.json`
   in the build directory. This option always stops before world writing.
-* `balanced` uses the same search on the first run. Once a matching search
-  has completed it rechecks the reference and winning assignment using
-  their verified component files. A fresh comparison can be requested with
-  `compare`. Add `--route-only` to stop before saving.
+* `balanced` first checks the [published comparison](evidence/connected-current.md)
+  against the current generation sources, firmware and requested geometry.
+  On a match it reads the prewired circuits, rechecks them against fresh
+  maps, reconstructs the chosen layout and routes it again. It checks the
+  measured footprint and clock periods before reusing the result. With no
+  applicable record it falls back to placement and search. Add
+  `--route-only` to stop before saving.
 
 The score assigns 25% each to occupied chunks and enclosing area and
 50% to elapsed redstone ticks. Within one architecture, a fixed program

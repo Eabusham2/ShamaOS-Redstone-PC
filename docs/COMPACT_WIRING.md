@@ -1,21 +1,51 @@
 # Reducing the wiring and logic footprint
 
-The [current size estimate](CHUNK_ESTIMATE.md) covers all 18 hardware modules,
-the connecting logic, fixed devices and wires. The model keeps the earlier
-density coefficients so the following small circuit measurements can be
-read independently of the whole-machine forecast.
+The [connected measurements](evidence/connected-current.md) count the
+mapped components, fixed devices and actual wired paths. The [map](evidence/connected-board.html)
+separates component and wire coverage, including their shared X/Z positions.
+The earlier [density forecast](CHUNK_ESTIMATE.md#estimating-a-board-before-routing)
+and individual circuit studies below preserve their original scope.
 
 ## Current routing changes
 
 The [balanced search](OPTIMIZATION.md) compares measured CPU/GPU schedules
 and complete connected physical candidates. It preserves one-bit pin identities
 when merging gates, placing register feedback, moving tiers and assigning
-two levels of data wiring. The [latest maps](evidence/processor-folds.json)
-have 2,458 CPU and 1,646 GPU registers after lowering. The
-[matched circuit tests](evidence/native-layouts.json) cover 766 registers
+two levels of data wiring. The selected shared-register design has 2,012
+register bits inside CPU + SHA, 480 writable bits in the three-port bank and
+1,607 register bits inside the GPU. These totals describe distinct physical
+groups. The [processor comparison](evidence/processor-layouts.csv) records the
+complete CPU and GPU bodies before alignment with the motherboard.
+The [matched circuit tests](evidence/native-layouts.json) cover 766 registers
 across 13 isolated examples in two configurations. The
 [device fixture](evidence/controller-routes.json) binds 1,948 signals to
 2,177 contacts and matches 23 bus groups.
+
+### Local interconnect
+
+The GPU and CPU each occupy 346 vertical levels. Placing one whole processor
+on top of the other would exceed the available 380 levels. Instead, the
+generator uses the full internal height of each and shares the space between
+them. The cache sits below the eight VRAM banks. The two adapters sit at the
+north edge, high enough to run their approaches over storage. The low
+memory buses use a separate pair of planes, and the processor
+connections continue upward to the motherboard. Moving this group requires
+a new proof of all 162 storage contacts and 170 inclines.
+
+The [side connector](../src/shamaos/hardware/side_ports.py) rotates all
+physical block states and ports before computing chunk coverage. The
+[paired-column router](../src/shamaos/hardware/column_pairs.py) can put a
+single-receiver connection in the same X column at both ends. The
+[final pass](../src/shamaos/hardware/through_rows.py) can turn an incline
+toward its receiver when the existing wiring footprint covers the new path.
+Both verify physical separation, every changed repeater delay and protected
+clock and input arrivals.
+
+The [startup checks](evidence/raw-clock/board-start.json) replay actual return
+paths with the divider opportunities and the remote ticket supplied at their
+contacts. [Clock evidence](evidence/raw-clock/qualification.json) includes
+failed settings as well as the selected local controller. There is no
+whole-PC runtime claim.
 
 ## Earlier 106-bank layout
 

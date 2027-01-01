@@ -169,14 +169,16 @@ row cannot replace data on the relock edge.
 
 ## Size and timing reports
 
-`shamaos plan --chunks` reports the fixed devices and a separate lower bound
-for the whole PC. In a source checkout it also shows the saved [planning
-estimate](CHUNK_ESTIMATE.md) when its digest matches the hardware, geometry
-and planner. The manifest keeps these figures in `planning_estimate`.
-The default planning profile uses staggered banks with a shared row
-decoder and the shorter clock corridors. The writer chooses only from
-connected layouts after rerouting and timing. Use `shamaos plan --chunks
---profile reference` to inspect the four-block-pitch option.
+On the matching checkout, `shamaos plan --chunks` shows the [connected
+measurement](evidence/connected-current.md) and records it in
+`connected_measurement`. This reads a source-bound measurement without
+routing the entire board. A modified circuit or configuration can instead
+show the device count, a lower bound and a compatible density estimate.
+Use `shamaos plan --chunks --profile reference` to inspect the reference.
+
+The table below is the earlier staggered four-column device fixture. The
+current five-column design moves cache and VRAM inside the logic bounds,
+so its depth overlaps that of the clock and processor components.
 
 | Fixed device | X × Z in chunks | Occupied chunks |
 | --- | ---: | ---: |

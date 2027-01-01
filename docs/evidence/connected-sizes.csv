@@ -1,110 +1,221 @@
-﻿Schedule,Group,Component,X chunks,Z chunks,Occupied chunks,Empty chunks,West chunk,North chunk,Circuit blocks,Native blocks,Wire and interface blocks,Device placements,Wire placements,Registers,Redstone ticks,Timing measure,Key
-reference,processor,CPU + SHA,2538,443,913613,210721,-1146,-1129,266715145,1005824,265709321,,,2458,63041,local minimum,u_cpu
-reference,processor,Call stack,18,99,1758,24,-965,-318,727984,162940,565044,,,,14322,local minimum,u_call_stack
-reference,processor,Data stack,18,99,1758,24,-965,-318,727984,162940,565044,,,,23341,local minimum,u_data_stack
-reference,video,GPU,1486,133,154593,43045,-171,-355,59778140,703746,59074394,,,1625,11808,local minimum,u_gpu
-reference,video,Display bridge,133,24,2112,1080,377,-198,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge
-reference,input,Input queue,426,92,31727,7465,-647,-380,14488735,178213,14310522,,,344,8120,local minimum,u_input
-reference,input,Input capture,287,53,11068,4143,-647,-281,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture
-reference,input,Panel sampler,10,3,30,0,-583,-231,4518,1508,3010,,,26,24,local minimum,u_panel_sample
-reference,input,Input latches,2,2,4,0,-356,-230,1566,1566,0,,,,4480,capture period,u_panel_pulse
-reference,control,Clock controller,1295,145,18616,169159,-646,-556,1958316,62146,1896170,,,,70,raw period,u_clock_control
-reference,control,Bus logic,246,32,6242,1630,85,-203,3153498,100716,3052782,,,352,1708,local minimum,u_shell_logic
-reference,memory,Cache controller,37,8,286,10,-846,-227,118966,10780,108186,,,56,269,local minimum,u_cache
-reference,memory,RAM controller,52,9,429,39,-808,-228,176226,13630,162596,,,60,507,local minimum,u_ram
-reference,memory,Flash controller,46,12,458,94,-755,-231,200888,13774,187114,,,61,397,local minimum,u_flash
-reference,video,VRAM controller,48,10,435,45,-318,-141,163899,12903,150996,,,58,349,local minimum,u_vram
-reference,memory,8 KiB cache,386,20,7713,7,-165,-34,,,,5433960,,,4019,transaction minimum,cache
-reference,memory,128 KiB RAM,387,38,14271,435,-165,-52,,,,76015448,,,4176,transaction minimum,ram
-reference,memory,256 KiB flash,388,53,20057,507,-164,-88,,,,151189476,,,4345,transaction minimum,flash
-reference,video,32 KiB VRAM,386,18,6942,6,-165,-32,,,,19342652,,,3995,transaction minimum,vram
-reference,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,419,latch minimum,screen
-reference,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,4119,input feedback,controls
-reference,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel
-reference,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock
-reference,wires,Motherboard wiring,2517,741,670355,1194742,-1148,-829,,,,,112333618,,7916,longest wire,shell
-reference,wires,Device wiring,510,175,49017,40233,-207,-142,,,,,13051576,,910,longest wire,system_interconnect
-reference,video,GPU command bank 1,18,99,1760,22,-209,-321,727984,162940,565044,,,,7640,local minimum,u_gpu_queue_0
-reference,video,GPU command bank 2,18,99,1760,22,-209,-321,727984,162940,565044,,,,7453,local minimum,u_gpu_queue_1
-reference,video,GPU command bank 3,18,99,1760,22,-192,-321,727984,162940,565044,,,,8399,local minimum,u_gpu_queue_2
-reference,video,GPU command bank 4,18,99,1760,22,-192,-321,727984,162940,565044,,,,8171,local minimum,u_gpu_queue_3
-reference,Union,Processor,2538,910,915371,1394209,-1146,-1129,,,,,,,,,processor
-reference,Union,Video,1633,388,167613,465991,-318,-355,,,,,,,,,video
-reference,Union,Memory,1070,217,29717,202473,-846,-231,,,,,,,,,memory
-reference,Union,Input,687,388,42856,223700,-647,-380,,,,,,,,,input
-reference,Union,Control,1295,554,24884,692546,-646,-556,,,,,,,,,control
-reference,Union,Wires,2517,862,709391,1460263,-1148,-829,,,,,,,,,wires
-reference,Union,Whole Pc,2540,1162,1565906,1385574,-1148,-1129,,,,,,,,,whole_pc
-balanced,processor,CPU + SHA,2739,391,906595,164354,-1145,-1085,262185478,1006819,261178659,,,2492,60649,local minimum,u_cpu
-balanced,processor,Call stack,14,98,1368,4,-964,-334,700104,162940,537164,,,,30590,local minimum,u_call_stack
-balanced,processor,Data stack,14,98,1368,4,-964,-334,700104,162940,537164,,,,16605,local minimum,u_data_stack
-balanced,video,GPU,734,181,101543,31311,-170,-419,41999757,733097,41266660,,,1607,13003,local minimum,u_gpu
-balanced,video,Display bridge,134,25,2156,1194,377,-215,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge
-balanced,input,Input queue,426,92,31505,7687,-647,-396,14488735,178213,14310522,,,344,8120,local minimum,u_input
-balanced,input,Input capture,288,52,11403,3573,-647,-297,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture
-balanced,input,Panel sampler,11,2,22,0,-583,-247,4518,1508,3010,,,26,24,local minimum,u_panel_sample
-balanced,input,Input latches,1,1,1,0,-355,-246,1566,1566,0,,,,4480,capture period,u_panel_pulse
-balanced,control,Clock controller,1275,137,17693,156982,-645,-564,1941154,62146,1879008,,,,70,raw period,u_clock_control
-balanced,control,Bus logic,235,35,6344,1881,86,-222,3183156,100100,3083056,,,352,1915,local minimum,u_shell_logic
-balanced,memory,Cache controller,37,7,252,7,-845,-243,118966,10780,108186,,,56,269,local minimum,u_cache
-balanced,memory,RAM controller,53,9,426,51,-808,-245,176226,13630,162596,,,60,507,local minimum,u_ram
-balanced,memory,Flash controller,46,11,435,71,-755,-247,200888,13774,187114,,,61,397,local minimum,u_flash
-balanced,video,VRAM controller,47,10,453,17,-317,-157,163899,12903,150996,,,58,349,local minimum,u_vram
-balanced,memory,8 KiB cache,386,16,6170,6,-165,-30,,,,5210752,,,3668,transaction minimum,cache
-balanced,memory,128 KiB RAM,387,31,11570,427,-165,-45,,,,72443784,,,3787,transaction minimum,ram
-balanced,memory,256 KiB flash,388,42,16197,99,-164,-74,,,,144046124,,,3795,transaction minimum,flash
-balanced,video,32 KiB VRAM,386,14,5399,5,-165,-28,,,,18449748,,,3287,transaction minimum,vram
-balanced,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,547,latch minimum,screen
-balanced,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,4204,input feedback,controls
-balanced,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel
-balanced,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock
-balanced,wires,Motherboard wiring,2755,739,633302,1402643,-1166,-813,,,,,110909882,,7801,longest wire,shell
-balanced,wires,Device wiring,509,161,43107,38842,-207,-128,,,,,12189156,,1071,longest wire,system_interconnect
-balanced,video,GPU command bank 1,14,99,1369,17,-208,-337,700104,162940,537164,,,,5703,local minimum,u_gpu_queue_0
-balanced,video,GPU command bank 2,14,99,1369,17,-208,-337,700104,162940,537164,,,,5039,local minimum,u_gpu_queue_1
-balanced,video,GPU command bank 3,14,99,1369,17,-195,-337,700104,162940,537164,,,,5397,local minimum,u_gpu_queue_2
-balanced,video,GPU command bank 4,14,99,1369,17,-195,-337,700104,162940,537164,,,,5163,local minimum,u_gpu_queue_3
-balanced,Union,Processor,2739,849,907963,1417448,-1145,-1085,,,,,,,,,processor
-balanced,Union,Video,881,452,112300,285912,-317,-419,,,,,,,,,video
-balanced,Union,Memory,1069,233,24255,224822,-845,-247,,,,,,,,,memory
-balanced,Union,Input,687,404,42956,234592,-647,-396,,,,,,,,,input
-balanced,Union,Control,1275,562,24063,692487,-645,-564,,,,,,,,,control
-balanced,Union,Wires,2755,846,666635,1664095,-1166,-813,,,,,,,,,wires
-balanced,Union,Whole Pc,2760,1118,1462299,1623381,-1166,-1085,,,,,,,,,whole_pc
-registers,processor,CPU + SHA,1685,210,306143,47707,-634,-818,107588985,819576,106769409,,,2012,21209,local minimum,u_cpu
-registers,processor,CPU register bank,10,3,28,2,-364,-184,163864,103278,60586,,,480,24,local minimum,u_registers
-registers,processor,Call stack,14,99,1369,17,655,-420,700104,162940,537164,,,,16702,local minimum,u_call_stack
-registers,processor,Data stack,14,99,1369,17,655,-420,700104,162940,537164,,,,9992,local minimum,u_data_stack
-registers,video,GPU,734,181,101313,31541,-170,-455,41999757,733097,41266660,,,1607,13003,local minimum,u_gpu
-registers,video,Display bridge,134,24,2136,1080,377,-250,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge
-registers,input,Input queue,426,92,31720,7472,-647,-432,14488735,178213,14310522,,,344,8120,local minimum,u_input
-registers,input,Input capture,288,53,11064,4200,-647,-333,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture
-registers,input,Panel sampler,11,3,33,0,-583,-283,4518,1508,3010,,,26,24,local minimum,u_panel_sample
-registers,input,Input latches,1,2,2,0,-648,-282,1566,1566,0,,,,4480,capture period,u_panel_pulse
-registers,control,Clock controller,1275,136,18069,155331,-645,-599,1941154,62146,1879008,,,,70,raw period,u_clock_control
-registers,control,Bus logic,235,34,6305,1685,86,-257,3183156,100100,3083056,,,352,1915,local minimum,u_shell_logic
-registers,memory,Cache controller,37,8,289,7,567,-279,118966,10780,108186,,,56,269,local minimum,u_cache
-registers,memory,RAM controller,52,9,429,39,605,-280,176226,13630,162596,,,60,507,local minimum,u_ram
-registers,memory,Flash controller,46,12,458,94,658,-283,200888,13774,187114,,,61,397,local minimum,u_flash
-registers,video,VRAM controller,48,10,457,23,-233,-222,163899,12903,150996,,,58,349,local minimum,u_vram
-registers,memory,8 KiB cache,386,16,6170,6,-165,-30,,,,5210752,,,3478,transaction minimum,cache
-registers,memory,128 KiB RAM,387,31,11570,427,-165,-45,,,,72443784,,,3980,transaction minimum,ram
-registers,memory,256 KiB flash,388,42,16197,99,-164,-74,,,,144046124,,,4126,transaction minimum,flash
-registers,video,32 KiB VRAM,386,14,5399,5,-165,-28,,,,18449748,,,3352,transaction minimum,vram
-registers,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,385,latch minimum,screen
-registers,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,3136,input feedback,controls
-registers,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel
-registers,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock
-registers,wires,Motherboard wiring,1548,634,619765,361667,-672,-708,,,,,120171870,,4900,longest wire,shell
-registers,wires,Device wiring,509,161,43107,38842,-207,-128,,,,,12189040,,941,longest wire,system_interconnect
-registers,video,GPU command bank 1,14,99,1372,14,-208,-373,700104,162940,537164,,,,5575,local minimum,u_gpu_queue_0
-registers,video,GPU command bank 2,14,99,1372,14,-208,-373,700104,162940,537164,,,,5055,local minimum,u_gpu_queue_1
-registers,video,GPU command bank 3,14,99,1372,14,-195,-373,700104,162940,537164,,,,5177,local minimum,u_gpu_queue_2
-registers,video,GPU command bank 4,14,99,1372,14,-195,-373,700104,162940,537164,,,,5231,local minimum,u_gpu_queue_3
-registers,Union,Processor,1685,637,307540,765805,-634,-818,,,,,,,,,processor
-registers,Union,Video,797,488,112060,276876,-233,-455,,,,,,,,,video
-registers,Union,Memory,869,269,24318,209443,-165,-283,,,,,,,,,memory
-registers,Union,Input,688,440,42844,259876,-648,-432,,,,,,,,,input
-registers,Union,Control,1275,597,24400,736775,-645,-599,,,,,,,,,control
-registers,Union,Wires,1548,741,652938,494130,-672,-708,,,,,,,,,wires
-registers,Union,Whole Pc,1723,851,936061,530212,-672,-818,,,,,,,,,whole_pc
+﻿Schedule,Group,Component,X chunks,Z chunks,Occupied chunks,Empty chunks,West chunk,North chunk,Circuit blocks,Native blocks,Wire and interface blocks,Device placements,Wire placements,Registers,Redstone ticks,Timing measure,Key,Design,Layout
+reference,processor,CPU + SHA,2538,443,913613,210721,-1146,-1129,266715145,1005824,265709321,,,2458,63041,local minimum,u_cpu,Reference,tight-bus
+reference,processor,Call stack,18,99,1758,24,-965,-318,727984,162940,565044,,,,14322,local minimum,u_call_stack,Reference,tight-bus
+reference,processor,Data stack,18,99,1758,24,-965,-318,727984,162940,565044,,,,23341,local minimum,u_data_stack,Reference,tight-bus
+reference,video,GPU,1486,133,154593,43045,-171,-355,59778140,703746,59074394,,,1625,11808,local minimum,u_gpu,Reference,tight-bus
+reference,video,Display bridge,133,24,2112,1080,377,-198,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge,Reference,tight-bus
+reference,input,Input queue,426,92,31727,7465,-647,-380,14488735,178213,14310522,,,344,8120,local minimum,u_input,Reference,tight-bus
+reference,input,Input capture,287,53,11068,4143,-647,-281,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture,Reference,tight-bus
+reference,input,Panel sampler,10,3,30,0,-583,-231,4518,1508,3010,,,26,24,local minimum,u_panel_sample,Reference,tight-bus
+reference,input,Input latches,2,2,4,0,-356,-230,1566,1566,0,,,,4480,capture period,u_panel_pulse,Reference,tight-bus
+reference,control,Clock controller,1295,145,18616,169159,-646,-556,1958316,62146,1896170,,,,70,raw period,u_clock_control,Reference,tight-bus
+reference,control,Bus logic,246,32,6242,1630,85,-203,3153498,100716,3052782,,,352,1708,local minimum,u_shell_logic,Reference,tight-bus
+reference,memory,Cache controller,37,8,286,10,-846,-227,118966,10780,108186,,,56,269,local minimum,u_cache,Reference,tight-bus
+reference,memory,RAM controller,52,9,429,39,-808,-228,176226,13630,162596,,,60,507,local minimum,u_ram,Reference,tight-bus
+reference,memory,Flash controller,46,12,458,94,-755,-231,200888,13774,187114,,,61,397,local minimum,u_flash,Reference,tight-bus
+reference,video,VRAM controller,48,10,435,45,-318,-141,163899,12903,150996,,,58,349,local minimum,u_vram,Reference,tight-bus
+reference,memory,8 KiB cache,386,20,7713,7,-165,-34,,,,5433960,,,4019,transaction minimum,cache,Reference,tight-bus
+reference,memory,128 KiB RAM,387,38,14271,435,-165,-52,,,,76015448,,,4176,transaction minimum,ram,Reference,tight-bus
+reference,memory,256 KiB flash,388,53,20057,507,-164,-88,,,,151189476,,,4345,transaction minimum,flash,Reference,tight-bus
+reference,video,32 KiB VRAM,386,18,6942,6,-165,-32,,,,19342652,,,3995,transaction minimum,vram,Reference,tight-bus
+reference,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,419,latch minimum,screen,Reference,tight-bus
+reference,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,4119,input feedback,controls,Reference,tight-bus
+reference,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel,Reference,tight-bus
+reference,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock,Reference,tight-bus
+reference,wires,Motherboard wiring,2517,741,670355,1194742,-1148,-829,,,,,112333618,,7916,longest wire,shell,Reference,tight-bus
+reference,wires,Device wiring,510,175,49017,40233,-207,-142,,,,,13051576,,910,longest wire,system_interconnect,Reference,tight-bus
+reference,video,GPU command bank 1,18,99,1760,22,-209,-321,727984,162940,565044,,,,7640,local minimum,u_gpu_queue_0,Reference,tight-bus
+reference,video,GPU command bank 2,18,99,1760,22,-209,-321,727984,162940,565044,,,,7453,local minimum,u_gpu_queue_1,Reference,tight-bus
+reference,video,GPU command bank 3,18,99,1760,22,-192,-321,727984,162940,565044,,,,8399,local minimum,u_gpu_queue_2,Reference,tight-bus
+reference,video,GPU command bank 4,18,99,1760,22,-192,-321,727984,162940,565044,,,,8171,local minimum,u_gpu_queue_3,Reference,tight-bus
+reference,Union,Processor,2538,910,915371,1394209,-1146,-1129,,,,,,,,,processor,Reference,tight-bus
+reference,Union,Video,1633,388,167613,465991,-318,-355,,,,,,,,,video,Reference,tight-bus
+reference,Union,Memory,1070,217,29717,202473,-846,-231,,,,,,,,,memory,Reference,tight-bus
+reference,Union,Input,687,388,42856,223700,-647,-380,,,,,,,,,input,Reference,tight-bus
+reference,Union,Control,1295,554,24884,692546,-646,-556,,,,,,,,,control,Reference,tight-bus
+reference,Union,Wires,2517,862,709391,1460263,-1148,-829,,,,,,,,,wires,Reference,tight-bus
+reference,Union,Whole Pc,2540,1162,1565906,1385574,-1148,-1129,,,,,,,,,whole_pc,Reference,tight-bus
+balanced,processor,CPU + SHA,2739,391,906595,164354,-1145,-1085,262185478,1006819,261178659,,,2492,60649,local minimum,u_cpu,Balanced,tight-bus-layered
+balanced,processor,Call stack,14,98,1368,4,-964,-334,700104,162940,537164,,,,30590,local minimum,u_call_stack,Balanced,tight-bus-layered
+balanced,processor,Data stack,14,98,1368,4,-964,-334,700104,162940,537164,,,,16605,local minimum,u_data_stack,Balanced,tight-bus-layered
+balanced,video,GPU,734,181,101543,31311,-170,-419,41999757,733097,41266660,,,1607,13003,local minimum,u_gpu,Balanced,tight-bus-layered
+balanced,video,Display bridge,134,25,2156,1194,377,-215,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge,Balanced,tight-bus-layered
+balanced,input,Input queue,426,92,31505,7687,-647,-396,14488735,178213,14310522,,,344,8120,local minimum,u_input,Balanced,tight-bus-layered
+balanced,input,Input capture,288,52,11403,3573,-647,-297,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture,Balanced,tight-bus-layered
+balanced,input,Panel sampler,11,2,22,0,-583,-247,4518,1508,3010,,,26,24,local minimum,u_panel_sample,Balanced,tight-bus-layered
+balanced,input,Input latches,1,1,1,0,-355,-246,1566,1566,0,,,,4480,capture period,u_panel_pulse,Balanced,tight-bus-layered
+balanced,control,Clock controller,1275,137,17693,156982,-645,-564,1941154,62146,1879008,,,,70,raw period,u_clock_control,Balanced,tight-bus-layered
+balanced,control,Bus logic,235,35,6344,1881,86,-222,3183156,100100,3083056,,,352,1915,local minimum,u_shell_logic,Balanced,tight-bus-layered
+balanced,memory,Cache controller,37,7,252,7,-845,-243,118966,10780,108186,,,56,269,local minimum,u_cache,Balanced,tight-bus-layered
+balanced,memory,RAM controller,53,9,426,51,-808,-245,176226,13630,162596,,,60,507,local minimum,u_ram,Balanced,tight-bus-layered
+balanced,memory,Flash controller,46,11,435,71,-755,-247,200888,13774,187114,,,61,397,local minimum,u_flash,Balanced,tight-bus-layered
+balanced,video,VRAM controller,47,10,453,17,-317,-157,163899,12903,150996,,,58,349,local minimum,u_vram,Balanced,tight-bus-layered
+balanced,memory,8 KiB cache,386,16,6170,6,-165,-30,,,,5210752,,,3668,transaction minimum,cache,Balanced,tight-bus-layered
+balanced,memory,128 KiB RAM,387,31,11570,427,-165,-45,,,,72443784,,,3787,transaction minimum,ram,Balanced,tight-bus-layered
+balanced,memory,256 KiB flash,388,42,16197,99,-164,-74,,,,144046124,,,3795,transaction minimum,flash,Balanced,tight-bus-layered
+balanced,video,32 KiB VRAM,386,14,5399,5,-165,-28,,,,18449748,,,3287,transaction minimum,vram,Balanced,tight-bus-layered
+balanced,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,547,latch minimum,screen,Balanced,tight-bus-layered
+balanced,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,4204,input feedback,controls,Balanced,tight-bus-layered
+balanced,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel,Balanced,tight-bus-layered
+balanced,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock,Balanced,tight-bus-layered
+balanced,wires,Motherboard wiring,2755,739,633302,1402643,-1166,-813,,,,,110909882,,7801,longest wire,shell,Balanced,tight-bus-layered
+balanced,wires,Device wiring,509,161,43107,38842,-207,-128,,,,,12189156,,1071,longest wire,system_interconnect,Balanced,tight-bus-layered
+balanced,video,GPU command bank 1,14,99,1369,17,-208,-337,700104,162940,537164,,,,5703,local minimum,u_gpu_queue_0,Balanced,tight-bus-layered
+balanced,video,GPU command bank 2,14,99,1369,17,-208,-337,700104,162940,537164,,,,5039,local minimum,u_gpu_queue_1,Balanced,tight-bus-layered
+balanced,video,GPU command bank 3,14,99,1369,17,-195,-337,700104,162940,537164,,,,5397,local minimum,u_gpu_queue_2,Balanced,tight-bus-layered
+balanced,video,GPU command bank 4,14,99,1369,17,-195,-337,700104,162940,537164,,,,5163,local minimum,u_gpu_queue_3,Balanced,tight-bus-layered
+balanced,Union,Processor,2739,849,907963,1417448,-1145,-1085,,,,,,,,,processor,Balanced,tight-bus-layered
+balanced,Union,Video,881,452,112300,285912,-317,-419,,,,,,,,,video,Balanced,tight-bus-layered
+balanced,Union,Memory,1069,233,24255,224822,-845,-247,,,,,,,,,memory,Balanced,tight-bus-layered
+balanced,Union,Input,687,404,42956,234592,-647,-396,,,,,,,,,input,Balanced,tight-bus-layered
+balanced,Union,Control,1275,562,24063,692487,-645,-564,,,,,,,,,control,Balanced,tight-bus-layered
+balanced,Union,Wires,2755,846,666635,1664095,-1166,-813,,,,,,,,,wires,Balanced,tight-bus-layered
+balanced,Union,Whole Pc,2760,1118,1462299,1623381,-1166,-1085,,,,,,,,,whole_pc,Balanced,tight-bus-layered
+registers,processor,CPU + SHA,1911,270,392654,123316,-1032,-824,136184139,819576,135364563,,,2012,21209,local minimum,u_cpu,Shared registers,tight-bus-layered
+registers,processor,CPU register bank,11,4,36,8,-639,-137,163864,103278,60586,,,480,24,local minimum,u_registers,Shared registers,tight-bus-layered
+registers,processor,Call stack,14,99,1369,17,537,-366,700104,162940,537164,,,,20197,local minimum,u_call_stack,Shared registers,tight-bus-layered
+registers,processor,Data stack,14,99,1369,17,537,-366,700104,162940,537164,,,,13467,local minimum,u_data_stack,Shared registers,tight-bus-layered
+registers,video,GPU,758,182,103703,34253,-288,-402,43683197,733097,42950100,,,1607,13003,local minimum,u_gpu,Shared registers,tight-bus-layered
+registers,video,Display bridge,134,24,2126,1090,259,-196,1221008,69590,1151418,,,331,573,local minimum,u_display_bridge,Shared registers,tight-bus-layered
+registers,input,Input queue,426,92,31816,7376,-765,-378,14488735,178213,14310522,,,344,8120,local minimum,u_input,Shared registers,tight-bus-layered
+registers,input,Input capture,287,53,11082,4129,-765,-279,6392782,178516,6214266,,,1156,4480,capture period,u_input_capture,Shared registers,tight-bus-layered
+registers,input,Panel sampler,11,3,33,0,-701,-229,4518,1508,3010,,,26,24,local minimum,u_panel_sample,Shared registers,tight-bus-layered
+registers,input,Input latches,2,2,4,0,-474,-228,1566,1566,0,,,,4480,capture period,u_panel_pulse,Shared registers,tight-bus-layered
+registers,control,Clock controller,1276,136,18031,155505,-764,-545,1941154,62146,1879008,,,,70,raw period,u_clock_control,Shared registers,tight-bus-layered
+registers,control,Bus logic,235,34,6296,1694,-32,-203,3183156,100100,3083056,,,352,1915,local minimum,u_shell_logic,Shared registers,tight-bus-layered
+registers,memory,Cache controller,37,8,285,11,-964,-225,118966,10780,108186,,,56,269,local minimum,u_cache,Shared registers,tight-bus-layered
+registers,memory,RAM controller,53,9,429,48,-926,-226,176226,13630,162596,,,60,507,local minimum,u_ram,Shared registers,tight-bus-layered
+registers,memory,Flash controller,46,12,458,94,-873,-229,200888,13774,187114,,,61,397,local minimum,u_flash,Shared registers,tight-bus-layered
+registers,video,VRAM controller,47,11,468,49,-435,-150,163899,12903,150996,,,58,349,local minimum,u_vram,Shared registers,tight-bus-layered
+registers,memory,8 KiB cache,386,16,6170,6,-165,-30,,,,5210752,,,3824,transaction minimum,cache,Shared registers,tight-bus-layered
+registers,memory,128 KiB RAM,387,31,11570,427,-165,-45,,,,72443784,,,3946,transaction minimum,ram,Shared registers,tight-bus-layered
+registers,memory,256 KiB flash,388,42,16197,99,-164,-74,,,,144046124,,,3952,transaction minimum,flash,Shared registers,tight-bus-layered
+registers,video,32 KiB VRAM,386,14,5399,5,-165,-28,,,,18449748,,,3349,transaction minimum,vram,Shared registers,tight-bus-layered
+registers,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,423,latch minimum,screen,Shared registers,tight-bus-layered
+registers,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,4198,input feedback,controls,Shared registers,tight-bus-layered
+registers,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel,Shared registers,tight-bus-layered
+registers,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock,Shared registers,tight-bus-layered
+registers,wires,Motherboard wiring,1922,598,613417,535939,-1059,-672,,,,,117226750,,6468,longest wire,shell,Shared registers,tight-bus-layered
+registers,wires,Device wiring,509,161,43117,38832,-207,-128,,,,,12197320,,776,longest wire,system_interconnect,Shared registers,tight-bus-layered
+registers,video,GPU command bank 1,14,99,1371,15,-327,-319,700104,162940,537164,,,,4676,local minimum,u_gpu_queue_0,Shared registers,tight-bus-layered
+registers,video,GPU command bank 2,14,99,1371,15,-327,-319,700104,162940,537164,,,,4181,local minimum,u_gpu_queue_1,Shared registers,tight-bus-layered
+registers,video,GPU command bank 3,14,99,1372,14,-313,-319,700104,162940,537164,,,,4166,local minimum,u_gpu_queue_2,Shared registers,tight-bus-layered
+registers,video,GPU command bank 4,14,99,1372,14,-313,-319,700104,162940,537164,,,,4401,local minimum,u_gpu_queue_3,Shared registers,tight-bus-layered
+registers,Union,Processor,1911,691,394059,926442,-1032,-824,,,,,,,,,processor,Shared registers,tight-bus-layered
+registers,Union,Video,905,435,114547,279128,-435,-402,,,,,,,,,video,Shared registers,tight-bus-layered
+registers,Union,Memory,1188,215,24314,231106,-964,-229,,,,,,,,,memory,Shared registers,tight-bus-layered
+registers,Union,Input,805,386,42960,267770,-765,-378,,,,,,,,,input,Shared registers,tight-bus-layered
+registers,Union,Control,1276,543,24353,668515,-764,-545,,,,,,,,,control,Shared registers,tight-bus-layered
+registers,Union,Wires,1922,705,646289,708721,-1059,-672,,,,,,,,,wires,Shared registers,tight-bus-layered
+registers,Union,Whole Pc,1938,857,1000778,660088,-1059,-824,,,,,,,,,whole_pc,Shared registers,tight-bus-layered
+registers,processor,CPU + SHA,849,146,98792,25162,-466,-367,49626595,819576,48807019,,,2012,10544,local minimum,u_cpu,Tiered,tight-bus-tiered-reflow
+registers,processor,CPU register bank,10,4,36,4,-272,-100,163864,103278,60586,,,480,24,local minimum,u_registers,Tiered,tight-bus-tiered-reflow
+registers,processor,Call stack,14,98,1368,4,-500,-332,700104,162940,537164,,,,10857,local minimum,u_call_stack,Tiered,tight-bus-tiered-reflow
+registers,processor,Data stack,14,98,1368,4,-500,-332,700104,162940,537164,,,,7392,local minimum,u_data_stack,Tiered,tight-bus-tiered-reflow
+registers,video,GPU,671,109,58896,14243,-164,-538,32518659,733097,31785562,,,1607,9839,local minimum,u_gpu,Tiered,tight-bus-tiered-reflow
+registers,video,Display bridge,95,19,1344,461,179,-183,1053574,69590,983984,,,331,486,local minimum,u_display_bridge,Tiered,tight-bus-tiered-reflow
+registers,input,Input queue,243,69,12009,4758,399,-336,9549651,178213,9371438,,,344,5232,local minimum,u_input,Tiered,tight-bus-tiered-reflow
+registers,input,Input capture,183,42,5250,2436,399,-266,4690424,178516,4511908,,,1156,2240,capture period,u_input_capture,Tiered,tight-bus-tiered-reflow
+registers,input,Panel sampler,10,2,20,0,386,-226,4518,1508,3010,,,26,24,local minimum,u_panel_sample,Tiered,tight-bus-tiered-reflow
+registers,input,Input latches,1,1,1,0,398,-225,1566,1566,0,,,,2240,capture period,u_panel_pulse,Tiered,tight-bus-tiered-reflow
+registers,control,Clock controller,480,137,12015,53745,-647,-525,1938152,62146,1876006,,,,70,raw period,u_clock_control,Tiered,tight-bus-tiered-reflow
+registers,control,Bus logic,201,23,3473,1150,-381,-216,2721032,98772,2622260,,,352,1594,local minimum,u_shell_logic,Tiered,tight-bus-tiered-reflow
+registers,memory,Cache controller,37,8,279,17,-152,-208,118966,10780,108186,,,56,269,local minimum,u_cache,Tiered,tight-bus-tiered-reflow
+registers,memory,RAM controller,53,9,432,45,-89,-198,176226,13630,162596,,,60,507,local minimum,u_ram,Tiered,tight-bus-tiered-reflow
+registers,memory,Flash controller,46,11,437,69,-36,-200,200888,13774,187114,,,61,397,local minimum,u_flash,Tiered,tight-bus-tiered-reflow
+registers,video,VRAM controller,48,10,439,41,508,-439,163899,12903,150996,,,58,349,local minimum,u_vram,Tiered,tight-bus-tiered-reflow
+registers,memory,8 KiB cache,386,16,6170,6,-165,-30,,,,5210752,,,3251,transaction minimum,cache,Tiered,tight-bus-tiered-reflow
+registers,memory,128 KiB RAM,387,31,11570,427,-165,-45,,,,72443784,,,3932,transaction minimum,ram,Tiered,tight-bus-tiered-reflow
+registers,memory,256 KiB flash,388,42,16197,99,-164,-74,,,,144046124,,,3809,transaction minimum,flash,Tiered,tight-bus-tiered-reflow
+registers,video,32 KiB VRAM,386,14,5399,5,-165,-28,,,,18449748,,,3604,transaction minimum,vram,Tiered,tight-bus-tiered-reflow
+registers,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,465,latch minimum,screen,Tiered,tight-bus-tiered-reflow
+registers,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,2086,input feedback,controls,Tiered,tight-bus-tiered-reflow
+registers,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel,Tiered,tight-bus-tiered-reflow
+registers,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,70,raw period,clock,Tiered,tight-bus-tiered-reflow
+registers,wires,Motherboard wiring,1243,473,309643,278296,-661,-547,,,,,75728114,,3605,longest wire,shell,Tiered,tight-bus-tiered-reflow
+registers,wires,Device wiring,509,161,43160,38789,-207,-128,,,,,12193732,,1727,longest wire,system_interconnect,Tiered,tight-bus-tiered-reflow
+registers,video,GPU command bank 1,14,98,1368,4,508,-527,700104,162940,537164,,,,3281,local minimum,u_gpu_queue_0,Tiered,tight-bus-tiered-reflow
+registers,video,GPU command bank 2,14,98,1368,4,508,-527,700104,162940,537164,,,,3771,local minimum,u_gpu_queue_1,Tiered,tight-bus-tiered-reflow
+registers,video,GPU command bank 3,14,98,1368,4,521,-527,700104,162940,537164,,,,3129,local minimum,u_gpu_queue_2,Tiered,tight-bus-tiered-reflow
+registers,video,GPU command bank 4,14,98,1368,4,521,-527,700104,162940,537164,,,,3585,local minimum,u_gpu_queue_3,Tiered,tight-bus-tiered-reflow
+registers,Union,Processor,883,271,100196,139097,-500,-367,,,,,,,,,processor,Tiered,tight-bus-tiered-reflow
+registers,Union,Video,721,571,68572,343119,-165,-538,,,,,,,,,video,Tiered,tight-bus-tiered-reflow
+registers,Union,Memory,389,194,24290,51176,-165,-208,,,,,,,,,memory,Tiered,tight-bus-tiered-reflow
+registers,Union,Input,616,344,17327,194577,26,-336,,,,,,,,,input,Tiered,tight-bus-tiered-reflow
+registers,Union,Control,691,523,15514,345879,-647,-525,,,,,,,,,control,Tiered,tight-bus-tiered-reflow
+registers,Union,Wires,1243,580,344448,376492,-661,-547,,,,,,,,,wires,Tiered,tight-bus-tiered-reflow
+registers,Union,Whole Pc,1303,580,412197,343543,-661,-547,,,,,,,,,whole_pc,Tiered,tight-bus-tiered-reflow
+registers,processor,CPU + SHA,849,114,83442,13344,-466,-326,45468593,819576,44649017,,,2012,9619,local minimum,u_cpu,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,processor,CPU register bank,10,3,29,1,-272,-90,163864,103278,60586,,,480,24,local minimum,u_registers,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,processor,Call stack,14,99,1368,18,-484,-322,700104,162940,537164,,,,10355,local minimum,u_call_stack,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,processor,Data stack,14,99,1368,18,-484,-322,700104,162940,537164,,,,6689,local minimum,u_data_stack,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,GPU,671,96,53001,11415,-164,-464,30713873,733097,29980776,,,1607,9282,local minimum,u_gpu,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,Display bridge,94,19,1361,425,22,-174,1053574,69590,983984,,,331,486,local minimum,u_display_bridge,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,input,Input queue,243,68,11957,4567,399,-326,9549651,178213,9371438,,,344,5232,local minimum,u_input,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,input,Input capture,183,42,5263,2423,399,-256,4690424,178516,4511908,,,1156,2048,capture period,u_input_capture,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,input,Panel sampler,10,3,30,0,386,-217,4518,1508,3010,,,26,24,local minimum,u_panel_sample,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,input,Input latches,1,2,2,0,398,-216,1566,1566,0,,,,2048,capture period,u_panel_pulse,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,control,Clock controller,246,137,9505,24197,-448,-467,1936404,62146,1874258,,,,64,raw period,u_clock_control,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,control,Bus logic,201,23,3520,1103,-381,-206,2721032,98772,2622260,,,352,1594,local minimum,u_shell_logic,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,memory,Cache controller,37,8,286,10,-69,-355,118966,10780,108186,,,56,269,local minimum,u_cache,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,memory,RAM controller,53,9,432,45,-89,-188,176226,13630,162596,,,60,507,local minimum,u_ram,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,memory,Flash controller,46,12,470,82,-36,-191,200888,13774,187114,,,61,397,local minimum,u_flash,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,VRAM controller,48,11,471,57,194,-358,163899,12903,150996,,,58,349,local minimum,u_vram,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,memory,8 KiB cache,387,15,5786,19,-119,-341,,,,5177984,,,3208,transaction minimum,cache,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,memory,128 KiB RAM,387,28,10798,38,-165,-49,,,,72378248,,,3384,transaction minimum,ram,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,memory,256 KiB flash,388,42,16197,99,-164,-77,,,,144046124,,,3621,transaction minimum,flash,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,32 KiB VRAM,387,14,5401,17,-119,-340,,,,18449748,,,3334,transaction minimum,vram,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,591,latch minimum,screen,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,1997,input feedback,controls,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,64,raw period,clock,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,wires,Motherboard wiring,1090,409,266727,179083,-510,-486,,,,,65784572,,2909,longest wire,shell,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,wires,Device wiring,481,402,43180,150182,-195,-369,,,,,11774030,,1396,longest wire,system_interconnect,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,GPU command bank 1,14,99,1369,17,508,-467,700104,162940,537164,,,,3140,local minimum,u_gpu_queue_0,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,GPU command bank 2,14,99,1369,17,508,-467,700104,162940,537164,,,,3538,local minimum,u_gpu_queue_1,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,GPU command bank 3,14,99,1368,18,521,-467,700104,162940,537164,,,,3043,local minimum,u_gpu_queue_2,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,video,GPU command bank 4,14,99,1368,18,521,-467,700104,162940,537164,,,,3356,local minimum,u_gpu_queue_3,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,Union,Processor,867,239,84839,122374,-484,-326,,,,,,,,,processor,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,Union,Video,699,500,62982,286518,-164,-467,,,,,,,,,video,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,Union,Memory,433,334,28570,116052,-165,-355,,,,,,,,,memory,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,Union,Input,616,334,17299,188445,26,-326,,,,,,,,,input,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,Union,Control,492,465,13051,215729,-448,-467,,,,,,,,,control,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,Union,Wires,1090,519,299438,266272,-510,-486,,,,,,,,,wires,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,Union,Whole Pc,1152,519,365130,232758,-510,-486,,,,,,,,,whole_pc,Stacked · 64 RT,tight-bus-local-stacked-reflow-through
+registers,processor,CPU + SHA,849,114,83442,13344,-466,-326,45468593,819576,44649017,,,2012,9619,local minimum,u_cpu,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,processor,CPU register bank,10,3,29,1,-272,-90,163864,103278,60586,,,480,24,local minimum,u_registers,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,processor,Call stack,14,99,1368,18,-484,-322,700104,162940,537164,,,,10354,local minimum,u_call_stack,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,processor,Data stack,14,99,1368,18,-484,-322,700104,162940,537164,,,,6850,local minimum,u_data_stack,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,GPU,671,96,53001,11415,-164,-464,30713873,733097,29980776,,,1607,9282,local minimum,u_gpu,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,Display bridge,94,19,1361,425,22,-174,1053574,69590,983984,,,331,486,local minimum,u_display_bridge,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,input,Input queue,68,243,11991,4533,514,-325,9549651,178213,9371438,,,344,5232,local minimum,u_input,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,input,Input capture,42,182,5292,2352,470,-324,4690424,178516,4511908,,,1156,2048,capture period,u_input_capture,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,input,Panel sampler,11,2,22,0,432,-250,4518,1508,3010,,,26,24,local minimum,u_panel_sample,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,input,Input latches,1,1,1,0,449,-249,1566,1566,0,,,,2048,capture period,u_panel_pulse,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,control,Clock controller,246,137,9505,24197,-448,-467,1936404,62146,1874258,,,,64,raw period,u_clock_control,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,control,Bus logic,201,23,3520,1103,-381,-206,2721032,98772,2622260,,,352,1594,local minimum,u_shell_logic,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,memory,Cache controller,37,8,286,10,-69,-355,118966,10780,108186,,,56,269,local minimum,u_cache,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,memory,RAM controller,53,9,432,45,-89,-188,176226,13630,162596,,,60,507,local minimum,u_ram,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,memory,Flash controller,46,12,470,82,-36,-191,200888,13774,187114,,,61,397,local minimum,u_flash,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,VRAM controller,48,11,471,57,194,-358,163899,12903,150996,,,58,349,local minimum,u_vram,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,memory,8 KiB cache,387,15,5786,19,-119,-341,,,,5177984,,,3208,transaction minimum,cache,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,memory,128 KiB RAM,387,28,10798,38,-165,-49,,,,72378248,,,3384,transaction minimum,ram,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,memory,256 KiB flash,388,42,16197,99,-164,-77,,,,144046124,,,3621,transaction minimum,flash,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,32 KiB VRAM,387,14,5401,17,-119,-340,,,,18449748,,,3334,transaction minimum,vram,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,320 × 180 display,84,2,108,60,0,31,,,,2371162,,,597,latch minimum,screen,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,input,Keyboard and controller,14,9,47,79,26,-1,,,,13260,,,1629,input feedback,controls,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,control,Debug panel,9,1,9,0,26,-9,,,,6024,,,,passive output,debug_panel,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,control,Oscillator,7,4,17,11,37,-6,,,,1485,,,64,raw period,clock,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,wires,Motherboard wiring,1075,409,266631,173044,-510,-486,,,,,65222432,,2910,longest wire,shell,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,wires,Device wiring,481,402,43183,150179,-195,-369,,,,,11773466,,1398,longest wire,system_interconnect,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,GPU command bank 1,14,99,1369,17,508,-467,700104,162940,537164,,,,3149,local minimum,u_gpu_queue_0,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,GPU command bank 2,14,99,1369,17,508,-467,700104,162940,537164,,,,3620,local minimum,u_gpu_queue_1,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,GPU command bank 3,14,99,1368,18,521,-467,700104,162940,537164,,,,3169,local minimum,u_gpu_queue_2,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,video,GPU command bank 4,14,99,1368,18,521,-467,700104,162940,537164,,,,3447,local minimum,u_gpu_queue_3,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,Union,Processor,867,239,84839,122374,-484,-326,,,,,,,,,processor,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,Union,Video,699,500,62982,286518,-164,-467,,,,,,,,,video,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,Union,Memory,433,334,28570,116052,-165,-355,,,,,,,,,memory,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,Union,Input,556,333,17353,167795,26,-325,,,,,,,,,input,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,Union,Control,492,465,13051,215729,-448,-467,,,,,,,,,control,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,Union,Wires,1075,519,299348,258577,-510,-486,,,,,,,,,wires,Rotated · 64 RT,tight-bus-local-side-reflow-through
+registers,Union,Whole Pc,1092,519,365700,201048,-510,-486,,,,,,,,,whole_pc,Rotated · 64 RT,tight-bus-local-side-reflow-through

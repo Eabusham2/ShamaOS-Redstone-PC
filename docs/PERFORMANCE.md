@@ -101,7 +101,8 @@ python -m pytest -q tests/test_cpu_pipeline.py tests/test_gpu_sparse.py \
 
 ## How the generator chooses a clock
 
-The oscillator emits a complete pulse every 70 redstone ticks. The input
+The reference oscillator takes 70 redstone ticks. A second physical ring
+uses 64 ticks together with its matching startup receiver. The input
 sampler uses this clock. The mailbox producer gets the first counter tap
 that satisfies its local register, feedback and hold requirements. The
 consumer runs on the core clock, so each fast core period must include
@@ -143,12 +144,22 @@ STEP paths. The memory test also checks the exact last safe tick and the
 first unsafe tick at a selected storage boundary.
 
 Look under `clock_profile` in the generated `wired-timing.json`. For a selected
-tap k, Turbo uses 70 × 2^(k+1) redstone ticks per core cycle, and Normal
+tap k, Turbo uses `raw_period_ticks × 2^(k+1)` redstone ticks per core cycle, and Normal
 uses twice that period. The report includes the limiting path, margins,
 trials, rejection reasons and separate raw and capture periods. The guard
 uses the Turbo interval even when the lever is off.
 
-| Example tap | Turbo ticks per cycle | Turbo time at 10 redstone ticks/s |
+The [64-tick hardware study](evidence/raw-clock/qualification.json) drove
+the complete raw counter, including all 337 register cells and all 64
+publications. The oscillator tests cover starting and stopping at every
+phase. The controller test includes both physical reset replies. At the
+1,190-tick power lead, the [startup replay](evidence/raw-clock/board-start.json)
+checked 4,974 captures across eleven registers. Minimum setup was eight ticks,
+exactly the cell requirement. Minimum hold was seven ticks, five above
+the requirement. The fixture supplies divider opportunities and a return
+ticket. It cannot establish a complete boot.
+
+| Example tap on the 70-tick oscillator | Turbo ticks per cycle | Turbo time at 10 redstone ticks/s |
 |---|---:|---:|
 | 9 | 71,680 | 1 h 59 min 28 s |
 | 12 | 573,440 | 15 h 55 min 44 s |
