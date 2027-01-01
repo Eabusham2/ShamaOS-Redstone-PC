@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from . import bounded_checkpoint as cp, machine_build as machine
 from . import generator, placement_restart as restart, system_build as system
 from .component_build import place_component
-from .hardware.clock import RAW_PERIOD, oscillator_half_period
+from .hardware.clock import RAW_PERIOD, PROFILE_58, oscillator_half_period
 from .hardware.clock_control import place_clock_control
 from .hardware.local_router import ClockCapacityError
 from .hardware.partition_placement import PlacementError
@@ -73,7 +73,7 @@ def map_for(maps,name,mode):
 
 def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve,
               fold=False, middle=False, narrow_clock=False, tall_clock=False, pin_array=False, dense=False,
-              library=None, export=None, processor_rows=False, interior_rows=False, raw_period_ticks=RAW_PERIOD):
+              library=None, export=None, processor_rows=False, interior_rows=False, raw_period_ticks=RAW_PERIOD,return_clock=False):
     settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
     if top=="shama_register_bank":
         return place_register_bank(**settings)
@@ -83,7 +83,7 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
     if top=="shama_clock_control":
         return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
             compact_clock=mode!="reference",narrow_clock=narrow_clock,tall_clock=tall_clock,
-            raw_period_ticks=raw_period_ticks,
+            raw_period_ticks=raw_period_ticks,return_clock=return_clock,
             origin=Vec3(0,geometry.surface_y+1,0),**settings)
     options = dict(dense=dense,center=center,fold=fold,middle=middle,pin_array=pin_array,
                    processor_rows=processor_rows,interior_rows=interior_rows)
@@ -230,6 +230,9 @@ def load_choice(config,root):
         tall = row.get("tall_clock",False)
         period = row["clock"].get("raw_period_ticks",RAW_PERIOD)
         oscillator_half_period(period)
+        folded_return = row.get('return_clock',False)
+        if type(folded_return) is not bool or folded_return and (not tall or period!=PROFILE_58):
+            return None
         if period!=RAW_PERIOD and not tall:
             return None
         if "seed" in row and InputSchedule(**row["seed"]).raw_period_ticks!=period:
@@ -283,6 +286,7 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                                  processor_rows=name in row.get("processor_rows",()),reserve=reserve,
                                  interior_rows=name in row.get("interior_rows",()),
                                  raw_period_ticks=row["clock"].get("raw_period_ticks",RAW_PERIOD),
+                                 return_clock=row.get("return_clock",False),
                                  dense=name in row["dense"],library=library)
                 size = part.bounds.size
                 parts[name] = part
@@ -292,7 +296,7 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                                        row.get("fold",[]),row.get("middle",[]),row.get("narrow_clock",False),
                                        row.get("tall_clock",False),row.get("pin_arrays",[]),row.get("processor_rows",[]),
                                        row.get("interior_rows",[]),
-                                       row["clock"].get("raw_period_ticks",RAW_PERIOD),row.get("seed")])
+                                       row["clock"].get("raw_period_ticks",RAW_PERIOD),row.get("return_clock",False),row.get("seed")])
             output.mkdir(exist_ok=True,parents=True)
             # Retiming can shorten data trunks on the already placed board.
             # Seed the original search and rerun it with its frozen geometry.

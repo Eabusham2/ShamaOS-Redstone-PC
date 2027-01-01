@@ -198,9 +198,10 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         # Interleave the data and call stack decoders in the upper
         # opening. Their storage cells and control towers stay separate.
         start,lower,step = (3075,237,16) if band.east else (328,233,17)
+        start_z = 245 if getattr(parts["u_clock_control"],"return_clock",False) else 574
         for i,key in enumerate(("call_stack","data_stack")):
             depth = parts["u_"+key].bounds.size.z
-            place(key,cx+start+16*i,cz-clock.z+574+depth,lower+step*i)
+            place(key,cx+start+16*i,cz-clock.z+start_z+depth,lower+step*i)
         gpu = place("gpu",band.gpu_x,band.gpu_z)
         if band.queue:
             qx,y,qz,rise = band.queue

@@ -428,7 +428,15 @@ def _check_step_source(controller):
                                 COMPACT_SHA, check_step_corridors, check_compact_step)
 
     layout = controller.manifest()["layout_sha256"]
-    if getattr(controller, "tall_clock", False):
+    if getattr(controller, "return_clock", False):
+        from .clock import PROFILE_58
+        from .clock_control import RETURN_SHA, TALL_TEMPLATE
+        from .clock_return import check_return_step
+        if (not controller.folded or not controller.compact_clock or controller.narrow_clock
+                or not controller.tall_clock or controller.raw_period_ticks!=PROFILE_58 or layout!=RETURN_SHA):
+            raise ValueError("STEP phase requires the pinned 58-tick return controller")
+        layout = check_return_step(TALL_TEMPLATE.read_bytes(),controller.layout)
+    elif getattr(controller, "tall_clock", False):
         from .clock_control import TALL_SHA, COMPACT_TEMPLATE
         from .clock_height import check_tall_step
         if not controller.folded or not controller.compact_clock or controller.narrow_clock or layout!=TALL_SHA:

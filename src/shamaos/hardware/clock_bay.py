@@ -34,6 +34,17 @@ def protected_boxes(box, *, east=False, approach=False):
              Box(Vec3(free.min.x,a.y,z),Vec3(free.max.x,free.min.y-1,b.z)))
 
 
+def _north_access(box):
+    """Expose only the verified recess used by the stack address contacts."""
+    wall,*rest = protected_boxes(box)
+    a,b = wall.min,wall.max
+    return (Box(a,Vec3(b.x,b.y,a.z+127)),
+            Box(a.offset(dz=128),Vec3(a.x+284,b.y,b.z)),
+            Box(a.offset(903,0,128),b),
+            Box(a.offset(285,0,128),a.offset(902,221,199)),
+            *rest)
+
+
 def _inside(p,box):
     return (box.min.x<=p.x<=box.max.x and box.min.y<=p.y<=box.max.y and box.min.z<=p.z<=box.max.z)
 
@@ -43,19 +54,29 @@ def _check_packed(controller,counter,east):
     """Scan both immutable templates once, including supports and turns."""
     from . import clock_control as clock, raw_counter as raw, speed_selector
 
-    bounds = Box(Vec3(3275,-60,3717),Vec3(7194,281,5886))
+    shorter = sha256(controller).hexdigest()==clock.RETURN_SHA
+    if shorter and (east or sha256(counter).hexdigest()!=raw.TALL_58_SHA):
+        raise ValueError("the return clock has only a west stack bay")
+    bounds = Box(Vec3(3275,-60,3717),Vec3(7194,281,5533 if shorter else 5886))
     guard = padded(opening(bounds,east=east))
+    # A wire-only recess behind the existing upper opening. The west
+    # edge retains the full height of the timing lines at X+281.
+    recess = padded(Box(bounds.min.offset(285,222,128),bounds.min.offset(902,341,199)))
     lo,hi = guard.min,guard.max
     extra = opening(bounds,east=east,approach=True)
     rails = {}
     for blob,source in ((controller,clock),(counter,raw)):
-        allowed = (raw.TALL_SHA,raw.TALL_58_SHA) if source is raw else (clock.TALL_SHA,)
+        allowed = ((raw.TALL_SHA,raw.TALL_58_SHA) if source is raw
+                   else (clock.RETURN_SHA if shorter else clock.TALL_SHA,))
         if sha256(blob).hexdigest() not in allowed:
             raise ValueError("stack bay requires both pinned tall clock templates")
         head,records = lzma.decompress(blob).split(b"\n",1)
         if len(records)!=json.loads(head)["assigned"]*source.RECORD.size:
             raise ValueError("truncated clock in stack bay check")
         for x,y,z,_ in source.RECORD.iter_unpack(records):
+            if (shorter and recess.min.z<=z<=recess.max.z and y>=recess.min.y
+                    and _inside(Vec3(x,y,z),recess)):
+                raise ValueError("clock return intrudes into the north stack approach")
             if lo.x<=x<=hi.x and lo.y<=y<=hi.y and lo.z<=z<=hi.z:
                 raise ValueError("clock block enters the protected stack bay")
             if east and extra.min.x<=x<=extra.max.x and y>=extra.min.y and extra.min.z<=z<lo.z:
@@ -90,14 +111,14 @@ def check_bay(control):
     return tuple(Box(control.point((x,y,z)),control.point((last,y,z))) for x,y,z,last in rails)
 
 
-def counter_interface(counter, interface, *, east, rails):
+def counter_interface(counter, interface, *, east, rails, return_clock=False):
     """Split only the primary obstacle and rebind the affected terminal owners."""
     from .clock_height import counter_boxes
 
     primary = counter_boxes(counter)[0]
     if interface.obstacle_bounds[0]!=primary:
         raise ValueError("missing primary clock reservation")
-    regions = protected_boxes(primary,east=east,approach=True)
+    regions = _north_access(primary) if return_clock else protected_boxes(primary,east=east,approach=True)
     owners = dict(interface.endpoint_bounds)
     for p,owner in owners.items():
         if owner==primary:

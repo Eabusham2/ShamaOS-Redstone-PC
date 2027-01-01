@@ -243,10 +243,12 @@ def _check(traces,probes,lead,width):
     return regs
 
 
-def compare(mapped,runner,lead,reset_width=94):
+def compare(mapped,runner,lead,reset_width=94,*,return_clock=False):
     control = clock.place_clock_control(mapped,clock_control_artifacts(mapped),tall_clock=True,
-                                        raw_period_ticks=PROFILE_58)
+                                        raw_period_ticks=PROFILE_58,return_clock=return_clock)
     proof = clock.check_clock_rate(control,PROFILE_58)
+    if return_clock:
+        proof["return_routing_sha256"] = control.manifest()["layout_sha256"]
     _check_step_source(control)
     with TemporaryDirectory() as directory:
         stream,events = Path(directory)/"island.jsonl",Path(directory)/"events.json"
@@ -281,9 +283,10 @@ if __name__=="__main__":
     parser.add_argument("--mapped",type=Path,required=True)
     parser.add_argument("--runner",type=Path,required=True)
     parser.add_argument("--power-lead",type=int,required=True)
+    parser.add_argument("--return-clock",action="store_true",help="Use the folded south return wiring")
     parser.add_argument("--reset-width",type=int,default=94,choices=(94,119))
     parser.add_argument("--report",type=Path,required=True)
     args = parser.parse_args()
-    data = compare(args.mapped,args.runner.resolve(),args.power_lead,args.reset_width)
+    data = compare(args.mapped,args.runner.resolve(),args.power_lead,args.reset_width,return_clock=args.return_clock)
     args.report.parent.mkdir(exist_ok=True,parents=True)
     args.report.write_text(json.dumps(data,indent=2,sort_keys=True)+"\n")

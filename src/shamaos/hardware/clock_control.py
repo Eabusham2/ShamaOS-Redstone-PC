@@ -47,16 +47,23 @@ COMPACT_BLOCKS_SAVED = FOLDED_BLOCKS_SAVED + 128
 TALL_BLOCKS_SAVED = COMPACT_BLOCKS_SAVED - 532
 TALL_TEMPLATE = TEMPLATE.with_name("tall_clock_control.blocks.xz")
 TALL_SHA = "9f9312c57954c4fa29c16c1241e0730aef07956ae9815df011042f35e406a7f9"
+RETURN_TEMPLATE = TEMPLATE.with_name("return_clock_control.blocks.xz")
+RETURN_SHA = "a2f6302a697ef926dd4d10753aa97b8d0984e3a2d5bff349e2c697cea54c45da"
+RETURN_BLOCKS_SAVED = 7072
 COUNTER_ACCESS = 128
 # The compact western bay stays 15 blocks behind the receipt crossing
 # at Z4600. East and uncovered taps still keep their full stair strip.
 SHELF_ACCESS = 32
 
 
-def _layout(folded, compact_clock, tall_clock=False):
+def _layout(folded, compact_clock, tall_clock=False, return_clock=False):
+    if type(return_clock) is not bool or (return_clock and not tall_clock):
+        raise ValueError("return routing requires the tall controller")
     if tall_clock:
         if not (folded and compact_clock):
             raise ValueError("tall clock requires the compact folded source")
+        if return_clock:
+            return RETURN_TEMPLATE, RETURN_SHA
         return TALL_TEMPLATE, TALL_SHA
     if compact_clock:
         if not folded:
@@ -575,6 +582,7 @@ class ClockControlPartition:
     raw_period_ticks: int = RAW_PERIOD
     stack_bay: bool = False
     east_stack_bay: bool = False
+    return_clock: bool = False
     top = TOP
 
     @property
@@ -671,7 +679,8 @@ class ClockControlPartition:
         if getattr(self,"stack_bay",False):
             from .clock_bay import check_bay, counter_interface
             rails = check_bay(self)
-            return counter_interface(child,interface,east=self.east_stack_bay,rails=rails)
+            return counter_interface(child,interface,east=self.east_stack_bay,rails=rails,
+                                     return_clock=self.return_clock)
         if getattr(self,"tall_clock",False) or not self.share_counter_space:
             return interface
         raw = child.bounds
@@ -745,6 +754,8 @@ class ClockControlPartition:
         return updated
 
     def audit(self):
+        if self.return_clock and (self.raw_period_ticks!=PROFILE_58 or self.east_stack_bay):
+            raise ValueError("return routing requires the 58-tick pose without the east stack bay")
         if (type(self.stack_bay) is not bool or type(self.east_stack_bay) is not bool
                 or self.east_stack_bay and not self.stack_bay):
             raise ValueError("east stack bay requires the stack bay option")
@@ -761,7 +772,7 @@ class ClockControlPartition:
                 or type(parts["u_startup"]) is not startup
                 or parts["u_raw_counter"].raw_period_ticks!=self.raw_period_ticks):
             raise ValueError("clock period differs from its physical startup or raw counter")
-        if sha256(self.layout).hexdigest() != _layout(self.folded,self.compact_clock,self.tall_clock)[1]:
+        if sha256(self.layout).hexdigest() != _layout(self.folded,self.compact_clock,self.tall_clock,self.return_clock)[1]:
             raise ValueError("clock-control layout differs from its recorded placement")
         if self.compact_clock:
             with lzma.open(BytesIO(self.layout),"rb") as stream:
@@ -912,6 +923,8 @@ class ClockControlPartition:
                 **({"stack_bay": True, "east_stack_bay": self.east_stack_bay,
                     "collision_boxes": [asdict(b) for b in self.collision_boxes]}
                    if self.stack_bay else {}),
+                **({"return_clock":True,"return_routing":self.metadata["return_routing"]}
+                   if self.return_clock else {}),
                 "compact_controller_corridors": self.metadata.get("corridors"),
                 "compact_controller_runtime_verified": False,
                 "counter_underpass": self.counter_underpass,
@@ -919,7 +932,7 @@ class ClockControlPartition:
                 "cell_count": len(self.cell_types), "wrapper_net_count": self.wrapper_net_count,
                 "net_count": self.wrapper_net_count+sum(child["net_count"] for child in children.values()),
                 "routing_tracks": sum(child["routing_tracks"] for child in children.values())+len(self.metadata["external_routes"]),
-                "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock,self.tall_clock)[1],
+                "mapped_source_sha256": self.source_digest, "layout_sha256": _layout(self.folded,self.compact_clock,self.tall_clock,self.return_clock)[1],
                 **({"tall_clock":True,"counter_layout_sha256":children["u_raw_counter"]["layout_sha256"],
                     "control_overpass":self.metadata["overpass"]} if self.tall_clock else {}),
                 **({"narrow_clock":True,"counter_layout_sha256":raw_counter.NARROW_SHA}
@@ -971,7 +984,7 @@ class ClockControlPartition:
                 chunks.add((block.pos.x//16, block.pos.z//16))
         expected = LITERAL_BLOCKS + speed_selector.NET_BLOCKS - COUNTER_BLOCKS + dict(self.children)["u_raw_counter"].literal_blocks
         if self.tall_clock:
-            expected -= TALL_BLOCKS_SAVED
+            expected -= TALL_BLOCKS_SAVED + (RETURN_BLOCKS_SAVED if self.return_clock else 0)
         elif self.folded:
             expected -= COMPACT_BLOCKS_SAVED if self.compact_clock else FOLDED_BLOCKS_SAVED
         if total != expected or routes+len(positions) != total:
@@ -986,7 +999,7 @@ class ClockControlPartition:
 
 def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum_y=285,
                         folded=False, compact_clock=False, narrow_clock=False, tall_clock=False,
-                        raw_period_ticks=RAW_PERIOD):
+                        raw_period_ticks=RAW_PERIOD, return_clock=False):
     from ..bounded_system import place_startup_control, place_step_control
 
     oscillator_half_period(raw_period_ticks)
@@ -1002,11 +1015,16 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     source_identity = _identity(source)
     module, description = load_mapped_module(source, TOP)
     net_count = _binding(module)
-    template, digest = _layout(folded,compact_clock,tall_clock)
+    template, digest = _layout(folded,compact_clock,tall_clock,return_clock)
+    if return_clock and raw_period_ticks!=PROFILE_58:
+        raise ValueError("return routing requires the 58-tick tall controller")
     layout = template.read_bytes()
     if sha256(layout).hexdigest() != digest:
         raise ValueError("clock-control layout differs from its recorded placement")
-    if tall_clock:
+    if return_clock:
+        from .clock_return import check_return_step
+        check_return_step(TALL_TEMPLATE.read_bytes(),layout)
+    elif tall_clock:
         from .clock_height import check_tall_step
         check_tall_step(COMPACT_TEMPLATE.read_bytes(),layout)
     elif compact_clock:
@@ -1047,7 +1065,8 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     result = ClockControlPartition(source, description["container_sha256"], source_identity,
                                    tuple(placed), layout, metadata, delta, surface_y, maximum_y, net_count,
                                    folded=folded, compact_clock=compact_clock, narrow_clock=narrow_clock,
-                                   tall_clock=tall_clock, raw_period_ticks=raw_period_ticks)
+                                   tall_clock=tall_clock, raw_period_ticks=raw_period_ticks,
+                                   return_clock=return_clock)
     result.audit()
     return result
 
