@@ -1,0 +1,45 @@
+{
+  "backend": "interpreted",
+  "branch_x": [
+    -6169,
+    -4099
+  ],
+  "case_sha256": "c5f47e9668753f93aa1b4467f0d67e2b605f625873e69b158940bedf7f897ada",
+  "checked_lead_inventories": 849,
+  "complete_machine_runtime_verified": false,
+  "contact_count": 849,
+  "exercises": [
+    "three concurrent reads",
+    "bypass",
+    "hold",
+    "trap replacement",
+    "clear"
+  ],
+  "full_shell_timing_verified": false,
+  "horizontal_prefix_steps": 504099,
+  "initial_and_final_words_zero": true,
+  "inputs": 241,
+  "landing_and_pin_z": [
+    562,
+    754
+  ],
+  "outputs_checked_per_phase": 608,
+  "parallel_round_writes": 2,
+  "pending_ticks": false,
+  "phase_ticks": 420,
+  "placements": 1197532,
+  "revision": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "runtime": "MCHPRS redstone",
+  "scalar_destinations": 15,
+  "schema": "shamaos-register-leads-v1",
+  "scope": "Full register bank to isolated probe pads. No CPU, other shell nets or Minecraft save.",
+  "status": "passed",
+  "steps": 60,
+  "test_pad_separation": 14,
+  "test_pad_wire_ticks": [
+    14,
+    115
+  ],
+  "ticks": 25620,
+  "unique_blocks": 1195834
+}

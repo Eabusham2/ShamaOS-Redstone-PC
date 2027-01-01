@@ -151,7 +151,7 @@ def _parallel_outputs(bank, points, columns, branch_y, pool, boxes, center):
 
 
 def plan_register_prefixes(bank: RegisterBank, *, branch_y: int, pool=None, boxes=None, split=True,
-                           parallel=False):
+                           parallel=False, compact=False):
     """Reserve every endpoint's complete escape, ahead of any external trunks.
 
     Reserve the east-facing outputs first. On each face the outermost
@@ -164,6 +164,11 @@ def plan_register_prefixes(bank: RegisterBank, *, branch_y: int, pool=None, boxe
         raise ValueError("insufficient headroom above register bank")
     if parallel and not (split and bank.local_writes and bank.centered_clock):
         raise ValueError("parallel outputs require a centered shared-write register file")
+    if compact and (not parallel or pool is None):
+        raise ValueError("compact register exits require the shared reservation pool")
+    if compact:
+        from .register_leads import compact_register_prefixes
+        return compact_register_prefixes(bank, branch_y, pool, boxes if boxes is not None else (bank.bounds,))
     access = bank.access_faces()
     points = set(access)
     if pool is None:

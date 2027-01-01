@@ -24,6 +24,9 @@ def _shift_logic(logic, offset):
     move = lambda p: p.offset(offset.x, 0, offset.z)
     old = logic.shell.wiring
     tile = translate_tile(old.tile, offset)
+    from .hardware.register_leads import RegisterShellTile
+    if type(old.tile) is RegisterShellTile:
+        tile = RegisterShellTile(**vars(tile))
     loads = {move(p): load for p, load in old.loads.items()}
     if check_clock_arrivals(tile, loads, step="step" in old.timing) != old.timing:
         raise ValueError("wire delays changed when aligning the machine")

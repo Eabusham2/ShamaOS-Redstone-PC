@@ -92,6 +92,7 @@ class FabricRoutes:
 
     def _legs(self, net, z, path):
         """Use exactly the same path and transition orientation for either inventory."""
+        from .register_leads import RegisterEscape
         component = f"{self.component}:{net.name}"
         direct = net.source in self.direct
         lower = net.name in self.lowered
@@ -108,7 +109,8 @@ class FabricRoutes:
             escape = self.escapes[point]
             branch = Vec3(escape.branch_x, self.branch_y, z if direct else z - (5 if lower else 4)*escape.branch_direction)
             trunk = Vec3(escape.branch_x, self.branch_y-4 if lower else self.trunk_y, z)
-            prefix = path(point, escape.escape_z, branch.x, branch.y, branch.z,
+            render = escape.bind(path) if isinstance(escape, RegisterEscape) else path
+            prefix = render(point, escape.escape_z, branch.x, branch.y, branch.z,
                 source=(i == 0) != net.wired_or, component=component,
                 escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z,
                 branch_direction=escape.branch_direction)
@@ -267,6 +269,15 @@ def _check_upper(plan, obstacles, boxes):
     if not obstacles and not boxes:
         return
 
+    # A crossing incline contributes many occupied blocks at different
+    # X coordinates. A Z branch can only touch its own column or one
+    # neighbor. Likewise an X trunk can only touch three rows. Restrict
+    # the search, then apply the full support, head and signal checks.
+    by_x, by_z = defaultdict(list), defaultdict(list)
+    for block in obstacles:
+        by_x[block.pos.x].append(block)
+        by_z[block.pos.z].append(block)
+
     def check(x0, x1, y, z0, z1, *, climbs=False):
         left, right = sorted((x0, x1))
         low, high = sorted((z0, z1))
@@ -275,7 +286,13 @@ def _check_upper(plan, obstacles, boxes):
                     and left <= box.max.x + 1 and right >= box.min.x - 1
                     and low <= box.max.z + 1 and high >= box.min.z - 1):
                 raise ValueError(f"upper route enters component keepout {box}")
-        for block in obstacles:
+        if left == right:
+            lanes, axis = by_x, left
+        elif low == high:
+            lanes, axis = by_z, low
+        else:
+            raise ValueError("upper wire must be axis aligned")
+        for block in chain(lanes.get(axis-1,()),lanes.get(axis,()),lanes.get(axis+1,())):
             p = block.pos
             distance = max(0, left - p.x, p.x - right) + max(0, low - p.z, p.z - high)
             if (distance == 0 and (p.y == y or (climbs and p.y == y + 1)

@@ -312,6 +312,7 @@ def _endpoint_inventory(endpoint, escape_z, branch_x, branch_y, track_z, *, sour
 
 
 def _tile_inventory(tile: LocalTile):
+    from .register_leads import RegisterEscape
     yield from tile.physical._iter_local_placements('local-tile')
     overrides = _RouteOverrides(tile.overrides)
     for net in tile.physical.nets:
@@ -336,7 +337,8 @@ def _tile_inventory(tile: LocalTile):
             escape = tile.escapes[endpoint.pos]
             branch = Vec3(escape.branch_x, tile.branch_y, track_z - tile.turn_length(net.bit)*escape.branch_direction)
             trunk = Vec3(escape.branch_x, level, track_z)
-            for operation in _endpoint_inventory(endpoint.pos, escape.escape_z, escape.branch_x,
+            emit = escape.bind(_endpoint_inventory) if isinstance(escape, RegisterEscape) else _endpoint_inventory
+            for operation in emit(endpoint.pos, escape.escape_z, escape.branch_x,
                     tile.branch_y, branch.z, source=source, component=component,
                     escape_x=escape.escape_x, wall_lead_z=escape.wall_lead_z,
                     branch_direction=escape.branch_direction, early_rise=escape.early_rise):

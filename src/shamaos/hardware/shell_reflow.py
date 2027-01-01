@@ -194,6 +194,7 @@ def _prefixes(plan, routing):
     intervals separately so releasing one such column never releases an
     unrelated wire. The masks below retain every flat lead at its true Y.
     """
+    from .register_leads import RegisterEscape
     pool = _PrefixReservations(plan.escapes, routing.obstacles)
     guard = pool.blocked_wires
     # This index includes all terminals and active obstacles as well.
@@ -208,6 +209,10 @@ def _prefixes(plan, routing):
         if arm.escape_x is None:
             guard.update_z(point, *sorted((point.z,arm.escape_z)))
             start = Vec3(point.x,point.y,arm.escape_z)
+        if isinstance(arm, RegisterEscape):
+            foot = arm.foot(plan.branch_y)
+            guard.update_x(start, *sorted((start.x,foot.x)))
+            start = foot
         path = _escape_points(start, arm.escape_z, arm.branch_x, plan.branch_y, arm.escape_x)
         pool.heads.update(_climb_headroom(path))
         guard.update(path)

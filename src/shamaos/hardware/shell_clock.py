@@ -457,7 +457,9 @@ def _program_shell(physical, partitions, routes):
     indices = {n.bit: (z - base)//pitch for n, z in zip(physical.nets, routes.track_zs, strict=True)}
     if len(indices) != len(routes.nets):
         raise ValueError("duplicate shell bit")
-    original = LocalTile(physical, dict(routes.escapes), indices, base, routes.branch_y, routes.trunk_y)
+    from .register_leads import RegisterEscape, RegisterShellTile
+    cls = RegisterShellTile if any(isinstance(e, RegisterEscape) for e in routes.escapes.values()) else LocalTile
+    original = cls(physical, dict(routes.escapes), indices, base, routes.branch_y, routes.trunk_y)
     loads = clock_loads(physical, partitions)
     step = physical.top == "shama_soc" and "u_clock_control" in partitions
     if step:

@@ -132,7 +132,8 @@ class ChunkFootprint:
 
     def add_tile(self, tile, offset=Vec3(0, 0, 0)):
         dx, dz = offset.x, offset.z
-        if (type(tile) is not LocalTile or any(block is not None and block.name == "minecraft:air"
+        from .hardware.register_leads import RegisterShellTile
+        if (type(tile) not in (LocalTile, RegisterShellTile) or any(block is not None and block.name == "minecraft:air"
                                              for block in tile.overrides.values())):
             # Custom emitters and erased positions need literal handling.
             for p in tile.iter_placements():
