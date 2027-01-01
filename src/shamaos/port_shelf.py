@@ -151,9 +151,20 @@ def processor_row_root(ctx, graph, aligned, ceiling, name):
                          _timing(ctx.plan, aligned, name))
 
 
-def _checked_rows(ctx, graph, aligned, ceiling, name, prior, timing):
+def interior_row_root(ctx, graph, processor, ceiling, name):
+    """Consume a private processor-row tree after auditing its actual interface."""
+    part = BoundedPartition(graph, ctx.plan, processor, ctx.minimum_y-1, ceiling)
+    part.audit()
+    return _checked_rows(ctx, graph, processor, ceiling, name, io._measure(processor),
+                         _timing(ctx.plan, processor, name), interior=True)
+
+
+def _checked_rows(ctx, graph, aligned, ceiling, name, prior, timing, *, interior=False):
     """Compare against the audited aligned candidate, including port projections."""
-    from .hardware.processor_array import connect
+    if interior:
+        from .hardware.interior_rows import connect
+    else:
+        from .hardware.processor_array import connect
     part = BoundedPartition(graph, ctx.plan, aligned, ctx.minimum_y-1, ceiling)
     clocks = part.input_clock_loads()
     size = aligned.bounds.size
@@ -170,11 +181,15 @@ def _checked_rows(ctx, graph, aligned, ceiling, name, prior, timing):
             or clocks.keys() != arrivals.keys() or any(arrivals[k][1] != count or arrivals[k][0] > delay
                                                      for k, (delay, count) in clocks.items())):
         raise PlacementError("processor rows lost load or timing margin")
-    candidate.packing.update(pin_array_occupied_chunks=prior[0], pin_array_blocks=prior[1])
+    if interior:
+        candidate.packing.update(processor_occupied_chunks=prior[0], processor_blocks=prior[1])
+    else:
+        candidate.packing.update(pin_array_occupied_chunks=prior[0], pin_array_blocks=prior[1])
     return candidate, cost, updated
 
 
-def _compact(pins, name, *, fold=False, middle=False, pin_array=False, processor_rows=False):
+def _compact(pins, name, *, fold=False, middle=False, pin_array=False,
+             processor_rows=False, interior_rows=False):
     graph, plan = restart.load_plan(pins["mapped"],pins["mapped_sha256"],pins["top"],
                                     pins["graph_plan"],pins["graph_plan_sha256"])
     artifact = Path(pins["artifact"])
@@ -232,6 +247,9 @@ def _compact(pins, name, *, fold=False, middle=False, pin_array=False, processor
         trial, after, verified = pin_array_root(ctx, graph, trial, roof, name)
         if processor_rows:
             trial, after, verified = _checked_rows(ctx, graph, trial, roof, name, after, verified)
+            if interior_rows:
+                trial, after, verified = _checked_rows(ctx, graph, trial, roof, name, after, verified,
+                                                       interior=True)
     else:
         after = io._measure(trial)
     if after[1]>=prior[1] or after[0]>prior[0] or after[2]>prior[2] or (
@@ -257,9 +275,11 @@ def _compact(pins, name, *, fold=False, middle=False, pin_array=False, processor
 
 
 def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle=False,
-             pin_array=False, processor_rows=False):
+             pin_array=False, processor_rows=False, interior_rows=False):
     """Return new inputs for seal_placement. Never change the producer's files."""
     from .hardware.array_fold import valid_folds
+    if type(interior_rows) is not bool or (interior_rows and processor_rows is not True):
+        raise ValueError("interior rows require checked processor rows")
     if type(processor_rows) is not bool or (processor_rows and pin_array is not True):
         raise ValueError("processor rows require an aligned pin array")
     if type(pin_array) is not bool or (pin_array and (middle is not True or name not in ("u_cpu", "u_gpu"))):
@@ -280,7 +300,7 @@ def recenter(pins, name, destination, *, reserve_bytes=8<<30, fold=False, middle
         cp.verify_files(sources)
         try:
             result = _compact(pins,name,fold=fold,middle=middle,pin_array=pin_array,
-                              processor_rows=processor_rows)
+                              processor_rows=processor_rows, interior_rows=interior_rows)
         except ClockCapacityError as error:
             raise PlacementError("new clock contact has no safe matched path") from error
         restart._publish(target,lambda stream:ChunkedWriter(stream,protocol=5).dump(result),reserve_bytes)

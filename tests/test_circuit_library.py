@@ -72,7 +72,10 @@ def test_processor_rows_are_bound_to_the_lowered_design_and_recipe(tmp_path,name
     options = dict(dense=False,center=False,fold=True,middle=True,pin_array=True)
     top = "shama_"+name[2:]
     expected = library.entries[name]["identity"]
-    assert _identity(source,name,top,path,processor_rows=True,**options)[0]==expected
+    assert _identity(source,name,top,path,processor_rows=True,interior_rows=True,**options)[0]==expected
+    assert _identity(source,name,top,path,processor_rows=True,**options)[0]!=expected
+    with pytest.raises(ValueError,match="interior"):
+        _identity(source,name,top,path,interior_rows=True,**options)
     assert _identity(source,name,top,path,**options)[0]!=expected
     assert header["inventory"]["minimum_ticks"] < (10544 if name=="u_cpu" else 9839)
     for invalid in (dict(fold=False),dict(middle=False),dict(dense=True),dict(pin_array=False)):

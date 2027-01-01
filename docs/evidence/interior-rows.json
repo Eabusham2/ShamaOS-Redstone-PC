@@ -1,0 +1,597 @@
+{
+  "processors": {
+    "u_cpu": {
+      "earlier": {
+        "status": "passed",
+        "aligned_geometry": "5fe828aa9af53b3e731fd76095681930fba9d589052780289f17d5ffb8efe4bb",
+        "geometry": "7890f6b1d21ffc52d5f46473a32fbcb946996534dfe6509008a6fb1c759d27fd",
+        "map": "47b32a7f3af8a100df87fb35695a1870314d1fc0c4e1b87505b83c3a3014cb87",
+        "plan_sha256": "acbc553302496cf5b59b45e622edf2074cde7c1e7a1e60a4bebc96fa1b41177f",
+        "blocks": 47128693,
+        "bounds": {
+          "min": {
+            "x": 0,
+            "y": -60,
+            "z": 0
+          },
+          "max": {
+            "x": 13568,
+            "y": 285,
+            "z": 1826
+          }
+        },
+        "footprint": {
+          "occupied_horizontal_chunks": 85995,
+          "occupied_regions": 108,
+          "minimum_anvil_bytes": 353120256,
+          "chunk_width": 849,
+          "chunk_depth": 115,
+          "chunk_x_min": 0,
+          "chunk_x_max": 848,
+          "chunk_z_min": 0,
+          "chunk_z_max": 114
+        },
+        "native_blocks": 819576,
+        "registers": 2012,
+        "clock": "{('clk', 0): (1544, 2012)}",
+        "local_minimum_ticks": 9917,
+        "hold_margin_ticks": 22,
+        "ports": 1388,
+        "translation_z": -489,
+        "prior_clock": "{('clk', 0): (1668, 2012)}",
+        "earlier_size": {
+          "x": 13569,
+          "y": 346,
+          "z": 2316
+        },
+        "size": {
+          "x": 13569,
+          "y": 346,
+          "z": 1827
+        },
+        "core": {
+          "horizontal_layout": "processor-rows",
+          "row_gap": 91,
+          "horizontal_columns": 2,
+          "estimated_trunk_span": 3273697,
+          "child_order": [
+            282,
+            112,
+            367,
+            197
+          ],
+          "export_apron": 84,
+          "raised_contact_y": 257,
+          "route_height": 10,
+          "level_exports": 695,
+          "dense_prefixes": true,
+          "direct_data_runs": 695,
+          "folded_data_trunks": 0,
+          "shortened_data_trunks": 1514,
+          "clock_return_saved": 168,
+          "interior_turns": 1213,
+          "interior_data_tracks": 1140
+        },
+        "clock_moves": {
+          "282": 164,
+          "112": 304,
+          "367": 132,
+          "197": 304
+        },
+        "metadata": {
+          "horizontal_layout": "pin-array",
+          "io_row_clearance": 32,
+          "export_apron": 28,
+          "pin_pitch": 8,
+          "inward_stairs": true,
+          "original_io_egress_ports": 1388,
+          "raised_contact_y": 275,
+          "route_height": 10,
+          "level_exports": 1386,
+          "dense_prefixes": true,
+          "direct_data_runs": 1386,
+          "frame_lower_rows": 725,
+          "frame_moves": 753,
+          "middle_occupied_chunks": 103457,
+          "middle_blocks": 60408603,
+          "previous_occupied_chunks": 392356,
+          "previous_blocks": 136184139,
+          "processor_rows": true,
+          "pin_array_occupied_chunks": 98227,
+          "pin_array_blocks": 49626595
+        },
+        "world_written": false,
+        "board_connected": false
+      },
+      "selected": {
+        "status": "passed",
+        "aligned_geometry": "7890f6b1d21ffc52d5f46473a32fbcb946996534dfe6509008a6fb1c759d27fd",
+        "geometry": "f9a47a820707b26d189bc43c834f6eea7931cc565c3294067228f6afcbb9cf65",
+        "map": "47b32a7f3af8a100df87fb35695a1870314d1fc0c4e1b87505b83c3a3014cb87",
+        "plan_sha256": "acbc553302496cf5b59b45e622edf2074cde7c1e7a1e60a4bebc96fa1b41177f",
+        "blocks": 45468593,
+        "bounds": {
+          "min": {
+            "x": 0,
+            "y": -60,
+            "z": 0
+          },
+          "max": {
+            "x": 13568,
+            "y": 285,
+            "z": 1810
+          }
+        },
+        "footprint": {
+          "occupied_horizontal_chunks": 84157,
+          "occupied_regions": 108,
+          "minimum_anvil_bytes": 345591808,
+          "chunk_width": 849,
+          "chunk_depth": 114,
+          "chunk_x_min": 0,
+          "chunk_x_max": 848,
+          "chunk_z_min": 0,
+          "chunk_z_max": 113
+        },
+        "native_blocks": 819576,
+        "registers": 2012,
+        "clock": "{('clk', 0): (1532, 2012)}",
+        "local_minimum_ticks": 9619,
+        "hold_margin_ticks": 22,
+        "ports": 1388,
+        "translation_z": -16,
+        "prior_clock": "{('clk', 0): (1544, 2012)}",
+        "earlier_size": {
+          "x": 13569,
+          "y": 346,
+          "z": 1827
+        },
+        "size": {
+          "x": 13569,
+          "y": 346,
+          "z": 1811
+        },
+        "core": {
+          "horizontal_layout": "processor-rows",
+          "row_gap": 91,
+          "horizontal_columns": 2,
+          "estimated_trunk_span": 3273697,
+          "child_order": [
+            282,
+            112,
+            367,
+            197
+          ],
+          "export_apron": 84,
+          "raised_contact_y": 257,
+          "route_height": 10,
+          "level_exports": 695,
+          "dense_prefixes": true,
+          "direct_data_runs": 695,
+          "folded_data_trunks": 0,
+          "shortened_data_trunks": 1514,
+          "clock_return_saved": 168,
+          "interior_turns": 1213,
+          "interior_data_tracks": 1140
+        },
+        "clock_moves": {
+          "282": 164,
+          "112": 304,
+          "367": 132,
+          "197": 304
+        },
+        "metadata": {
+          "horizontal_layout": "pin-array",
+          "io_row_clearance": 32,
+          "export_apron": 28,
+          "pin_pitch": 8,
+          "inward_stairs": true,
+          "original_io_egress_ports": 1388,
+          "raised_contact_y": 275,
+          "route_height": 10,
+          "level_exports": 1386,
+          "dense_prefixes": true,
+          "direct_data_runs": 1386,
+          "frame_lower_rows": 725,
+          "frame_moves": 753,
+          "middle_occupied_chunks": 103457,
+          "middle_blocks": 60408603,
+          "previous_occupied_chunks": 392356,
+          "previous_blocks": 136184139,
+          "processor_rows": true,
+          "pin_array_occupied_chunks": 98227,
+          "pin_array_blocks": 49626595,
+          "interior_rows": true,
+          "processor_occupied_chunks": 85995,
+          "processor_blocks": 47128693
+        },
+        "world_written": false,
+        "board_connected": false
+      },
+      "delta": {
+        "blocks": -1660100,
+        "occupied_chunks": -1838,
+        "local_ticks": -298,
+        "height": 0,
+        "width": 0,
+        "depth": -16
+      },
+      "topology": {
+        "clusters": 385,
+        "modules": 868,
+        "cells": 15141,
+        "intact_leaves": 289,
+        "rigid_modules": 414,
+        "same_delay": 56593,
+        "routes": 81510,
+        "faster": 24901,
+        "delta_ticks_changed": -97438,
+        "slower": 16,
+        "longer_clock": 16,
+        "longer_clock_max_ticks": 9,
+        "matched_clock_metadata_only": 1
+      },
+      "replay": {
+        "status": "passed",
+        "replayed_archive_sha256": "f9a47a820707b26d189bc43c834f6eea7931cc565c3294067228f6afcbb9cf65",
+        "ports": 1388,
+        "input_clock": "{('clk', 0): (1532, 2012)}",
+        "hold_margin": 22,
+        "local_minimum_ticks": 9619,
+        "projections": {
+          "input_to_register": {
+            "count": 651,
+            "old_max": 7763,
+            "new_max": 7509,
+            "faster": 651,
+            "slower": 0,
+            "pinned": 0,
+            "min_change": -321,
+            "max_change": -3
+          },
+          "register_to_output": {
+            "count": 734,
+            "old_max": 9355,
+            "new_max": 9059,
+            "faster": 734,
+            "slower": 0,
+            "pinned": 0,
+            "min_change": -362,
+            "max_change": -5
+          },
+          "input_to_output": {
+            "count": 463,
+            "old_max": 7168,
+            "new_max": 6957,
+            "faster": 463,
+            "slower": 0,
+            "pinned": 0,
+            "min_change": -260,
+            "max_change": -6
+          }
+        },
+        "matching_replayed": true,
+        "full_timing_equal": true,
+        "footprint_equal": true,
+        "directed_topology": "audited",
+        "connected_to_motherboard": false,
+        "runtime_verified": false,
+        "world_generated": false
+      },
+      "transfers": {
+        "status": "passed",
+        "active_inputs": 523,
+        "active_outputs": 463,
+        "joins": 2954,
+        "arcs_longer": 0,
+        "pairs_longer": 0,
+        "arcs": 6371,
+        "arcs_shorter": 2693,
+        "arcs_equal": 3678,
+        "pairs": 21138,
+        "pairs_shorter": 21138,
+        "largest_pair_reduction_ticks": 260
+      }
+    },
+    "u_gpu": {
+      "earlier": {
+        "status": "passed",
+        "aligned_geometry": "55a0512cd25dbb756371050729e80e12095bc48bf4a1701adaff0906a1c15263",
+        "geometry": "01668d4ff89ba40cbf0b46d4912619c9372b3d50a30d6692a4ed0ecda6c1edf6",
+        "map": "158b690acc50cbe4acd715d9306c79dd01dbd807f8a7b8a60afa117a4ba92ca4",
+        "plan_sha256": "fe319968e8c634105c92f271e8d016cbb74e9eb34ef080665026ad34503e8f34",
+        "blocks": 31547137,
+        "bounds": {
+          "min": {
+            "x": 0,
+            "y": -60,
+            "z": 0
+          },
+          "max": {
+            "x": 10724,
+            "y": 285,
+            "z": 1625
+          }
+        },
+        "footprint": {
+          "occupied_horizontal_chunks": 53997,
+          "occupied_regions": 83,
+          "minimum_anvil_bytes": 221851648,
+          "chunk_width": 671,
+          "chunk_depth": 102,
+          "chunk_x_min": 0,
+          "chunk_x_max": 670,
+          "chunk_z_min": 0,
+          "chunk_z_max": 101
+        },
+        "native_blocks": 733097,
+        "registers": 1607,
+        "clock": "{('clk', 0): (1148, 1607)}",
+        "local_minimum_ticks": 9522,
+        "hold_margin_ticks": 22,
+        "ports": 486,
+        "translation_z": -117,
+        "prior_clock": "{('clk', 0): (1204, 1607)}",
+        "earlier_size": {
+          "x": 10725,
+          "y": 346,
+          "z": 1743
+        },
+        "size": {
+          "x": 10725,
+          "y": 346,
+          "z": 1626
+        },
+        "core": {
+          "horizontal_layout": "processor-rows",
+          "row_gap": 61,
+          "horizontal_columns": 2,
+          "estimated_trunk_span": 2533176,
+          "child_order": [
+            169,
+            254,
+            84,
+            339
+          ],
+          "export_apron": 141,
+          "raised_contact_y": 254,
+          "route_height": 10,
+          "level_exports": 181,
+          "dense_prefixes": true,
+          "direct_data_runs": 181,
+          "interior_data_tracks": 614,
+          "folded_data_trunks": 0,
+          "shortened_data_trunks": 909,
+          "clock_return_saved": 40,
+          "interior_turns": 704
+        },
+        "clock_moves": {
+          "169": 136,
+          "254": 188,
+          "84": 160,
+          "339": 240
+        },
+        "metadata": {
+          "horizontal_layout": "pin-array",
+          "io_row_clearance": 28,
+          "export_apron": 24,
+          "pin_pitch": 8,
+          "inward_stairs": true,
+          "original_io_egress_ports": 486,
+          "raised_contact_y": 275,
+          "route_height": 10,
+          "level_exports": 484,
+          "dense_prefixes": true,
+          "direct_data_runs": 484,
+          "interior_data_tracks": 0,
+          "frame_lower_rows": 77,
+          "frame_moves": 78,
+          "middle_occupied_chunks": 60562,
+          "middle_blocks": 34725031,
+          "previous_occupied_chunks": 103770,
+          "previous_blocks": 43683197,
+          "processor_rows": true,
+          "pin_array_occupied_chunks": 58713,
+          "pin_array_blocks": 32518659
+        },
+        "world_written": false,
+        "board_connected": false
+      },
+      "selected": {
+        "status": "passed",
+        "aligned_geometry": "01668d4ff89ba40cbf0b46d4912619c9372b3d50a30d6692a4ed0ecda6c1edf6",
+        "geometry": "59e03b116df62c8816611c4008139d79a6c1c3bba07c9164a6fdd87ead2d4ebf",
+        "map": "158b690acc50cbe4acd715d9306c79dd01dbd807f8a7b8a60afa117a4ba92ca4",
+        "plan_sha256": "fe319968e8c634105c92f271e8d016cbb74e9eb34ef080665026ad34503e8f34",
+        "blocks": 30713873,
+        "bounds": {
+          "min": {
+            "x": 0,
+            "y": -60,
+            "z": 0
+          },
+          "max": {
+            "x": 10724,
+            "y": 285,
+            "z": 1514
+          }
+        },
+        "footprint": {
+          "occupied_horizontal_chunks": 52539,
+          "occupied_regions": 63,
+          "minimum_anvil_bytes": 215715840,
+          "chunk_width": 671,
+          "chunk_depth": 95,
+          "chunk_x_min": 0,
+          "chunk_x_max": 670,
+          "chunk_z_min": 0,
+          "chunk_z_max": 94
+        },
+        "native_blocks": 733097,
+        "registers": 1607,
+        "clock": "{('clk', 0): (1142, 1607)}",
+        "local_minimum_ticks": 9282,
+        "hold_margin_ticks": 22,
+        "ports": 486,
+        "translation_z": -111,
+        "prior_clock": "{('clk', 0): (1148, 1607)}",
+        "earlier_size": {
+          "x": 10725,
+          "y": 346,
+          "z": 1626
+        },
+        "size": {
+          "x": 10725,
+          "y": 346,
+          "z": 1515
+        },
+        "core": {
+          "horizontal_layout": "processor-rows",
+          "row_gap": 61,
+          "horizontal_columns": 2,
+          "estimated_trunk_span": 2533176,
+          "child_order": [
+            169,
+            254,
+            84,
+            339
+          ],
+          "export_apron": 141,
+          "raised_contact_y": 254,
+          "route_height": 10,
+          "level_exports": 181,
+          "dense_prefixes": true,
+          "direct_data_runs": 181,
+          "interior_data_tracks": 614,
+          "folded_data_trunks": 0,
+          "shortened_data_trunks": 909,
+          "clock_return_saved": 40,
+          "interior_turns": 704
+        },
+        "clock_moves": {
+          "169": 136,
+          "254": 188,
+          "84": 160,
+          "339": 240
+        },
+        "metadata": {
+          "horizontal_layout": "pin-array",
+          "io_row_clearance": 28,
+          "export_apron": 24,
+          "pin_pitch": 8,
+          "inward_stairs": true,
+          "original_io_egress_ports": 486,
+          "raised_contact_y": 275,
+          "route_height": 10,
+          "level_exports": 484,
+          "dense_prefixes": true,
+          "direct_data_runs": 484,
+          "interior_data_tracks": 0,
+          "frame_lower_rows": 77,
+          "frame_moves": 78,
+          "middle_occupied_chunks": 60562,
+          "middle_blocks": 34725031,
+          "previous_occupied_chunks": 103770,
+          "previous_blocks": 43683197,
+          "processor_rows": true,
+          "pin_array_occupied_chunks": 58713,
+          "pin_array_blocks": 32518659,
+          "interior_rows": true,
+          "processor_occupied_chunks": 53997,
+          "processor_blocks": 31547137
+        },
+        "world_written": false,
+        "board_connected": false
+      },
+      "delta": {
+        "blocks": -833264,
+        "occupied_chunks": -1458,
+        "local_ticks": -240,
+        "height": 0,
+        "width": 0,
+        "depth": -111
+      },
+      "topology": {
+        "clusters": 348,
+        "modules": 639,
+        "cells": 13455,
+        "intact_leaves": 261,
+        "rigid_modules": 311,
+        "same_delay": 47423,
+        "routes": 63836,
+        "faster": 16401,
+        "delta_ticks_changed": -50005,
+        "slower": 12,
+        "longer_clock": 12,
+        "longer_clock_max_ticks": 6,
+        "matched_clock_metadata_only": 1
+      },
+      "replay": {
+        "status": "passed",
+        "replayed_archive_sha256": "59e03b116df62c8816611c4008139d79a6c1c3bba07c9164a6fdd87ead2d4ebf",
+        "ports": 486,
+        "input_clock": "{('clk', 0): (1142, 1607)}",
+        "hold_margin": 22,
+        "local_minimum_ticks": 9282,
+        "projections": {
+          "input_to_register": {
+            "count": 212,
+            "old_max": 2766,
+            "new_max": 2720,
+            "faster": 212,
+            "slower": 0,
+            "pinned": 0,
+            "min_change": -67,
+            "max_change": -2
+          },
+          "register_to_output": {
+            "count": 268,
+            "old_max": 3519,
+            "new_max": 3468,
+            "faster": 268,
+            "slower": 0,
+            "pinned": 0,
+            "min_change": -104,
+            "max_change": -5
+          },
+          "input_to_output": {
+            "count": 85,
+            "old_max": 2335,
+            "new_max": 2253,
+            "faster": 85,
+            "slower": 0,
+            "pinned": 0,
+            "min_change": -96,
+            "max_change": -11
+          }
+        },
+        "matching_replayed": true,
+        "full_timing_equal": true,
+        "footprint_equal": true,
+        "directed_topology": "audited",
+        "connected_to_motherboard": false,
+        "runtime_verified": false,
+        "world_generated": false
+      },
+      "transfers": {
+        "status": "passed",
+        "active_inputs": 84,
+        "active_outputs": 85,
+        "joins": 795,
+        "arcs_longer": 0,
+        "pairs_longer": 0,
+        "arcs": 1675,
+        "arcs_shorter": 966,
+        "arcs_equal": 709,
+        "pairs": 1166,
+        "pairs_shorter": 1166,
+        "largest_pair_reduction_ticks": 98
+      }
+    }
+  },
+  "tests": "51 passed in 27.59s",
+  "patch_sha256": "62894128323cd2c5f5c61b64efaf3681e50d7c90658bdb8c17e4a4f1bd4d7ecb",
+  "staged_in_private_directory": true,
+  "board_qualified": false,
+  "world_written": false
+}
