@@ -138,11 +138,15 @@ def split_leads(nets,links,ports,host,level,high,limits,sides):
             if selected:
                 assignment.update(_plan_escapes(selected,y,branch_columns=columns,half_pitch=True,
                                                compact_faces=True,outward_first=True,**args))
+    # When adapters sit over the cells their high inclines can cross
+    # earlier than the far storage approaches. Stop each X row short
+    # of both real obstructions. Later tuning rechecks every crossing.
+    start = min(p.z for p in host)
     spans = []
     for i,n in enumerate(nets):
         ends = [local[p] for p in (n.source,*n.sinks)]
         xs = [e.branch_x for e in ends]
-        spans.append((min(xs),max(xs),min(e.escape_z for e in ends)-12,i))
+        spans.append((min(xs),max(xs),min(start,min(e.escape_z for e in ends))-12,i))
     rows = _assign(spans,4)
     plan = FabricRoutes(tuple(nets),"system-interconnect",level,level+4,4,rows,local,
                         _bounds(local,rows,level,level+4))
@@ -264,4 +268,5 @@ def aligned_banks(geometry,parts,physical,high):
     # The shell's northward approach rises two levels in X before
     # turning in Z. Leave the whole range clear at the high plane.
     columns = [p.x+offset.x+_reach(p,high) for p in slots]
-    return fit(geometry,parts,offset,high,(min(columns),max(columns)))
+    low = max(89,max(parts["u_"+name].bounds.max.y for name in NAMES)+9)
+    return fit(geometry,parts,offset,high,(min(columns),max(columns)),level=low)

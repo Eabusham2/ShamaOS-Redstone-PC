@@ -17,6 +17,7 @@ from tempfile import TemporaryDirectory
 from . import bounded_checkpoint as cp, machine_build as machine
 from . import generator, placement_restart as restart, system_build as system
 from .component_build import place_component
+from .hardware.clock import RAW_PERIOD, oscillator_half_period
 from .hardware.clock_control import place_clock_control
 from .hardware.local_router import ClockCapacityError
 from .hardware.partition_placement import PlacementError
@@ -72,7 +73,7 @@ def map_for(maps,name,mode):
 
 def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, reserve,
               fold=False, middle=False, narrow_clock=False, tall_clock=False, pin_array=False, dense=False,
-              library=None, export=None, processor_rows=False):
+              library=None, export=None, processor_rows=False, interior_rows=False, raw_period_ticks=RAW_PERIOD):
     settings = dict(surface_y=geometry.surface_y, maximum_y=machine.PARTITION_ROOF)
     if top=="shama_register_bank":
         return place_register_bank(**settings)
@@ -82,9 +83,10 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
     if top=="shama_clock_control":
         return place_clock_control(path,system.clock_control_artifacts(path),folded=True,
             compact_clock=mode!="reference",narrow_clock=narrow_clock,tall_clock=tall_clock,
+            raw_period_ticks=raw_period_ticks,
             origin=Vec3(0,geometry.surface_y+1,0),**settings)
     options = dict(dense=dense,center=center,fold=fold,middle=middle,pin_array=pin_array,
-                   processor_rows=processor_rows)
+                   processor_rows=processor_rows,interior_rows=interior_rows)
     part = None
     if library is not None and name in library.entries and geometry.surface_y == -61:
         if export is not None:
@@ -98,7 +100,7 @@ def open_part(name, top, path, geometry, mode, pins, scratch, stack, *, center, 
         if center or fold:
             from .port_shelf import recenter
             record = recenter(record,name,Path(scratch)/(name+"-ports.pickle"),reserve_bytes=reserve,
-                              fold=fold,middle=middle,pin_array=pin_array,processor_rows=processor_rows)
+                              fold=fold,middle=middle,pin_array=pin_array,processor_rows=processor_rows,interior_rows=interior_rows)
         part = cp.seal_placement(**record,cache=Path(scratch)/name,
                                  reuse_geometry=True,period_ticks=period_for(name))
     stack.callback(part.close)
@@ -192,7 +194,8 @@ def load_choice(config,root):
     from .workloads import read_workloads
     g = config["generator"]
     if (g.get("profile")!="balanced" or g.get("bounded_logic") or g.get("logic_backend")!="bounded"
-            or config["memory"].keys() & {"staggered","decoder_branches","bit_pitch","bank_bit_pitch","outlets"}):
+            or config["memory"].keys() & {"staggered","decoder_branches","bit_pitch","bank_bit_pitch",
+                                          "outlets","stacked_outlets"}):
         return None
     path = root/"docs/evidence/connected-comparison.json"
     if not path.is_file():
@@ -208,6 +211,7 @@ def load_choice(config,root):
                        decoder_branches=bounds["memory_decoder_branches"])
         if "memory_outlets" in bounds:
             storage["outlets"] = bounds["memory_outlets"]
+            storage["stacked_outlets"] = bounds.get("stacked_outlets",False)
         if type(storage["staggered"]) is not bool or storage["decoder_branches"] not in (1,16,32):
             return None
         selected = dict(config,memory=dict(config["memory"],**storage))
@@ -218,11 +222,16 @@ def load_choice(config,root):
         inner = set(row.get("middle",[]))
         narrow = row.get("narrow_clock",False)
         tall = row.get("tall_clock",False)
-        if "seed" in row:
-            InputSchedule(**row["seed"])
+        period = row["clock"].get("raw_period_ticks",RAW_PERIOD)
+        oscillator_half_period(period)
+        if period!=RAW_PERIOD and not tall:
+            return None
+        if "seed" in row and InputSchedule(**row["seed"]).raw_period_ticks!=period:
+            return None
         if (geometry.surface_y!=-61 or machine._digest(asdict(geometry))!=machine._digest(bounds)
                 or not row["layout_filter"] or set(row["center"])-{"u_cpu","u_gpu"}
-                or not valid_folds(folded,inner,row.get("pin_arrays",()),row.get("processor_rows",()))
+                or not valid_folds(folded,inner,row.get("pin_arrays",()),row.get("processor_rows",()),
+                                   row.get("interior_rows",()))
                 or folded.intersection(row["center"]+row["dense"])
                 or type(narrow) is not bool or type(tall) is not bool or narrow and tall
                 or (narrow or tall) and mode=="reference"
@@ -266,6 +275,8 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
                                  middle=name in row.get("middle",()),narrow_clock=row.get("narrow_clock",False),
                                  tall_clock=row.get("tall_clock",False),pin_array=name in row.get("pin_arrays",()),
                                  processor_rows=name in row.get("processor_rows",()),reserve=reserve,
+                                 interior_rows=name in row.get("interior_rows",()),
+                                 raw_period_ticks=row["clock"].get("raw_period_ticks",RAW_PERIOD),
                                  dense=name in row["dense"],library=library)
                 size = part.bounds.size
                 parts[name] = part
@@ -274,14 +285,15 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
             output = directory/"assembly"/machine._digest([key,mode,row["layout_filter"],row["center"],
                                        row.get("fold",[]),row.get("middle",[]),row.get("narrow_clock",False),
                                        row.get("tall_clock",False),row.get("pin_arrays",[]),row.get("processor_rows",[]),
-                                       row.get("seed")])
+                                       row.get("interior_rows",[]),
+                                       row["clock"].get("raw_period_ticks",RAW_PERIOD),row.get("seed")])
             output.mkdir(exist_ok=True,parents=True)
             # Retiming can shorten data trunks on the already placed board.
             # Seed the original search and rerun it with its frozen geometry.
             taps = row.get("seed",row["clock"])
             result = connect_board(selected,root,parts,output,shell,original,extra,extraction,
                                    reserve=reserve,progress=progress,layouts=row["layout_filter"],
-                                   seed=InputSchedule(taps["capture_bit"],taps["core_bit"]))
+                                   seed=InputSchedule.from_report(taps))
         except (PlacementError,ClockCapacityError,system.DeviceRoutingError) as error:
             progress("layout-rejected",name="board",layout=row["layout"],reason=str(error))
             return None
@@ -289,12 +301,13 @@ def reproduce(config,directory,reserve,progress,stack,build_dir):
         if not timing or timing["static_violations"] or not prepared.metadata.get("device_connections"):
             return None
         c = timing["clock_profile"]
-        _require_profile(timing,InputSchedule(c["capture_bit"],c["core_bit"]))
+        _require_profile(timing,InputSchedule.from_report(c))
         total = fp["computer"]
         b = row["board"]
         if (total["occupied_horizontal_chunks"]!=b["occupied"] or
                 total["chunk_width"]!=b["x"] or total["chunk_depth"]!=b["z"] or
-                any(c[k]!=row["clock"][k] for k in ("turbo_period_ticks","capture_period_ticks",
+                c["raw_period_ticks"]!=row["clock"].get("raw_period_ticks",RAW_PERIOD)
+                or any(c[k]!=row["clock"][k] for k in ("turbo_period_ticks","capture_period_ticks",
                                                      "minimum_period_ticks","normal_period_ticks")) or
                 prepared.logic.shell.source["layout"]!=row["layout"] or
                 machine._digest(asdict(generator.geometry_from_config(fitted)))!=machine._digest(row["hardware"])):

@@ -87,6 +87,50 @@ def test_require_full_profile_and_clear_independent_columns():
             default_origins(with_memory_outlets(g,cache=cache,vram=(-2637,-1612)))
 
 
+@pytest.mark.parametrize("branches",[1,16,32])
+def test_overlaid_video_and_executable_banks_use_independent_helix_and_all_bits(branches):
+    from tools.connected_report import storage_columns
+    from shamaos.storage_stacks import _near
+    original = replace(_base(),memory_decoder_branches=branches, origin=Vec3(-82,-56,13))
+    g = with_memory_outlets(original,cache=(-1892,-5478),
+                            vram=(-1892,-5478+original.decoder_lane),stacked=True)
+    assert geometry_from_hardware(json.loads(json.dumps(asdict(g))))==g
+    origins = default_origins(g)
+    assert origins.cache.offset(dy=28)==origins.vram
+    cache,ram,flash = memory_specs(g)
+    video = vram_spec(g)
+    assert cache.decoder_x_offset==video.decoder_x_offset-g.decoder_lane
+    assert not any(_near(a,b) for a in cache.collision_bounds(origins.cache)
+                   for b in video.collision_bounds(origins.vram))
+    assert cache.bank_origin(origins.cache,1).y+16==video.bank_origin(origins.vram,0).y
+    plan_machine(g)
+    levels = storage_columns(asdict(g))
+    assert len(levels)==5 and sum(r["kib"] for column in levels for r in column)==424
+    together, = [v for v in levels if {r["key"] for r in v}=={"cache","vram"}]
+    assert [(r["banks"],r["first_cell"],r["last_cell"]) for r in together]==[(2,-53,-41),(8,-25,59)]
+    assert _storage_layout_cost(g)["horizontal_memory_tiles"]==5
+    assert (cache.bank_count,ram.bank_count,flash.bank_count,video.bank_count)==(2,32,64,8)
+    expected = {"cache":78,"vram":84}
+    pins = set()
+    for key,bank in (("cache",cache),("vram",video)):
+        contact = memory_interfaces(getattr(origins,key),bank,g.minimum_build_y)
+        assert len(contact.access)==expected[key] and not pins.intersection(contact.access)
+        pins.update(contact.access)
+    assert len(pins)==162
+
+
+def test_overlaid_stacks_refuse_a_moved_lane_or_occupied_rear_column():
+    g = _base()
+    for q in ((-999,-2384),(-1000,-2400),(-1000,-2383)):
+        with pytest.raises(ValueError,match="decoder lanes"):
+            with_memory_outlets(g,cache=(-1000,-2400),vram=q,stacked=True)
+    for flag in (1,None,"yes"):
+        with pytest.raises(ValueError,match="decoder lanes"):
+            with_memory_outlets(g,cache=(-1000,-2400),vram=(-1000,-2384),stacked=flag)
+    with pytest.raises(ValueError,match="storage column"):
+        default_origins(with_memory_outlets(g,cache=(-2621,-1228),vram=(-2621,-1212),stacked=True))
+
+
 @pytest.mark.parametrize("branches", [1,16,32])
 def test_six_columns_use_relative_corners_and_retain_binary_timing(branches):
     old = replace(_base(),origin=Vec3(-103,-56,235),memory_decoder_branches=branches)

@@ -69,3 +69,39 @@ def link_lengths(wiring):
                 joined_columns=sum(r.get("joined_columns",0) for r in rows),
                 stacked_leads=sum(r.get("stacked_leads",0) for r in rows),
                 groups=sorted(rows,key=lambda r:-r["steps"]))
+
+
+def device_lengths(routes):
+    """Count all legs once, including return lines and folded memory stairs."""
+    decks = (("outside",routes.exterior),("embedded",routes.local)) if hasattr(routes,"local") else (
+        ("outside",routes),)
+    groups = defaultdict(Counter)
+    seen = set()
+    total = 0
+    for deck,plan in decks:
+        total += _wire_length(plan)
+        for net,z in zip(plan.nets,plan.track_zs,strict=True):
+            if net.name in seen:
+                raise ValueError("a device signal appears on multiple routes")
+            seen.add(net.name)
+            kind = net.name.split("_")[0]
+            if kind not in {"cache","ram","flash","vram","display","debug"}:
+                kind = "controls"
+            row = groups[deck,kind]
+            row.update(nets=1,receivers=len(net.sinks),direct=int(net.source in plan.direct))
+            xs = []
+            for p in (net.source,*net.sinks):
+                arm = plan.escapes[p]
+                x = p.x if arm.escape_x is None else arm.escape_x
+                lead = p.z if arm.wall_lead_z is None else arm.wall_lead_z
+                row["approach"] += abs(p.x-x)+abs(x-arm.branch_x)+abs(p.z-lead)+abs(lead-arm.escape_z)
+                row["branch"] += abs(arm.escape_z-z)
+                xs.append(arm.branch_x)
+            row["trunk"] += max(xs)-min(xs)
+    rows = [dict(deck=deck,group=kind,steps=c["approach"]+c["branch"]+c["trunk"],**c)
+            for (deck,kind),c in sorted(groups.items())]
+    if (sum(r["steps"] for r in rows)!=total or len(seen)!=len(routes.nets)
+            or seen!={n.name for n in routes.nets}):
+        raise ValueError("incomplete device wiring inventory")
+    return dict(steps=total,nets=len(routes.nets),receivers=sum(r["receivers"] for r in rows),
+                direct=sum(r["direct"] for r in rows),groups=rows)

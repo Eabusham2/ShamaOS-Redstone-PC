@@ -1,4 +1,4 @@
-"""Place the two fast storage devices on independent low columns.
+"""Place the two fast storage devices on separate or shared low columns.
 
 Each bank remains a complete 1,024-row by 32-bit unit. The rear row uses
 four X/Z columns for the 96 RAM and flash banks. The first RAM tile sits
@@ -31,6 +31,9 @@ def validate_outlets(g):
     if not (g.memory_across and g.memory_staggered and g.compact_regular_layout
             and g.display_orientation=="upright" and shared_end_stacks(g)):
         raise ValueError("separate memory outlets require the transverse staggered 106-bank layout")
+    if type(g.stacked_outlets) is not bool or (g.stacked_outlets and
+            pairs[1]!=(pairs[0][0],pairs[0][1]+g.decoder_lane)):
+        raise ValueError("stacked outlets require coincident banks and separate decoder lanes")
 
 
 def split_layers(g, size):
@@ -76,22 +79,29 @@ def _extent(spec, y):
 @lru_cache(maxsize=16)
 def separate_origins(g):
     """Rotate the rear stacks as a unit, then set each low column's corner."""
-    from .layout import MachineGeometry, _geometry_fields, memory_specs, vram_spec
+    from .layout import MachineGeometry, _geometry_fields, memory_specs, shared_memory_tile, vram_spec
     from .worldio import validate_position
 
     normal = MachineGeometry(**dict(_geometry_fields(g), memory_across=False))
     cache, ram, flash = memory_specs(g)
     turned, occupied = _rear(normal, ram, flash)
+    shared = shared_memory_tile(g)
     moved = {}
     for (name, spec), (dx, dz) in zip((("cache", cache), ("vram", vram_spec(g))),
                                       g.memory_outlets, strict=True):
-        native = _extent(spec, g.storage_origin_y)
-        anchor = g.origin.offset(dx - native.min.x, 0, dz - native.min.z)
+        rise = shared.get(name,(0,))[0]
+        native = _extent(spec, g.storage_origin_y + rise)
+        anchor = g.origin.offset(dx - native.min.x, rise, dz - native.min.z)
         box = Box(native.min.offset(anchor.x, 0, anchor.z), native.max.offset(anchor.x, 0, anchor.z))
         validate_position(box.min)
         validate_position(box.max)
-        if any(_near(box, other) for other in occupied):
+        # Only the two interleaved decoder envelopes may share height.
+        # Check the actual tile, helix and address feed separately there.
+        check = spec.collision_bounds(anchor) if g.stacked_outlets else (box,)
+        if any(_near(part, other) for part in check for other in occupied):
             raise ValueError(f"{name} needs its own clear storage column")
-        occupied += (box,)
+        occupied += check
         moved[name] = anchor
+    if (g.stacked_outlets and moved["vram"]!=moved["cache"].offset(dy=shared["vram"][0])):
+        raise ValueError("misaligned cache and VRAM storage cells")
     return replace(turned, **moved)

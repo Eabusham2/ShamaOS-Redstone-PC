@@ -9,7 +9,7 @@ timing, keepout or final device checks.
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from itertools import combinations
 
 from .compact_placement import _translate
@@ -60,12 +60,26 @@ _TIERED = {
     "tight-bus-tiered": (-3360,1960,350),
 }
 
-# Both local memories lie between the processor contact planes. The
-# coordinates here and the two outlet coordinates in the receipt are
-# checked together in the final device frame. The last value is the
-# required front gap for the three-read-port bank's parallel taps.
+@dataclass(frozen=True)
+class _Local:
+    """Block coordinates of a full processor and embedded-memory band."""
+    gpu_z: int
+    adapters_z: int
+    timer: tuple[int,int]
+    gap: int
+    stack: tuple[int,int] = (-8870,-240)
+    lift: int = 0
+    side: bool = False
+
+
+# The adapters can stand at ground level in front of the separate
+# memory rows, or above a shared column with the two decoders staggered.
+# These are candidates only. Each must be aligned with the physical
+# outlets and reconnected before it participates in a comparison.
 _ONBOARD = {
-    "tight-bus-local": (-3220,-2340,-8100,-2160,-5220,1960,-520,860,460),
+    "tight-bus-local": _Local(-3220,-2340,(-8100,-2160),460),
+    "tight-bus-local-stacked": _Local(-2549,-2210,(-8030,-1940),150,(-8620,-230),145),
+    "tight-bus-local-side": _Local(-2549,-2210,(-8030,-1940),80,(-8620,-230),145,True),
 }
 
 
@@ -86,7 +100,7 @@ def wiring_options(label,center):
 
 def initial_clearance(label):
     if label in _ONBOARD:
-        return _ONBOARD[label][-1]
+        return _ONBOARD[label].gap
     if label in _TIERED:
         return _TIERED[label][-1]
     if label in _INLINE:
@@ -120,9 +134,11 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         return x + max(below.x, above.x) + 4
 
     if elevated in _TIERED or elevated in _ONBOARD:
-        local = elevated in _ONBOARD
+        local = _ONBOARD.get(elevated)
         if local:
-            gpu_z,bank_z,timer_x,timer_z,reg_x,register_z,screen_x,screen_z,_ = _ONBOARD[elevated]
+            gpu_z = local.gpu_z
+            timer_x,timer_z = local.timer
+            reg_x,register_z,screen_x,screen_z = -5220,1960,-520,860
         else:
             gpu_z,register_z,_ = _TIERED[elevated]
             timer_x,timer_z,reg_x,screen_x,screen_z = -11220,-2710,-5220,2000,880
@@ -134,17 +150,25 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         middle = stack("gpu_queue_0","gpu_queue_1",qx,gpu_z)
         stack("gpu_queue_2","gpu_queue_3",middle,gpu_z)
         if local:
-            place("cache",-1970,bank_z)
-            place("vram",2240,bank_z)
+            place("cache",-1970,local.adapters_z,local.lift)
+            place("vram",2240,local.adapters_z,local.lift)
         else:
             lift = sum(parts["u_gpu_queue_"+str(i)].bounds.size.y+2 for i in (0,1))
             place("vram",qx,gpu_z,lift)
             place("cache",-3300,300,6)
-        stack("call_stack","data_stack",-8870,-240)
-        place("input",5520,-780)
-        place("input_capture",5520,-80,19)
-        place("panel_sample",5305,-80,135)
-        place("panel_pulse",5498,-80,84)
+        stack("call_stack","data_stack",*(local.stack if local else (-8870,-240)))
+        if local and local.side:
+            # Preserve a side channel for acknowledgement and sampling.
+            # The two narrow sides expose all 177 pins at original Y.
+            place("input",7350,2030)
+            place("input_capture",6650,1080,19)
+            place("panel_sample",6050,-620,135)
+            place("panel_pulse",6310,-620,84)
+        else:
+            place("input",5520,-780)
+            place("input_capture",5520,-80,19)
+            place("panel_sample",5305,-80,135)
+            place("panel_pulse",5498,-80,84)
         # Lift adjacent controller outlets to avoid broadside dust
         # contact with the vertical screen decoder and processor leads.
         place("shell_logic",-6970,416,4)
@@ -322,14 +346,18 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
     for label, options in designs:
         if layouts is not None and label not in layouts:
             continue
-        targets = _positions(parts, minimum_y, **options)
-        if any(targets[k].y + p.bounds.size.y - 1 > min(roof, p.maximum_y)
-               for k, p in parts.items()):
-            continue
-        shifts = {k: Vec3(center.x + pos.x - base[k].bounds.min.x,
-                          pos.y - base[k].bounds.min.y, center.z + pos.z - base[k].bounds.min.z)
-                  for k, pos in targets.items()}
         active = base
+        if label in _ONBOARD and _ONBOARD[label].side:
+            from .hardware.side_ports import SidePorts
+            active = dict(base,u_input=SidePorts(base["u_input"],1),
+                          u_input_capture=SidePorts(base["u_input_capture"],1))
+        targets = _positions(active, minimum_y, **options)
+        if any(targets[k].y + p.bounds.size.y - 1 > min(roof, p.maximum_y)
+               for k, p in active.items()):
+            continue
+        shifts = {k: Vec3(center.x + pos.x - active[k].bounds.min.x,
+                          pos.y - active[k].bounds.min.y, center.z + pos.z - active[k].bounds.min.z)
+                  for k, pos in targets.items()}
         if label in ("tight-bus-cache","tight-bus-cache-wide"):
             active = dict(base,u_clock_control=replace(base["u_clock_control"],
                           counter_underpass=True,counter_shelf=True))

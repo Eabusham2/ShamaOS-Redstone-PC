@@ -393,7 +393,10 @@ def wire_shell(physical, routing, partitions, *, maximum_y, compact_links=False,
         if not shell_columns or approach is None or local_banks.keepout not in routing.obstacle_bounds:
             raise ValueError("local memory requires its full reserved chamber")
         from .column_pairs import contacts
-        approach = replace(approach,banks=local_banks,pairs=contacts(nets))
+        from .side_ports import SidePorts
+        faces = tuple(sorted((p.bounds for p in partitions.values() if isinstance(p,SidePorts)),
+                             key=lambda box:box.min.x))
+        approach = replace(approach,banks=local_banks,pairs=contacts(nets),side_faces=faces)
     routes = plan_fabric_routes(nets, branch_y=physical.routing_branch_y,
         trunk_y=physical.routing_trunk_y, track_spacing=4, minimum_y=physical.minimum_build_y, short_landings=True,
         maximum_y=maximum_y, access=routing.access, obstacles=routing.obstacles,

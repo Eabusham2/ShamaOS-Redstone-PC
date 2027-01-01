@@ -22,10 +22,14 @@ from test_wall_routes import _check_isolation
 @pytest.mark.parametrize("label",tuple(bands._ONBOARD))
 def test_complete_socket_placement(label):
     parts = _sizes(True)
-    for name,shape in dict(cpu=(13569,346,1827),gpu=(10725,346,1626),clock_control=(3920,342,2170),
+    for name,shape in dict(cpu=(13569,346,1811),gpu=(10725,346,1515),clock_control=(3920,342,2170),
             input_capture=(2909,302,658),input=(3872,346,1081),shell_logic=(3206,260,358),
             display_bridge=(1500,287,288)).items():
         parts["u_"+name].bounds.size = Vec3(*shape)
+    if bands._ONBOARD[label].side:
+        for k in ("u_input","u_input_capture"):
+            s = parts[k].bounds.size
+            parts[k].bounds.size = Vec3(s.z,s.y,s.x)
     placed = bands._positions(parts,-60,elevated=label)
     assert placed.keys()==parts.keys()
     boxes = {}
@@ -116,6 +120,8 @@ def test_extended_contact_cannot_be_removed_when_the_binding_changes(defect):
 
 
 def test_interleaved_manifest_order_uses_actual_lower_and_upper_circuit_delays():
+    from tools.connected_links import device_lengths
+    from shamaos.hardware.fabric_routes import _wire_length
     def deck(z,level,name):
         wires = tuple(ExternalNet(f"{name}[{i}]",Vec3(9*i,0,z),(Vec3(140-12*i,0,z+74),),
                                   wired_or=name.endswith("word")) for i in range(3))
@@ -130,7 +136,28 @@ def test_interleaved_manifest_order_uses_actual_lower_and_upper_circuit_delays()
     assert both.bus_timing==upper.bus_timing|lower.bus_timing
     _check_isolation(both,())
     _check_emission(both)
+    lengths = device_lengths(both)
+    assert lengths["steps"]==_wire_length(upper)+_wire_length(lower)
+    assert lengths["nets"]==lengths["receivers"]==6
+    assert [d["deck"] for d in lengths["groups"]]==["embedded","outside"]
+    assert [d["group"] for d in lengths["groups"]]==["vram","ram"]
+    assert device_lengths(upper)["steps"]==_wire_length(upper)
     assert both.report()["local_memory"]==lower.report()
     for bad in (nets[:-1],(*nets,nets[0]),(replace(nets[0],wired_or=True),*nets[1:])):
         with pytest.raises(ValueError,match="lost a contact"):
             JoinedRoutes(bad,upper,lower)
+
+
+def test_wire_probe_rejects_crossed_or_mistimed_samples():
+    from tools.check_local_buses import verify
+    signals = {"video":(None,None,2),"cache":(None,None,1)}
+    steps = [dict(ticks=3,drive=dict(video=True,cache=False)),
+             dict(ticks=3,drive=dict(video=False,cache=True))]
+    traces = dict(video=[False,True,True,True,False,False],cache=[False]*3+[True]*3)
+    assert verify(traces,signals,steps)==6
+    with pytest.raises(ValueError,match="missing"):
+        verify({"video":traces["video"]},signals,steps)
+    with pytest.raises(ValueError,match="incorrect"):
+        verify(dict(video=traces["cache"],cache=traces["video"]),signals,steps)
+    with pytest.raises(ValueError,match="incorrect"):
+        verify(dict(traces,cache=traces["cache"][:-1]),signals,steps)

@@ -120,8 +120,9 @@ class MachineGeometry:
 
 @dataclass(frozen=True, kw_only=True)
 class OutletGeometry(MachineGeometry):
-    """Separate cache and VRAM with explicit corners in the transverse layout."""
+    """Local cache and VRAM with explicit corners in the transverse layout."""
     memory_outlets: tuple[tuple[int, int], tuple[int, int]]
+    stacked_outlets: bool = False
 
     def __post_init__(self):
         super().__post_init__()
@@ -133,9 +134,9 @@ def _geometry_fields(g):
     return {field.name: getattr(g, field.name) for field in fields(MachineGeometry)}
 
 
-def with_memory_outlets(g: MachineGeometry, *, cache, vram) -> OutletGeometry:
+def with_memory_outlets(g: MachineGeometry, *, cache, vram, stacked=False) -> OutletGeometry:
     """Use (minimum X, minimum Z) offsets from g.origin for the two low stacks."""
-    return OutletGeometry(**_geometry_fields(g), memory_outlets=(cache, vram))
+    return OutletGeometry(**_geometry_fields(g), memory_outlets=(cache, vram),stacked_outlets=stacked)
 
 
 def geometry_from_hardware(hardware: dict) -> MachineGeometry:
@@ -513,7 +514,12 @@ def shared_memory_tile(g: MachineGeometry) -> dict[str, tuple[int, int]]:
     base = decoder_offset(g.storage_bank)
     if isinstance(g, OutletGeometry):
         from .storage_stacks import ram_rise
-        return {"flash": (0, base), "ram": (ram_rise(g), base)}
+        result = {"flash": (0, base), "ram": (ram_rise(g), base)}
+        if g.stacked_outlets:
+            # The lower helix runs outside the upper one. Their return
+            # and select apertures remain on distinct vertical planes.
+            result.update(cache=(0,base-g.decoder_lane),vram=(2*g.memory_layer_pitch+4,base))
+        return result
     if shared_end_stacks(g):
         # Offsets relative to the storage floor. The RAM tail sits between
         # cache and VRAM. The first RAM group also covers the flash tail.

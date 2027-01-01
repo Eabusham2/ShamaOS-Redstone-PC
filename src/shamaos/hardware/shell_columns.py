@@ -104,6 +104,7 @@ class Approach:
     tiers: tuple[int,int] | None = None
     banks: object | None = None
     high_first: bool = False
+    side_faces: tuple = ()
 
 
 def processor_approach(parts,origin,*,layered=False,nets=()):
@@ -261,6 +262,14 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
     # Custom exits, including the clock's west-facing reset, retain
     # their own access directions and real component keepouts.
     fixed = [p for p in points if p not in exits and access.get(p) not in (("north",), ("south",))]
+    for box in approach.side_faces:
+        # A turned input circuit has its own western edge. The memory
+        # banks on the other side of the processor must retain theirs.
+        pins = [p for p in fixed if endpoint_bounds.get(p)==box]
+        if not pins or any(access[p] not in (("edge-west",),("edge-east",)) for p in pins):
+            raise ValueError("invalid turned input contacts")
+        exits.update(_plan_escapes(pins,branch_y,**options))
+        fixed = [p for p in fixed if p not in exits]
     exits.update(_plan_escapes(fixed, branch_y, **options))
     free = sorted((p for p in points if p not in exits), key=lambda p: (-p.y, p.x, p.z))
     # The raw counter has recessed edge pins with little room before

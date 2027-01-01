@@ -20,6 +20,7 @@ from shamaos.board_recipe import SCHEDULES, map_board, recipe, map_for, open_par
 from shamaos.cli import _planning_geometry
 from shamaos.component_build import place_component
 from shamaos.component_metrics import component_metrics
+from shamaos.hardware.clock import RAW_PERIOD, FAST_PERIOD
 from shamaos.placement_footprint import ChunkFootprint
 from shamaos.register_links import register_qualification
 from shamaos.workloads import read_workloads
@@ -155,22 +156,23 @@ class Study:
         return pins
 
     def open(self,name,scratch,stack,*,dense=False,center=False,fold=False,middle=False,narrow_clock=False,tall_clock=False,
-             pin_array=False,processor_rows=False):
+             pin_array=False,processor_rows=False,interior_rows=False,raw_period_ticks=RAW_PERIOD):
         top,path = self.maps[name]
         geometry = generator.geometry_from_config(self.config)
         return open_part(name,top,path,geometry,self.mode,lambda n:self.pins(n,dense=dense),
                          scratch,stack,center=center,fold=fold,middle=middle,
                          narrow_clock=narrow_clock,tall_clock=tall_clock,pin_array=pin_array,
-                         processor_rows=processor_rows,reserve=RESERVE,
+                         processor_rows=processor_rows,interior_rows=interior_rows,reserve=RESERVE,
+                         raw_period_ticks=raw_period_ticks,
                          dense=dense,library=self.library,export=self.exporter)
 
     def measure_one(self,name,*,dense=False,center=False,fold=False,middle=False,narrow_clock=False,tall_clock=False,
-                    pin_array=False,processor_rows=False):
+                    pin_array=False,processor_rows=False,interior_rows=False,raw_period_ticks=RAW_PERIOD):
         """Run the fresh single-component audit even when a placement cache exists."""
         with TemporaryDirectory(dir=self.directory) as temp, ExitStack() as stack:
             part = self.open(name,temp,stack,dense=dense,center=center,fold=fold,
                              middle=middle,narrow_clock=narrow_clock,tall_clock=tall_clock,pin_array=pin_array,
-                             processor_rows=processor_rows)
+                             processor_rows=processor_rows,interior_rows=interior_rows,raw_period_ticks=raw_period_ticks)
             mask = ChunkFootprint()
             part.add_footprint(mask)
             native = part.native_cell_counts()
@@ -193,6 +195,7 @@ class Study:
                 data["narrow_clock"] = True
             if name=="u_clock_control" and tall_clock:
                 data["tall_clock"] = True
+                data["raw_period_ticks"] = raw_period_ticks
             if self.maps[name][1] is not None and name!="u_clock_control":
                 data["recipe"] = recipe(name,dense=dense)
                 data["centered_ports"] = center or fold
@@ -204,6 +207,8 @@ class Study:
                     data["pin_array"] = True
                 if processor_rows:
                     data["processor_rows"] = True
+                if interior_rows:
+                    data["interior_rows"] = True
                 data["clock_receivers"] = sum(count for _,count in part.input_clock_loads().values())
                 if data["clock_receivers"]!=data["registers"]:
                     raise ValueError("missing register clock contact")
@@ -211,7 +216,8 @@ class Study:
             return data
 
     def route(self,layouts=None,*,dense=(),center=(),fold=(),middle=(),narrow_clock=False,tall_clock=False,
-              overlay=False,seed=None,pin_arrays=(),processor_rows=()):
+              overlay=False,seed=None,pin_arrays=(),processor_rows=(),interior_rows=(),
+              probe_buses=None,raw_period_ticks=RAW_PERIOD):
         """Connect all processors, interfaces, power controls and fixed devices."""
         # Isolated geometry can be measured in parallel with the application
         # runs. It cannot enter a board comparison without the paired traces.
@@ -222,14 +228,16 @@ class Study:
         sources = generator.source_provenance()
         assembly = self.directory/"connect"/self.mode/machine._digest(
             [asdict(geometry),layouts,sorted(dense),sorted(center),sorted(fold),sorted(middle),narrow_clock,tall_clock,
-             sorted(pin_arrays),sorted(processor_rows),asdict(seed) if seed else None])
+             sorted(pin_arrays),sorted(processor_rows),sorted(interior_rows),raw_period_ticks,asdict(seed) if seed else None])
         assembly.mkdir(parents=True,exist_ok=True)
         with restart._writer_lock(assembly), TemporaryDirectory(dir=assembly) as temp, ExitStack() as stack:
             parts = {}
             for name in self.maps:
                 part = self.open(name,temp,stack,dense=name in dense,center=name in center,fold=name in fold,
                                  middle=name in middle,narrow_clock=narrow_clock,tall_clock=tall_clock,
-                                 pin_array=name in pin_arrays,processor_rows=name in processor_rows)
+                                 pin_array=name in pin_arrays,processor_rows=name in processor_rows,
+                                 interior_rows=name in interior_rows,
+                                 raw_period_ticks=raw_period_ticks)
                 report("placed", name=name, size=asdict(part.bounds.size))
                 parts[name] = part
                 gc.collect()
@@ -250,18 +258,24 @@ class Study:
                 workload_ticks={k:v*period for k,v in samples["cycles"][schedule].items()},
                 layout_filter=layouts,dense=sorted(dense),center=sorted(center),fold=sorted(fold),
                 middle=sorted(middle),narrow_clock=narrow_clock,tall_clock=tall_clock,
-                pin_arrays=sorted(pin_arrays),processor_rows=sorted(processor_rows),
+                pin_arrays=sorted(pin_arrays),processor_rows=sorted(processor_rows),interior_rows=sorted(interior_rows),
                 seed=asdict(seed) if seed else None,complete_connection=True,
                 world_generated=False, native_runtime_verified=False)
             if overlay:
                 if __package__:
                     from .connected_masks import project
-                    from .connected_links import link_lengths
+                    from .connected_links import link_lengths, device_lengths
                 else:
                     from connected_masks import project
-                    from connected_links import link_lengths
+                    from connected_links import link_lengths, device_lengths
                 report_data["overlay"] = project(prepared,generator.geometry_from_config(config),fp)
                 report_data["links"] = link_lengths(prepared.logic.shell.wiring)
+                report_data["device_links"] = device_lengths(prepared.fabric_routes)
+            if probe_buses:
+                from tools.check_local_buses import measure
+                if prepared.logic.shell.local_banks is None:
+                    raise ValueError("embedded wire probes need a board with local memory")
+                report_data["bus_probe"] = measure(prepared,probe_buses.resolve())
             for name,child in prepared.logic.partitions:
                 child.audit()
             cp.verify_files(cp.BOOT_SOURCES)
@@ -283,6 +297,8 @@ def main():
     parser.add_argument("--branches",type=int,choices=(0,1,16,32),help="0 selects the original aligned storage")
     parser.add_argument("--outlets",nargs=4,type=int,metavar=("CACHE_X","CACHE_Z","VRAM_X","VRAM_Z"),
                         help="place the two low stacks at separate minimum X/Z offsets from the machine origin")
+    parser.add_argument("--stacked-outlets",action="store_true",
+                        help="put VRAM above the executable cache, leaving independent decoder lanes")
     parser.add_argument("--dense",nargs="+",default=(),help="use ordinary dense routing for named logic")
     parser.add_argument("--center",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="reconnect selected processors with elevated front contacts")
@@ -294,12 +310,18 @@ def main():
     counter = parser.add_mutually_exclusive_group()
     counter.add_argument("--narrow-clock",action="store_true",help="fold counter digits into three tiers")
     counter.add_argument("--tall-clock",action="store_true",help="stack the counter above the STEP controls")
+    parser.add_argument("--raw-period",type=int,choices=(RAW_PERIOD,FAST_PERIOD),default=RAW_PERIOD,
+                        help="oscillator period in redstone ticks, including the matching controller")
     parser.add_argument("--pin-arrays",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="align processor pins directly with the matched internal landing rows")
     parser.add_argument("--processor-rows",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="refit internal processor rows while preserving aligned external pins")
+    parser.add_argument("--interior-rows",choices=("u_cpu","u_gpu"),nargs="+",default=(),
+                        help="close inner approach gaps and realign the processor stair connections")
     parser.add_argument("--layout",action="append",help="restrict the connected comparison to a specific floorplan")
     parser.add_argument("--overlay",action="store_true",help="replay and keep checked per-component chunk masks")
+    parser.add_argument("--probe-buses",type=Path,metavar="SPARSE_RUNNER",
+                        help="test the embedded memory wires and crossing inclines in the sparse interpreter")
     parser.add_argument("--clock-seed",nargs=2,type=int,metavar=("CAPTURE","CORE"),
                         help="start at a measured tap pair and perform the full timing search")
     stage = parser.add_mutually_exclusive_group(required=True)
@@ -308,13 +330,20 @@ def main():
     args = parser.parse_args()
     if not set(args.processor_rows)<=set(args.pin_arrays):
         parser.error("--processor-rows requires --pin-arrays on the same processors")
-    if not valid_folds(args.fold,args.middle,args.pin_arrays,args.processor_rows):
+    if not set(args.interior_rows)<=set(args.processor_rows):
+        parser.error("--interior-rows requires --processor-rows on the same processors")
+    if not valid_folds(args.fold,args.middle,args.pin_arrays,args.processor_rows,args.interior_rows):
         parser.error("pin arrays require --middle and --fold on the same processors. The bridge needs both")
+    if args.raw_period!=RAW_PERIOD and not args.tall_clock:
+        parser.error("the shorter oscillator requires --tall-clock")
     if (args.narrow_clock or args.tall_clock) and args.schedule=="reference":
         parser.error("the reference layout keeps its original counter")
     study=Study.setup(args.work,args.schedule,yosys=args.yosys,branches=args.branches)
+    if args.stacked_outlets and args.outlets is None:
+        parser.error("--stacked-outlets requires --outlets")
     if args.outlets is not None:
         study.config["memory"]["outlets"] = (tuple(args.outlets[:2]),tuple(args.outlets[2:]))
+        study.config["memory"]["stacked_outlets"] = args.stacked_outlets
         generator.geometry_from_config(study.config)
     study.load_receipts(args.reuse)
     from shamaos.circuit_library import CircuitLibrary,export_chip,publish_index
@@ -334,23 +363,27 @@ def main():
     if set([*(args.parts or ()), *args.dense])-study.maps.keys():
         parser.error("choose among "+", ".join(study.maps))
     if args.parts:
-        if args.overlay:
-            parser.error("--overlay requires --route")
+        if args.overlay or args.probe_buses:
+            parser.error("--overlay and --probe-buses require --route")
         records = {}
         for part in args.parts:
             records[part] = study.measure_one(part,dense=part in args.dense,center=part in args.center,
                                               fold=part in args.fold,middle=part in args.middle,
                                               narrow_clock=args.narrow_clock,tall_clock=args.tall_clock,
-                                              pin_array=part in args.pin_arrays,processor_rows=part in args.processor_rows)
+                                              pin_array=part in args.pin_arrays,processor_rows=part in args.processor_rows,
+                                              interior_rows=part in args.interior_rows,
+                                              raw_period_ticks=args.raw_period)
             gc.collect()
         result = dict(schedule=study.mode, source=generator.source_provenance(), parts=records,
                       complete_connection=False, world_generated=False, native_runtime_verified=False)
     else:
         from shamaos.input_schedule import InputSchedule
-        seed = InputSchedule(*args.clock_seed) if args.clock_seed else None
+        seed = InputSchedule(*args.clock_seed,args.raw_period) if args.clock_seed else None
         result = study.route(layouts=args.layout,dense=args.dense,center=args.center,fold=args.fold,
                              middle=args.middle,narrow_clock=args.narrow_clock,tall_clock=args.tall_clock,overlay=args.overlay,seed=seed,
-                             pin_arrays=args.pin_arrays,processor_rows=args.processor_rows)
+                             pin_arrays=args.pin_arrays,processor_rows=args.processor_rows,interior_rows=args.interior_rows,
+                             probe_buses=args.probe_buses,
+                             raw_period_ticks=args.raw_period)
     if args.export:
         study.save_receipts(args.export)
     if args.export_chips:
