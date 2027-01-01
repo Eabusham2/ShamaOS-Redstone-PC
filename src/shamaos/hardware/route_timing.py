@@ -157,6 +157,13 @@ class _TileTiming:
         source, source_ticks = self._endpoint(net, net.source)
         sinks = [self._endpoint(net, sink) for sink in net.sinks]
         trunk = self._trunk(source, tuple(tap for tap, _ in sinks))
+        if net.bit in getattr(self.tile,"long_bits",()):
+            from .data_runs import savings
+            arms = [self.tile.escapes[p.pos] for p in (net.source,*net.sinks)]
+            branches,across,_ = savings(arms,source.z,net.bit in self.tile.lower_bits)
+            source_ticks -= branches[0]
+            sinks = [(p,t-b) for (p,t),b in zip(sinks,branches[1:],strict=True)]
+            trunk = {x:value-across[x] for x,value in trunk.items()}
         for sink, (tap, sink_ticks) in zip(net.sinks, sinks, strict=True):
             yield LocalDelay(net.bit, net.source, sink, source_ticks, trunk[tap.x], sink_ticks)
 

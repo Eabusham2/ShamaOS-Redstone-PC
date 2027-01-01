@@ -1,0 +1,346 @@
+{
+  "after": {
+    "ack0": {
+      "count": 860,
+      "high": 28,
+      "hold": 20,
+      "low": 28,
+      "setup": 17,
+      "wrong": []
+    },
+    "ackticket": {
+      "count": 860,
+      "high": 28,
+      "hold": 43,
+      "low": 28,
+      "setup": 13,
+      "wrong": []
+    },
+    "u_counter_release/issue": {
+      "count": 860,
+      "high": 28,
+      "hold": 39,
+      "low": 28,
+      "setup": 9,
+      "wrong": []
+    },
+    "u_counter_release/released": {
+      "count": 317,
+      "high": 28,
+      "hold": 11,
+      "low": 28,
+      "setup": 45,
+      "wrong": []
+    },
+    "u_counter_release/request_ticket": {
+      "count": 1,
+      "high": 168,
+      "hold": 48,
+      "low": null,
+      "setup": 31114,
+      "wrong": []
+    },
+    "u_startup/clock_hold": {
+      "count": 860,
+      "high": 28,
+      "hold": 16170,
+      "low": 28,
+      "setup": 1183,
+      "wrong": []
+    },
+    "u_startup/divided_clock_active": {
+      "count": 860,
+      "high": 28,
+      "hold": 12,
+      "low": 28,
+      "setup": 34,
+      "wrong": []
+    },
+    "u_startup/reset_pulse_received": {
+      "count": 32,
+      "high": 28,
+      "hold": 46,
+      "low": 28,
+      "setup": 10,
+      "wrong": []
+    },
+    "u_startup/reset_pulse_request": {
+      "count": 860,
+      "high": 28,
+      "hold": 24,
+      "low": 28,
+      "setup": 11,
+      "wrong": []
+    },
+    "u_step/issued_ticket": {
+      "count": 32,
+      "high": 28,
+      "hold": 45,
+      "low": 28,
+      "setup": 1805,
+      "wrong": []
+    },
+    "u_step/request_ticket": {
+      "count": 1,
+      "high": 119,
+      "hold": 4214,
+      "low": null,
+      "setup": 22135,
+      "wrong": []
+    }
+  },
+  "after_stream": "7e4d22f6ffc68d46e3bef42e2efe260dfd3e0d6c6b33c53f6e0f4ef2b4023d9a",
+  "before": {
+    "ack0": {
+      "count": 860,
+      "high": 28,
+      "hold": 20,
+      "low": 28,
+      "setup": 17,
+      "wrong": []
+    },
+    "ackticket": {
+      "count": 860,
+      "high": 28,
+      "hold": 55,
+      "low": 28,
+      "setup": 1,
+      "wrong": [
+        32363,
+        32364
+      ]
+    },
+    "u_counter_release/issue": {
+      "count": 860,
+      "high": 28,
+      "hold": 39,
+      "low": 28,
+      "setup": 9,
+      "wrong": []
+    },
+    "u_counter_release/released": {
+      "count": 317,
+      "high": 28,
+      "hold": 11,
+      "low": 28,
+      "setup": 45,
+      "wrong": []
+    },
+    "u_counter_release/request_ticket": {
+      "count": 1,
+      "high": 168,
+      "hold": 48,
+      "low": null,
+      "setup": 31114,
+      "wrong": []
+    },
+    "u_startup/clock_hold": {
+      "count": 860,
+      "high": 28,
+      "hold": 16170,
+      "low": 28,
+      "setup": 1183,
+      "wrong": []
+    },
+    "u_startup/divided_clock_active": {
+      "count": 860,
+      "high": 28,
+      "hold": 12,
+      "low": 28,
+      "setup": 34,
+      "wrong": []
+    },
+    "u_startup/reset_pulse_received": {
+      "count": 32,
+      "high": 28,
+      "hold": 46,
+      "low": 28,
+      "setup": 10,
+      "wrong": []
+    },
+    "u_startup/reset_pulse_request": {
+      "count": 860,
+      "high": 28,
+      "hold": 24,
+      "low": 28,
+      "setup": 11,
+      "wrong": []
+    },
+    "u_step/issued_ticket": {
+      "count": 32,
+      "high": 28,
+      "hold": 45,
+      "low": 28,
+      "setup": 1805,
+      "wrong": []
+    },
+    "u_step/request_ticket": {
+      "count": 1,
+      "high": 119,
+      "hold": 4214,
+      "low": null,
+      "setup": 22135,
+      "wrong": []
+    }
+  },
+  "before_stream": "f0baedbbae9aba9a7127040cfb11081138a86ff8a38e41497b501c701c8dd028",
+  "changes": {
+    "ackticket_D": {
+      "after": [
+        32343
+      ],
+      "before": [
+        32355
+      ]
+    },
+    "ackticket_Q": {
+      "after": [
+        32363
+      ],
+      "before": [
+        32364
+      ]
+    },
+    "u_counter_release.cleared_ticket": {
+      "after": [
+        46681
+      ],
+      "before": [
+        46682
+      ]
+    },
+    "u_counter_release.request_ticket": {
+      "after": [
+        31267
+      ],
+      "before": [
+        31279
+      ]
+    },
+    "u_raw_counter.cleared_ticket": {
+      "after": [
+        46392
+      ],
+      "before": [
+        46393
+      ]
+    },
+    "u_raw_counter.request_ticket": {
+      "after": [
+        31917
+      ],
+      "before": [
+        31929
+      ]
+    }
+  },
+  "complete_machine_runtime_verified": false,
+  "pulses": {
+    "ackticket_Q": [
+      32363
+    ],
+    "main.core_clk": [
+      2181,
+      2209,
+      2237,
+      2265,
+      2293,
+      2321,
+      2349,
+      2377,
+      2405,
+      2433,
+      2461,
+      2489,
+      2517,
+      2545,
+      2573,
+      2601,
+      2629,
+      2657,
+      2685,
+      2713,
+      19726,
+      20526,
+      21576,
+      22376,
+      23426,
+      24226,
+      25276,
+      26076,
+      31077,
+      31105,
+      31133,
+      31161,
+      31189,
+      31217,
+      31245,
+      31273,
+      31301,
+      31329,
+      31357,
+      31385,
+      31413,
+      31441,
+      31469,
+      31497,
+      31525,
+      31553,
+      31581,
+      31609,
+      31637,
+      31665,
+      31693,
+      31721,
+      31749,
+      31777,
+      31805,
+      31833,
+      31861,
+      31889,
+      31917,
+      31945,
+      31973,
+      32001,
+      32029,
+      32057
+    ],
+    "main.rst": [
+      17017,
+      30530,
+      47593
+    ],
+    "main.step_delivered_ticket": [
+      26100
+    ],
+    "main.step_issue_ticket": [
+      22376,
+      48464,
+      48478
+    ],
+    "selector": [
+      18855,
+      19655,
+      20705,
+      21505,
+      22555,
+      23355,
+      24405,
+      25205,
+      26255,
+      27055
+    ],
+    "u_counter_release.released": [
+      16645,
+      31317,
+      47221
+    ],
+    "u_counter_release.request_ticket": [
+      31267
+    ],
+    "u_raw_counter.request_ticket": [
+      31917
+    ]
+  },
+  "scoped_scenario": "5a9827ac91dd8dd0c2d79f472396bec906fa4567b59f7a4e91b5ef7291a4eaa2"
+}

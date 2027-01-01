@@ -1,0 +1,48 @@
+{
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "full_machine_verified": false,
+  "profiles": {
+    "candidate": {
+      "blocks": 1485,
+      "half_ticks": 28,
+      "hold_phases": 56,
+      "last_high_range": [
+        12,
+        67
+      ],
+      "last_ring_transition": [
+        112,
+        167
+      ],
+      "minimum_arm_interval": 48,
+      "pending_after_every_case": 0,
+      "rapid_cases": 5,
+      "start_ticks": 143,
+      "stop_phases": 56,
+      "stream_sha256": "771184062aa406fb97b357916f9996dead6141c41c6223f2c00f53801bcbe433",
+      "trace_sha256": "0e5599c41c5ddd0da35a022642af7957e2c821a1ee602ca19d1c2de98180745b"
+    },
+    "reference": {
+      "blocks": 1485,
+      "half_ticks": 29,
+      "hold_phases": 58,
+      "last_high_range": [
+        12,
+        69
+      ],
+      "last_ring_transition": [
+        116,
+        173
+      ],
+      "minimum_arm_interval": 48,
+      "pending_after_every_case": 0,
+      "rapid_cases": 5,
+      "start_ticks": 145,
+      "stop_phases": 58,
+      "stream_sha256": "249bd53debde5e41ace488bdc8dff940a2f195f8999f0d56ba483fd4306550c0",
+      "trace_sha256": "2e3337165f85c40892925e73870f694e2f7d687ac2ce5ba7aa92c4ac5ee01574"
+    }
+  },
+  "scope": "isolated oscillator with two physical levers",
+  "world_generated": false
+}

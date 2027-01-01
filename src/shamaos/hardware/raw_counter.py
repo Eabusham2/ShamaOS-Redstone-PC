@@ -10,7 +10,7 @@ from struct import Struct
 
 from ..model import BlockState, Box, Placement, Vec3
 from ..worldio import validate_position
-from .clock import FAST_PERIOD, PROFILE_58, RAW_PERIOD, oscillator_half_period
+from .clock import FAST_PERIOD, PROFILE_56, PROFILE_58, RAW_PERIOD, oscillator_half_period
 from .interfaces import RoutingInterfaces
 from .logic import template_for
 from .memory import DUST, SUPPORT, repeater
@@ -187,6 +187,8 @@ NARROW_TOP = 137
 TALL_TEMPLATE = TEMPLATE.with_name("tall_counter.blocks.xz")
 TALL_SHA = "09ee1a202b4b81b1ea95fe0ffa0d76a709d5195b24fe6bbd4c56ec3b43782359"
 TALL_LITERAL_BLOCKS = 1660938
+TALL_56_TEMPLATE = TEMPLATE.with_name("tall_56_counter.blocks.xz")
+TALL_56_SHA = "6c46d2c6fa03c13f887d54395ff382d9853926e3a3ccad1d9fee13a7669459a2"
 TALL_58_TEMPLATE = TEMPLATE.with_name("tall_58_counter.blocks.xz")
 TALL_58_SHA = "a65cd9a8cae008be41e6514fbdad6a627b324723ebb0d9e82d643d897ba4aeb5"
 RECORD = Struct("<hhhH")
@@ -199,6 +201,7 @@ RECEIPT_PORTS = {
     "cleared_ticket":Vec3(3500,21,4617),
 }
 RECEIPT_GEOMETRY_SHA256 = "081edb318c4a56844159205cc31a941190f6abbeacc0560a3fbc1c171ee7fec4"
+RELEASE_56_SHA = "2c56d4eb8ed6c67be93749dbf3e16e5149370e51f04810724171440ee2f2158a"
 RELEASE_GEOMETRY_SHA256 = "6862df7f4b29ac6fbb5e3d5a7b05615ab39adf403c1bbb7c936a0ccc41732c47"
 LITERAL_BLOCKS = 2088968
 
@@ -207,6 +210,8 @@ def _layout(folded, compact_clock, narrow_clock=False, tall_clock=False, raw_per
     if tall_clock:
         if not (folded and compact_clock) or narrow_clock:
             raise ValueError("tall clock requires its matching folded controller")
+        if raw_period_ticks==PROFILE_56:
+            return TALL_56_TEMPLATE, TALL_56_SHA
         if raw_period_ticks==PROFILE_58:
             return TALL_58_TEMPLATE, TALL_58_SHA
         return TALL_TEMPLATE, TALL_SHA
@@ -388,7 +393,7 @@ class RawCounterPartition:
 
     def audit(self):
         oscillator_half_period(self.raw_period_ticks)
-        if self.raw_period_ticks in (FAST_PERIOD,PROFILE_58) and not self.tall_clock:
+        if self.raw_period_ticks in (FAST_PERIOD,PROFILE_58,PROFILE_56) and not self.tall_clock:
             raise ValueError("short periods require the tall raw counter")
         if sha256(self.layout).hexdigest() != _layout(self.folded, self.compact_clock, self.narrow_clock, self.tall_clock, self.raw_period_ticks)[1]:
             raise ValueError("raw counter layout differs from its recorded placement")
@@ -499,7 +504,7 @@ class RawCounterPartition:
                 "native_timing":{"raw_period_redstone_ticks":self.raw_period_ticks,
                     "raw_high_redstone_ticks":self.raw_period_ticks//2,
                     "scope":(f"Isolated {self.raw_period_ticks}-tick counter trial. Full system timing remains unverified."
-                             if self.raw_period_ticks in (FAST_PERIOD,PROFILE_58) else
+                             if self.raw_period_ticks in (FAST_PERIOD,PROFILE_58,PROFILE_56) else
                              "Original timing reference only. Folded wires preserve diode order and static delay. Native timing is unverified." if self.folded else
                              "Routed warm-island observations; the direct-counter reference uses the retained cold fixture"),
                     "sample_clock_anchor":"cleared_valid/C",
@@ -572,6 +577,45 @@ from ..bounded_system import BoundedPartition
 
 @dataclass(frozen=True)
 class CounterReleasePartition(BoundedPartition):
+    retimed_issue: bool = False
+
+    def _issue_data(self,placements):
+        """Shorten private feedback and output data, preserving every clock.
+
+        Three redundant refreshes lie on the final NOR-to-issue/D run and
+        one on its released feedback arm. On the ticket output, 40 spans of
+        13 blocks replace 52 spans of 10. Both boundary diodes stay fixed.
+        The geometry fingerprint includes the actual states and all pins.
+        """
+        if not self.retimed_issue:
+            yield from placements
+            return
+        origin = self.origin
+        arms = {
+            origin.offset(346,15,53):(repeater("north"),DUST),
+            origin.offset(299,19,48):(repeater("west"),DUST),
+            origin.offset(298,15,62):(repeater("south"),DUST),
+            origin.offset(370,11,71):(repeater("north"),DUST),
+        }
+        diode = repeater("west")
+        for offset in range(521):
+            old = diode if offset%10==0 else DUST
+            new = diode if offset%13==0 else DUST
+            arms[origin.offset(579-offset,61,36)] = old,new
+        for op in placements:
+            pair = arms.pop(op.pos,None)
+            if pair is not None:
+                old,new = pair
+                if op.block!=old:
+                    raise ValueError("unrecognized release data stage")
+                op = replace(op,block=new)
+            yield op
+        if arms:
+            raise ValueError("missing release data stage")
+
+    def iter_placements(self, *, component=None):
+        yield from self._issue_data(super().iter_placements(component=component))
+
     def native_geometry_fingerprint(self):
         from ..bounded_system import startup_geometry_fingerprint
 
@@ -586,27 +630,35 @@ class CounterReleasePartition(BoundedPartition):
             for pin,offset in template_for("DFF").pins.items():
                 points[f"{role}/{pin}"] = self.cell_origins[cell].offset(offset.x,offset.y,offset.z)
         states = {}
-        for block in self.placed.iter_placements():
+        for block in self._issue_data(self.placed.iter_placements()):
             if states.setdefault(block.pos,block.block) != block.block:
                 raise ValueError("conflicting counter-release block states")
         return startup_geometry_fingerprint(states,points,schema="shama-counter-release-native-v1")
 
     def audit(self):
         super().audit()
-        if self.native_geometry_fingerprint() != RELEASE_GEOMETRY_SHA256:
+        expected = RELEASE_56_SHA if self.retimed_issue else RELEASE_GEOMETRY_SHA256
+        if type(self.retimed_issue) is not bool or self.native_geometry_fingerprint()!=expected:
             raise ValueError("counter release differs from the measured native geometry; requalification is required")
 
     def manifest(self):
         return {**super().manifest(),"native_geometry_sha256":self.native_geometry_fingerprint(),
+                **({"issue_feedback_data_ticks_saved":4,"ticket_output_data_ticks_saved":12} if self.retimed_issue else {}),
                 "complete_machine_runtime_verified":False}
 
 
-def place_counter_release(mapped, *, origin=None, surface_y=-61, maximum_y=285):
+def place_counter_release(mapped, *, origin=None, surface_y=-61, maximum_y=285,retimed_issue=False):
     from .partition_planner import Graph,build_plan
     from .bounded_facade import place_with_egress
 
     graph = Graph.read(mapped,"shama_counter_release")
     plan = build_plan(graph,cell_budget=64,boundary_budget=128,domain_budget=128,arity=4)
     placed = place_with_egress(graph,plan,surface_y=surface_y,maximum_y=maximum_y)
-    return CounterReleasePartition.from_placed(mapped,"shama_counter_release",plan,placed,
-                                               origin=origin,surface_y=surface_y,maximum_y=maximum_y)
+    if type(retimed_issue) is not bool:
+        raise ValueError("invalid issue clock option")
+    result = CounterReleasePartition.from_placed(mapped,"shama_counter_release",plan,placed,
+                                                 origin=origin,surface_y=surface_y,maximum_y=maximum_y)
+    if retimed_issue:
+        result = replace(result,retimed_issue=True)
+        result.audit()
+    return result

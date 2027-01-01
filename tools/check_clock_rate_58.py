@@ -1,4 +1,4 @@
-"""Replay a real 58-tick tall controller and its two delayed reset replies.
+"""Replay a real 58- or 56-tick tall controller and its two delayed reset replies.
 
 The caller supplies the measured POWER lead at the clock-controller pins.
 The divider opportunities and the remote delivered STEP tag are external
@@ -20,7 +20,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from shamaos.hardware import clock_control as clock, raw_counter as raw, counter_publication as pub
-from shamaos.hardware.clock import PROFILE_58
+from shamaos.hardware.clock import PROFILE_56, PROFILE_58
 from shamaos.hardware.logic import _pose_block, template_for
 from shamaos.hardware.partition_planner import load_mapped_module
 from shamaos.hardware.shell_clock import _check_step_source
@@ -146,7 +146,8 @@ def _scenario(control,stream,lead,width):
     inputs,outputs = _pads(control)
     del inputs["cleared_ticket"],inputs["cleared_valid"]
     outputs.update(probes)
-    stream_case(stream,dict(scope="58-tick controller and physical replies"),palette,blocks)
+    period = control.raw_period_ticks
+    stream_case(stream,dict(scope=f"{period}-tick controller and physical replies"),palette,blocks)
     if type(lead) is not int or lead<0 or type(width) is not int or width not in (94,119):
         raise ValueError("expected a measured nonnegative power lead and a 94- or 119-tick reset")
     events = {}
@@ -154,8 +155,8 @@ def _scenario(control,stream,lead,width):
         events.setdefault(t,{}).update(drives)
     event(0,power_switch=True)
     for n in range(860):
-        event(lead+PROFILE_58*n,clk=True)
-        event(lead+PROFILE_58*n+PROFILE_58//2,clk=False)
+        event(lead+period*n,clk=True)
+        event(lead+period*n+period//2,clk=False)
     # Preserve time for the physical acknowledgment even at very long leads.
     shift = max(0,lead-1600)
     for i in range(7):
@@ -205,7 +206,7 @@ def register_receipt(traces,name):
     return dict(captures=len(edges),minimum_setup=setup,minimum_hold=hold,minimum_phase=phase)
 
 
-def _check(traces,probes,lead,width):
+def _check(traces,probes,lead,width,period=PROFILE_58):
     regs = {name:register_receipt(traces,name) for name in sorted({n.rsplit("_",1)[0] for n in probes})}
     for source,sink,delay,edges in (
             ("main.clk","u_raw_counter.clk",258,1720),
@@ -229,7 +230,7 @@ def _check(traces,probes,lead,width):
         raise ValueError("Normal/Turbo switch changed an admitted phase")
     rises = _changes(traces["main.core_clk"])
     high = [(a,b) for a,b in zip(rises[::2],rises[1::2],strict=True)]
-    if (not high or any(b-a not in (29,800) for a,b in high)
+    if (not high or any(b-a not in (period//2,800) for a,b in high)
             or sum(b-a==800 for a,b in high)!=4):
         raise ValueError("incomplete startup or divided pulse")
     issue = _changes(traces["main.step_issue_ticket"])
@@ -243,10 +244,13 @@ def _check(traces,probes,lead,width):
     return regs
 
 
-def compare(mapped,runner,lead,reset_width=94,*,return_clock=False):
+def compare(mapped,runner,lead,reset_width=94,*,return_clock=False,raw_period=PROFILE_58):
     control = clock.place_clock_control(mapped,clock_control_artifacts(mapped),tall_clock=True,
-                                        raw_period_ticks=PROFILE_58,return_clock=return_clock)
-    proof = clock.check_clock_rate(control,PROFILE_58)
+                                        raw_period_ticks=raw_period,return_clock=return_clock)
+    proof = clock.check_clock_rate(control,raw_period)
+    if raw_period==PROFILE_56:
+        proof["release_sha256"] = dict(control.children)["u_counter_release"].native_geometry_fingerprint()
+        proof["counter_sha256"] = control.manifest()["counter_layout_sha256"]
     if return_clock:
         proof["return_routing_sha256"] = control.manifest()["layout_sha256"]
     _check_step_source(control)
@@ -267,7 +271,7 @@ def compare(mapped,runner,lead,reset_width=94,*,return_clock=False):
     length = sum(step["ticks"] for step in case["steps"])
     if len(traces)!=78 or traces.keys()!=case["outputs"].keys() or any(len(v)!=length for v in traces.values()):
         raise ValueError("truncated controller probes")
-    registers = _check(traces,probes,lead,reset_width)
+    registers = _check(traces,probes,lead,reset_width,raw_period)
     return dict(scope="Controller and both physical replies. Divider opportunities and remote ticket are supplied.",
                 complete_machine_runtime_verified=False,world_generated=False,
                 raw_edges=860,power_lead_ticks=lead,reset_width=reset_width,settled=True,
@@ -283,10 +287,12 @@ if __name__=="__main__":
     parser.add_argument("--mapped",type=Path,required=True)
     parser.add_argument("--runner",type=Path,required=True)
     parser.add_argument("--power-lead",type=int,required=True)
+    parser.add_argument("--raw-period",type=int,choices=(PROFILE_58,PROFILE_56),default=PROFILE_58)
     parser.add_argument("--return-clock",action="store_true",help="Use the folded south return wiring")
     parser.add_argument("--reset-width",type=int,default=94,choices=(94,119))
     parser.add_argument("--report",type=Path,required=True)
     args = parser.parse_args()
-    data = compare(args.mapped,args.runner.resolve(),args.power_lead,args.reset_width,return_clock=args.return_clock)
+    data = compare(args.mapped,args.runner.resolve(),args.power_lead,args.reset_width,
+                   return_clock=args.return_clock,raw_period=args.raw_period)
     args.report.parent.mkdir(exist_ok=True,parents=True)
     args.report.write_text(json.dumps(data,indent=2,sort_keys=True)+"\n")

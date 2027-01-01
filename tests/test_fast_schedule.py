@@ -78,22 +78,26 @@ def test_clock_change_updates_routing_and_raw_sampler_in_the_same_frame():
     assert rows["u_panel_sample"]["status"]=="violation" and "period_ticks" not in original
 
 
-def test_both_short_ring_reservations_and_capture_phases_are_real():
+@pytest.mark.parametrize('rate',[58,56])
+def test_short_ring_reservations_and_capture_phases_are_real(rate):
     origin = Vec3(-116,-56,3060)
     old = tuple(iter_clock(origin))
     links = RoutingInterfaces({},old,{},(),-60)
-    new = system_build._oscillator_contract(links,origin,58)
-    assert new.obstacles==tuple(iter_clock(origin,raw_period_ticks=58))
+    new = system_build._oscillator_contract(links,origin,rate)
+    assert new.obstacles==tuple(iter_clock(origin,raw_period_ticks=rate))
     sites = {a.pos for a,b in zip(old,new.obstacles,strict=True) if a!=b}
-    assert sites=={origin.offset(31,1,12),origin.offset(32,1,7)}
+    expect = {origin.offset(31,1,12),origin.offset(32,1,7)}
+    if rate==56:
+        expect.add(origin.offset(32,1,5))
+    assert sites==expect
     for p in sites:
         with pytest.raises(ValueError,match="stage"):
-            system_build._oscillator_contract(replace(links,obstacles=tuple(a for a in old if a.pos!=p)),origin,58)
-    timing = InputSchedule(4,8,58)
-    assert timing.capture==1856 and timing.queue==29696
+            system_build._oscillator_contract(replace(links,obstacles=tuple(a for a in old if a.pos!=p)),origin,rate)
+    timing = InputSchedule(4,8,rate)
+    assert timing.capture==rate*32 and timing.queue==rate*512
 
 
-@pytest.mark.parametrize("period,rotation",[(70,0),(64,0),(64,1),(64,3),(58,0),(58,1),(58,3)])
+@pytest.mark.parametrize("period,rotation",[(70,0)]+[(p,r) for p in (64,58,56) for r in (0,1,3)])
 def test_shipped_keyboard_and_controller_sampler_at_full_rate(tmp_path,period,rotation):
     from pathlib import Path
     from shamaos import direct_tiles, machine_build
@@ -159,7 +163,7 @@ def test_shipped_keyboard_and_controller_sampler_at_full_rate(tmp_path,period,ro
         # by three ticks of internal release. Observe that last edge all
         # the way through. Keep every active high and low phase intact.
         drain = max(0,taps+3-period//2)
-        assert drain==(3 if period==58 else 0)
+        assert drain=={56:4,58:3,64:0,70:0}[period]
         if drain:
             steps.append(dict(ticks=drain,drive={"clock":False}))
         result = run_case(states,drivers,receivers,steps,capture_trace=True)

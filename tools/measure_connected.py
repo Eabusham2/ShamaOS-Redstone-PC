@@ -20,7 +20,7 @@ from shamaos.board_recipe import SCHEDULES, map_board, recipe, map_for, open_par
 from shamaos.cli import _planning_geometry
 from shamaos.component_build import place_component
 from shamaos.component_metrics import component_metrics
-from shamaos.hardware.clock import RAW_PERIOD, FAST_PERIOD, PROFILE_58
+from shamaos.hardware.clock import RAW_PERIOD, FAST_PERIOD, PROFILE_58, PROFILE_56
 from shamaos.placement_footprint import ChunkFootprint
 from shamaos.register_links import register_qualification
 from shamaos.workloads import read_workloads
@@ -318,8 +318,8 @@ def main():
     counter = parser.add_mutually_exclusive_group()
     counter.add_argument("--narrow-clock",action="store_true",help="fold counter digits into three tiers")
     counter.add_argument("--tall-clock",action="store_true",help="stack the counter above the STEP controls")
-    parser.add_argument("--return-clock",action="store_true",help="fold the 58-tick controller below its upper counter")
-    parser.add_argument("--raw-period",type=int,choices=(RAW_PERIOD,FAST_PERIOD,PROFILE_58),default=RAW_PERIOD,
+    parser.add_argument("--return-clock",action="store_true",help="fold the 58- or 56-tick controller below its upper counter")
+    parser.add_argument("--raw-period",type=int,choices=(RAW_PERIOD,FAST_PERIOD,PROFILE_58,PROFILE_56),default=RAW_PERIOD,
                         help="oscillator period in redstone ticks, including the matching controller")
     parser.add_argument("--pin-arrays",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="align processor pins directly with the matched internal landing rows")
@@ -343,8 +343,10 @@ def main():
         parser.error("--interior-rows requires --processor-rows on the same processors")
     if not valid_folds(args.fold,args.middle,args.pin_arrays,args.processor_rows,args.interior_rows):
         parser.error("pin arrays require --middle and --fold on the same processors. The bridge needs both")
-    if args.return_clock and (not args.tall_clock or args.raw_period!=PROFILE_58):
-        parser.error("the clock return needs --tall-clock --raw-period 58")
+    if args.return_clock and (not args.tall_clock or args.raw_period not in (PROFILE_58,PROFILE_56)):
+        parser.error("the clock return needs --tall-clock with --raw-period 58 or 56")
+    if args.raw_period==PROFILE_56 and not args.return_clock:
+        parser.error("--raw-period 56 requires --return-clock and --tall-clock")
     if args.raw_period!=RAW_PERIOD and not args.tall_clock:
         parser.error("the shorter oscillator requires --tall-clock")
     if (args.narrow_clock or args.tall_clock) and args.schedule=="reference":

@@ -280,6 +280,7 @@ def summarize(record, *, root=ROOT):
         groups[label] = bounds(mask.report())
     return dict(schedule=mode,layout=record["layout"],label=_label(record),clock=clock,
                 separation=processor_edges(parts),
+                data_runs=timing.get("data_runs"),
                 handoffs=timing["combinational_handoffs"]["domains"],
                 memory_links={k:v for k,v in timing["device_buses"].items()
                               if k.partition("_")[0] in ("ram","cache","flash","vram")},
@@ -385,6 +386,12 @@ def overview(summary):
         for e in best["separation"]:
             lines.append(f"| {NAMES[e['processor']]} and {NAMES[e['store']]} | {e['clear_blocks']:,} |")
         lines += [""]
+    if info:=best.get("data_runs"):
+        lines += [f"On {info['nets']:,} data nets, longer straight runs removed "
+                  f"{info['repeaters_removed']:,} repeaters. The longest path between registers "
+                  f"across component boundaries fell from {info['before_ticks']:,} to "
+                  f"{info['after_ticks']:,} ticks. The tightest checked hold margin is "
+                  f"{info['minimum_hold_margin_ticks']:,} ticks. The separate clock limits still apply.",""]
     if best.get("memory_links"):
         lines += ["Matched controller-to-bank repeater delays in redstone ticks include both local and "
                   "exterior wiring. Each column measures one phase of a memory transaction.","",

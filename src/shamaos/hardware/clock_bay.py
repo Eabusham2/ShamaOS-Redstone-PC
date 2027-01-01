@@ -55,7 +55,7 @@ def _check_packed(controller,counter,east):
     from . import clock_control as clock, raw_counter as raw, speed_selector
 
     shorter = sha256(controller).hexdigest()==clock.RETURN_SHA
-    if shorter and (east or sha256(counter).hexdigest()!=raw.TALL_58_SHA):
+    if shorter and (east or sha256(counter).hexdigest() not in (raw.TALL_58_SHA,raw.TALL_56_SHA)):
         raise ValueError("the return clock has only a west stack bay")
     bounds = Box(Vec3(3275,-60,3717),Vec3(7194,281,5533 if shorter else 5886))
     guard = padded(opening(bounds,east=east))
@@ -66,7 +66,7 @@ def _check_packed(controller,counter,east):
     extra = opening(bounds,east=east,approach=True)
     rails = {}
     for blob,source in ((controller,clock),(counter,raw)):
-        allowed = ((raw.TALL_SHA,raw.TALL_58_SHA) if source is raw
+        allowed = ((raw.TALL_SHA,raw.TALL_58_SHA,raw.TALL_56_SHA) if source is raw
                    else (clock.RETURN_SHA if shorter else clock.TALL_SHA,))
         if sha256(blob).hexdigest() not in allowed:
             raise ValueError("stack bay requires both pinned tall clock templates")

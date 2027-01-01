@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from . import bounded_checkpoint as cp, machine_build as machine
 from . import generator, placement_restart as restart, system_build as system
 from .component_build import place_component
-from .hardware.clock import RAW_PERIOD, PROFILE_58, oscillator_half_period
+from .hardware.clock import RAW_PERIOD, PROFILE_56, PROFILE_58, oscillator_half_period
 from .hardware.clock_control import place_clock_control
 from .hardware.local_router import ClockCapacityError
 from .hardware.partition_placement import PlacementError
@@ -232,7 +232,8 @@ def load_choice(config,root):
         period = row["clock"].get("raw_period_ticks",RAW_PERIOD)
         oscillator_half_period(period)
         folded_return = row.get('return_clock',False)
-        if type(folded_return) is not bool or folded_return and (not tall or period!=PROFILE_58):
+        if (type(folded_return) is not bool or folded_return and period not in (PROFILE_58,PROFILE_56)
+                or period==PROFILE_56 and not folded_return):
             return None
         if period!=RAW_PERIOD and not tall:
             return None

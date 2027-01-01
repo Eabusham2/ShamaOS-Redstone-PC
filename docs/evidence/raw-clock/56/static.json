@@ -1,0 +1,77 @@
+{
+  "counter": {
+    "pins": 2040,
+    "drivers": 660,
+    "driven_contacts": 1364,
+    "constant_inhibits": 16,
+    "positions": 807377,
+    "longest_dust_run": 14,
+    "retimed_contacts": 13,
+    "driver_arrivals_sha256": "eafef7e00dfb75273b2291da11ab6b58573e6ef45d4bf7a2335cf715fd2e267e"
+  },
+  "release": {
+    "paths": 36,
+    "changed": 3
+  },
+  "arrival": {
+    "core_gate": [
+      489
+    ],
+    "divider": [
+      463,
+      460
+    ],
+    "held_reset": [
+      325
+    ],
+    "issued_clock": [
+      435
+    ],
+    "pause": [
+      862
+    ],
+    "power": [
+      618,
+      869
+    ],
+    "raw": [
+      226,
+      539,
+      608
+    ],
+    "reset": [
+      783,
+      508
+    ],
+    "reset_request": [
+      314
+    ],
+    "returned_ticket": [
+      289
+    ],
+    "shutdown": [
+      619
+    ],
+    "step": [
+      866
+    ],
+    "ticket": [
+      650
+    ],
+    "valid": [
+      287
+    ]
+  },
+  "publication": {
+    "layout": "6c46d2c6fa03c13f887d54395ff382d9853926e3a3ccad1d9fee13a7669459a2",
+    "registers": 64,
+    "source_to_clock_ticks": 14302,
+    "register_ticks": 7,
+    "output_ticks": 4,
+    "latency_ticks": 14313,
+    "skew_ticks": 0,
+    "traced_positions": 192572,
+    "longest_dust_run": 13,
+    "runtime_verified": false
+  }
+}

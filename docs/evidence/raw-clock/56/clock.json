@@ -1,0 +1,18 @@
+{
+  "rate": {
+    "raw_period_ticks": 56,
+    "half_period_ticks": 28,
+    "oscillator_sha256": "bd498ba75263cb90d0abd316edf83f024181451b1e5f07c34d7d1b01d0810bdf",
+    "startup_sha256": "73db627035f2887928b3a6af12c6060c1b263a2a13751ba438eab986263687f7",
+    "complete_machine_runtime_verified": false
+  },
+  "release": "2c56d4eb8ed6c67be93749dbf3e16e5149370e51f04810724171440ee2f2158a",
+  "controller": "a2f6302a697ef926dd4d10753aa97b8d0984e3a2d5bff349e2c697cea54c45da",
+  "counter": "6c46d2c6fa03c13f887d54395ff382d9853926e3a3ccad1d9fee13a7669459a2",
+  "bounds": {
+    "x": 3920,
+    "y": 342,
+    "z": 1817
+  },
+  "blocks": 1929332
+}

@@ -13,6 +13,37 @@ from tools.check_counter_publication import REVISION
 EVIDENCE = Path(__file__).resolve().parents[1]/"docs/evidence/raw-clock"
 
 
+def test_56_tick_counter_startup_and_release_proofs_cover_the_same_circuit():
+    from shamaos.hardware import clock_control as clock,raw_counter as raw
+    root = EVIDENCE/"56"
+    record = json.loads((root/"qualification-56.json").read_bytes())
+    assert record["engine"]==REVISION
+    assert record["complete_machine_runtime_verified"] is record["world_generated"] is False
+    for name,digest in record["source_sha256"].items():
+        assert sha256((root/(name+".json")).read_bytes()).hexdigest()==digest
+    circuits = record["controller"]
+    assert (circuits["controller"],circuits["counter"],circuits["release"])==(
+        clock.RETURN_SHA,raw.TALL_56_SHA,raw.RELEASE_56_SHA)
+    assert record["oscillator"]["start_ticks"]==143
+    assert record["oscillator"]["stop_phases"]==record["oscillator"]["hold_phases"]==56
+    assert record["raw"]["captures"]==3169 and record["raw"]["registers"]==337
+    assert record["complementary_publication"]["assertions"]==256
+    assert record["complementary_publication"]["static"]["skew_ticks"]==0
+    assert set(record["startup"])=={"power","94","119"}
+    assert all(case["phases"]==56 for case in record["startup"].values())
+    dff = template_for("DFF")
+    for trial in (record["raw"],record["release"],record["joined"],*record["startup"].values()):
+        assert trial["high"]["ticks"]==trial["low"]["ticks"]==28
+        assert trial["setup"]["ticks"]>=dff.setup_ticks
+        assert trial["hold"]["ticks"]>=dff.hold_ticks
+    replay = json.loads((root/"power-686.json").read_bytes())
+    assert replay["controller"]==dict(circuits["rate"],counter_sha256=circuits["counter"],
+        release_sha256=circuits["release"],return_routing_sha256=circuits["controller"])
+    assert replay["power_lead_ticks"]==686 and replay["settled"] and replay["signals"]==78
+    assert replay["registers"]["ackticket"]==record["corrected_ticket"]
+    assert replay["captures"]==5545 and replay["engine"]==REVISION
+
+
 def test_shorter_ring_replays_full_counter_and_both_reset_pulse_widths():
     root = EVIDENCE/"58"
     record = json.loads((root/"qualification-58.json").read_bytes())

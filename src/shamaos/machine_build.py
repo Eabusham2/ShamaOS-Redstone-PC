@@ -732,6 +732,7 @@ def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered,
     if buffered:
         from .input_schedule import bind_panel_clocks, delivery_period
         from .clock_profile import connect_local_clock, restore_compact_routes
+        from .hardware.data_runs import fit_data_runs
         from .hardware.input_latch_bank import place_input_latch_bank
         bridge = parts["u_input_capture"].register_timing()["mailboxes"]
         fifo = parts["u_input"].register_timing()["input_fifo"]
@@ -749,6 +750,7 @@ def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered,
                                         **({"layouts": layouts} if layouts else {}))
             if result.shell.wiring.panel_schedule != candidate:
                 raise ValueError("initial routing did not retain the selected local clocks")
+            result = fit_data_runs(result)
             return (result, delivery_period(result),
                     result.shell.wiring.panel_report["feedback_minimum_ticks"])
 
@@ -783,6 +785,7 @@ def wire_assignment(parts, shell, *, owner, surface, paired, assembly, buffered,
                     west_front=source.get("west_front",False), column_center=source.get("column_center"),
                     column_pitch=source.get("column_pitch",3),height_buses=source.get("height_buses",False))
             trial = restore_compact_routes(trial,layered=profile!="reference")
+            trial = fit_data_runs(trial)
             minimum = delivery_period(trial)
             bound = trial.shell.wiring.panel_report["feedback_minimum_ticks"]
             if (trial.shell.wiring.panel_schedule != candidate or minimum>candidate.queue

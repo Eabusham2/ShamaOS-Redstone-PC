@@ -89,6 +89,7 @@ class FabricRoutes:
     direct: frozenset[Vec3] = frozenset()
     lowered: frozenset[str] = frozenset()
     column_pitch: int = 3
+    long_lines: frozenset[str] = frozenset()
 
     def _legs(self, net, z, path):
         """Use exactly the same path and transition orientation for either inventory."""
@@ -129,9 +130,17 @@ class FabricRoutes:
 
     def iter_placements(self) -> Iterator[Placement]:
         """Emit this exact plan in original net order, including terminal joins."""
+        from . import data_runs
         for net, z in zip(self.nets, self.track_zs, strict=True):
             taps = []
+            quick = net.name in self.long_lines
+            if quick and (self.direct or net.wired_or or self.extra_ticks or self.bus_timing):
+                raise ValueError("extended data runs require directed motherboard wiring")
             for trunk, placements in self._legs(net, z, _endpoint_path):
+                if quick:
+                    p = net.sinks[len(taps)-1] if taps else net.source
+                    placements = data_runs.branch(placements,self.escapes[p],z,
+                        net.name in self.lowered,not taps,self.branch_y)
                 taps.append(trunk)
                 yield from placements
             component = f"{self.component}:{net.name}"
@@ -140,7 +149,9 @@ class FabricRoutes:
                 yield Placement(taps[0].offset(dy=-1), SUPPORT, component)
                 yield Placement(taps[0], DUST, component)
             else:
-                yield from _trunk(taps[0], tuple(taps[1:]), component=component, toward_source=net.wired_or)
+                sinks = tuple(taps[1:])
+                blocks = _trunk(taps[0], sinks, component=component, toward_source=net.wired_or)
+                yield from data_runs.trunk(blocks,taps[0],sinks) if quick else blocks
 
     def _measure(self):
         for net, z in zip(self.nets, self.track_zs, strict=True):
@@ -162,6 +173,12 @@ class FabricRoutes:
             placements += 2 * (max(t.x for t in taps) - min(t.x for t in taps) + 1)
             trunk_ticks = ({taps[0].x:0} if net.source in self.direct else
                            _clock_trunk_delays(taps[0], tuple(taps[1:])))
+            if net.name in self.long_lines:
+                from .data_runs import savings
+                arms = [self.escapes[p] for p in (net.source,*net.sinks)]
+                branches,across,_ = savings(arms,z,net.name in self.lowered)
+                delays = [a-b for a,b in zip(delays,branches,strict=True)]
+                trunk_ticks = {x:value-across[x] for x,value in trunk_ticks.items()}
             yield placements, tuple(
                 FabricDelay(net.name, sink if net.wired_or else net.source,
                             net.source if net.wired_or else sink,

@@ -26,7 +26,7 @@ def _shift_logic(logic, offset):
     tile = translate_tile(old.tile, offset)
     from .hardware.register_leads import RegisterShellTile
     if type(old.tile) is RegisterShellTile:
-        tile = RegisterShellTile(**vars(tile))
+        tile = RegisterShellTile(**vars(tile),long_bits=old.tile.long_bits)
     loads = {move(p): load for p, load in old.loads.items()}
     if check_clock_arrivals(tile, loads, step="step" in old.timing) != old.timing:
         raise ValueError("wire delays changed when aligning the machine")
@@ -34,7 +34,8 @@ def _shift_logic(logic, offset):
         track_zs=tuple(z + offset.z for z in old.routes.track_zs), escapes=dict(tile.escapes),
         bounds=move_box(old.routes.bounds, offset) if old.routes.bounds else None)
     resources = routes.report()
-    for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks","height_bus_reflow","through_rows"):
+    for key in ("interior_trunks", "bundled_rows", "shortened_clock_trunks","height_bus_reflow","through_rows",
+                "data_runs"):
         if key in old.resources:
             resources[key] = old.resources[key]
     for field in ("maximum_single_net_repeater_ticks", "maximum_single_net_delay_lower_bound_redstone_ticks",

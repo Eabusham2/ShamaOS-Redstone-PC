@@ -1,0 +1,356 @@
+{
+  "complementary_publication": {
+    "assertions": 256,
+    "blocks": 391800,
+    "events": "fddafaa4683dc188104ff2b8bf4024fb603f355c3408dd26c7cd399be8c1d032",
+    "masks": [
+      12297829382473034410,
+      6148914691236517205,
+      18446744073709551615,
+      0
+    ],
+    "probes": 128,
+    "samples": 14506,
+    "settled": true,
+    "static": {
+      "latency_ticks": 14313,
+      "layout": "6c46d2c6fa03c13f887d54395ff382d9853926e3a3ccad1d9fee13a7669459a2",
+      "longest_dust_run": 13,
+      "output_ticks": 4,
+      "register_ticks": 7,
+      "registers": 64,
+      "runtime_verified": false,
+      "skew_ticks": 0,
+      "source_to_clock_ticks": 14302,
+      "traced_positions": 192572
+    },
+    "stream": "2f02827943952b9aa14d68f00156df56298df1d141e0feffd4102d98b8b396f2",
+    "trace": "281782e929508fb807f1406054dea7a0d05152edf3813ae35a3132c0ffe6eddd"
+  },
+  "complete_machine_runtime_verified": false,
+  "controller": {
+    "blocks": 1929332,
+    "bounds": {
+      "x": 3920,
+      "y": 342,
+      "z": 1817
+    },
+    "controller": "a2f6302a697ef926dd4d10753aa97b8d0984e3a2d5bff349e2c697cea54c45da",
+    "counter": "6c46d2c6fa03c13f887d54395ff382d9853926e3a3ccad1d9fee13a7669459a2",
+    "rate": {
+      "complete_machine_runtime_verified": false,
+      "half_period_ticks": 28,
+      "oscillator_sha256": "bd498ba75263cb90d0abd316edf83f024181451b1e5f07c34d7d1b01d0810bdf",
+      "raw_period_ticks": 56,
+      "startup_sha256": "73db627035f2887928b3a6af12c6060c1b263a2a13751ba438eab986263687f7"
+    },
+    "release": "2c56d4eb8ed6c67be93749dbf3e16e5149370e51f04810724171440ee2f2158a"
+  },
+  "corrected_ticket": {
+    "captures": 860,
+    "minimum_hold": 43,
+    "minimum_phase": 28,
+    "minimum_setup": 13
+  },
+  "engine": "f9e10d2572116bf5dcb9a36a305f28e40641a61a",
+  "joined": {
+    "captures": 5543,
+    "high": {
+      "required": 12,
+      "ticks": 28,
+      "witness": "ack0"
+    },
+    "hold": {
+      "required": 2,
+      "ticks": 11,
+      "witness": "u_counter_release/released"
+    },
+    "low": {
+      "required": 12,
+      "ticks": 28,
+      "witness": "ack0"
+    },
+    "registers": 11,
+    "setup": {
+      "required": 8,
+      "ticks": 9,
+      "witness": "u_counter_release/issue"
+    }
+  },
+  "low_digit": {
+    "captures": 656,
+    "high": {
+      "required": 12,
+      "ticks": 28,
+      "witness": "digit0.carry.arm"
+    },
+    "hold": {
+      "required": 2,
+      "ticks": 31,
+      "witness": "digit0.ring4.phase0"
+    },
+    "low": {
+      "required": 12,
+      "ticks": 28,
+      "witness": "digit0.carry.arm"
+    },
+    "registers": 16,
+    "setup": {
+      "required": 8,
+      "ticks": 9,
+      "witness": "digit0.carry.arm"
+    }
+  },
+  "oscillator": {
+    "blocks": 1485,
+    "half_ticks": 28,
+    "hold_phases": 56,
+    "last_high_range": [
+      12,
+      67
+    ],
+    "last_ring_transition": [
+      112,
+      167
+    ],
+    "minimum_arm_interval": 48,
+    "pending_after_every_case": 0,
+    "rapid_cases": 5,
+    "start_ticks": 143,
+    "stop_phases": 56,
+    "stream_sha256": "771184062aa406fb97b357916f9996dead6141c41c6223f2c00f53801bcbe433",
+    "trace_sha256": "0e5599c41c5ddd0da35a022642af7957e2c821a1ee602ca19d1c2de98180745b"
+  },
+  "physical": {
+    "arrival": {
+      "core_gate": [
+        489
+      ],
+      "divider": [
+        463,
+        460
+      ],
+      "held_reset": [
+        325
+      ],
+      "issued_clock": [
+        435
+      ],
+      "pause": [
+        862
+      ],
+      "power": [
+        618,
+        869
+      ],
+      "raw": [
+        226,
+        539,
+        608
+      ],
+      "reset": [
+        783,
+        508
+      ],
+      "reset_request": [
+        314
+      ],
+      "returned_ticket": [
+        289
+      ],
+      "shutdown": [
+        619
+      ],
+      "step": [
+        866
+      ],
+      "ticket": [
+        650
+      ],
+      "valid": [
+        287
+      ]
+    },
+    "counter": {
+      "constant_inhibits": 16,
+      "driven_contacts": 1364,
+      "driver_arrivals_sha256": "eafef7e00dfb75273b2291da11ab6b58573e6ef45d4bf7a2335cf715fd2e267e",
+      "drivers": 660,
+      "longest_dust_run": 14,
+      "pins": 2040,
+      "positions": 807377,
+      "retimed_contacts": 13
+    },
+    "publication": {
+      "latency_ticks": 14313,
+      "layout": "6c46d2c6fa03c13f887d54395ff382d9853926e3a3ccad1d9fee13a7669459a2",
+      "longest_dust_run": 13,
+      "output_ticks": 4,
+      "register_ticks": 7,
+      "registers": 64,
+      "runtime_verified": false,
+      "skew_ticks": 0,
+      "source_to_clock_ticks": 14302,
+      "traced_positions": 192572
+    },
+    "release": {
+      "changed": 3,
+      "paths": 36
+    }
+  },
+  "raw": {
+    "captures": 3169,
+    "high": {
+      "required": 12,
+      "ticks": 28,
+      "witness": "0"
+    },
+    "hold": {
+      "required": 2,
+      "ticks": 26,
+      "witness": "1"
+    },
+    "low": {
+      "required": 12,
+      "ticks": 28,
+      "witness": "0"
+    },
+    "registers": 337,
+    "setup": {
+      "required": 8,
+      "ticks": 9,
+      "witness": "digit0.carry.arm"
+    }
+  },
+  "release": {
+    "captures": 4749,
+    "high": {
+      "required": 12,
+      "ticks": 28,
+      "witness": "issue"
+    },
+    "hold": {
+      "required": 2,
+      "ticks": 11,
+      "witness": "released"
+    },
+    "low": {
+      "required": 12,
+      "ticks": 28,
+      "witness": "issue"
+    },
+    "registers": 3,
+    "setup": {
+      "required": 8,
+      "ticks": 9,
+      "witness": "issue"
+    }
+  },
+  "scope": "Component timing with external divider opportunities and STEP delivery at controller contacts",
+  "source_sha256": {
+    "buttons-56": "6adea888da2f464a636f17d0fd713e2716f318a6d67b4819a0d27b40e1adec0c",
+    "clock": "644868d5848327b7c512dc965510380c3b3403e925c180af89eaba69877057e7",
+    "complete-56": "909c24071da53dc5fb56308bf76eb1776b8d88c997fe0055ff473cf54e6cc614",
+    "digit-28": "6d0fadcf2da8d9238826b148c3db1b5e5e71599625d53744a0308649aa6582e8",
+    "full-28": "1ba7ef9e4af2a5714e06a624319aa8d2a3680157ff3daf87f8bb3c5c34abe30f",
+    "guard-56-width766": "262755f5bafa1866af0f61a6bd3ebbc1a224efd29809467fb8a0f24f6fe4561f",
+    "guard-56-width791": "1cfe8f767f4272704b36e3c813781db3e9015b9775592417d311cbb1db76e4d8",
+    "joined-1161-94": "2e5bfe4dea71b85cf35ec863dd887f755f259f4c38bbb994437c68a6a657036d",
+    "osc": "c405c5c08ad56e9931715987d78b9aaf1663b0055a316c0eca7dcc4147265955",
+    "release-final-56-4-56": "e82ce0c7535a44e00962e23b7ec3304d3731d3021231d39958144f3c819686a6",
+    "reset-22-32-2-28-56-143-width766": "07c28b59873e51642febab9a4855286cc0ad9030371bccc18e2443f7fef9144c",
+    "reset-24-34-2-28-56-143-width766": "3081ce559cb93bc99afad35314624fd4aed9e3fba03c0b2cf70f4eb630fea384",
+    "reset-24-34-2-28-56-143-width791": "2fde8e62abe54fe01221aafd11955b365339503601244faa98116bb73b9c0024",
+    "static": "e67eadb9c460bd7815506621ff73d6a793bd052a64056dfb1da31d33f58e6dc1",
+    "trial": "6e3bb2ee4a4c1734eb369dcb862231f6ee2cec0846a2659f1f808b6c0616278d",
+    "wake-24-34-2-28-56-143": "d04febebb0b8b0d699e149a6130c50aebc27b043ba4d35e549874a6b0fd95d2b"
+  },
+  "startup": {
+    "119": {
+      "captures": 9289,
+      "high": {
+        "required": 12,
+        "ticks": 28,
+        "witness": "clock_hold"
+      },
+      "hold": {
+        "required": 2,
+        "ticks": 11,
+        "witness": "divided_clock_active"
+      },
+      "low": {
+        "required": 12,
+        "ticks": 28,
+        "witness": "clock_hold"
+      },
+      "pairs": 31,
+      "phases": 56,
+      "registers": 4,
+      "setup": {
+        "required": 8,
+        "ticks": 9,
+        "witness": "reset_pulse_request"
+      },
+      "stimulus": "4df1228efc674ab4be04e0cf25d1785b1c8a094a707aeaa3c6b3d0f7a98d0806",
+      "stream": "0509215520df60a1b6891db7f0513aa61a534757e569673c100ebc22a09b68a7",
+      "stretched": 791
+    },
+    "94": {
+      "captures": 9264,
+      "high": {
+        "required": 12,
+        "ticks": 28,
+        "witness": "clock_hold"
+      },
+      "hold": {
+        "required": 2,
+        "ticks": 11,
+        "witness": "divided_clock_active"
+      },
+      "low": {
+        "required": 12,
+        "ticks": 28,
+        "witness": "clock_hold"
+      },
+      "pairs": 42,
+      "phases": 56,
+      "registers": 4,
+      "setup": {
+        "required": 8,
+        "ticks": 9,
+        "witness": "reset_pulse_request"
+      },
+      "stimulus": "804f17c37f91bc09763b4618eb394969baeadbcba1441a7c438237d53341309f",
+      "stream": "0509215520df60a1b6891db7f0513aa61a534757e569673c100ebc22a09b68a7",
+      "stretched": 766
+    },
+    "power": {
+      "captures": 12712,
+      "high": {
+        "required": 12,
+        "ticks": 28,
+        "witness": "clock_hold"
+      },
+      "hold": {
+        "required": 2,
+        "ticks": 11,
+        "witness": "divided_clock_active"
+      },
+      "low": {
+        "required": 12,
+        "ticks": 28,
+        "witness": "clock_hold"
+      },
+      "phases": 56,
+      "registers": 4,
+      "setup": {
+        "required": 8,
+        "ticks": 10,
+        "witness": "reset_pulse_received"
+      },
+      "stimulus": "eb1014a6773680a1d3a14c9e14369ff3250931070234ab63f3a69bcbdd5bb6ee",
+      "stream": "0509215520df60a1b6891db7f0513aa61a534757e569673c100ebc22a09b68a7"
+    }
+  },
+  "world_generated": false
+}

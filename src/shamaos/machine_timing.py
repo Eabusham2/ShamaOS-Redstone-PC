@@ -302,7 +302,7 @@ def qualify_interconnect(logic):
 
 def power_paths(prepared):
     """Follow the switch to both the enable input and the startup receiver."""
-    from .hardware.clock import clock_ports, oscillator_half_period, RAW_PERIOD, FAST_PERIOD, PROFILE_58
+    from .hardware.clock import clock_ports, oscillator_half_period, RAW_PERIOD, FAST_PERIOD, PROFILE_58, PROFILE_56
     from .hardware.route_timing import delay_reader
     logic = prepared.logic
     wiring = logic.shell.wiring
@@ -339,7 +339,7 @@ def power_paths(prepared):
     # phase sweep, measured from the drive at the oscillator enable.
     raw = wiring.panel_schedule.raw_period_ticks
     oscillator_half_period(raw)
-    startup = {RAW_PERIOD:157, FAST_PERIOD:151, PROFILE_58:145}[raw]
+    startup = {RAW_PERIOD:157, FAST_PERIOD:151, PROFILE_58:145, PROFILE_56:143}[raw]
     lead = enable.ticks+startup+receivers["clock"]-receivers["power"]
     return dict(enable_wire_ticks=enable.ticks,oscillator_start_ticks=startup,
                 power_wire_ticks=receivers["power"],clock_wire_ticks=receivers["clock"],
@@ -386,7 +386,7 @@ def machine_timing(prepared, *, geometry=None):
         result["power_paths"] = power_paths(prepared)
         if result["power_paths"]["power_lead_ticks"]<0:
             violations.append("late-startup-power")
-    for key in ("local_clock_plan", "clock_wire_refit"):
+    for key in ("local_clock_plan", "clock_wire_refit", "data_runs"):
         if key in source:
             result[key] = source[key]
     if wiring.panel_schedule and not violations:

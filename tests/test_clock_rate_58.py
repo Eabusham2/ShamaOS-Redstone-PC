@@ -33,7 +33,7 @@ def test_exact_rate_and_feedback_gate():
     assert a.pos==b.pos==origin.offset(32,1,7)
     assert a.block==repeater("south",delay=4) and b.block==repeater("south")
     assert list(clock.iter_clock(origin))==placed(70)
-    for unsupported in (56,57,58.0,59,60,62):
+    for unsupported in (54,55,56.0,57,58.0,59,60,62):
         with pytest.raises(ValueError,match="raw clock"):
             placed(unsupported)
 

@@ -345,6 +345,8 @@ class ShellWiring:
 
     def iter_placements(self, component):
         # Check the exact settings again immediately before emitting wire.
+        from .data_runs import validate
+        validate(self)
         if check_clock_arrivals(self.tile, self.loads, step="step" in self.timing) != self.timing:
             raise ValueError("shell clock settings changed after matching")
         period = self.panel_schedule.queue if self.panel_schedule else None
@@ -429,12 +431,12 @@ def _check_step_source(controller):
 
     layout = controller.manifest()["layout_sha256"]
     if getattr(controller, "return_clock", False):
-        from .clock import PROFILE_58
+        from .clock import PROFILE_56, PROFILE_58
         from .clock_control import RETURN_SHA, TALL_TEMPLATE
         from .clock_return import check_return_step
         if (not controller.folded or not controller.compact_clock or controller.narrow_clock
-                or not controller.tall_clock or controller.raw_period_ticks!=PROFILE_58 or layout!=RETURN_SHA):
-            raise ValueError("STEP phase requires the pinned 58-tick return controller")
+                or not controller.tall_clock or controller.raw_period_ticks not in (PROFILE_58,PROFILE_56) or layout!=RETURN_SHA):
+            raise ValueError("STEP phase requires the pinned return controller")
         layout = check_return_step(TALL_TEMPLATE.read_bytes(),controller.layout)
     elif getattr(controller, "tall_clock", False):
         from .clock_control import TALL_SHA, COMPACT_TEMPLATE

@@ -49,14 +49,37 @@ class RegisterEscape(_Escape):
         yield from path(foot, escape_z, branch_x, branch_y, track_z, source=source, component=component)
 
 
+@dataclass
 class RegisterShellTile(LocalTile):
     """Only the motherboard can have the additional flat pre-stair run."""
+
+    long_bits: frozenset[int] = frozenset()
 
     def _endpoint_operations(self, net, endpoint, path):
         arm = self.escapes[endpoint.pos]
         if isinstance(arm, RegisterEscape):
             path = arm.bind(path)
         return super()._endpoint_operations(net, endpoint, path)
+
+    def iter_routes(self):
+        if not self.long_bits:
+            yield from super().iter_routes()
+            return
+        from . import data_runs
+        from .external_router import _trunk
+        for net in self.physical.nets:
+            taps = []
+            quick = net.bit in self.long_bits
+            for p in (net.source,*net.sinks):
+                trunk,blocks = self._iter_endpoint_route(net,p)
+                if quick:
+                    blocks = data_runs.branch(blocks,self.escapes[p.pos],trunk.z,
+                        net.bit in self.lower_bits,p==net.source,self.branch_y)
+                taps.append(trunk)
+                yield from blocks
+            sinks = tuple(taps[1:])
+            blocks = _trunk(taps[0],sinks,component=f"local-tile:net-{net.bit}")
+            yield from data_runs.trunk(blocks,taps[0],sinks) if quick else blocks
 
 
 def _reserve(escape, level, pool, volumes, own):

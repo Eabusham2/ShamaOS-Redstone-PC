@@ -14,7 +14,7 @@ from struct import Struct
 from ..bounded_system import StartupPartition
 from ..model import BlockState, Box, Placement, Vec3
 from ..worldio import validate_position
-from .clock import FAST_PERIOD, PROFILE_58, RAW_PERIOD, oscillator_half_period
+from .clock import FAST_PERIOD, PROFILE_56, PROFILE_58, RAW_PERIOD, oscillator_half_period
 from .interfaces import RoutingInterfaces
 from .logic import template_for
 from .memory import DUST, SUPPORT, repeater
@@ -465,8 +465,28 @@ class Startup58Partition(FastStartupPartition):
         return report
 
 
+class Startup56Partition(Startup58Partition):
+    """Allow the sampled reset request to complete in the shorter period."""
+
+    @property
+    def expected_native_geometry_sha256(self):
+        return "73db627035f2887928b3a6af12c6060c1b263a2a13751ba438eab986263687f7"
+
+    def handshake_repeaters(self):
+        return (*self._clock_edits("reset_pulse_request",24),
+                *self._clock_edits("reset_pulse_received",34))
+
+    def manifest(self):
+        data = super().manifest()
+        data["startup_handshake_delay"].update(request_extra_ticks=24,receipt_extra_ticks=34)
+        data["planned_clock_matching_scope"] = (
+            "56-tick local startup timing. Complete machine timing remains unverified.")
+        return data
+
+
 def _startup_type(period):
-    return {RAW_PERIOD:JoinedStartupPartition,FAST_PERIOD:FastStartupPartition,PROFILE_58:Startup58Partition}[period]
+    return {RAW_PERIOD:JoinedStartupPartition,FAST_PERIOD:FastStartupPartition,PROFILE_58:Startup58Partition,
+            PROFILE_56:Startup56Partition}[period]
 
 
 def _binding(module):
@@ -754,8 +774,10 @@ class ClockControlPartition:
         return updated
 
     def audit(self):
-        if self.return_clock and (self.raw_period_ticks!=PROFILE_58 or self.east_stack_bay):
-            raise ValueError("return routing requires the 58-tick pose without the east stack bay")
+        if self.raw_period_ticks==PROFILE_56 and not self.return_clock:
+            raise ValueError("56 ticks requires the return clock")
+        if self.return_clock and (self.raw_period_ticks not in (PROFILE_58,PROFILE_56) or self.east_stack_bay):
+            raise ValueError("return routing requires a 58- or 56-tick pose without the east stack bay")
         if (type(self.stack_bay) is not bool or type(self.east_stack_bay) is not bool
                 or self.east_stack_bay and not self.stack_bay):
             raise ValueError("east stack bay requires the stack bay option")
@@ -763,13 +785,15 @@ class ClockControlPartition:
             from .clock_bay import check_bay
             check_bay(self)
         oscillator_half_period(self.raw_period_ticks)
-        fast = self.raw_period_ticks in (FAST_PERIOD,PROFILE_58)
+        fast = self.raw_period_ticks in (FAST_PERIOD,PROFILE_58,PROFILE_56)
         if fast and not self.tall_clock:
             raise ValueError("short periods require the tall controller")
         startup = _startup_type(self.raw_period_ticks)
         parts = dict(self.children)
         if (len(self.children)!=len(CHILD_TOPS) or parts.keys()!=CHILD_TOPS.keys()
                 or type(parts["u_startup"]) is not startup
+                or type(parts["u_counter_release"]) is not raw_counter.CounterReleasePartition
+                or parts["u_counter_release"].retimed_issue!=(self.raw_period_ticks==PROFILE_56)
                 or parts["u_raw_counter"].raw_period_ticks!=self.raw_period_ticks):
             raise ValueError("clock period differs from its physical startup or raw counter")
         if sha256(self.layout).hexdigest() != _layout(self.folded,self.compact_clock,self.tall_clock,self.return_clock)[1]:
@@ -1003,7 +1027,7 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     from ..bounded_system import place_startup_control, place_step_control
 
     oscillator_half_period(raw_period_ticks)
-    if raw_period_ticks in (FAST_PERIOD,PROFILE_58) and tall_clock is not True:
+    if raw_period_ticks in (FAST_PERIOD,PROFILE_58,PROFILE_56) and tall_clock is not True:
         raise ValueError("short periods require the tall controller")
     if type(tall_clock) is not bool or (tall_clock and narrow_clock):
         raise ValueError("select only one compact counter pose")
@@ -1016,8 +1040,10 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
     module, description = load_mapped_module(source, TOP)
     net_count = _binding(module)
     template, digest = _layout(folded,compact_clock,tall_clock,return_clock)
-    if return_clock and raw_period_ticks!=PROFILE_58:
-        raise ValueError("return routing requires the 58-tick tall controller")
+    if raw_period_ticks==PROFILE_56 and not return_clock:
+        raise ValueError("56 ticks requires the return clock")
+    if return_clock and raw_period_ticks not in (PROFILE_58,PROFILE_56):
+        raise ValueError("return routing requires a 58- or 56-tick tall controller")
     layout = template.read_bytes()
     if sha256(layout).hexdigest() != digest:
         raise ValueError("clock-control layout differs from its recorded placement")
@@ -1052,7 +1078,8 @@ def place_clock_control(mapped, children, *, origin=None, surface_y=-61, maximum
                                                     narrow_clock=narrow_clock, tall_clock=tall_clock,
                                                     raw_period_ticks=raw_period_ticks)
         elif name == "u_counter_release":
-            child = place_counter_release(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y)
+            child = place_counter_release(children[name], origin=point, surface_y=surface_y, maximum_y=maximum_y,
+                                          retimed_issue=raw_period_ticks==PROFILE_56)
         else:
             factory = place_startup_control if name == "u_startup" else place_step_control
             child = factory(children[name], surface_y=surface_y, maximum_y=maximum_y)
@@ -1095,6 +1122,8 @@ def check_clock_rate(control, raw_period_ticks):
     expected = "02b605a18dc21a8a32ec9493a6e1b5bd2a947f3ca79cfa080a56485b25a8a1a9" if raw_period_ticks==FAST_PERIOD else "7485433256292721f32616c25c586c36ba2c56c38f596adfae9a67e3516798ee"
     if raw_period_ticks==PROFILE_58:
         expected = "bf413156d3cc1c8668a0bbed8535540daa9d10961d02787e030292c2e68bac6a"
+    if raw_period_ticks==PROFILE_56:
+        expected = "bd498ba75263cb90d0abd316edf83f024181451b1e5f07c34d7d1b01d0810bdf"
     if stamp!=expected:
         raise ValueError("raw oscillator changed after timing review")
     return dict(raw_period_ticks=raw_period_ticks, half_period_ticks=half, oscillator_sha256=stamp,
