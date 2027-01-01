@@ -96,18 +96,25 @@ class _ProcessorBand:
     ram: tuple[int,int] = (350,178)
     gpu_z: int = -3100
     east: bool = False
+    storage: bool = False
+    gpu_x: int = -3490
+    queue_offset: int = 0
+    logic: tuple[int,int] = (-6970,416)
 
 
 _PROCESSOR_BANDS = {
     "tight-bus-core": _ProcessorBand((-5480,735),(-350,640),310,991,952,930),
     "tight-bus-core-short": _ProcessorBand((-5220,727),(-350,542),278,971,910,867,(-280,160)),
     "tight-bus-core-east": _ProcessorBand((-5520,760),(-520,750),348,1070,1040,1030,east=True),
+    "tight-bus-storage": _ProcessorBand((-5400,749),(-350,645),-2450,1140,1020,1090,
+        ram=(-3770,125),gpu_x=-3890,gpu_z=-3440,queue_offset=-40,storage=True),
 }
 
 
 def wiring_options(label,center):
     if label in _PROCESSOR_BANDS:
-        return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses="processor-ram")
+        kind = "processor-storage" if _PROCESSOR_BANDS[label].storage else "processor-ram"
+        return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses=kind)
     if label in _ONBOARD:
         return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses="local-banks")
     if label in _TIERED:
@@ -172,22 +179,32 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
         for i,key in enumerate(("call_stack","data_stack")):
             depth = parts["u_"+key].bounds.size.z
             place(key,cx+start+16*i,cz-clock.z+574+depth,lower+step*i)
-        gpu = place("gpu",-3490,band.gpu_z)
-        qx = -3490+gpu.x+25
-        second = stack("gpu_queue_0","gpu_queue_1",qx,band.gpu_z)
-        stack("gpu_queue_2","gpu_queue_3",second,band.gpu_z)
-        # Address and write taps lie across from read returns. Keep the
-        # RAM controller near the middle of that span, with independent
-        # cache and VRAM adapters on its two flanks.
+        gpu = place("gpu",band.gpu_x,band.gpu_z)
+        qx = band.gpu_x+gpu.x+25
+        qz = band.gpu_z+band.queue_offset
+        second = stack("gpu_queue_0","gpu_queue_1",qx,qz)
+        stack("gpu_queue_2","gpu_queue_3",second,qz)
         place("cache",-2890,-2250,140)
-        place("ram",band.ram[0],-2680,band.ram[1])
-        place("vram",5180,-2250,118)
-        place("input",7350,band.input_z)
-        place("input_capture",6650,band.capture_z,19)
-        place("panel_sample",6050,-620,135)
-        place("panel_pulse",6310,-620,84)
-        place("shell_logic",-6970,416,4)
-        place("flash",-1440,band.flash_z,6)
+        if band.storage:
+            # The five transverse columns occupy the same processor gap.
+            # Address and data enter from opposite ends. Two adapters on
+            # each side leave room for independent rises over the cells.
+            place("ram",band.ram[0],-2260,band.ram[1])
+            place("vram",5550,-2420,118)
+            place("flash",6320,band.flash_z,136)
+            place("input",7450,band.input_z)
+            place("input_capture",6630,band.capture_z,19)
+            place("panel_sample",5880,-680,135)
+            place("panel_pulse",6140,-680,84)
+        else:
+            place("ram",band.ram[0],-2680,band.ram[1])
+            place("vram",5180,-2250,118)
+            place("input",7350,band.input_z)
+            place("input_capture",6650,band.capture_z,19)
+            place("panel_sample",6050,-620,135)
+            place("panel_pulse",6310,-620,84)
+            place("flash",-1440,band.flash_z,6)
+        place("shell_logic",*band.logic,4)
         place("display_bridge",*band.bridge)
         return poses
 

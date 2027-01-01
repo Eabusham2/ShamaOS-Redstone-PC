@@ -239,8 +239,8 @@ el('file').onchange=async event=>{
    const schedule=doc.architecture??'reference';
    if(!['reference','balanced'].includes(schedule)) throw new Error();
    const raw=p.raw_period_ticks,k=p.core_bit,fast=raw*2**(k+1);
-   if(![64,70].includes(raw) || raw===64&&(
-      doc.oscillator?.raw_period_ticks!==64||doc.oscillator.half_period_ticks!==32||
+   if(![58,64,70].includes(raw) || raw!==70&&(
+      doc.oscillator?.raw_period_ticks!==raw||doc.oscillator.half_period_ticks!==raw/2||
       !Number.isSafeInteger(doc.power_paths?.power_lead_ticks)||doc.power_paths.power_lead_ticks<0))throw new Error();
    const limits=Object.values(p.local_minimum_ticks);
    if(!limits.length || limits.some(x=>!Number.isSafeInteger(x)||x<0) ||

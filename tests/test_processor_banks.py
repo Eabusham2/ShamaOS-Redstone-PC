@@ -20,6 +20,44 @@ from test_storage_outlets import _base, _fabrics
 from test_wall_routes import _check_isolation
 
 
+@pytest.mark.parametrize("anchor", [Vec3(0,-56,0),Vec3(-2345,-56,901)])
+def test_flash_on_its_own_three_columns_behind_ram(anchor):
+    from shamaos.hardware.local_banks import ALL_STORES, local_stores
+    from shamaos.hardware.interfaces import memory_interfaces
+    from shamaos.hardware.memory_backbone import fabric_tile_ports
+    from shamaos.system_build import memory_fabric_nets
+
+    g = with_memory_outlets(replace(_base(),origin=anchor),cache=(-795,-3698),vram=(-779,-3938),
+                            processor_ram=True,processor_flash=True)
+    assert local_stores(g)==ALL_STORES
+    assert geometry_from_hardware(json.loads(json.dumps(asdict(g))))==g
+    plan_machine(g)
+    stores = _fabrics(g)
+    origins = default_origins(g)
+    flash,ram = stores["flash"],stores["ram"]
+    assert flash.bounds(origins.flash).max.z<ram.bounds(origins.ram).min.z
+    assert stores["vram"].bounds(origins.vram).min.z-flash.bounds(origins.flash).max.z==12
+    assert [flash.tile_spec(i).banks for i in range(3)]==[22,22,20]
+    assert len({flash.bank_origin(origins.flash,k) for k in range(64)})==64
+    columns = storage_columns(asdict(g))
+    assert len(columns)==5 and sum(t["kib"] for col in columns for t in col)==424
+    assert _storage_layout_cost(g)["horizontal_memory_tiles"]==5
+    contacts = memory_interfaces(origins.flash,flash,g.minimum_build_y)
+    assert len(contacts.access)==292
+    inputs = {"flash_selected_word":tuple(Vec3(i,6,0) for i in range(32))}
+    outputs = {"flash_"+k:tuple(Vec3(i,6,z) for i in range(n)) for z,(k,n) in enumerate(
+        (("write_data",32),("bank_select",64),("row_address",10),("read_enable",1),("write_commit",1)),1)}
+    nets = list(memory_fabric_nets("flash",origins.flash,flash,inputs=inputs,outputs=outputs))
+    assert len(nets)==140 and {p for net in nets for p in net.sinks}==contacts.access.keys()
+    tiles = fabric_tile_ports(origins.flash,flash)
+    for i,net in enumerate(nets[:64]):
+        assert net.sinks==(tiles[i//22].bank_select[i%22],)
+    assert all(len(net.sinks)==3 for net in nets[64:])
+    assert all(net.wired_or==net.name.startswith("flash_selected_word") for net in nets)
+    with pytest.raises(ValueError,match="both processor"):
+        replace(g,processor_ram=False)
+
+
 @pytest.mark.parametrize("branches",[1,16,32])
 def test_all_32_ram_banks_above_the_local_cache_and_vram(branches):
     source = replace(_base(),memory_decoder_branches=branches,origin=Vec3(-17,-56,81))

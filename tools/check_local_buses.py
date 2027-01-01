@@ -81,14 +81,20 @@ def _probe(prepared):
     wiring = logic.shell.wiring
     banks = logic.shell.local_banks
     local = prepared.fabric_routes.local
-    ram = "ram" in banks.names
-    if banks.routes is not local or len(local.nets)!=(270 if ram else 162):
+    from shamaos.hardware.local_banks import NAMES, PROCESSOR, ALL_STORES
+    wires,receivers,leads = {NAMES:(162,162,170),PROCESSOR:(270,346,258),
+                             ALL_STORES:(410,638,347)}[banks.names]
+    if banks.routes is not local or len(local.nets)!=wires:
         raise ValueError("the connected local-memory route inventory is required")
     signals = {}
     for d in local.iter_delays():
-        label = d.name if d.name not in signals else d.name+".second"
+        label = d.name
+        if label in signals:
+            label += ".third" if label+".second" in signals else ".second"
+        if label in signals:
+            raise ValueError("too many drivers on local memory contact")
         signals[label] = d.source,d.sink,d.ticks
-    if len(signals)!=(346 if ram else 162):
+    if len(signals)!=receivers:
         raise ValueError("missing lower bus probe")
     # Each lower trunk and the corresponding branch both emit the
     # shared two-block tap. Only those exact contacts may repeat.
@@ -129,7 +135,7 @@ def _probe(prepared):
             ticks += int(dict(state.properties).get("delay",0))
         start,end = (p,upper) if p in sources else (upper,p)
         signals[f"incline-{i}"] = (start,end,ticks)
-    if len(signals)!=(604 if ram else 332):
+    if len(signals)!=receivers+leads:
         raise ValueError("missing controller approach")
     states = [dict(name=state.name,properties=dict(state.properties)) for state in palette]
     return signals,blocks,states
@@ -162,7 +168,7 @@ def _scenario(signals,blocks,states):
             steps.append(dict(ticks=20,drive=drive))
     # Exercise each branch driving a shared read-return bus alone.
     for index in range(max(map(len,shared.values()))):
-        active = {v[index] for v in shared.values() if len(v)>1}
+        active = {v[index] for v in shared.values() if len(v)>1 and index<len(v)}
         if active:
             steps.append(dict(ticks=24,drive={key:key in active for key in inputs}))
     steps.append(dict(ticks=max(s[2] for s in signals.values())+32,

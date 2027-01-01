@@ -124,6 +124,7 @@ class OutletGeometry(MachineGeometry):
     memory_outlets: tuple[tuple[int, int], tuple[int, int]]
     stacked_outlets: bool = False
     processor_ram: bool = False
+    processor_flash: bool = False
 
     def __post_init__(self):
         super().__post_init__()
@@ -135,10 +136,11 @@ def _geometry_fields(g):
     return {field.name: getattr(g, field.name) for field in fields(MachineGeometry)}
 
 
-def with_memory_outlets(g: MachineGeometry, *, cache, vram, stacked=False, processor_ram=False) -> OutletGeometry:
+def with_memory_outlets(g: MachineGeometry, *, cache, vram, stacked=False, processor_ram=False,
+                        processor_flash=False) -> OutletGeometry:
     """Use (minimum X, minimum Z) offsets from g.origin for the two low stacks."""
     return OutletGeometry(**_geometry_fields(g), memory_outlets=(cache, vram),stacked_outlets=stacked,
-                          processor_ram=processor_ram)
+                          processor_ram=processor_ram,processor_flash=processor_flash)
 
 
 def geometry_from_hardware(hardware: dict) -> MachineGeometry:

@@ -10,7 +10,7 @@ from shamaos.bounded_system import BoundedShell, BoundedSystemLogic
 from shamaos.hardware.bus_timing import match_bus_routes
 from shamaos.hardware.external_router import ExternalNet
 from shamaos.hardware.fabric_routes import plan_fabric_routes
-from shamaos.hardware.local_banks import FIELDS, NAMES, PROCESSOR, adapter_ports, connect_at_adapter
+from shamaos.hardware.local_banks import ALL_STORES, FIELDS, NAMES, PROCESSOR, adapter_ports, connect_at_adapter
 from shamaos.local_devices import JoinedRoutes, local_offsets
 from shamaos.model import Box, Vec3
 from shamaos.synthesis import Endpoint, PhysicalNetlist, RoutedNet
@@ -27,6 +27,7 @@ def test_complete_socket_placement(label):
             display_bridge=(1500,287,288)).items():
         parts["u_"+name].bounds.size = Vec3(*shape)
     internal = label in bands._PROCESSOR_BANDS
+    storage = internal and bands._PROCESSOR_BANDS[label].storage
     if internal or bands._ONBOARD[label].side:
         for k in ("u_input","u_input_capture"):
             s = parts[k].bounds.size
@@ -53,14 +54,16 @@ def test_complete_socket_placement(label):
     assert boxes["u_cache"].max.x < boxes["u_vram"].min.x
     for i in (0,2):
         lo,hi = (boxes[f"u_gpu_queue_{n}"] for n in (i,i+1))
-        assert lo.min.x==hi.min.x and lo.max.z==hi.max.z==gpu.max.z
+        qz = gpu.max.z+(bands._PROCESSOR_BANDS[label].queue_offset if internal else 0)
+        assert lo.min.x==hi.min.x and lo.max.z==hi.max.z==qz
         assert lo.max.y+3==hi.min.y
     assert bands.initial_clearance(label)>=16
-    assert bands.wiring_options(label,0)["height_buses"]==("processor-ram" if internal else "local-banks")
+    expected = "processor-storage" if storage else "processor-ram" if internal else "local-banks"
+    assert bands.wiring_options(label,0)["height_buses"]==expected
     if internal:
         from shamaos.layout import with_memory_outlets,default_origins,memory_specs,vram_spec
         from test_storage_outlets import _base
-        g = with_memory_outlets(_base(),cache=(-1656,-2110),vram=(-1640,-2350),processor_ram=True)
+        g = with_memory_outlets(_base(),cache=(-1656,-2110),vram=(-1640,-2350),processor_ram=True,processor_flash=storage)
         locations = default_origins(g)
         cache,ram,flash = memory_specs(g)
         for name,store in (("cache",cache),("ram",ram),("vram",vram_spec(g))):
@@ -68,15 +71,24 @@ def test_complete_socket_placement(label):
             assert gpu.max.z<body.min.z<body.max.z<cpu.min.z
             assert not any(body.intersects(v) for v in boxes.values())
         assert cpu.min.z-ram.bounds(locations.ram).max.z<=36
-        assert boxes["u_cache"].max.x<boxes["u_ram"].min.x<boxes["u_vram"].min.x
+        if storage:
+            a = flash.bounds(locations.flash)
+            assert gpu.max.z<a.min.z<a.max.z<ram.bounds(locations.ram).min.z
+            assert not any(a.intersects(v) for v in boxes.values())
+            assert boxes["u_ram"].max.x<boxes["u_cache"].min.x
+            assert boxes["u_vram"].max.x<boxes["u_flash"].min.x
+        else:
+            assert boxes["u_cache"].max.x<boxes["u_ram"].min.x<boxes["u_vram"].min.x
         assert max(v.max.z for v in boxes.values())+bands.initial_clearance(label)==bands._PROCESSOR_BANDS[label].front
 
 
 def _socket(names=NAMES):
     parts = {}
     chips = [(0,"u_cache",2),(500,"u_vram",8)]
-    if names==PROCESSOR:
+    if names in (PROCESSOR,ALL_STORES):
         chips.append((1000,"u_ram",32))
+    if names==ALL_STORES:
+        chips.append((1500,"u_flash",64))
     for base,owner,banks in chips:
         groups = {}
         for j,(field,n) in enumerate(zip(FIELDS,(banks,10,1,1,32,32),strict=True)):
@@ -100,7 +112,7 @@ def _socket(names=NAMES):
     return PhysicalNetlist("shama_soc",Vec3(0,0,0),{},{},inputs,outputs,tuple(nets),()),parts
 
 
-@pytest.mark.parametrize("names,count",[(NAMES,162),(PROCESSOR,270)])
+@pytest.mark.parametrize("names,count",[(NAMES,162),(PROCESSOR,270),(ALL_STORES,410)])
 def test_direct_taps_have_no_phantom_serial_wire_delay(names,count):
     board,parts = _socket(names)
     compact = connect_at_adapter(board,parts,names)
@@ -114,7 +126,10 @@ def test_direct_taps_have_no_phantom_serial_wire_delay(names,count):
     assert logic.output_ports.keys()==board.output_ports.keys()
     assert logic.input_ports["vram_selected_word"]==parts["u_vram"].input_ports["selected_word"]
     assert logic.output_ports["cache_write_data"]==parts["u_cache"].output_ports["write_data"]
-    if names==PROCESSOR:
+    if names==ALL_STORES:
+        assert logic.input_ports["flash_selected_word"]==parts["u_flash"].input_ports["selected_word"]
+        assert len(logic.output_ports["flash_bank_select"])==64
+    if names in (PROCESSOR, ALL_STORES):
         assert logic.input_ports["ram_selected_word"]==parts["u_ram"].input_ports["selected_word"]
         assert len(logic.output_ports["ram_bank_select"])==32
         assert logic.output_ports["ram_write_data"]==parts["u_ram"].output_ports["write_data"]
@@ -204,3 +219,23 @@ def test_driver_and_wired_or_fanout_check_each_split_ram_tap():
     for field in traces:
         with pytest.raises(ValueError,match="incorrect"):
             verify(dict(traces,**{field:[0]*8}),signals,steps)
+
+
+def test_flash_three_way_return_and_two_way_ram_return_share_the_probe():
+    from tools.check_local_buses import _scenario,verify
+    points = [Vec3(i*4,4,9) for i in range(7)]
+    active = {(p.x,p.y,p.z):0 for p in points}
+    signals = {str(i):(points[i],points[5 if i<2 else 6],3) for i in range(5)}
+    steps = _scenario(signals,active,[{"name":"minecraft:redstone_wire"}])["steps"]
+    separate = steps[-4:-1]
+    assert [{k for k,v in step["drive"].items() if v} for step in separate]==[
+        {"0","2"},{"1","3"},{"4"}]
+    length = sum(item["ticks"] for item in steps)
+    traces = {}
+    for keys in (("0","1"),("2","3","4")):
+        pulse = [False,False]
+        for row in steps:
+            pulse.extend([any(row["drive"][k] for k in keys)]*row["ticks"])
+        for k in keys:
+            traces[k] = pulse[:length]
+    assert verify(traces,signals,steps)==length

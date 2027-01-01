@@ -25,16 +25,21 @@ from .shell_columns import _reach
 
 NAMES = ("cache","vram")
 PROCESSOR = (*NAMES,"ram")
-BANKS = {"cache":2,"vram":8,"ram":32}
+ALL_STORES = (*PROCESSOR,"flash")
+BANKS = {"cache":2,"vram":8,"ram":32,"flash":64}
+# Number of controller-facing lifts and total device/controller contacts.
+CONTACTS = {NAMES:(170,494), PROCESSOR:(258,874), ALL_STORES:(347,1395)}
 FIELDS = ("bank_select","row_address","read_enable","write_commit","write_data","selected_word")
 
 
 def local_stores(geometry):
+    if getattr(geometry,"processor_flash",False):
+        return ALL_STORES
     return PROCESSOR if getattr(geometry,"processor_ram",False) else NAMES
 
 
 def adapter_ports(parts, names=NAMES):
-    if names not in (NAMES,PROCESSOR):
+    if names not in CONTACTS:
         raise ValueError("unrecognized local memory sockets")
     inputs, outputs = {}, {}
     for name in names:
@@ -120,14 +125,15 @@ def _columns(taps,host,edges,level,high,limits,sides):
     return columns
 
 
-def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES):
+def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES,*,fold_limit=None):
     """Construct the two independent signal planes in a single pin order."""
     taps = {p for row in ports.values() for p in row}
     leaves = set(links.access)-host-taps
-    # RAM occupies two physical tiles. Each bank-select has one
-    # destination. Row, command and word signals reach both tiles.
+    # Each bank-select has one destination. Row, command and word
+    # signals reach all the tiles belonging to the same store.
     def fanout(net):
-        return 2 if net.name.startswith("ram_") and not net.name.startswith("ram_bank_select") else 1
+        device,_,field = net.name.partition("_")
+        return 1 if field.startswith("bank_select") else {"ram":2,"flash":3}.get(device,1)
     if (sum(len(n.sinks) for n in nets)!=len(leaves) or len(nets)!=len(taps)
             or len(sides)!=len(taps)+len(host)
             or {n.source for n in nets}!=taps or {p for n in nets for p in n.sinks}!=leaves
@@ -137,7 +143,7 @@ def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES):
     # The high RAM cells have no taps above the last read return.
     # Their leads must clear the top by five blocks and all four
     # levels of each rise are checked against the real boxes below.
-    clearance = 5 if names==PROCESSOR else 6
+    clearance = 6 if names==NAMES else 5
     if (max(b.max.y for b in boxes)+clearance>level or level+10>high or high+4>319
             or links.minimum_y < -64):
         raise ValueError("local storage does not clear both wiring planes")
@@ -145,7 +151,13 @@ def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES):
     args = dict(minimum_y=links.minimum_y,maximum_y=319,access=links.access,
                 endpoint_bounds=links.endpoint_bounds,obstacle_bounds=boxes,
                 reservations=pool,north_lane_limit=256)
-    local = _plan_escapes(leaves,level,**args)
+    if names==ALL_STORES:
+        from .memory_edges import side_exits
+        if type(fold_limit) is not int:
+            raise ValueError("missing physical limit for flash stairs")
+        local = side_exits(leaves,level,fold_limit,**args)
+    else:
+        local = _plan_escapes(leaves,level,**args)
     columns = _columns(taps,host,local,level,high,limits,sides)
     upper = {}
     row = sorted(host|taps,key=lambda p:(-p.y,-p.x,p.z))
@@ -177,8 +189,10 @@ def split_leads(nets,links,ports,host,level,high,limits,sides,names=NAMES):
                 crossing.append(Placement(q,DUST,"upper-climb"))
     offsets = dict.fromkeys(taps,0)
     final = None
-    if names==PROCESSOR:
+    if names!=NAMES:
         from .bank_rows import processor_rows
+        if names==ALL_STORES:
+            plan = replace(plan,column_pitch=2)
         final = processor_rows(plan,crossing,boxes,offsets,names)
     if final is None:
         _check_upper(plan,crossing,[])
@@ -233,7 +247,7 @@ class LocalBanks:
             pool.heads.update(heads)
             pool.blocked_wires.update(path)
             pool.reserved.update(path)
-        if len(result)!=(258 if self.names==PROCESSOR else 170):
+        if len(result)!=CONTACTS[self.names][0]:
             raise ValueError("incomplete upper memory climbs")
         return result
 
@@ -251,22 +265,24 @@ def fit(geometry,parts,offset,high,limits,*,level=89):
     inputs,outputs = adapter_ports(shifted,names)
     origins = default_origins(geometry)
     fixtures,nets,sides = [],[],{}
-    cache,ram,_ = memory_specs(geometry)
-    devices = dict(cache=cache,ram=ram,vram=vram_spec(geometry))
+    cache,ram,flash = memory_specs(geometry)
+    devices = dict(cache=cache,ram=ram,vram=vram_spec(geometry),flash=flash)
     for name in names:
         spec = devices[name]
         controller = shifted["u_"+name].routing_interfaces()
         storage = memory_interfaces(getattr(origins,name),spec,geometry.minimum_build_y)
         fixtures.extend((controller,storage))
-        sides.update(dict.fromkeys(controller.access,1 if name=="vram" else -1))
+        sides.update(dict.fromkeys(controller.access,1 if name in ("vram","flash") else -1))
         nets.extend(memory_fabric_nets(name,getattr(origins,name),spec,inputs=inputs,outputs=outputs))
     sockets = inputs|outputs
     host = set(sides)-{p for pins in sockets.values() for p in pins}
     links = merge_interfaces(*fixtures)
-    sizes = (258,874) if names==PROCESSOR else (170,494)
-    if (len(host),len(links.access))!=sizes:
+    if (len(host),len(links.access))!=CONTACTS[names]:
         raise ValueError("local memory interface count changed")
-    lower,upper = split_leads(nets,links,sockets,host,level,high,limits,sides,names)
+    # Fold only those flash rises whose full travel fits before the
+    # first VRAM data row. Recheck the actual stair and low bus turns.
+    fold_limit = geometry.origin.z+geometry.memory_outlets[1][1]+60
+    lower,upper = split_leads(nets,links,sockets,host,level,high,limits,sides,names,fold_limit=fold_limit)
     low = (*links.obstacle_bounds,lower.bounds)
     box = Box(Vec3(*(min(getattr(b.min,k) for b in low) for k in "xyz")),
               Vec3(*(max(getattr(b.max,k) for b in low) for k in "xyz")))
@@ -293,7 +309,9 @@ def aligned_banks(geometry,parts,physical,high):
         raise ValueError("inconsistent front connector coordinates")
     origins = default_origins(geometry)
     _,ram,flash = memory_specs(geometry)
-    front = flash.bounds(origins.flash).min.z
+    # Once all four devices are local, the longest of the keyboard and
+    # display staircases sets the position of the south connector.
+    front = origins.input.z-424 if geometry.processor_flash else flash.bounds(origins.flash).min.z
     if not geometry.processor_ram:
         front = min(ram.bounds(origins.ram).min.z,front)
     offset = Vec3(dx.pop(),0,front-16-zs.pop())

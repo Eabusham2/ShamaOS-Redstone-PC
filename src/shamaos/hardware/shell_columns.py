@@ -355,6 +355,13 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         exits.update(stacked)
     # If a facing approach has a blocked turn, give it another private X
     # column. Never borrow a public column without the full rising route.
+    # Height buses can turn after six blocks. A pin that had to
+    # fall back to an ordinary X stair needs its full rise length.
+    if approach.short_rises:
+        short = {p for p in free if abs(columns[p]-p.x)<_reach(p,branch_y)}
+        if short:
+            used = pool.branch_x.union(columns[q] for q in free if q not in short)
+            columns.update(nearest_columns([p for p in free if p in short],branch_y,used,pitch=pitch))
     unpaired = [] if flexible else [p for p in free if p in targets]
     if unpaired:
         fresh = nearest_columns(unpaired,branch_y,pool.branch_x.union(columns.values()),pitch=pitch)

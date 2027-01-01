@@ -90,7 +90,13 @@ def _column_template(g, spec):
     bounds = [s.bounds(getattr(origins,key)) for key,s in
               zip(("cache","ram","flash","vram"),(*memory_specs(g),vram_spec(g)),strict=True)
               if key+"_selected_word" in inputs]
-    west_edge = max(b.min.x for b in bounds)+6
+    # With no exterior storage there is no enclosing flash column.
+    # Keep the western wall leads on the CPU/debug side and the
+    # panel's native data and select ramps in their original columns.
+    onboard = getattr(g,"processor_flash",False)
+    if not bounds and not onboard:
+        raise ValueError("missing the exterior memory interface")
+    west_edge = slots[data[0]]-732*3 if onboard else max(b.min.x for b in bounds)+6
     # Allow more wall outlets on the return side when RAM and flash
     # share a column. Each freed east slot shortens a memory crossing.
     # Cut in column order so the two sides never cross within a row.
@@ -123,7 +129,7 @@ def _column_template(g, spec):
     near = sorted(sorted(openings,key=lambda x:abs(x-center))[:len(operator)])
     slots.update(zip(operator,near,strict=True))
     middle = sorted(set(openings)-set(near))
-    edge = min(b.max.x for b in bounds)-6
+    edge = first+3*(len(right)+len(others)) if onboard else min(b.max.x for b in bounds)-6
     room = max(0,(edge-slots[right[-1]])//3)
     outside = min(len(others),room)
     inside = len(others)-outside
@@ -176,7 +182,24 @@ def _join(nets, escapes, direct, routing):
     return result
 
 
-def facing_device_routes(nets, routing, pins, *, folded):
+def _console_runs(points, access, owners):
+    """Give low keyboard and controller stairs a staggered X fanout.
+
+    The default edge search advances both axes together. Starting the
+    lowest climbs farther to the side lets them pass beside the other
+    controls without also moving the whole processor assembly north.
+    Every step still goes through the physical prefix reservations.
+    """
+    runs = {}
+    for face in ("west","east"):
+        pins = [p for p in points if access[p]==(face,)]
+        for lane,p in enumerate(sorted(pins,key=lambda q:(-q.y,-q.x,q.z))):
+            wall = owners[p].min.x if face=="west" else owners[p].max.x
+            runs[p] = abs(p.x-wall)+306+lane*8
+    return runs
+
+
+def facing_device_routes(nets, routing, pins, *, folded, compact_controls=False):
     """Check both sides of every direct run against the same physical obstacles."""
     nets = tuple(nets)
     points = [p for n in nets for p in (n.source,*n.sinks)]
@@ -219,7 +242,9 @@ def facing_device_routes(nets, routing, pins, *, folded):
     banks = {control[p] for p in other if access[p] in (("edge-east",),("edge-west",))}
     storage = [p for p in other if control.get(p) in banks]
     escaped.update(_plan_escapes(storage,315,access=access,folded=folded,**options))
-    escaped.update(_plan_escapes([p for p in other if p not in escaped],315,access=access,**options))
+    operator = [p for p in other if p not in escaped]
+    runs = _console_runs(operator,access,control) if compact_controls else None
+    escaped.update(_plan_escapes(operator,315,access=access,delivery_runs=runs,**options))
     for kind,exits in groups.items():
         # A device may reuse its own driver column, once. No other
         # prefix or headroom reservation is released.

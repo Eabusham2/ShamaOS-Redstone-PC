@@ -36,9 +36,15 @@ def validate_outlets(g):
     if type(g.processor_ram) is not bool or g.processor_ram and (
             g.stacked_outlets or pairs[0]!=(pairs[1][0]-16,pairs[1][1]+208+2*g.decoder_lane)):
         raise ValueError("processor RAM requires a separate low store beneath each RAM column")
+    if type(g.processor_flash) is not bool or g.processor_flash and not g.processor_ram:
+        raise ValueError("processor flash requires both processor RAM columns")
 
 
 def split_layers(g, size):
+    if g.processor_flash and size==g.flash_bytes:
+        # Three almost even columns. The highest storage must stay
+        # below the shared local address and return planes.
+        return (g.flash_bytes//g.storage_bank.bytes+2)//3
     return {g.flash_bytes:_FLASH_LAYERS, g.ram_bytes:_RAM_LAYERS,
             g.cache_bytes:2, g.vram_bytes:8}[size]
 
@@ -79,15 +85,22 @@ def _extent(spec, y):
 
 
 def _processor_origins(g, normal, cache, ram, flash, video):
-    """Place all 128 KiB of RAM at the processors and flash at the far end."""
+    """Place both RAM columns nearest the CPU, with optional flash beyond them."""
     from .layout import default_origins, shared_memory_tile, _turn_stacks
     from .worldio import validate_position
 
     operator = default_origins(normal)
-    rear = _turn_stacks(normal,operator,("flash",),(replace(flash,across=False),))
     (cx,cz),(vx,vz) = g.memory_outlets
     b = _extent(video,g.storage_origin_y)
     base = g.origin.offset(vx-b.min.x,0,vz-b.min.z)
+    if g.processor_flash:
+        # Continue the stagger in reverse. Leave a full layer pitch
+        # clear between the control faces of VRAM and the flash tail.
+        count = flash.group_count
+        rear = replace(operator,flash=base.offset(dx=count*flash.column_stagger_z,
+                       dz=-count*flash.group_stride_x-g.memory_layer_pitch))
+    else:
+        rear = _turn_stacks(normal,operator,("flash",),(replace(flash,across=False),))
     top = base.offset(dy=shared_memory_tile(g)["ram"][0])
     near = ram.group_origin(base,1)
     if (cache.bounds(near).min!=g.origin.offset(cx,-4,cz) or ram.group_count!=2

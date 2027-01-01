@@ -20,7 +20,7 @@ from shamaos.board_recipe import SCHEDULES, map_board, recipe, map_for, open_par
 from shamaos.cli import _planning_geometry
 from shamaos.component_build import place_component
 from shamaos.component_metrics import component_metrics
-from shamaos.hardware.clock import RAW_PERIOD, FAST_PERIOD
+from shamaos.hardware.clock import RAW_PERIOD, FAST_PERIOD, PROFILE_58
 from shamaos.placement_footprint import ChunkFootprint
 from shamaos.register_links import register_qualification
 from shamaos.workloads import read_workloads
@@ -302,6 +302,8 @@ def main():
                         help="put VRAM above the executable cache, leaving independent decoder lanes")
     tiers.add_argument("--processor-ram",action="store_true",
                        help="mount all 32 RAM banks above cache and VRAM between the processors")
+    tiers.add_argument("--processor-storage",action="store_true",
+                       help="mount all 106 banks between the processors with RAM nearest the CPU")
     parser.add_argument("--dense",nargs="+",default=(),help="use ordinary dense routing for named logic")
     parser.add_argument("--center",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="reconnect selected processors with elevated front contacts")
@@ -313,7 +315,7 @@ def main():
     counter = parser.add_mutually_exclusive_group()
     counter.add_argument("--narrow-clock",action="store_true",help="fold counter digits into three tiers")
     counter.add_argument("--tall-clock",action="store_true",help="stack the counter above the STEP controls")
-    parser.add_argument("--raw-period",type=int,choices=(RAW_PERIOD,FAST_PERIOD),default=RAW_PERIOD,
+    parser.add_argument("--raw-period",type=int,choices=(RAW_PERIOD,FAST_PERIOD,PROFILE_58),default=RAW_PERIOD,
                         help="oscillator period in redstone ticks, including the matching controller")
     parser.add_argument("--pin-arrays",choices=("u_cpu","u_gpu"),nargs="+",default=(),
                         help="align processor pins directly with the matched internal landing rows")
@@ -342,12 +344,13 @@ def main():
     if (args.narrow_clock or args.tall_clock) and args.schedule=="reference":
         parser.error("the reference layout keeps its original counter")
     study=Study.setup(args.work,args.schedule,yosys=args.yosys,branches=args.branches)
-    if (args.stacked_outlets or args.processor_ram) and args.outlets is None:
+    if (args.stacked_outlets or args.processor_ram or args.processor_storage) and args.outlets is None:
         parser.error("stacked storage requires --outlets")
     if args.outlets is not None:
         study.config["memory"]["outlets"] = (tuple(args.outlets[:2]),tuple(args.outlets[2:]))
         study.config["memory"]["stacked_outlets"] = args.stacked_outlets
-        study.config["memory"]["processor_ram"] = args.processor_ram
+        study.config["memory"]["processor_ram"] = args.processor_ram or args.processor_storage
+        study.config["memory"]["processor_flash"] = args.processor_storage
         generator.geometry_from_config(study.config)
     study.load_receipts(args.reuse)
     from shamaos.circuit_library import CircuitLibrary,export_chip,publish_index

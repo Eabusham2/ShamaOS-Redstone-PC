@@ -120,7 +120,8 @@ def connect(prepared):
     routing = merge_interfaces(regular,face)
     other = tuple(n for n in prepared.nets if n.source not in local_pins)
     turns = folded_memory_stairs(routing.access,315,bounds.max.z)
-    upper = facing_device_routes(other,routing,set(face.access),folded=turns)
+    upper = facing_device_routes(other,routing,set(face.access),folded=turns,
+                                 compact_controls=prepared.device_geometry.processor_flash)
     offsets = shell_offsets(logic.shell.wiring.tile,dict(logic.partitions))
     upper = match_bus_routes(upper,offsets,obstacles=routing.obstacles,
                               obstacle_bounds=routing.obstacle_bounds)

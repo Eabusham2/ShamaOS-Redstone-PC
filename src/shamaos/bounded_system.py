@@ -473,12 +473,13 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         physical = receipt_row(physical)
     if close_tracks:
         physical = replace(physical, track_pitch=3)
-    docked = height_buses in ("local-banks","processor-ram")
+    docked = height_buses in ("local-banks","processor-ram","processor-storage")
     banks = None
     if docked:
         from .hardware.local_banks import connect_at_adapter,local_stores
-        if (height_buses=="processor-ram")!=getattr(device_geometry,"processor_ram",False):
-            raise ValueError("processor RAM placement differs from its connector group")
+        if ((height_buses!="local-banks")!=getattr(device_geometry,"processor_ram",False)
+                or (height_buses=="processor-storage")!=getattr(device_geometry,"processor_flash",False)):
+            raise ValueError("processor storage placement differs from its connector group")
         physical = connect_at_adapter(physical,partitions,local_stores(device_geometry))
     local = tuple(physical._iter_local_placements("shell-native"))
     edge = max([*(box.max.z for box in boxes), *(block.pos.z for block in local)])
@@ -537,7 +538,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             wiring = wire_shell(physical, routing, partitions, maximum_y=maximum_y,
                                 compact_links=compact_links, from_east=from_east,
                                 clock_first=west_front, column_center=column_center, column_pitch=column_pitch,
-                                height_buses=("short-tiers" if height_buses=="processor-ram" else
+                                height_buses=("short-tiers" if height_buses in ("processor-ram","processor-storage") else
                                               "tiers" if docked else height_buses),local_banks=banks)
         except ValueError as exc:
             if docked:

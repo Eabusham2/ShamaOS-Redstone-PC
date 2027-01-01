@@ -385,8 +385,9 @@ def geometry_from_config(config: dict) -> MachineGeometry:
         from .layout import geometry_from_hardware
         return geometry_from_hardware(dict(vars(geometry),memory_outlets=m["outlets"],
                                             stacked_outlets=m.get("stacked_outlets",False),
-                                            processor_ram=m.get("processor_ram",False)))
-    if "stacked_outlets" in m or "processor_ram" in m:
+                                            processor_ram=m.get("processor_ram",False),
+                                            processor_flash=m.get("processor_flash",False)))
+    if m.keys() & {"stacked_outlets","processor_ram","processor_flash"}:
         raise ValueError("specify the storage outlet coordinates before stacking them")
     return geometry
 
