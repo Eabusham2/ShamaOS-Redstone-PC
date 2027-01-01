@@ -121,3 +121,34 @@ def test_shorter_runs_survive_translation_and_fall_back_on_hold_failure(monkeypa
         raise ValueError("hold window")
     monkeypatch.setattr(machine_timing,"qualify_interconnect",held)
     assert data_runs.fit_data_runs(initial) is initial
+
+
+def test_setup_recovery_reconnects_the_pinned_geometry_and_keeps_all_guards(monkeypatch):
+    from shamaos import clock_profile, machine_build, machine_timing
+    from shamaos.bounded_system import BoundedShell, BoundedSystemLogic
+    from shamaos.hardware.partition_placement import PlacementError
+    base,links = _rack()
+    old = _data(base)
+    shell = BoundedShell(old.tile.physical,links,dict(height_buses="parallel-rows",layout="dense"),
+                         319,None,old)
+    initial = BoundedSystemLogic(shell,())
+    def qualify(logic):
+        if logic is initial:
+            raise ValueError("setup too late")
+        return [dict(clock_bit=1,period_ticks=500,setup_ok=True,minimum_period_ticks=475,
+                     minimum_hold_margin_ticks=17)]
+    monkeypatch.setattr(machine_timing,"qualify_interconnect",qualify)
+    def reroute(logic,*,layered):
+        assert layered and logic is initial
+        source = dict(logic.shell.source,clock_wire_refit=dict(selected="routed-reflow"))
+        return replace(logic,shell=replace(shell,source=source,wiring=retune_shell(old,links)))
+    monkeypatch.setattr(clock_profile,"restore_compact_routes",reroute)
+    retry = machine_build._retry_shorter_routes
+    result = retry([initial],[],native_search=True,qualify=qualify)
+    assert result.shell.source["layout"]=="dense-reflow"
+    assert result.shell.wiring.resources["data_runs"]["repeaters_removed"]>0
+    assert result.shell.wiring.tile.physical==old.tile.physical
+    assert retry([initial],[initial],native_search=True,qualify=qualify) is None
+    assert retry([initial],[],native_search=False,qualify=qualify) is None
+    with pytest.raises(PlacementError,match="interface timing"):
+        retry([initial],[],native_search=True,qualify=lambda _:qualify(initial))

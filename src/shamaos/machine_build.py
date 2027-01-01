@@ -546,6 +546,32 @@ def _place_one(name, top, mapped, work, scratch, stack, *, surface, roof, reserv
     return part
 
 
+def _retry_shorter_routes(choices, moves, *, native_search, qualify):
+    """Try compacting a pinned board before giving up on its divider tap.
+
+    An initial route can miss setup while its shorter, clock-matched
+    alternative fits. This is only a recovery for a single known placement.
+    Keep every component, clock and protected contact fixed and repeat
+    the same timing and footprint checks on the resulting wire plan.
+    """
+    if not native_search or moves or len(choices)!=1:
+        return None
+    original, = choices
+    if original.shell.source.get("height_buses")!="parallel-rows":
+        return None
+    from .clock_profile import restore_compact_routes
+    from .hardware.data_runs import fit_data_runs
+    from dataclasses import replace
+    wired = restore_compact_routes(original,layered=True)
+    if wired is original:
+        return None
+    wired = fit_data_runs(wired)
+    source = dict(wired.shell.source)
+    source["layout"] += "-"+source["clock_wire_refit"]["selected"].removeprefix("routed-")
+    wired = replace(wired,shell=replace(wired.shell,source=source))
+    return compare_layouts(wired,previous_count=1,qualify=qualify)
+
+
 def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, minimum_y,
                        gap=GAP, branch_y=SHELL_BRANCH, trunk_y=SHELL_TRUNK, device_geometry=None,
                        native_search=False, layouts=None):
@@ -710,8 +736,13 @@ def connect_components(parts, shell_mapped, *, shell_top="shama_soc", origin, mi
                 candidate.shell.source["layout"] = label
                 yield candidate
 
-    best = compare_layouts(*choices, previous_count=previous_count, qualify=check, cross_rows=True,
-                           refine_wiring=refine, moved_layouts=moves, layered=native_search)
+    try:
+        best = compare_layouts(*choices, previous_count=previous_count, qualify=check, cross_rows=True,
+                               refine_wiring=refine, moved_layouts=moves, layered=native_search)
+    except PlacementError:
+        best = _retry_shorter_routes(choices,moves,native_search=native_search,qualify=check)
+        if best is None:
+            raise
     best.shell.source["layout_candidates"] = [item["layout"] for item in best.shell.source["layout_comparison"]["trials"]]
     best.shell.source["rejected_layouts"] = failed
     return best
