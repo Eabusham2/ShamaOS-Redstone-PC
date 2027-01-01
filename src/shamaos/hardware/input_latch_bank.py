@@ -15,6 +15,7 @@ from .interfaces import RoutingInterfaces
 from .memory import DUST, SUPPORT, comparator, repeater
 
 PITCH = 3  # Support, live circuit, air gap.
+COMPACT_PITCH = 2  # Each flat lane has its own support and active plane.
 CHANNELS = 27
 FRONT = 7
 ACK_X = 7
@@ -51,14 +52,15 @@ class InputLatchBank:
     period_ticks: int
     surface_y: int
     maximum_y: int
+    pitch: int = PITCH
     top = "shama_input_latch_bank"
 
     @property
     def bounds(self):
-        return Box(self.origin,self.origin.offset(ACK_X,PITCH*(CHANNELS-1)+1,FRONT))
+        return Box(self.origin,self.origin.offset(ACK_X,self.pitch*(CHANNELS-1)+1,FRONT))
 
     def _pins(self, x, z):
-        return tuple(self.origin.offset(x,PITCH*i+1,z) for i in range(CHANNELS))
+        return tuple(self.origin.offset(x,self.pitch*i+1,z) for i in range(CHANNELS))
 
     @property
     def input_ports(self):
@@ -80,6 +82,8 @@ class InputLatchBank:
         return dict.fromkeys(self.cell_origins,"PANEL_LATCH")
 
     def audit(self):
+        if type(self.pitch) is not int or self.pitch not in (PITCH,COMPACT_PITCH):
+            raise ValueError("input latch pitch needs a separate support and signal plane")
         if type(self.period_ticks) is not int or self.period_ticks < 2*LOOP_TICKS:
             raise ValueError("input latch requires a complete feedback interval")
         if not -64 <= self.surface_y < self.origin.y <= self.bounds.max.y <= self.maximum_y <= 319:
@@ -123,7 +127,7 @@ class InputLatchBank:
 
     def manifest(self):
         return dict(top=self.top,strategy="acknowledged-input-latches",bounds=asdict(self.bounds),
-                    cell_count=CHANNELS,net_count=3*CHANNELS,routing_tracks=0,
+                    cell_count=CHANNELS,net_count=3*CHANNELS,routing_tracks=0,lane_pitch=self.pitch,
                     literal_blocks=self.circuit_blocks,emitted_placements=self.circuit_blocks,
                     input_ports={n:[asdict(p) for p in v] for n,v in self.input_ports.items()},
                     output_ports={n:[asdict(p) for p in v] for n,v in self.output_ports.items()},
@@ -132,7 +136,7 @@ class InputLatchBank:
                     complete_machine_runtime_verified=False,electrical_route_isolation_verified=False)
 
 
-def place_input_latch_bank(*,period_ticks,surface_y=-61,maximum_y=287):
-    bank = InputLatchBank(Vec3(0,surface_y+1,0),period_ticks,surface_y,maximum_y)
+def place_input_latch_bank(*,period_ticks,surface_y=-61,maximum_y=287,pitch=PITCH):
+    bank = InputLatchBank(Vec3(0,surface_y+1,0),period_ticks,surface_y,maximum_y,pitch)
     bank.audit()
     return bank

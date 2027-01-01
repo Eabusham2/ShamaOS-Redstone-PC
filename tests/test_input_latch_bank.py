@@ -80,12 +80,14 @@ def _trace(states, pins, commands):
     return outputs
 
 
-def test_all_lanes_hold_to_the_registered_return_on_real_blocks():
-    bank = place_input_latch_bank(period_ticks=71680)
+@pytest.mark.parametrize("pitch,height",[(2,54),(3,80)])
+def test_all_lanes_hold_to_the_registered_return_on_real_blocks(pitch,height):
+    bank = place_input_latch_bank(period_ticks=71680,pitch=pitch)
     states = _literal_states(bank.iter_placements())
     assert len(states)==bank.circuit_blocks
     assert all(states[p.offset(dy=-1)]==SUPPORT for p,s in states.items() if s!=SUPPORT)
-    assert bank.bounds.size==Vec3(8,80,8)
+    assert bank.bounds.size==Vec3(8,height,8)
+    assert bank.manifest()["lane_pitch"]==pitch
     assert bank.circuit_blocks == 2 * 27 * 29
     assert (SET_TICKS, LOOP_TICKS, CLEAR_TICKS) == (2, 3, 5)
     controls, outputs = bank.input_ports,bank.output_ports
@@ -101,8 +103,9 @@ def test_all_lanes_hold_to_the_registered_return_on_real_blocks():
         assert all(trace[6]) and not any(trace[7][2:]+trace[8])
 
 
-def test_period_independent_size_pin_access_and_footprint():
-    a,b = [place_input_latch_bank(period_ticks=p) for p in (140,70<<16)]
+@pytest.mark.parametrize("pitch",[2,3])
+def test_period_independent_size_pin_access_and_footprint(pitch):
+    a,b = [place_input_latch_bank(period_ticks=p,pitch=pitch) for p in (140,70<<16)]
     assert a.bounds==b.bounds and a.circuit_blocks==b.circuit_blocks
     for bank in (a,b.translated(Vec3(-45,1,8))):
         footprint = ChunkFootprint()
@@ -117,13 +120,17 @@ def test_period_independent_size_pin_access_and_footprint():
         assert len(paths)==81
     with pytest.raises(ValueError,match="feedback"):
         replace(a,period_ticks=2).audit()
+    for bad in (1,2.0,3.0,True):
+        with pytest.raises(ValueError,match="pitch"):
+            replace(a,pitch=bad).audit()
 
 
-def test_native_latch_edges_hold_and_bank_isolation():
+@pytest.mark.parametrize("pitch",[2,3])
+def test_native_latch_edges_hold_and_bank_isolation(pitch):
     """Drive the literal stack, including reset, through the pinned simulator."""
     from test_mchprs_runtime import run_case
 
-    bank = place_input_latch_bank(period_ticks=140).translated(Vec3(32,92,32))
+    bank = place_input_latch_bank(period_ticks=140,pitch=pitch).translated(Vec3(32,92,32))
     controls, outputs = bank.input_ports, bank.output_ports
     sample = controls["sample"] + controls["rst"]
     ack = controls["feedback"] + controls["feedback_reset"]

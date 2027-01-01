@@ -44,6 +44,8 @@ def test_complete_socket_placement(label):
             parts["u_input_capture"].bounds.size = Vec3(2703,302,504)
             parts["u_clock_control"].bounds.size = Vec3(3920,342,1817)
             parts["u_clock_control"].return_clock = True
+            if bands._PROCESSOR_BANDS[label].latch_y is not None:
+                parts["u_panel_pulse"].bounds.size = Vec3(8,54,8)
         for k in queues:
             parts[k].bounds.size = Vec3(1565,89,209)
     if internal or bands._ONBOARD[label].side:
@@ -93,6 +95,9 @@ def test_complete_socket_placement(label):
         assert boxes["u_registers"].max.x<boxes["u_shell_logic"].min.x
         assert boxes["u_shell_logic"].max.x<boxes["u_display_bridge"].min.x
         assert cpu.max.x<boxes["u_panel_sample"].min.x<boxes["u_input_capture"].min.x
+        if (level:=bands._PROCESSOR_BANDS[label].latch_y) is not None:
+            assert boxes["u_panel_pulse"].min.y==level
+            assert boxes["u_panel_pulse"].size==Vec3(8,54,8)
     assert bands.wiring_options(label,0)["height_buses"]==expected
     if internal:
         from shamaos.layout import with_memory_outlets,default_origins,memory_specs,vram_spec

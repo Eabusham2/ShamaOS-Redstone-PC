@@ -111,6 +111,7 @@ class _ProcessorBand:
     direct: bool = False
     paired_controllers: bool = False
     central_control: bool = False
+    latch_y: int | None = None
     storage_span: int | None = None
     cache_z: int = -2250
     ram_z: int = -2260
@@ -167,6 +168,8 @@ _PROCESSOR_BANDS = {
     "tight-bus-graphics-inward": replace(_CROSSING,storage_span=1566,flash_z=-720),
     "tight-bus-graphics-hub": _HUB,
     "tight-bus-graphics-hub-front": replace(_HUB,front=1150),
+    "tight-bus-graphics-layers": replace(_HUB,latch_y=50),
+    "tight-bus-graphics-layers-high": replace(_HUB,latch_y=116),
 }
 
 
@@ -270,7 +273,8 @@ def _positions(parts, minimum_y, *, video_west=False, inset=False, elevated=None
             place("input_capture",band.panel[1],band.capture_z,19)
             sample,pulse,edge = band.sampler
             place("panel_sample",sample,edge,135)
-            place("panel_pulse",pulse,edge,84)
+            lift = 84 if band.latch_y is None else band.latch_y-minimum_y
+            place("panel_pulse",pulse,edge,lift)
         else:
             place("ram",band.ram[0],-2680,band.ram[1])
             place("vram",5180,-2250,118)
@@ -503,6 +507,12 @@ def controller_bands(parts, *, center, minimum_y, roof, layouts=None):
             active = dict(base,u_input=SidePorts(base["u_input"],1),
                           u_input_capture=SidePorts(base["u_input_capture"],1))
         if inner:
+            if inner.latch_y is not None:
+                from .hardware.input_latch_bank import COMPACT_PITCH,InputLatchBank
+                latch = base["u_panel_pulse"]
+                if not isinstance(latch,InputLatchBank):
+                    continue
+                active["u_panel_pulse"] = replace(latch,pitch=COMPACT_PITCH)
             active["u_clock_control"] = replace(base["u_clock_control"],stack_bay=True,
                                                 east_stack_bay=inner.east)
             if inner.queue:
