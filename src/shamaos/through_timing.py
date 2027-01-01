@@ -40,6 +40,48 @@ def _network(links, owner, report):
     return len(network["outputs"])
 
 
+def _critical_path(domain, order, edges, arrivals, launches, captures):
+    """Trace only the winning clock path through the exact compressed joins.
+
+    Work backwards in topological order so a second full path graph is
+    unnecessary. Coalesce the internal joins of one transfer without
+    obscuring any motherboard wire, bit identity or repeater delay.
+    """
+    witness = domain["critical_setup"]
+    bit = domain["clock_bit"]
+    source = tuple(witness["launch"])
+    target = capture = tuple(witness["capture"])
+    crossed = True
+    path = []
+    for start in reversed(order):
+        if target==source and not crossed:
+            break
+        high = arrivals[target][bit,crossed][1]
+        for dest,ticks,internal in edges[start]:
+            if dest!=target:
+                continue
+            candidates = [k for (clock,k),row in arrivals[start].items()
+                          if clock==bit and (k or internal)==crossed
+                          and row[3]==source and row[1]+ticks==high]
+            if not candidates:
+                continue
+            if internal and path and path[-1]["internal"]:
+                path[-1].update(source=list(start),ticks=path[-1]["ticks"]+ticks)
+            else:
+                path.append(dict(source=list(start),sink=list(target),ticks=ticks,internal=internal))
+            target,crossed = start,candidates[0]
+            break
+    (_,launch_phase),_,launch = launches[source]
+    (_,capture_phase),_,tail = captures[capture]
+    setup = 12 if capture[0] in ("u_input","u_input_capture","u_panel_sample") else template_for("DFF").setup_ticks
+    skew = launch_phase-capture_phase
+    total = launch+sum(row["ticks"] for row in path)+tail+setup+skew
+    if target!=source or crossed or total!=domain["minimum_period_ticks"]:
+        raise ValueError("incomplete critical interconnect path")
+    return dict(launch_ticks=launch,steps=path[::-1],capture_ticks=tail,setup_ticks=setup,
+                clock_difference_ticks=skew,total_ticks=total)
+
+
 def through_shell(wiring, reports, launches, captures, pin):
     """Compute clock-specific bounds and external output timing in topological order."""
     tile = wiring.tile
@@ -83,10 +125,10 @@ def through_shell(wiring, reports, launches, captures, pin):
     # Keep the raw bit identity. Matching only a pin name such as clk could
     # accidentally treat the raw sampler and a core register as synchronous.
     pending = deque(node for node, n in indegree.items() if not n)
-    visited = 0
+    order = []
     while pending:
         node = pending.popleft()
-        visited += 1
+        order.append(node)
         for successor, ticks, internal in edges[node]:
             for (bit, crossed), (low, high, first, last) in arrivals[node].items():
                 key = bit, crossed or internal
@@ -101,7 +143,7 @@ def through_shell(wiring, reports, launches, captures, pin):
             indegree[successor] -= 1
             if not indegree[successor]:
                 pending.append(successor)
-    if visited != len(indegree):
+    if len(order) != len(indegree):
         pending_nodes = [key for key, degree in indegree.items() if degree]
         raise ValueError(f"combinational loop in assembled shell near {pending_nodes[:5]}")
 
@@ -128,6 +170,9 @@ def through_shell(wiring, reports, launches, captures, pin):
                 row.update(minimum_period_ticks=setup, critical_setup=dict(launch=list(last),capture=list(node)))
             if row["minimum_hold_margin_ticks"] is None or hold < row["minimum_hold_margin_ticks"]:
                 row.update(minimum_hold_margin_ticks=hold, critical_hold=dict(launch=list(first),capture=list(node)))
+    for domain in domains.values():
+        if "critical_setup" in domain:
+            domain["critical_path"] = _critical_path(domain,order,edges,arrivals,launches,captures)
     summary = dict(domains=list(domains.values()), combinational_outputs=ports, crossing_receivers=crossings,
-                   nodes=visited, edges=sum(map(len,edges.values())))
+                   nodes=len(order), edges=sum(map(len,edges.values())))
     return summary, {point:arrivals[node] for point,node in external.items()}

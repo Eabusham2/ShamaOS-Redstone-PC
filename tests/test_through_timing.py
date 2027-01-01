@@ -58,12 +58,22 @@ def test_early_and_late_combinational_handoffs_remain_on_their_clock(monkeypatch
     assert row["clock_bit"] == 4
     # out0 path 23..29, out2 path 20. Do not pair the latter with input0 in b.
     assert row["minimum_period_ticks"] == 200+10+12+29+1+29+6+30-205+8
+    path = row["critical_path"]
+    assert path["total_ticks"]==row["minimum_period_ticks"]
+    assert path["clock_difference_ticks"]==-5
+    assert (path["launch_ticks"],path["capture_ticks"],path["setup_ticks"])==(10,30,8)
+    assert [s["ticks"] for s in path["steps"]]==[12,29,1,29,6]
+    assert [s["internal"] for s in path["steps"]]==[False,True,False,True,False]
+    assert path["steps"][0]["source"]==row["critical_setup"]["launch"]
+    assert path["steps"][-1]["sink"]==row["critical_setup"]["capture"]
+    assert all(a["sink"]==b["source"] for a,b in zip(path["steps"],path["steps"][1:]))
     assert row["minimum_hold_margin_ticks"] == 200+7+12+min(23+1+23,20+9+21)+6+4-205-2
     assert outputs["external"][4,True][:2] == (200+7+12+23+1+20+5,200+10+12+29+1+20+5)
     second,_ = _through(monkeypatch,capture_bit=5)
     other, = second["domains"]
     assert other["minimum_period_ticks"] == 250+1000+14+21+1+29+6+30-205+8
     assert other["critical_setup"]["launch"] == ["other","q",0]
+    assert [s["ticks"] for s in other["critical_path"]["steps"]]==[14,21,1,29,6]
 
 
 def test_malformed_graph_and_cross_component_combinational_loop_fail(monkeypatch):
