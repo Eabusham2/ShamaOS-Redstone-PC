@@ -88,6 +88,11 @@ def test_complete_socket_placement(label):
         expected = "direct-rows"
     if video and bands._PROCESSOR_BANDS[label].paired_controllers:
         expected = "parallel-rows"
+    if video and bands._PROCESSOR_BANDS[label].central_control:
+        expected = "central-rows"
+        assert boxes["u_registers"].max.x<boxes["u_shell_logic"].min.x
+        assert boxes["u_shell_logic"].max.x<boxes["u_display_bridge"].min.x
+        assert cpu.max.x<boxes["u_panel_sample"].min.x<boxes["u_input_capture"].min.x
     assert bands.wiring_options(label,0)["height_buses"]==expected
     if internal:
         from shamaos.layout import with_memory_outlets,default_origins,memory_specs,vram_spec

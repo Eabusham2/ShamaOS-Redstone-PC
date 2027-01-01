@@ -152,7 +152,8 @@ def _label(record):
                 "inset":"Inset controls","flush":"Close controls","stack":"Aligned graphics",
                 "stack-east":"East graphics","parallel":"Paired lanes",
                 "parallel-east":"Paired lanes east","overpass":"Queue over flash",
-                "inward":"Short storage bay"}.get(key,key.replace("-"," ").title())
+                "inward":"Short storage bay","hub":"Central bus","hub-front":"Central bus with apron"
+                }.get(key,key.replace("-"," ").title())
         if record.get("return_clock"):
             return f"{name} · {record['timing']['nominal_raw_period_ticks']} RT"
         return name

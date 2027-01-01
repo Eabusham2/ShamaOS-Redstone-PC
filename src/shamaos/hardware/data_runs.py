@@ -156,7 +156,7 @@ def fit_data_runs(logic):
     """Choose only after computing setup and hold across component boundaries."""
     from ..machine_timing import qualify_interconnect
     shell = logic.shell
-    if shell.source.get("height_buses")!="parallel-rows":
+    if shell.source.get("height_buses") not in ("parallel-rows","central-rows"):
         return logic
     candidate = accelerate(shell.wiring)
     if candidate is shell.wiring:

@@ -474,7 +474,8 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         physical = receipt_row(physical)
     if close_tracks:
         physical = replace(physical, track_pitch=3)
-    graphics = height_buses in ("graphics-row","direct-rows","parallel-rows")
+    paired = height_buses in ("parallel-rows","central-rows")
+    graphics = paired or height_buses in ("graphics-row","direct-rows")
     docked = graphics or height_buses in ("local-banks","processor-ram","processor-storage")
     banks = None
     if docked:
@@ -532,7 +533,7 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
         if docked:
             from .hardware.local_banks import aligned_banks
             banks = aligned_banks(device_geometry,partitions,physical,branch_y,
-                                  pitch=2 if height_buses=="parallel-rows" else 3)
+                                  pitch=2 if paired else 3)
             routing = replace(routing,obstacle_bounds=(*routing.obstacle_bounds,banks.keepout))
             source["local_storage_signals"] = len(banks.routes.nets)
         if not compact_routes:
@@ -556,6 +557,13 @@ def prepare_bounded_logic(shell_mapped, *, shell_top, partitions: Mapping[str, B
             gap *= 2
             continue
         if wiring.routes.bounds is None or wiring.routes.bounds.max.z <= front:
+            break
+        if height_buses=="central-rows":
+            # Only the low legs of the folded control wires can run
+            # underneath the outward-facing pins. Check the complete
+            # stepped volume again after the final route refinement.
+            from .hardware.low_wires import forward_level
+            forward_level(wiring.routes,front,branch_y-6)
             break
         # Only the original shell ports may be on the final south face.
         # Move that strip past the measured southward stair, then reroute.
@@ -595,8 +603,11 @@ class MeasuredBoundedLogic:
     def output_ports(self): return self.logic.output_ports
 
     def manifest(self):
-        return {**self.logic.manifest(), "exact_logic_geometry": self.geometry,
-                "global_routing_keepout": asdict(self.routing.obstacle_bounds[0])}
+        result = {**self.logic.manifest(), "exact_logic_geometry": self.geometry,
+                  "global_routing_keepout": self.geometry["bounds"]}
+        if len(self.routing.obstacle_bounds)>1:
+            result["global_routing_volumes"] = [asdict(b) for b in self.routing.obstacle_bounds]
+        return result
 
     def iter_placements(self, *, component="shama-soc"):
         yield from self.logic.iter_placements(component=component)
@@ -621,11 +632,16 @@ def logic_interfaces(logic, bounds):
     """Bind only the actual outward pins on the complete south face."""
     face = logic.shell if getattr(logic.shell,"local_banks",None) else logic
     pins = tuple(p for ports in (face.input_ports, face.output_ports) for values in ports.values() for p in values)
-    if len(set(pins)) != len(pins) or any(p.z != bounds.max.z for p in pins):
+    boxes = (bounds,)
+    if (pins and getattr(logic.shell,"local_banks",None) and
+            logic.shell.source.get("height_buses")=="central-rows" and pins[0].z<bounds.max.z):
+        from .hardware.low_wires import volumes
+        boxes = volumes(logic,bounds,pins[0].z,min(p.y for p in pins))
+    if len(set(pins)) != len(pins) or any(p.z != boxes[0].max.z for p in pins):
         raise ValueError("the complete shell's original I/O strip is buried or aliased")
     obstacles = tuple(block for p in pins for block in (Placement(p.offset(dy=-1), SUPPORT, "system-original-io"), Placement(p, DUST, "system-original-io")))
-    return RoutingInterfaces(dict.fromkeys(pins, ("south",)), obstacles, dict.fromkeys(pins, bounds),
-                             (bounds,), logic.shell.physical.minimum_build_y)
+    return RoutingInterfaces(dict.fromkeys(pins, ("south",)), obstacles, dict.fromkeys(pins,boxes[0]),
+                             boxes, logic.shell.physical.minimum_build_y)
 
 
 def planned_bounds(logic):

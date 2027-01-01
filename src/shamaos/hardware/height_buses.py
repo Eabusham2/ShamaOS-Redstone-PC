@@ -260,7 +260,7 @@ def _alternate_rise(pool,spare,p,level,owner,start,order,volumes,arms,boxes):
 
 def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maximum_y,*,first_z,
                  targets=None,tiers=None,flexible=False,short_rises=False,row_outputs=frozenset(),
-                 debug_rows=frozenset()):
+                 debug_rows=frozenset(),low_contacts=frozenset()):
     """Reserve independent X runs in stacked layers of a south-facing connector.
 
     An unsuccessful attempt cannot claim a pin or change a reservation. All
@@ -298,8 +298,18 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
         spare = _Columns(2)
         for x in sorted(set(columns.values())|pool.branch_x):
             spare.reserve(x)
+    headings = {}
+    released = None
+    if low_contacts:
+        from .face_lanes import SpareColumns,outward_rows
+        if not short_rises or not flexible or not low_contacts<=set(lines):
+            raise ValueError("the lower connector needs all its measured pins and direct partners")
+        headings = outward_rows(low_contacts,columns,targets)
+        released = SpareColumns()
     edge = max(p.z for p in lines)
     def heading(p):
+        if p in headings:
+            return headings[p]
         if flexible and p in debug_rows and p in targets and targets[p].branch_x>p.x:
             return 1
         if flexible and p in row_outputs and p in targets and targets[p].branch_x<p.x:
@@ -313,7 +323,7 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
     for _,group in groupby(sorted(lines,key=order),key=lambda p:(p.y,heading(p))):
         for i,p in enumerate(group):
             x = columns[p]
-            if abs(p.x-x)<6 or p.y-1<minimum_y:
+            if (abs(p.x-x)<6 and p not in headings) or p.y-1<minimum_y:
                 continue
             pool.blocked_wires.discard(p)
             try:
@@ -333,13 +343,22 @@ def height_buses(points,columns,access,branch_y,owners,boxes,pool,minimum_y,maxi
                     lead = _try_level(p,target.branch_x,branch_y,owners[p],start,position,pool,
                                       volumes,target=target,arms=arms,short_boxes=boxes if short_rises else None)
                 if lead is None:
-                    lead = _try_level(p,x,branch_y,owners[p],start,position,pool,volumes,
-                                      target=None if flexible else target,arms=arms,
-                                      short_boxes=boxes if short_rises else None)
+                    choices = released.choices(p,headings[p],x) if p in headings else (x,)
+                    for choice in choices:
+                        lead = _try_level(p,choice,branch_y,owners[p],start,position,pool,volumes,
+                                          target=None if flexible else target,arms=arms,
+                                          short_boxes=boxes if short_rises else None)
+                        if lead is not None:
+                            break
                 if lead is None and spare is not None:
                     lead = _alternate_rise(pool,spare,p,branch_y,owners[p],start,position,volumes,arms,boxes)
                     if lead is not None:
                         columns[p] = lead.branch_x
+                if lead is not None and released is not None:
+                    # A direct partner or another proven climb just made
+                    # the original column available for the next low pin.
+                    released.commit(x,lead.branch_x)
+                    columns[p] = lead.branch_x
             finally:
                 pool.blocked_wires.add(p)
             if lead is not None:

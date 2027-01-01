@@ -110,6 +110,7 @@ class _ProcessorBand:
     program: tuple[int,int] = (6320,136)
     direct: bool = False
     paired_controllers: bool = False
+    central_control: bool = False
     storage_span: int | None = None
     cache_z: int = -2250
     ram_z: int = -2260
@@ -139,6 +140,7 @@ _PARALLEL = replace(_FLUSH,queue=(2430,58,-3634,16),video=(5475,-3460,175),
 # flash column. The last pass verifies every actual stair in both bundles.
 _CROSSING = replace(_PARALLEL,clock=(-8200,-1925),panel=(6648,6040),
                     storage_span=1576,flash_z=-740)
+_HUB = replace(_CROSSING,logic=(-3612,416),sampler=(5310,5535,-1230),central_control=True)
 
 
 _PROCESSOR_BANDS = {
@@ -163,6 +165,8 @@ _PROCESSOR_BANDS = {
     "tight-bus-graphics-parallel-east": replace(_PARALLEL,clock=(-8200,-2025),panel=(6648,6040)),
     "tight-bus-graphics-overpass": _CROSSING,
     "tight-bus-graphics-inward": replace(_CROSSING,storage_span=1566,flash_z=-720),
+    "tight-bus-graphics-hub": _HUB,
+    "tight-bus-graphics-hub-front": replace(_HUB,front=1150),
 }
 
 
@@ -174,6 +178,8 @@ def wiring_options(label,center):
             kind = "direct-rows"
         if band.paired_controllers:
             kind = "parallel-rows"
+        if band.central_control:
+            kind = "central-rows"
         return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses=kind)
     if label in _ONBOARD:
         return dict(west_front=True,column_center=center-2930,column_pitch=2,height_buses="local-banks")

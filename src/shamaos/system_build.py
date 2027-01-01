@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 import json
 from pathlib import Path
 import re
@@ -957,8 +957,11 @@ def finalize_prepared_system(prepared, storage_report, *, temporary_parent=None)
     if not report["disk_lower_bound_fits"]:
         return prepared, report
     measured = measure_logic(prepared.logic, temporary_parent=temporary_parent)
-    if projected is not None and measured.routing.obstacle_bounds != (projected,):
-        raise ValueError("actual wired logic envelope differs from the preplanned global connections")
+    if projected is not None:
+        original = logic_interfaces(prepared.logic,projected)
+        if (measured.geometry["bounds"]!=asdict(projected)
+                or measured.routing.obstacle_bounds!=original.obstacle_bounds):
+            raise ValueError("actual wired logic envelope differs from the preplanned global connections")
     prepared = replace(prepared, logic=measured,
         routing=merge_interfaces(prepared.routing, measured.routing),
         metadata={**prepared.metadata, "logic": measured.manifest()})

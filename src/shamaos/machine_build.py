@@ -557,7 +557,7 @@ def _retry_shorter_routes(choices, moves, *, native_search, qualify):
     if not native_search or moves or len(choices)!=1:
         return None
     original, = choices
-    if original.shell.source.get("height_buses")!="parallel-rows":
+    if original.shell.source.get("height_buses") not in ("parallel-rows","central-rows"):
         return None
     from .clock_profile import restore_compact_routes
     from .hardware.data_runs import fit_data_runs

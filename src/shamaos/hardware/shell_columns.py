@@ -109,6 +109,8 @@ class Approach:
     stack_contacts: frozenset = frozenset()
     row_outputs: frozenset = frozenset()
     debug_rows: frozenset = frozenset()
+    low_contacts: frozenset = frozenset()
+    reset_contacts: frozenset = frozenset()
 
 
 def processor_approach(parts,origin,*,layered=False,nets=()):
@@ -116,7 +118,7 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
     front = origin.z-50 if layered else None
     from .column_pairs import contacts
     pairs = contacts(nets) if layered=="paired" else ()
-    short_rises = layered in ("short-tiers","graphics-row","direct-rows")
+    short_rises = layered in ("short-tiers","graphics-row","direct-rows","central-rows")
     tiers = (origin.y-70,origin.z+590) if layered=="tiers" or short_rises else None
     ordered = layered in ("ordered","paired","tiers") or short_rises
     rear = None
@@ -139,12 +141,12 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
         if len(stacks)!=146 or not short_rises:
             raise ValueError("incomplete clock bay contacts")
     rows,debug = frozenset(),frozenset()
-    if layered in ("graphics-row","direct-rows"):
+    if layered in ("graphics-row","direct-rows","central-rows"):
         # The low display strips put data on the west and GPU feeds
         # on the east. Keep this order when joining the front outputs.
         display = parts["u_display_bridge"]
         rows = frozenset(p for p in display.output_ports["row_data"] if p.y<=display.bounds.min.y+150)
-    if layered=="direct-rows":
+    if layered in ("direct-rows","central-rows"):
         # A homogeneous row can face the debug panel directly. Mixed
         # rows need their initial directions to keep neighboring exits.
         unit = parts["u_cpu"]
@@ -152,9 +154,23 @@ def processor_approach(parts,origin,*,layered=False,nets=()):
         shared = {p.y for ports in (unit.input_ports,unit.output_ports)
                   for group in ports.values() for p in group if p not in state}
         debug = frozenset(p for p in state if p.y not in shared)
+    low,reset = frozenset(),frozenset()
+    if layered=="central-rows":
+        def pins(part):
+            return {p for ports in (part.input_ports,part.output_ports)
+                    for vector in ports.values() for p in vector}
+        floor = min(p.y for p in pins(unit))-2
+        low = frozenset(p for part in (display,parts["u_shell_logic"]) for p in pins(part)
+                        if p.y<floor)
+        latch = pins(parts["u_panel_pulse"])
+        top = max(p.y for p in latch)
+        reset = frozenset(p for p in latch if p.y==top)
+        if not low or len(reset)!=3:
+            raise ValueError("central control placement needs the complete input reset row")
     return Approach(first,west,front,pairs,rear,ordered,tiers,
                     high_first=getattr(clock,"tall_clock",False),short_rises=short_rises,
-                    stack_contacts=stacks,row_outputs=rows,debug_rows=debug)
+                    stack_contacts=stacks,row_outputs=rows,debug_rows=debug,
+                    low_contacts=low,reset_contacts=reset)
 
 
 def align_columns(columns,level,front):
@@ -368,7 +384,7 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
                                minimum_y,maximum_y,first_z=approach.front-(30 if approach.tiers else 0),
                                targets=targets or None,tiers=approach.tiers,flexible=flexible,
                                short_rises=approach.short_rises,row_outputs=approach.row_outputs,
-                               debug_rows=approach.debug_rows)
+                               debug_rows=approach.debug_rows,low_contacts=approach.low_contacts)
         free = [p for p in free if p not in stacked]
         exits.update(stacked)
     # If a facing approach has a blocked turn, give it another private X
@@ -386,6 +402,15 @@ def _route(points, obstacles, access, branch_y, minimum_y, maximum_y, endpoint_b
         columns.update(fresh)
         if pitch==3:
             options["delivery_runs"].update(clear_runs(fresh,access,branch_y,boxes,endpoint_bounds))
+    if approach.reset_contacts:
+        # Reserve the feedback loop after the wide direct links have
+        # vacated their private alternatives. Long detours on these
+        # three wires can cost a complete input divider stage.
+        reset = [p for p in free if p in approach.reset_contacts]
+        if len(reset)!=3 or pitch!=2:
+            raise ValueError("incomplete shared input reset approach")
+        used = pool.branch_x.union(columns[p] for p in free if p not in approach.reset_contacts)
+        columns.update(nearest_columns(reset,branch_y,used,pitch=pitch))
     # _plan_escapes orders by height itself. Keep the full endpoint
     # inventory in this call so a small low row can search past the
     # other rows' occupied lanes without running out of approach space.
